@@ -1,0 +1,46 @@
+---
+kind: GatewayClass
+apiVersion: gateway.networking.k8s.io/v1
+metadata:
+  name: envoy-gateway
+spec:
+  description: "Default Envoy Gateway proxy"
+  controllerName: gateway.envoyproxy.io/gatewayclass-controller
+  parametersRef:
+    name: envoy-defaults
+    namespace: envoygateway-system
+    kind: EnvoyProxy
+    group: gateway.envoyproxy.io
+---
+# https://gateway.envoyproxy.io/docs/api/extension_types/#envoyproxyspec
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: EnvoyProxy
+metadata:
+  namespace: envoygateway-system
+  name: envoy-defaults
+spec:
+  mergeGateways: false # Use ListenerSet
+  mergeBackends: {}
+
+  provider:
+    type: Host
+    host:
+      envoyVersion: "1.40.2"
+
+  bootstrap:
+    type: JSONPatch
+    jsonPatches:
+      - op: replace
+        path: /admin/address/socket_address/port_value
+        value: 19001
+      - op: add
+        path: /layered_runtime/layers/0/static_layer/envoy.reloadable_features.max_request_headers_count
+        value: 100
+
+  ipFamily: DualStack
+
+  backendTLS:
+    minVersion: "1.2"
+    fingerprints: [JA3, JA4]
+  lua:
+    validationType: Strict # Explicit

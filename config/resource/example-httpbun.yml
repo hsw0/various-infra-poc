@@ -1,0 +1,82 @@
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: Backend
+metadata:
+  namespace: default
+  name: httpbun
+spec:
+  endpoints:
+    - fqdn:
+        hostname: httpbun.com
+        port: 443
+---
+apiVersion: gateway.networking.k8s.io/v1alpha3
+kind: BackendTLSPolicy
+metadata:
+  namespace: default
+  name: httpbun
+spec:
+  targetRefs:
+    - group: gateway.envoyproxy.io
+      kind: Backend
+      name: httpbun
+  validation:
+    hostname: httpbun.com
+    wellKnownCACertificates: System
+
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  namespace: default
+  name: httpbun
+spec:
+  parentRefs:
+    - name: example
+  hostnames:
+    - httpbun.com
+    - example.com
+  rules:
+    - backendRefs:
+        - group: gateway.envoyproxy.io
+          kind: Backend
+          name: httpbun
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            hostname: httpbun.com
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            remove:
+              - X-Envoy-Original-Host
+              - X-Envoy-Internal
+              - X-Envoy-External-Address
+              - X-Envoy-Expected-Rq-Timeout-Ms
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  namespace: default
+  name: httpbun
+spec:
+  targetRefs:
+    - { name: httpbun, kind: HTTPRoute, group: gateway.networking.k8s.io }
+  tcpKeepalive:
+    idleTime: 180s
+  timeout:
+    tcp:
+      connectTimeout: 2s
+    http:
+      connectionIdleTimeout: 90s
+      streamIdleTimeout: 120s
+  http1:
+    preserveHeaderCase: false
+  http2:
+    onInvalidMessage: TerminateConnection # Default
+    connectionKeepalive:
+      idleInterval: 55s
+      interval: 55s
+  retry:
+    retryOn:
+      triggers: [connect-failure, reset, refused-stream, unavailable, cancelled, retriable-status-codes]
+      httpStatusCodes: [408, 429, 500, 502, 503, 504]

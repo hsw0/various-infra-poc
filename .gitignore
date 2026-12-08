@@ -1,0 +1,6 @@
+/config/gateway/certs/
+
+/bin/
+/local/
+/run/
+/tmp/
