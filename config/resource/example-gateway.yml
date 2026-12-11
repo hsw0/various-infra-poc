@@ -102,6 +102,13 @@ spec:
       name: udp-8443
       operation: *strip_any_host_port
 
+    # Workaround for "Didn't find a registered implementation for 'envoy.filters.listener.tls_inspector' with type URL: 'envoy.extensions.filters.listener.tls_inspector.v3.TlsInspector'"
+    - type: "type.googleapis.com/envoy.config.listener.v3.Listener"
+      name: udp-8443
+      operation:
+        op: remove
+        jsonPath: "$..listener_filters[?(@.name=='envoy.filters.listener.tls_inspector')]"
+
     # - type: "type.googleapis.com/envoy.config.listener.v3.Listener"
     #   name: default/example/http
     #   operation:
@@ -120,17 +127,27 @@ spec:
     - group: gateway.networking.k8s.io
       kind: Gateway
       name: example
+  # darwin 미지원
+  # tcpKeepalive:
+  #   idleTime: 180s
+  #   interval: 17s
+  #   probes: 5
   timeout:
     tcp:
-      connectionInspectionTimeout: 5s
+      connectionInspectionTimeout: 2s
       tlsHandshakeTimeout: 5s
-      #idleTimeout: 1h
+      idleTimeout: 345s
     http:
       requestHeadersReceivedTimeout: 5s
+      streamIdleTimeout: 600s
   clientIPDetection:
     directSourceIP: {}
   healthCheck: # for upstream LB
     path: /.internal/proxy/health
+  tls:
+    ecdhCurves: [X25519MLKEM768, P-384]
+    signatureAlgorithms: [ecdsa_secp384r1_sha384, rsa_pss_rsae_sha384, rsa_pkcs1_sha384, rsa_pss_rsae_sha512, rsa_pkcs1_sha512]
+    fingerprints: [JA3, JA4]
   http1:
     preserveHeaderCase: false
   http2:

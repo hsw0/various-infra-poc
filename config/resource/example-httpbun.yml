@@ -33,6 +33,7 @@ metadata:
 spec:
   parentRefs:
     - name: example
+      sectionName: https
   hostnames:
     - httpbun.com
     - example.com
@@ -59,16 +60,22 @@ metadata:
   namespace: default
   name: httpbun
 spec:
+  mergeType: StrategicMerge
   targetRefs:
-    - { name: httpbun, kind: HTTPRoute, group: gateway.networking.k8s.io }
+    - name: httpbun
+      kind: HTTPRoute
+      group: gateway.networking.k8s.io
   tcpKeepalive:
     idleTime: 180s
+    interval: 17s
+    probes: 5
   timeout:
     tcp:
-      connectTimeout: 2s
+      connectTimeout: 2s # including tls handshake
+    # Invalid value: timeout.http.requestTimeout and timeout.http.streamIdleTimeout are not allowed when targeting a backend
+    # HTTPRoute 에서만 됨
     http:
-      connectionIdleTimeout: 90s
-      streamIdleTimeout: 120s
+      connectionIdleTimeout: 345s
   http1:
     preserveHeaderCase: false
   http2:
@@ -78,5 +85,5 @@ spec:
       interval: 55s
   retry:
     retryOn:
-      triggers: [connect-failure, reset, refused-stream, unavailable, cancelled, retriable-status-codes]
-      httpStatusCodes: [408, 429, 500, 502, 503, 504]
+      triggers: [connect-failure, reset-before-request, refused-stream, unavailable, cancelled, retriable-status-codes]
+      httpStatusCodes: [408, 500, 502, 503, 504]

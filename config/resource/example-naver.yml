@@ -7,6 +7,7 @@ metadata:
 spec:
   parentRefs:
     - name: example
+      sectionName: https
   hostnames:
     - naver.com
   rules:
