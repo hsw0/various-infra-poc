@@ -85,3 +85,37 @@ E2E는 이 실험에서 검증하지 않았다.
   호스트에서 미리 gzip을 풀면 게스트 로드가 45.22초까지 줄었다. 압축 해제 시간과 추가 디스크 사용량은 별도다.
 - `SIGRTMIN+3`(37)을 전달했지만 toolbox가 유예 시간 8초와 45초 안에 종료되지 않아 SIGKILL이 필요했다.
   로그에서 runsc 호출은 확인했다. PID 1의 실제 수신과 종료 지연 원인은 미확인이다.
+
+## 2026-12-12 추가 실험 — UML 매핑 회수와 kind v0.33.0
+
+### 커널을 빌드하지 않고 UML 매핑 회수하기
+
+Debian linux.uml 6.12.113에서 게스트 RAM 512 MiB, UBD 스왑 512 MiB를 사용했다.
+게스트의 cgroup v2에서 memory 컨트롤러를 켜고 전용 하위 그룹으로 시험 프로세스를 옮겼다.
+익명 메모리에서 8 KiB 간격으로 4 KiB 페이지 80,000개를 쓰고 같은 값을 다시 읽었다.
+호스트의 vm.max_map_count는 65,530이었다. 호스트 프로세스별 /proc/PID/maps를 약 0.3초 간격으로 세었다.
+
+| 게스트 설정 | 관측 최대 매핑 수 | 결과 |
+| --- | ---: | --- |
+| memory.high 기본값 | 63,187 | stub ENOMEM, 종료 139 |
+| memory.high 96 MiB | 24,474 | 80,000개 검증, 종료 0 |
+
+두 실행 모두 oom_kill은 0이었다. 별도 실험에서 24,576페이지를 쓴 뒤 해당 그룹의
+`memory.reclaim`에 `64M`을 쓰자 같은 호스트 프로세스의 매핑이 24,627개에서 7,612개로 줄었다.
+다시 읽으면 24,627개로 돌아왔고 값이 보존됐다. 스왑은 게스트 안에서 활성화했다.
+memory.high는 바이트 기준의 회수·지연 장치다. 매핑 수 상한을 보장하지 않으며 96 MiB는 이 합성 시험에만 해당한다.
+전체 스택에서 매핑이 많은 프로세스와 회수 비용을 따로 측정한다.
+
+### kindest/node:v1.37.0 단일 노드
+
+- 기본 rootless Docker 29.9.2는 cgroup 드라이버가 none이고 systemd 위임이 없어 kind가 중단됐다.
+- QEMU 10.0.13 TCG, 4 vCPU, 8 GiB, Linux 6.12.117, Docker 27.5.1 overlay2와
+  cgroupfs에서 노드 Ready, API /readyz ok, CoreDNS 두 개와 local-path-provisioner Running을 확인했다.
+  호스트에서 저장한 노드 이미지를 virtio 블록 장치로 전달했다. 외부 통신과 앱 배포는 미검증이다.
+- runsc 20261207.4 systrap 내부 cgroup v2와 EROFS 위에서 Docker vfs를 사용했다.
+  node0 아래에 cpu0~3 링크와 단일 NUMA 노드의 meminfo를 보완하자 kubelet이 CPU 4개를 인식했다.
+  실험용 FIFO로 /dev/kmsg를 대신하고 일부 sysctl 파일을 모의 구현했다. containerd native snapshotter,
+  cgroupfs, MemoryQoS 및 cgroupsPerQOS 비활성화, enforceNodeAllocatable 빈 목록을 사용했다.
+  실제 커널 로그나 자원 격리가 보장되지 않는다. 컨트롤 플레인 4개와 /readyz는 정상이었다.
+  임시 ptp CNI 설정 후 Ready였지만 경로 추가가 거부됐고 kindnet과 kube-proxy는 iptables와
+  conntrack 문제로 실패했다. CoreDNS와 일반 파드 통신이 필요한 테스트에는 사용할 수 없다.
