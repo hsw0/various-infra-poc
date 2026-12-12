@@ -85,3 +85,137 @@ E2E는 이 실험에서 검증하지 않았다.
   호스트에서 미리 gzip을 풀면 게스트 로드가 45.22초까지 줄었다. 압축 해제 시간과 추가 디스크 사용량은 별도다.
 - `SIGRTMIN+3`(37)을 전달했지만 toolbox가 유예 시간 8초와 45초 안에 종료되지 않아 SIGKILL이 필요했다.
   로그에서 runsc 호출은 확인했다. PID 1의 실제 수신과 종료 지연 원인은 미확인이다.
+
+## 2026-12-12 추가 실험 — UML 매핑 회수와 kind v0.33.0
+
+### 커널을 빌드하지 않고 UML 매핑 회수하기
+
+Debian linux.uml 6.12.113에서 게스트 RAM 512 MiB, UBD 스왑 512 MiB를 사용했다.
+게스트의 cgroup v2에서 memory 컨트롤러를 켜고 전용 하위 그룹으로 시험 프로세스를 옮겼다.
+익명 메모리에서 8 KiB 간격으로 4 KiB 페이지 80,000개를 쓰고 같은 값을 다시 읽었다.
+호스트의 vm.max_map_count는 65,530이었다. 호스트 프로세스별 /proc/PID/maps를 약 0.3초 간격으로 세었다.
+
+| 게스트 설정 | 관측 최대 매핑 수 | 결과 |
+| --- | ---: | --- |
+| memory.high 기본값 | 63,187 | stub ENOMEM, 종료 139 |
+| memory.high 96 MiB | 24,474 | 80,000개 검증, 종료 0 |
+
+두 실행 모두 oom_kill은 0이었다. 별도 실험에서 24,576페이지를 쓴 뒤 해당 그룹의
+`memory.reclaim`에 `64M`을 쓰자 같은 호스트 프로세스의 매핑이 24,627개에서 7,612개로 줄었다.
+다시 읽으면 24,627개로 돌아왔고 값이 보존됐다. 스왑은 게스트 안에서 활성화했다.
+memory.high는 바이트 기준의 회수·지연 장치다. 매핑 수 상한을 보장하지 않으며 96 MiB는 이 합성 시험에만 해당한다.
+전체 스택에서 매핑이 많은 프로세스와 회수 비용을 따로 측정한다.
+
+### kindest/node:v1.37.0 단일 노드
+
+- 기본 rootless Docker 29.9.2는 cgroup 드라이버가 none이고 systemd 위임이 없어 kind가 중단됐다.
+- QEMU 10.0.13 TCG, 4 vCPU, 8 GiB, Linux 6.12.117, Docker 27.5.1 overlay2와
+  cgroupfs에서 노드 Ready, API /readyz ok, CoreDNS 두 개와 local-path-provisioner Running을 확인했다.
+  호스트에서 저장한 노드 이미지를 virtio 블록 장치로 전달했다. 외부 통신과 앱 배포는 미검증이다.
+- runsc 20261207.4 systrap 내부 cgroup v2와 EROFS 위에서 Docker vfs를 사용했다.
+  node0 아래에 cpu0~3 링크와 단일 NUMA 노드의 meminfo를 보완하자 kubelet이 CPU 4개를 인식했다.
+  실험용 FIFO로 /dev/kmsg를 대신하고 일부 sysctl 파일을 모의 구현했다. containerd native snapshotter,
+  cgroupfs, MemoryQoS 및 cgroupsPerQOS 비활성화, enforceNodeAllocatable 빈 목록을 사용했다.
+  실제 커널 로그나 자원 격리가 보장되지 않는다. 컨트롤 플레인 4개와 /readyz는 정상이었다.
+  임시 ptp CNI 설정 후 Ready였지만 경로 추가가 거부됐고 kindnet과 kube-proxy는 iptables와
+  conntrack 문제로 실패했다. CoreDNS와 일반 파드 통신이 필요한 테스트에는 사용할 수 없다.
+
+### UML에서 s6 기반 전체 스택 기동 실패
+
+**판정 기준은 저장소의 기본 시간 제한이다.** UML 6.12.113에서 `bootstrap/kcp.sh`의
+Workspace API 조회가 기본 60초 안에 성공하지 못해 toolbox가 종료됐다. 이 시점에 실패로 판정한다.
+이미지 로드와 서비스 기동이 겹쳤으므로 이를 독립적인 기동 시간 측정으로 해석하지 않는다.
+Gateway와 RLS는 기동하지 못했고 JWT·부하 차단·복구·OIDC 통합 테스트는 실행하지 못했다.
+kind에서는 kcp를 제외하고 kube-apiserver가 API를 제공한다. kubeadm과 API 서버의 기본 시간 제한,
+일반 파드 통신은 별도로 검증한다.
+
+#### 실험 환경
+
+기준은 `2ad99c8`이다. 호스트 Docker에서 Compose의 고정 이미지 5개를 받고 gateway, toolbox, tests를
+빌드했다. AlmaLinux 저장소에서 인증서 검증이 실패하면 Dockerfile이 받는
+`--secret id=build_ca,src=/etc/ssl/certs/ca-certificates.crt`에 신뢰할 CA 번들을 지정한다.
+이미지를 서비스별 로컬 태그로 저장했다. 게스트에서 이 태그를 가리키는 Compose 덮어쓰기 파일을
+사용하고 `pull_policy: never`와 `--no-build`로 원격 다운로드를 막았다.
+
+- Debian UML 6.12.113, 1 CPU, RAM 6 GiB, UBD에 ext4 7 GiB와 스왑 2 GiB를 준비했다.
+  initramfs에서 Docker 27.5.1의 루트 파일시스템을 tmpfs에 풀고 switch_root로 전환했다.
+  전용 hostfs 디렉터리를 읽기 전용으로 연결해 이미지와 공개 설정만 전달했다.
+  UML 메모리 파일과 UBD 디스크를 같은 tmpfs에 놓으면 할당량을 공유하므로 여유 공간을 확인한다.
+- 게스트에서 cgroup v2를 마운트하고 스왑을 켰다. Docker는 overlay2와 cgroupfs를 사용했다.
+  nftables에서 NAT 테이블 생성이 거부되어 게스트의 iptables, ip6tables, save, restore 명령을
+  legacy 버전으로 선택한 후 데몬을 시작했다. Compose는 v2.33.0이다.
+- 게스트 cgroup 루트에서 memory 컨트롤러를 활성화하고 서비스별 상위 그룹을 만들어
+  Compose의 `cgroup_parent`에 연결했다. kcp에는 210 MiB로 시작해 246 MiB까지 올렸다가
+  호스트 매핑 수가 61,999개에 이르러 232 MiB로 낮췄다. mock-idp와 gateway에는 각각 210 MiB를 설정했다.
+  스왑 사용량은 `memory.swap.current`, 재접근 비용은 `memory.stat`의 `pgmajfault`로 확인한다.
+  배포판에 따라 호스트 프로세스 이름이 `linux.uml`일 수 있어 UML 부모 PID로 자식들을 구분한다.
+
+#### 실패 후 진단 기록
+
+- 게스트 사본에서만 대기를 300초, 요청 시간을 30초로 늘렸다. RBAC 초기화 중에는
+  kcp-admin의 조회가 일시적으로 403을 반환했다. 이후 조회에 성공했지만 workspace.yaml 적용 중
+  OpenAPI v2 다운로드가 32초를 넘겨 다시 실패했다.
+- 진단용으로 서버 측 적용과 `--validate=false`를 시도했다. kcp 상위 그룹에서 `pgmajfault`가
+  61만 회를 넘었고, 이후 게스트 콘솔과 mconsole이 응답하지 않았다. 매핑 한도 도달이나 OOM은
+  관측하지 못했다. 지연과 응답 중단의 원인은 확정하지 못했다.
+- Debian UML 7.3.4에서도 기존 디스크를 재사용해 별도로 진단했다. 게스트에서 NAT 테이블을
+  만들 수 없어 Docker의 iptables와 IP 마스커레이드를 끄고 고정 IP와 extra_hosts를 사용했다.
+  toolbox가 API를 기다리는 중에 종료했다. 이 실행은 기본 조건의 성공 여부를 판정하는 데 쓰지 않는다.
+- 저장소의 Compose, 부트스트랩, 테스트 코드는 변경하지 않았다.
+
+### 호스트 Docker의 runsc로 s6 기반 스택 검증
+
+같은 `2ad99c8` 이미지에 Docker 29.9.2의 등록 런타임 runsc 20260413.0을 선택했다.
+UML은 정지한 상태였다. 앱, 테스트 코드와 기본 시간 제한은 그대로 뒀다.
+
+1. 모든 서비스에 `runtime: runsc`만 지정하면 toolbox의 60초 대기가 끝나고 종료 코드 1이 나왔다.
+   Docker DNS 127.0.0.11이 질의를 거부했다. toolbox에서 kcp의 IP를 직접 지정한 /readyz는 HTTP 200이었다.
+2. 새 프로젝트와 빈 볼륨에서 내부 브리지에 고정 IP와 extra_hosts를 지정했다.
+   Gateway는 같은 브리지의 CoreDNS 1.14.6을 resolv.conf로 사용했다. hosts 플러그인에 서비스 이름과
+   별칭을 등록했다. 이미지 빌드 없이 `compose up --wait`에 약 56초가 걸렸고 HTTPRoute 8개를 조회했다.
+   그러나 tests의 `network_mode: service:gateway`로는 Gateway의 루프백에 닿지 않았다.
+   Gateway 내부의 127.0.0.1:19001은 LIVE, tests 쪽은 연결 거부였다. 단위 테스트 4개가 통과한 뒤
+   tests.verify의 40초 준비 검사가 실패했다.
+3. 같은 프로젝트에서 Gateway와 RLS만 다시 만들었다. tests 이미지에서 꺼낸 /poc, Python 3.14 실행 파일과
+   라이브러리, client-keys를 Gateway에 읽기 전용으로 마운트했다. Gateway 안에서 compose exec로
+   tests의 세 명령을 차례로 실행했다. 단위 테스트 4개, JWT 검증, 과부하 429와 복구 200, RLS 중단 시
+   503과 401, OIDC 테넌트·라우트별 한도를 확인했다. 테스트 실행은 36.5초, 종료 코드는 0이었다.
+
+마지막 결과는 테스트 전용 샌드박스 구성에서 얻었다. Gateway가 테스트용 키에 접근할 수 있어
+격리와 권한 검증에 쓰면 안 된다. 기본 Compose와 kind 네트워크의 실패 판정은 그대로다.
+
+### kcp를 제외한 UML 단일 노드 kind
+
+runsc 스택을 내린 뒤 Debian UML 6.12.113을 RAM 3,550 MiB, ext4 6 GiB, 스왑 1,536 MiB로 부팅했다.
+Docker 27.5.1, cgroupfs, overlay2, iptables-legacy를 사용했다. 노드 이미지를 로드한 뒤
+`kind create cluster --name uml137 --image kindest/node:v1.37.0 --retain`을 실행했다.
+
+- UML의 /proc/cpuinfo에 CPU 주파수가 없어 kubelet이 `could not detect clock speed`로 재시작했다.
+  노드 안에서만 cpu MHz 행을 보완한 사본을 바인드 마운트했다. 값은 호스트에서 읽었으며
+  게스트 성능 측정값으로 쓰지 않는다. kubelet을 다시 시작했고 kubeadm 제한 시간은 그대로 뒀다.
+- kind 종료 코드 0, API /readyz ok, 노드 Ready를 확인했다. CoreDNS 두 개, kindnet, kube-proxy,
+  local-path-provisioner가 모두 1/1 Running에 도달했다. 이 상태만으로 워크로드 성공을 판정하지 않는다.
+- 이미지 로드와 첫 RBAC 적용이 겹쳤다. API 서버 컨테이너의 memory.high는 232 MiB,
+  memory.swap.max는 0이었다. OpenAPI v2 조회가 기본 32초를 넘겼고 컨트롤러와 스케줄러가 재시작했다.
+  이 배포는 실패다. 게스트에 스왑을 켜도 kubelet의 기본 정책에 따라 컨테이너 스왑이 금지될 수 있다.
+- 이미지 로드 중 UML 타이머 인터럽트 카운터가 멈췄다. 해당 실험의 UML 커널 프로세스에만
+  SIGALRM을 한 번 보낸 뒤 카운터와 로드가 다시 진행됐다. 무인 실행의 안정성은 확인하지 못했다.
+
+#### 이미지 로드 완료 후 단독 배포 재시도
+
+API 서버 컨테이너의 memory.swap.max를 512 MiB, memory.high를 250 MiB로 조정하고
+게스트 vm.page-cluster를 0으로 설정했다. 이미지 7개를 순서대로 가져온 뒤 같은 클러스터에서
+/readyz 응답을 확인하고 [kind 배포 초안](https://github.com/hsw0/envoygateway-standalone-poc/pull/4)을
+실행했다. 요청 시간 제한과 유효성 검사는 변경하지 않았다.
+
+- 네임스페이스와 RBAC 적용, toolbox 1/1 Running을 확인했다. CRD 적용 중에도 노드는 Ready였다.
+- toolbox의 CRD를 서버 측 적용하는 과정에서 API가 `Timeout: request did not complete within
+  requested timeout - context deadline exceeded`를 반환했다. kubectl 종료 코드는 1이었다.
+  /readyz는 이후에도 ok였지만 CRD 20개만 조회됐다. 원본에 들어 있는
+  `envoyproxies.gateway.envoyproxy.io`는 개별 조회에서도 NotFound였다.
+- 실패 직후 API 서버 cgroup의 pgmajfault는 누적 726,741회, oom_kill은 0이었다.
+  호스트에서 표본으로 확인한 단일 UML 자식 프로세스의 최대 매핑 수는 63,801개였다.
+  메모리 회수 비용이 컸지만 시간 초과의 단일 원인은 확인하지 못했다.
+
+**kubeadm 초기화는 통과했지만 kcp 없이도 기본 API 요청이 시간 초과됐다.**
+이 환경에서 UML kind 전체 스택은 실패다. 인증서 생성, Gateway와 RLS 기동, 통합 테스트에는 도달하지 못했다.
