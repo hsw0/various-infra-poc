@@ -170,6 +170,7 @@ def verify_base_routes(tls):
             ("Sec-Fetch-Mode", "navigate"), ("Proxy-Identity", "keep"),
         ])
         received = httpbun.raise_for_status().json()["headers"]
+        assert 'h3=":8443"' in httpbun.headers["alt-svc"]
         assert received["Host"] == "httpbun.poc.localhost"
         names = {name.lower() for name in received}
         assert "proxy-envoy-internal" not in names and "proxy-envoy-extra" not in names

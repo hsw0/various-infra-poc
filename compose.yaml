@@ -176,7 +176,8 @@ services:
       NO_PROXY: &gateway_no_proxy "*.cluster.local,127.0.0.1,localhost"
       no_proxy: *gateway_no_proxy
     ports:
-      - "127.0.0.1:8443:443"
+      - "127.0.0.1:8443:443/tcp"
+      - "127.0.0.1:8443:443/udp"
       - "127.0.0.1:19000:19000"
       - "127.0.0.1:19001:19001"
     volumes:

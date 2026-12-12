@@ -207,7 +207,26 @@ bootstrap이 [config/resource](../config/resource/)의 Gateway, HTTPRoute, 정�
 
 그래서 앱, IdP, HTTPbun, Aspire의 라우트를 모두 `https` 리스너에 등록한다. 부하 테스트 클라이언트는 별도 연결을 사용하므로 `load.poc.localhost`의 HTTPS 라우트는 `load` 리스너에만 등록한다.
 
-브라우저와 Aspire는 같은 발급자 주소 `https://idp.poc.localhost:8443/poc`를 쓴다. 호스트에서 들어온 요청은 Compose가 TCP 443으로 전달한다. 내부에서 Aspire가 보내는 Discovery, JWKS 조회, 토큰 교환 요청은 TCP 8443의 `backchannel` 리스너가 받는다. [IdP 전용 ClientTrafficPolicy](../config/resource/oidc-local.yaml)는 여기에 HTTP/2와 HTTP/1.1만 설정한다.
+브라우저와 Aspire는 같은 발급자 주소 `https://idp.poc.localhost:8443/poc`를 쓴다. 내부에서 Aspire가 보내는 Discovery, JWKS 조회, 토큰 교환 요청은 TCP 8443의 `backchannel` 리스너가 받는다. [IdP 전용 ClientTrafficPolicy](../config/resource/oidc-local.yaml)는 여기에 HTTP/2와 HTTP/1.1만 설정한다.
+
+## HTTP/3와 QUIC
+
+Docker와 Podman 모두 호스트의 `127.0.0.1:8443`을 컨테이너의 443으로 TCP와 UDP 각각 전달한다. 브라우저가 HTTP/2 응답을 받은 뒤 QUIC으로 연결할 수 있도록 [ClientTrafficPolicy](../config/resource/example-gateway.yml)의 `http3.advertisedPort`를 8443으로 지정한다. 응답에는 `Alt-Svc: h3=":8443"; ma=86400`이 포함된다.
+
+이미 실행 중이면 [설정 파일을 갱신](#리소스-변경)한 뒤 Gateway 컨테이너를 다시 만들어 UDP 포트를 공개한다. 이미지 재빌드는 필요 없다.
+
+```sh
+podman compose exec toolbox kubectl apply --server-side -f /run/configmaps/resource/example-gateway.yml
+podman compose up -d --no-deps --force-recreate gateway
+podman compose port --protocol udp gateway 443
+```
+
+호스트에서 `curl -V`의 Features에 `HTTP3`가 있는지 확인한다. 다음 명령은 TCP로 전환하지 않고 QUIC 연결을 검증한다. 정상 응답의 첫 줄은 `HTTP/3 200`이다.
+
+```sh
+curl --http3-only --noproxy '*' --cacert local/ca.pem -i \
+  --resolve httpbun.poc.localhost:8443:127.0.0.1 https://httpbun.poc.localhost:8443/robots.txt
+```
 
 ## 컨테이너 메모리
 
