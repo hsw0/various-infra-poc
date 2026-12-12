@@ -7,10 +7,12 @@ from pathlib import Path
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.serialization import pkcs12
 from cryptography.x509.oid import NameOID
 import yaml
 
 GATEWAY = Path("/resources")
+IDP = Path("/idp")
 CLIENT = Path("/client")
 MANIFESTS = GATEWAY / "credentials"
 PEM = serialization.Encoding.PEM
@@ -18,7 +20,7 @@ PEM = serialization.Encoding.PEM
 
 def prepare_volumes():
     # A read-only consumer may have mounted an empty volume first.
-    volumes = (GATEWAY, CLIENT)
+    volumes = (GATEWAY, IDP, CLIENT)
     for path in volumes:
         os.chown(path, 10001, 10001)
     os.setgroups([])
@@ -31,6 +33,11 @@ def prepare_volumes():
 def secret(name, **data):
     return {"apiVersion": "v1", "kind": "Secret", "metadata": {"namespace": "poc", "name": name},
             "data": {k: base64.b64encode(v).decode() for k, v in data.items()}}
+
+
+def config_map(name, key, value):
+    return {"apiVersion": "v1", "kind": "ConfigMap", "metadata": {"namespace": "poc", "name": name},
+            "data": {key: value}}
 
 
 def private_pem(key):
@@ -81,6 +88,15 @@ def initialize():
         pair = {"tls.crt": cert.public_bytes(PEM), "tls.key": private_pem(key)}
         save(gateway, {**secret("cert-1", **pair), "type": "kubernetes.io/tls"})
     (CLIENT / "ca.pem").write_bytes((GATEWAY / "ca.pem").read_bytes())
+
+    idp = MANIFESTS / "idp.yaml"
+    keystore = IDP / "idp.p12"
+    if renew or not idp.exists() or not keystore.exists():
+        ca, key, cert = issue_tls("mock-idp.poc.svc.cluster.local")
+        keystore.write_bytes(pkcs12.serialize_key_and_certificates(
+            b"mock-idp", key, cert, [ca], serialization.BestAvailableEncryption(b"changeit")))
+        keystore.chmod(0o640)
+        save(idp, config_map("local-idp-ca", "ca.crt", ca.public_bytes(PEM)))
 
 
 if __name__ == "__main__":

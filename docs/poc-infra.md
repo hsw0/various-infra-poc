@@ -10,7 +10,7 @@
 
 ```sh
 export POC_CONFIG_ROOT="$(mktemp -d /private/tmp/envoygateway.XXXXXX)"
-tar -cf - gateway/config.yaml config/resource | tar -xf - -C "$POC_CONFIG_ROOT"
+tar -cf - gateway/config.yaml config/resource mockidp/config.json | tar -xf - -C "$POC_CONFIG_ROOT"
 podman compose up -d --build --force-recreate
 ```
 
@@ -24,14 +24,15 @@ podman compose up -d --build --force-recreate
 
 | 서비스 | 역할 |
 | --- | --- |
-| `bootstrap` | [초기화 스크립트](../bootstrap/__main__.py)가 Gateway TLS 인증서를 준비한다. 네트워크를 사용하지 않는다. |
+| `bootstrap` | [초기화 스크립트](../bootstrap/__main__.py)가 Gateway TLS 인증서, IdP 키 저장소를 준비한다. 네트워크를 사용하지 않는다. |
 | `gateway` | `localhost/claim-shedding-gateway:1.10.1`. [Gateway 전용 이미지](../gateway/Dockerfile)에서 File/Host provider가 Envoy를 자식 프로세스로 실행한다. 시작할 때 `envoy-gateway certgen --local --config-home /run/eg/config`로 xDS용 인증서를 생성한다. |
 | `tests` | `test` 프로필에 속하며 `compose run`으로 따로 실행한다. [테스트 코드](../tests/)는 기존 라우트와 트래픽 정책을 검증한다. |
+| `mock-idp` | `ghcr.io/navikt/mock-oauth2-server:7.0.2`. Compose 내부망의 `mock-idp.poc.svc.cluster.local:8080`에서 HTTPS로 로그인, 토큰 교환, JWKS 조회를 처리한다. [IdP 설정](../mockidp/config.json) |
 | `httpbun` | [HTTPbun의 /get](https://httpbun.poc.localhost:8443/get)은 로그인 없이 요청 헤더를 보여 준다.
 
 모든 컨테이너의 루트 파일시스템은 읽기 전용이다. `/tmp`와 `/run`에는 tmpfs를 쓴다. Gateway의 UID 10001이 `/run/eg`를 권한 `0700`으로 만든다.
 
-Gateway는 `bootstrap`이 성공한 뒤 시작한다. HTTPbun은 독립적으로 시작한다.
+Gateway와 mock IdP는 `bootstrap`이 성공한 뒤 시작한다. HTTPbun은 독립적으로 시작한다.
 
 Compose는 `gateway/config.yaml`을 `/run/configmaps/config.yaml`에 읽기 전용으로 마운트한다. Gateway 이미지의 PID 1은 Tini v0.19.0이다. Host provider는 `dataHome`인 `/usr/local/share/envoy-gateway` 아래에서 `envoyVersion`에 맞는 `envoy-versions/1.40.2/bin/envoy`를 실행한다. 이미지 빌드 시 이 경로에 바이너리를 설치한다.
 
@@ -39,9 +40,9 @@ Compose는 `gateway/config.yaml`을 `/run/configmaps/config.yaml`에 읽기 전�
 
 Gateway의 `*.poc.localhost` 인증서는 `poc.localhost` 바로 아래에 있는 호스트 이름에 유효하다.
 
-bootstrap은 `gateway-keys`에 HTTPS 인증서와 공개 CA를 저장한다. CA 개인 키는 저장하지 않는다. 테스트는 `client-keys`에서 공개 CA를 읽는다.
+bootstrap은 `gateway-keys`에 HTTPS 인증서와 공개 CA를 저장한다. CA 개인 키는 저장하지 않는다. 테스트는 `client-keys`에서 공개 CA를 읽는다. mock IdP에는 별도 CA로 발급한 인증서를 쓴다. PKCS#12는 `idp-keys`에 보관한다. `changeit`은 로컬 테스트용 암호다.
 
-초기화 컨테이너는 키 볼륨의 최상위 디렉터리만 UID·GID 10001 소유로 맞춘다. 어느 컨테이너가 먼저 마운트했는지, 기존 볼륨의 소유자가 누구인지에 따라 쓰기에 실패할 수 있기 때문이다. 이때만 컨테이너 안에서 root로 실행하며 권한은 `CHOWN`, `SETGID`, `SETUID`로 제한한다. 인증서와 키를 읽거나 만들기 전에 보조 그룹을 비우고 UID·GID 10001로 전환한다. 디렉터리 권한은 `0750`이다.
+초기화 컨테이너는 키 볼륨의 최상위 디렉터리만 UID·GID 10001 소유로 맞춘다. 어느 컨테이너가 먼저 마운트했는지, 기존 볼륨의 소유자가 누구인지에 따라 쓰기에 실패할 수 있기 때문이다. 이때만 컨테이너 안에서 root로 실행하며 권한은 `CHOWN`, `SETGID`, `SETUID`로 제한한다. 인증서와 키를 읽거나 만들기 전에 보조 그룹을 비우고 UID·GID 10001로 전환한다. 디렉터리 권한은 `0750`, mock IdP가 그룹으로 읽는 `idp.p12`는 `0640`이다.
 
 `docker compose down` 후에도 키가 남는다. 인증서 유효기간은 30일이다. `docker compose down -v`는 **인증서와 키를 모두 삭제**한다. 초기화한 뒤에는 브라우저의 테스트용 CA도 새로 가져온다.
 
@@ -57,13 +58,13 @@ docker compose cp gateway:/resources/ca.pem local/ca.pem
 
 ## 네트워크와 설정 파일
 
-Gateway와 HTTPbun의 라우트·정책·인증서 리소스는 `poc` 네임스페이스에 둔다. Compose 내부에서 서비스끼리 연결할 때는 `<서비스명>.poc.svc.cluster.local` 별칭을 쓴다.
+Gateway와 IdP의 라우트·정책·인증서 리소스는 `poc` 네임스페이스에 둔다. Compose 내부에서 서비스끼리 연결할 때는 `<서비스명>.poc.svc.cluster.local` 별칭을 쓴다.
 
 컨테이너 안에서 Envoy가 요청을 받는 포트는 HTTP가 TCP 80, HTTPS가 TCP 443, HTTP/3가 UDP 443이다. Compose가 Gateway의 네트워크 네임스페이스에 `net.ipv4.ip_unprivileged_port_start=80`을 설정하므로 UID 10001로 실행하는 Envoy가 추가 권한 없이 바인딩한다. [EG의 Host provider](https://github.com/envoyproxy/gateway/blob/v1.10.1/internal/gatewayapi/listener.go#L1463-L1469)는 리스너 포트를 그대로 사용한다. [Gateway와 EnvoyPatchPolicy](../config/resource/example-gateway.yml)에서 `http-80`, `tcp-80`, `tcp-443`, `udp-443`을 직접 지정한다. HTTPS RouteConfiguration은 `poc/example/https`처럼 리스너 이름을 사용한다.
 
-Compose는 `gateway/config.yaml`과 `config/resource/`를 읽기 전용으로 마운트하고 SELinux 공유 레이블(`z`)을 적용한다. 컨테이너의 UID 10001이 `config/resource/`와 그 안의 설정 파일을 읽을 수 있어야 한다.
+Compose는 `gateway/config.yaml`, `config/resource/`, `mockidp/config.json`을 읽기 전용으로 마운트하고 SELinux 공유 레이블(`z`)을 적용한다. 컨테이너의 UID 10001이 `config/resource/`를 읽고 탐색할 수 있어야 한다. `system.yml`을 포함한 설정 파일도 읽을 수 있어야 한다.
 
-Gateway는 [기존 리소스](../config/resource/)와 bootstrap이 생성한 `cert-1` Secret을 읽는다. Compose 없이 호스트에서 직접 실행할 때는 `poc` 네임스페이스에 같은 이름의 TLS Secret을 별도로 제공해야 한다. 미등록 Host의 `/robots.txt`는 200, 그 밖의 경로는 원본 404 응답을 반환한다.
+Gateway는 [config/resource](../config/resource/)의 매니페스트를 읽는다. HTTPS 리스너의 `cert-1` Secret은 bootstrap이 생성한다. Compose 없이 호스트에서 직접 실행할 때는 `poc` 네임스페이스에 같은 이름의 TLS Secret을 별도로 제공해야 한다. Gateway의 `example` ClientTrafficPolicy, 기존 HTTPbun·Naver BackendTrafficPolicy와 두 리스너의 `*` 가상 호스트는 모든 경로에서 그대로 동작한다. 미등록 Host의 `/robots.txt`는 200, 그 밖의 경로는 원본 404 응답을 반환한다.
 
 ## 컨테이너 메모리
 
@@ -74,7 +75,10 @@ Compose의 `mem_reservation`은 메모리가 부족할 때 적용하는 소프�
 | `bootstrap` | 32 | 96 |
 | `gateway` (Envoy 포함) | 320 | 640 |
 | `tests` | 192 | 384 |
+| `mock-idp` | 256 | 384 |
 | `httpbun` | 16 | 64 |
+
+mock IdP는 `-Xms64m -Xmx96m -XX:+AlwaysPreTouch`로 시작한다. JVM이 시작할 때 초기 힙 페이지를 미리 할당한다. 컨테이너 한도에는 힙 외에도 메타스페이스, 스레드 스택과 직접 버퍼를 위한 여유를 뒀다.
 
 ## HTTPbun 접속
 
@@ -85,6 +89,17 @@ mkdir -p local
 docker compose cp gateway:/resources/ca.pem local/ca.pem
 curl --noproxy '*' --cacert local/ca.pem https://httpbun.poc.localhost:8443/get
 ```
+
+## mock IdP 접속
+
+```sh
+docker compose ps -a bootstrap gateway mock-idp
+mkdir -p local
+docker compose cp gateway:/resources/ca.pem local/ca.pem
+curl --retry 12 --retry-all-errors --retry-delay 1 --cacert local/ca.pem https://idp.poc.localhost:8443/poc/.well-known/openid-configuration
+```
+
+호스트에 공개하는 HTTPS 포트는 `127.0.0.1:8443`이다. IdP 호스트도 Gateway의 TCP 443으로 연결된다. `idp.poc.localhost`의 [발급자 메타데이터](https://idp.poc.localhost:8443/poc/.well-known/openid-configuration)와 로그인 화면은 `/poc` 경로의 HTTPRoute를 통해 제공한다.
 
 ## 호스트에서 관리 화면 보기
 

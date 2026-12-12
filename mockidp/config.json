@@ -1,0 +1,21 @@
+{
+  "httpServer": {
+    "type": "NettyWrapper",
+    "ssl": {
+      "keystoreFile": "/run/secrets/idp.p12",
+      "keystorePassword": "changeit",
+      "keyPassword": "changeit"
+    }
+  },
+  "interactiveLogin": true,
+  "tokenCallbacks": [{
+    "issuerId": "poc",
+    "requestMappings": [{
+      "requestParam": "subject",
+      "match": "(alice|bob)(-[0-9a-f]+)?",
+      "claims": {
+        "tenant_id": "tenant-${subject}"
+      }
+    }]
+  }]
+}

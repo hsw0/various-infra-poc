@@ -20,6 +20,7 @@ services:
       - /run
     volumes:
       - gateway-keys:/resources
+      - idp-keys:/idp
       - client-keys:/client
   gateway:
     image: localhost/claim-shedding-gateway:1.10.1
@@ -45,7 +46,7 @@ services:
       - gateway-keys:/resources:ro
     networks:
       default:
-        aliases: [gateway.poc.svc.cluster.local, httpbun.poc.localhost]
+        aliases: [gateway.poc.svc.cluster.local, httpbun.poc.localhost, idp.poc.localhost]
       admin:
     healthcheck:
       test: [CMD, curl, -fsS, -o, /dev/null, --noproxy, "*", http://127.0.0.1:19000/]
@@ -78,6 +79,30 @@ services:
         condition: service_healthy
       httpbun:
         condition: service_started
+      mock-idp:
+        condition: service_started
+  mock-idp:
+    mem_reservation: 256m
+    mem_limit: 384m
+    depends_on:
+      bootstrap:
+        condition: service_completed_successfully
+    group_add:
+      - '10001'
+    image: ghcr.io/navikt/mock-oauth2-server:7.0.2@sha256:95966a61e512c003daa3c884623665c2bbf04f46f85ce97d7ee659384d804202
+    networks:
+      default:
+        aliases: [mock-idp.poc.svc.cluster.local]
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /run
+    environment:
+      JSON_CONFIG_PATH: /run/configmaps/config.json
+      JAVA_TOOL_OPTIONS: -Xms64m -Xmx96m -XX:+AlwaysPreTouch -XX:ActiveProcessorCount=2
+    volumes:
+      - ${POC_CONFIG_ROOT:-.}/mockidp/config.json:/run/configmaps/config.json:ro,z
+      - idp-keys:/run/secrets:ro
   httpbun:
     mem_reservation: 16m
     mem_limit: 64m
@@ -98,4 +123,5 @@ networks:
 
 volumes:
   gateway-keys:
+  idp-keys:
   client-keys:
