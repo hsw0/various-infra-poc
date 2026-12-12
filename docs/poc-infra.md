@@ -47,7 +47,7 @@ toolbox의 kubectl은 `root:gateway` 워크스페이스의 `poc` 네임스페이
 
 [bootstrap](../bootstrap/kcp.sh)은 [Gateway API v1.6.3 Experimental](https://github.com/kubernetes-sigs/gateway-api/releases/tag/v1.6.3)과 [Envoy Gateway v1.10.1](https://github.com/envoyproxy/gateway/releases/tag/v1.10.1)의 CRD를 설치한다.
 
-kcp의 APIExport 엔드포인트는 Kubernetes 서비스 디스커버리와 용도가 다르다. [Service와 EndpointSlice](../config/kcp/crds/network.yaml)는 Kubernetes v1.37.3 OpenAPI v3에서 필드와 타입을 옮긴 CRD다. ClusterIP 할당이나 엔드포인트 자동 생성은 지원하지 않는다. [나머지 여섯 API](../config/kcp/crds/watch.yaml)는 EG의 캐시가 목록을 조회하고 변경을 감시하는 데만 쓴다. Pod나 Deployment를 만들지 않는다.
+kcp의 APIExport 엔드포인트는 Kubernetes 서비스 디스커버리와 용도가 다르다. [Service와 EndpointSlice](../config/kcp/crds/network.yaml)는 Kubernetes v1.37.3 OpenAPI v3에서 필드와 타입을 옮긴 CRD다. ClusterIP를 할당하거나 엔드포인트를 자동으로 생성하는 기능은 지원하지 않는다. [나머지 여섯 API](../config/kcp/crds/watch.yaml)는 EG의 캐시가 목록을 조회하고 변경을 감시하는 데만 쓴다. Pod나 Deployment를 만들지 않는다.
 
 ### 호스트에서 kcp kubeconfig 꺼내기
 
@@ -165,7 +165,7 @@ docker compose cp gateway:/resources/ca.pem local/ca.pem
 
 Gateway와 앱, IdP의 라우트·정책·인증서 리소스는 `poc` 네임스페이스에 둔다. Compose 내부에서 서비스끼리 연결할 때는 `<서비스명>.poc.svc.cluster.local` 별칭을 쓴다. RLS는 `gateway.poc.svc.cluster.local:18001`에 연결하고 인증서의 서버 이름은 `envoy-gateway`로 검증한다. EG가 생성한 RLS 클러스터도 그대로 쓸 수 있도록 RLS에 `envoy-ratelimit.envoy-gateway-system.svc.cluster.local` 별칭을 추가했다. RLS의 `NO_PROXY`와 `no_proxy`는 모두 `*.cluster.local`이다.
 
-컨테이너 안에서 Envoy가 요청을 받는 포트는 HTTP가 TCP 80, HTTPS가 TCP 443, HTTP/3가 UDP 443이다. Compose가 Gateway의 네트워크 네임스페이스에 `net.ipv4.ip_unprivileged_port_start=80`을 설정하므로 UID 10001로 실행하는 Envoy가 추가 권한 없이 바인딩한다. [EG의 Host provider](https://github.com/envoyproxy/gateway/blob/v1.10.1/internal/gatewayapi/listener.go#L1463-L1469)는 리스너 포트를 그대로 사용한다. [Gateway와 EnvoyPatchPolicy](../config/resource/example-gateway.yml)에서 `http-80`, `tcp-80`, `tcp-443`, `udp-443`을 직접 지정한다. HTTPS RouteConfiguration은 `poc/example/https`처럼 리스너 이름을 사용한다.
+컨테이너 안에서 Envoy는 HTTP 요청을 TCP 80, HTTPS 요청을 TCP 443, HTTP/3 요청을 UDP 443으로 받는다. Compose가 Gateway의 네트워크 네임스페이스에 `net.ipv4.ip_unprivileged_port_start=80`을 설정하므로 UID 10001로 실행하는 Envoy가 추가 권한 없이 바인딩한다. [EG의 Host provider](https://github.com/envoyproxy/gateway/blob/v1.10.1/internal/gatewayapi/listener.go#L1463-L1469)는 리스너 포트를 그대로 사용한다. [Gateway와 EnvoyPatchPolicy](../config/resource/example-gateway.yml)에서 `http-80`, `tcp-80`, `tcp-443`, `udp-443`을 직접 지정한다. HTTPS RouteConfiguration은 `poc/example/https`처럼 리스너 이름을 사용한다.
 
 Compose는 `bootstrap/`, `gateway/config.yaml`, `config/resource/`, `config/kcp/`, `mockidp/config.json`, `valkey/valkey.conf`를 읽기 전용으로 마운트하고 SELinux 공유 레이블(`z`)을 적용한다. UID 10001이 `bootstrap/`과 `config/`의 하위 디렉터리를 탐색하고 `bootstrap/kcp.sh`, `system.yml` 등 파일을 읽을 수 있어야 한다.
 
@@ -243,7 +243,7 @@ curl --retry 12 --retry-all-errors --retry-delay 1 --cacert local/ca.pem https:/
 
 제어면은 [Envoy Gateway 콘솔](http://127.0.0.1:19000/), 데이터면은 [Envoy admin](http://127.0.0.1:19001/)에서 확인한다. Compose는 두 포트를 호스트 루프백에 게시한다.
 
-Envoy 공식 예제처럼 `/config_dump?resource=...`로 적용된 리소스를 골라 조회한다. 다음 명령은 HTTP·HTTPS 라우트 구성에 각각 `*` 가상 호스트가 있으면 `true`와 종료 코드 0을 반환한다. 배포 전 Gateway API 매니페스트의 변환 결과는 EG의 `egctl x translate --from gateway-api --to xds`로 확인할 수 있다. [Envoy admin 예제](https://github.com/envoyproxy/envoy/blob/v1.40.2/docs/root/start/quick-start/admin.rst#L95-L112) · [EG 변환 예제](https://github.com/envoyproxy/gateway/blob/v1.10.1/site/content/en/v1.10/tasks/extensibility/envoy-patch-policy.md#L630-L637)
+Envoy 공식 예제처럼 `/config_dump?resource=...`로 적용된 리소스를 골라 조회한다. 다음 명령은 HTTP·HTTPS 라우트 구성에 각각 `*` 가상 호스트가 있으면 `true`와 종료 코드 0을 반환한다. 배포 전에 EG의 `egctl x translate --from gateway-api --to xds`로 Gateway API 매니페스트가 어떻게 변환되는지 확인할 수 있다. [Envoy admin 예제](https://github.com/envoyproxy/envoy/blob/v1.40.2/docs/root/start/quick-start/admin.rst#L95-L112) · [EG 변환 예제](https://github.com/envoyproxy/gateway/blob/v1.10.1/site/content/en/v1.10/tasks/extensibility/envoy-patch-policy.md#L630-L637)
 
 ```sh
 curl -fsS 'http://127.0.0.1:19001/config_dump?resource=dynamic_route_configs' |

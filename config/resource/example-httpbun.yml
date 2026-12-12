@@ -75,7 +75,7 @@ spec:
   timeout:
     tcp:
       connectTimeout: 2s
-    # 이 정책은 HTTPRoute에 적용한다. 백엔드에 직접 적용할 때는
+    # 이 정책은 HTTPRoute에 적용한다. 백엔드에 직접 적용하면
     # requestTimeout과 streamIdleTimeout을 설정할 수 없다.
     http:
       connectionIdleTimeout: 345s
