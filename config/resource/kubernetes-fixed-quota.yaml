@@ -12,6 +12,10 @@ spec:
     - group: gateway.networking.k8s.io
       kind: HTTPRoute
       name: app-profile
+  # Both app routes resolve HTTPbun through Compose DNS.
+  dns:
+    dnsRefreshRate: 1s
+    respectDnsTtl: false
   rateLimit:
     global:
       rules:

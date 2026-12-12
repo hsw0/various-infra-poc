@@ -43,6 +43,18 @@ spec:
       backendRefs: [{group: gateway.envoyproxy.io, kind: Backend, name: local-idp}]
 ---
 apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: local-idp
+  namespace: poc
+spec:
+  mergeType: StrategicMerge
+  targetRefs: [{group: gateway.networking.k8s.io, kind: HTTPRoute, name: local-idp}]
+  dns:
+    dnsRefreshRate: 1s
+    respectDnsTtl: false
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: SecurityPolicy
 metadata:
   name: app-identity
@@ -63,6 +75,10 @@ spec:
       authorizationEndpoint: https://idp.poc.localhost:8443/poc/authorize
       tokenEndpoint: https://idp.poc.localhost:8443/poc/token
       backendRefs: [{group: gateway.envoyproxy.io, kind: Backend, name: local-idp}]
+      backendSettings: &localIdpSettings
+        dns:
+          dnsRefreshRate: 1s
+          respectDnsTtl: false
   jwt:
     providers:
       - name: poc
@@ -75,6 +91,7 @@ spec:
         remoteJWKS:
           uri: https://idp.poc.localhost:8443/poc/jwks
           backendRefs: [{group: gateway.envoyproxy.io, kind: Backend, name: local-idp}]
+          backendSettings: *localIdpSettings
         claimToHeaders:
           - claim: sub
             header: x-poc-sub

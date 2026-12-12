@@ -68,6 +68,9 @@ spec:
     - name: httpbun
       kind: HTTPRoute
       group: gateway.networking.k8s.io
+  dns:
+    dnsRefreshRate: 1s
+    respectDnsTtl: false
   tcpKeepalive:
     idleTime: 180s
     interval: 17s

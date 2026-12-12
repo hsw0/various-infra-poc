@@ -40,10 +40,19 @@ def verify_base_routes(tls):
         route = next(r["route"] for r in host["routes"] if r["name"].startswith("httproute/poc/httpbun/"))
         assert route["retry_policy"]["retriable_status_codes"] == [408, 500, 502, 503, 504]
         configs = active_config(client, "dynamic_active_clusters")
-        rls = next(c["cluster"] for c in configs if c["cluster"]["name"] == "ratelimit_cluster")
-        dns = rls["cluster_type"]["typed_config"]
-        assert dns["dns_refresh_rate"] == "1s" and not dns.get("respect_dns_ttl", False)
-        cluster = next(c["cluster"] for c in configs if c["cluster"]["name"] == "httproute/poc/httpbun/rule/0")
+        clusters = {c["cluster"]["name"]: c["cluster"] for c in configs}
+        for name in (
+            "httproute/poc/httpbun/rule/0",
+            "httproute/poc/app-ingest/rule/0",
+            "httproute/poc/app-profile/rule/0",
+            "httproute/poc/local-idp/rule/0",
+            "securitypolicy/poc/app-identity/oidc/0",
+            "securitypolicy/poc/app-identity/jwt/0",
+            "ratelimit_cluster",
+        ):
+            dns = clusters[name]["cluster_type"]["typed_config"]
+            assert dns["dns_refresh_rate"] == "1s" and not dns.get("respect_dns_ttl", False), name
+        cluster = clusters["httproute/poc/httpbun/rule/0"]
         endpoint = cluster["load_assignment"]["endpoints"][0]["lb_endpoints"][0]["endpoint"]
         address = endpoint["address"]["socket_address"]
         assert (address["address"], address["port_value"]) == ("httpbun.poc.svc.cluster.local", 80)

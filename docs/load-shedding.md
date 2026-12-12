@@ -45,7 +45,11 @@ podman compose run --rm --build --no-deps tests
 
 Host provider는 RLS 프로세스를 시작하지 않으므로 Compose에서 따로 실행한다. 시작 로그에 `create/update ratelimit infrastructure is not supported yet for host infrastructure`가 남아도 EG의 xDS 서버는 계속 동작한다. [Gateway 설정](../gateway/config.yaml) · [Host provider 구현](https://github.com/envoyproxy/gateway/blob/v1.10.1/internal/infrastructure/host/ratelimit_infra.go)
 
-[Gateway 설정](../gateway/config.yaml)의 `rateLimit.serviceSettings.dns`는 `dnsRefreshRate: 1s`, `respectDnsTtl: false`로 지정했다. Envoy가 `ratelimit_cluster`만 1초마다 조회한다. 다른 백엔드의 DNS 설정은 유지한다. [EG v1.10 서비스 설정](https://github.com/envoyproxy/gateway/blob/v1.10.1/api/v1alpha1/envoygateway_types.go#L782-L800)
+Envoy는 1초마다 로컬 백엔드의 [DNS 조회](https://system-pattern-atlas.turastory.com/concepts/dns-resolution)를 수행한다. Compose 컨테이너를 다시 만들 때 바뀐 IP를 빠르게 찾기 위해서다.
+`dnsRefreshRate: 1s`와 `respectDnsTtl: false`는 [RLS](../gateway/config.yaml)의 `rateLimit.serviceSettings.dns`,
+[HTTPbun](../config/resource/example-httpbun.yml), [HTTPbun을 사용하는 앱](../config/resource/kubernetes-fixed-quota.yaml), [로컬 IdP](../config/resource/oidc-local.yaml)의 라우트별 `BackendTrafficPolicy`에 적용한다.
+OIDC 토큰 요청과 JWT 공개 키 조회는 별도 클러스터를 사용하므로 `SecurityPolicy`의 각 `backendSettings`에도 같은 값을 지정한다.
+외부 백엔드는 EG 기본값에 따라 DNS 응답의 TTL을 따른다.
 
 | 용도 | RLS용 패치 |
 | --- | --- |
