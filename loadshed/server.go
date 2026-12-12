@@ -69,6 +69,9 @@ func main() {
 		}
 	})
 	handler := &dispatcher{RateLimitServiceServer: base}
+	if err := handler.serveExperiments(ctx); err != nil {
+		log.Fatal(err)
+	}
 	srv.AddJsonHandler(handler)
 	rls.RegisterRateLimitServiceServer(srv.GrpcServer(), handler)
 	srv.Start(ctx)

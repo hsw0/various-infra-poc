@@ -35,6 +35,7 @@ services:
       - gateway-keys:/resources
       - idp-keys:/idp
       - client-keys:/client
+      - metrics-data:/metrics
       - kcp-state:/var/lib/kcp
       - rls-keys:/run/secrets
       - ${POC_CONFIG_ROOT:-.}/config/resource:/run/configmaps/resource:ro,z
@@ -154,6 +155,7 @@ services:
     network_mode: service:gateway
     volumes:
       - client-keys:/run/secrets:ro
+      - metrics-data:/metrics
     tmpfs:
       - /tmp
       - /run
@@ -246,6 +248,7 @@ services:
       NO_PROXY: *cluster_no_proxy
       no_proxy: *cluster_no_proxy
       LOG_LEVEL: info
+      SHEDDING_CONTROL_SOCKET: /metrics/rls.sock
       REDIS_SOCKET_TYPE: tcp
       REDIS_URL: valkey.poc.svc.cluster.local:6379
       USE_STATSD: "false"
@@ -264,6 +267,7 @@ services:
       GRPC_CLIENT_TLS_SAN: '*.envoy-gateway-system'
     volumes:
       - rls-keys:/run/secrets:ro
+      - metrics-data:/metrics
 
 networks:
   default:
@@ -272,6 +276,7 @@ networks:
     driver: bridge
 
 volumes:
+  metrics-data:
   extension-keys:
   extension-socket:
   redis:

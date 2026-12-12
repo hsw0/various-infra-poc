@@ -25,7 +25,7 @@ def prepare_volumes():
     runtime = Path("/run/toolbox")
     runtime.mkdir(exist_ok=True)
     volumes = (Path("/var/lib/kcp"), GATEWAY, IDP, CLIENT, Path("/run/secrets"), runtime,
-               Path("/extension"), Path("/extension-keys"))
+               Path("/extension"), Path("/extension-keys"), Path("/metrics"))
     for path in volumes:
         os.chown(path, 10001, 10001)
     os.setgroups([])

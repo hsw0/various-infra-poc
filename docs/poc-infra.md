@@ -113,12 +113,12 @@ docker compose exec toolbox kubectl apply --server-side -f /run/configmaps/resou
 
 ## Python 워크스페이스
 
-[루트 pyproject.toml](../pyproject.toml)의 `tool.uv.constraint-dependencies`에 버전 범위를 지정한다. 각 멤버는 필요한 패키지 이름만 선언하고 하나의 `uv.lock`을 공유한다. [toolbox](../toolbox/Dockerfile)와 [tests](../Dockerfile)는 EL 10.3의 Python 3.14를 쓴다. `uv.lock`으로 각 멤버의 의존성을 먼저 설치하고 워크스페이스 설정을 확인한다. toolbox에는 `bootstrap/` 코드를 복사하지 않는다. `tests`는 워크스페이스의 [loadshed](../loadshed/rls.py)를 사용한다.
+[루트 pyproject.toml](../pyproject.toml)의 `tool.uv.constraint-dependencies`에 버전 범위를 지정한다. 각 멤버는 필요한 패키지 이름만 선언하고 하나의 `uv.lock`을 공유한다. [toolbox](../toolbox/Dockerfile)와 [tests](../Dockerfile)는 EL 10.3의 Python 3.14를 쓴다. `uv.lock`으로 각 멤버의 의존성을 먼저 설치하고 워크스페이스 설정을 확인한다. toolbox에는 `bootstrap/` 코드를 복사하지 않는다. [Go RLS](../loadshed/server.go)는 `rls` 이미지로 빌드한다.
 
 컨테이너 없이 부하 차단 정책만 테스트하려면 저장소 루트에서 다음 명령을 실행한다.
 
 ```sh
-uv run --locked --package tests python -m unittest discover -s tests
+cd loadshed && go test ./...
 ```
 
 ## RLS 빌드와 Valkey
@@ -135,9 +135,9 @@ uv run --locked --package tests python -m unittest discover -s tests
 | `kcp` | [kcp v0.34.1](https://docs.kcp.io/kcp/main/)이 Kubernetes API를 제공한다. 데이터와 관리자 kubeconfig는 `kcp-state`에 보관한다. |
 | `extension` | [Go Extension Server](gateway-errors.md#gatewayerrorpolicy와-extension-server)가 오류 응답 ConfigMap을 감시하고 EG의 리스너를 수정한다. |
 | `gateway` | [Envoy Gateway](../gateway/config.yaml)가 Kubernetes provider로 kcp의 변경을 감시한다. Host provider가 Envoy를 자식 프로세스로 실행한다. |
-| `tests` | `test` 프로필에 속하며 `compose run`으로 따로 실행한다. [테스트 코드](../tests/)는 검증에 필요한 Uvicorn 백엔드와 적응형 RLS를 실행하고 종료 시 정리한다. Gateway 설정은 변경하지 않는다. |
+| `tests` | `test` 프로필에 속하며 `compose run`으로 따로 실행한다. [테스트 코드](../tests/)는 Uvicorn 백엔드를 띄우고 Unix 소켓으로 적응형 정책을 제어한다. Gateway 설정은 변경하지 않는다. |
 | `mock-idp` | `ghcr.io/navikt/mock-oauth2-server:7.0.2`. Compose 내부망의 `mock-idp.poc.svc.cluster.local:8080`에서 HTTPS로 로그인, 토큰 교환, JWKS 조회를 처리한다. [IdP 설정](../mockidp/config.json) |
-| `rls`, `valkey` | [Go 서버](../loadshed/server.go)가 공식 RLS `a7a61514`의 xDS 설정과 Valkey 9.2.2를 사용한다. [요청 처리기](../loadshed/dispatch.go)는 모든 요청을 공식 RLS에 그대로 전달한다. |
+| `rls`, `valkey` | 공식 RLS `a7a61514`와 적응형 정책을 한 Go 프로세스에서 처리한다. 공식 RLS는 Valkey 9.2.2를 사용한다. |
 | `httpbun` | [HTTPbun의 /get](https://httpbun.poc.localhost:8443/get)은 로그인 없이 요청 헤더를 보여 준다. 앱의 `/ingest`와 `/profile`은 각각 같은 컨테이너의 `/status/200`과 `/headers`로 연결된다. |
 
 모든 컨테이너의 루트 파일시스템은 읽기 전용이다. `/tmp`, `/run`과 Gateway의 Wasm 캐시 경로 `/var/lib/eg`에는 tmpfs를 쓴다. 여러 컨테이너가 공유하는 키와 kcp 데이터는 named volume에 둔다.
@@ -212,7 +212,7 @@ mock IdP는 `-Xms64m -Xmx96m -XX:+AlwaysPreTouch`로 시작한다. JVM이 시작
 
 `forkless-infrastructure-enabled yes`와 `forkless-policy prefer-forkless`를 함께 사용한다. [Valkey 9.2의 forkless 모드](https://valkey.io/topics/forkless/)는 백그라운드 저장과 전체 복제 동기화에 우선 적용된다. 지원하지 않는 조건과 AOF 재작성에서는 `fork()`를 쓸 수 있다.
 
-`maxmemory 32mb`로 64MiB 상한 내에서 AOF 버퍼, 메모리 단편화 등에 쓸 여유를 둔다. `maxmemory`는 프로세스 전체 메모리를 제한하지 않는다. `maxmemory-policy noeviction`으로 만료 전 카운터가 밀려나는 것을 막는다. 메모리가 부족해 Valkey가 카운터 증가를 거절하면 이 구성의 공식 RLS는 오류를 반환하고 Envoy는 `failClosed: true`에 따라 500으로 응답한다. 정상적으로 요청 한도를 초과했을 때는 429를 반환한다.
+`maxmemory 32mb`로 64MiB 상한 내에서 AOF 버퍼, 메모리 단편화 등에 쓸 여유를 둔다. `maxmemory`는 프로세스 전체 메모리를 제한하지 않는다. `maxmemory-policy noeviction`으로 만료 전 카운터가 밀려나는 것을 막는다. 메모리가 부족해 Valkey가 카운터 증가를 거절하면 이 구성의 공식 RLS는 오류를 반환한다. 이때 Envoy는 `failClosed: true`와 `status_on_error` 설정에 따라 503으로 응답한다. 정상적으로 요청 한도를 초과했을 때는 429를 반환한다.
 
 ```sh
 docker compose exec valkey valkey-cli CONFIG GET 'forkless-*' save appendonly appendfsync dir log-format log-timestamp-format

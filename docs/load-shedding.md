@@ -1,6 +1,6 @@
 # Load Shedding — 라우트와 테넌트별 부하 차단
 
-[Honeybadger의 사례](https://www.honeybadger.io/blog/load-shedding/)에서는 한 고객의 트래픽이 갑자기 늘면서 같은 서버를 쓰는 다른 고객의 요청까지 실패했다. 요청 건수가 거의 그대로여도 큰 요청 본문이 몰리면 CPU가 포화됐다. 서버를 추가하는 동안 누구의 요청을 먼저 거절해야 다른 고객이 계속 서비스를 쓸 수 있을까?
+[Honeybadger의 사례](https://www.honeybadger.io/blog/load-shedding/)에서는 한 고객의 트래픽이 갑자기 늘면서 같은 서버를 쓰는 다른 고객의 요청까지 실패했다. 한 테넌트가 공유 자원을 과도하게 써서 다른 테넌트에 영향을 주는 [Noisy Neighbor](https://system-pattern-atlas.turastory.com/concepts/noisy-neighbor) 문제다. 요청 건수가 거의 그대로여도 큰 요청 본문이 몰리면 CPU가 포화됐다. 서버를 추가하는 동안 누구의 요청을 먼저 거절해야 다른 고객이 계속 서비스를 쓸 수 있을까?
 
 이 실험에서는 평소 요청을 많이 보내는 `steady`와 요청이 갑자기 늘어난 `flash`가 같은 백엔드를 쓴다. 과부하 시 `flash`의 요청량이 `steady`보다 적어도 `flash`의 `/ingest`만 먼저 차단되는지 확인한다. `steady`의 `/ingest`와 `flash`의 `/profile`은 계속 통과해야 한다.
 
@@ -10,7 +10,7 @@ Honeybadger에서는 [각 수집 서버가 독립적으로](https://www.honeybad
 
 [최종 구성](https://www.honeybadger.io/blog/load-shedding/#bringing-it-all-together)에서는 서버마다 거절한 요청 수를 집계해 자동 증설에 사용한다. 요청을 곧바로 거절하면 지연 시간과 서버 오류율이 낮게 유지돼 과부하를 놓치기 쉽다. 차단 건수는 그동안 처리하지 못한 수요를 보여 준다.
 
-이 PoC에서는 백엔드 한 대가 부하를 보고하고 외부 요청 제한 서비스 하나가 차단 여부를 결정한다. 브라우저에서는 고정 한도를 확인하고 부하 테스트에서는 CPU 사용률에 따라 차단과 해제가 일어나는지 확인한다. 서버별로 판정을 분리하고 차단 건수에 따라 서버를 늘리는 단계는 아직 구현하지 않았다.
+이 PoC에서는 백엔드 한 대가 부하를 보고하고 외부 요청 제한 서비스 하나가 차단 여부를 결정한다. 브라우저에서 [요청 제한](https://system-pattern-atlas.turastory.com/patterns/rate-limiting)을 시험할 때는 정해진 횟수를 넘기면 요청이 차단되는지 본다. 부하 테스트에서는 [부하 차단](https://system-pattern-atlas.turastory.com/patterns/load-shedding) 정책이 CPU 사용률에 따라 일부 요청을 거절하는지 확인한다. 서버별로 판정을 분리하고 차단 건수에 따라 서버를 늘리는 단계는 아직 구현하지 않았다.
 
 ## 요청을 구분하는 기준
 
@@ -18,7 +18,7 @@ Envoy는 요청을 백엔드로 보내기 전에 외부 요청 제한 서비스(
 
 사용자별로 요청을 제한하려면 JWT 매핑의 `claim: tenant_id`를 `claim: sub`로 바꾼다. 서로 다른 발급자가 같은 `sub`를 쓸 수 있으므로 여러 발급자의 토큰을 받는 서비스는 `iss`도 키에 포함해야 한다.
 
-[빠른 실행](../README.md#빠른-실행)으로 Gateway를 띄운 뒤 아래 명령을 실행한다. 단위 테스트와 로컬 부하 테스트, OIDC 로그인을 차례로 검증한다.
+[빠른 실행](../README.md#빠른-실행)으로 Gateway를 띄운 뒤 아래 명령을 실행해 로컬 부하 테스트와 OIDC 로그인을 검증한다. RLS 이미지를 빌드할 때는 Go 단위 테스트도 실행한다.
 
 ```sh
 podman compose run --rm --build --no-deps tests
@@ -37,13 +37,15 @@ podman compose run --rm --build --no-deps tests
    descriptors[0].entries = [(route_id, route_id), (rule-0-match-0, flash)]
    ```
 
-3. RLS가 `OK`를 반환하면 Envoy는 요청을 업스트림으로 보낸다. `OVER_LIMIT`이면 429로 응답한다. 적응형 RLS는 `Retry-After: 2`도 보낸다. Envoy가 적응형 RLS에 연결하지 못하면 503을 반환하고 기본 RLS에 연결하지 못하면 500을 반환한다.
+3. RLS가 `OK`를 반환하면 Envoy는 요청을 업스트림으로 보낸다. `OVER_LIMIT`이면 429로 응답한다. 적응형 정책은 `Retry-After: 2`도 보낸다. RLS 호출에 실패하면 Envoy가 503을 반환한다.
 
 각 HTTPRoute에는 매칭 규칙이 하나씩 있다. 기본 RLS는 EG가 생성한 식별자 전체를 키로 사용한다. 적응형 RLS는 이 테스트의 `poc` 네임스페이스와 첫 번째 헤더 선택자를 확인한 뒤 같은 HTTPRoute의 규칙을 라우트 이름으로 묶는다. [JWT 및 라우트](../config/resource/routes.yaml) · [EG v1.10 변환 코드](https://github.com/envoyproxy/gateway/blob/v1.10.1/internal/xds/translator/ratelimit.go)
 
 ## EG 기본 설정과 패치 범위
 
 고정 한도와 적응형 차단 모두 `EnvoyGateway.rateLimit`으로 전역 요청 제한 기능을 켠다. EG는 이 설정을 바탕으로 HTTP 필터와 라우트별 descriptor, RLS 설정을 생성한다.
+
+Compose의 `rls`는 [공식 RLS의 Go 패키지](https://github.com/envoyproxy/ratelimit/tree/a7a61514108a/src)와 적응형 정책을 [한 프로세스](../loadshed/server.go)에서 실행한다. Envoy는 모든 요청에 `ratelimit_cluster`를 사용한다. [정책 선택 코드](../loadshed/dispatch.go)는 부하 실험의 `ingest`와 `profile`만 적응형 정책으로 보내고 나머지는 공식 `ShouldRateLimit`에 전달한다.
 
 Host provider는 RLS 프로세스를 시작하지 않으므로 Compose에서 따로 실행한다. 시작 로그에 `create/update ratelimit infrastructure is not supported yet for host infrastructure`가 남아도 EG의 xDS 서버는 계속 동작한다. [Gateway 설정](../gateway/config.yaml) · [Host provider 구현](https://github.com/envoyproxy/gateway/blob/v1.10.1/internal/infrastructure/host/ratelimit_infra.go)
 
@@ -56,11 +58,11 @@ OIDC 토큰 요청과 JWT 공개 키 조회는 별도 클러스터를 사용하�
 | 용도 | RLS용 패치 |
 | --- | --- |
 | 고정 한도 + OIDC | 0개. 공식 RLS가 EG의 xDS에서 고정 한도를 구독한다. Envoy도 EG가 생성한 `ratelimit_cluster`로 연결한다. |
-| 적응형 차단 | `EnvoyPatchPolicy` 1개. 리스너마다 RLS 주소와 장애 응답(503)을 설정한다. 라우트 구성마다 EG가 만든 완료 시점 규칙에 실제 수신 바이트와 ORCA 보고서를 연결한다. |
+| 적응형 차단 | [완료 시점 패치](../config/resource/rls-patch.yaml)로 수신 바이트와 ORCA 보고서를 전달한다. 같은 정책에서 모든 리스너의 RLS 오류 코드를 503으로 설정한다. |
 
 `XDSNameSchemeV2`에서 같은 포트의 평문 HTTP 리스너는 기본 필터 체인을 공유한다. `tcp-80`의 RouteConfiguration 이름은 `http-80`이다. HTTPS는 Gateway 리스너마다 TLS 필터 체인이 생긴다. `tcp-443`과 HTTP/3의 `udp-443`은 `poc/example/https`와 `poc/example/load`를 모두 구독한다. [EG v1.10 이름 규칙](https://github.com/envoyproxy/gateway/blob/v1.10.1/internal/xds/translator/listener.go#L595-L617)
 
-`targetRef`는 Gateway를 지정한다. `jsonPatches[].name`에는 그 Gateway에 속한 xDS 리소스의 정확한 이름이 필요하다. [EG는 RouteConfiguration 이름이 정확히 일치하는지 확인한다](https://github.com/envoyproxy/gateway/blob/v1.10.1/internal/xds/translator/translator.go#L1441-L1454). `jsonPath`에서는 RLS 도메인의 `/http`·`/load` 접미사와 `load.poc.localhost` 가상 호스트를 선택한다. 총 10개 패치가 적용되며 브라우저용 `https` 체인은 EG가 만든 `ratelimit_cluster`를 그대로 사용한다.
+`targetRef`는 Gateway를 지정한다. `jsonPatches[].name`에는 그 Gateway에 속한 xDS 리소스의 정확한 이름이 필요하다. [EG는 RouteConfiguration 이름이 정확히 일치하는지 확인한다](https://github.com/envoyproxy/gateway/blob/v1.10.1/internal/xds/translator/translator.go#L1441-L1454).
 
 EG v1.10의 `cost.response`는 수치 또는 동적 메타데이터 하나를 지원한다. 실제 스트림의 `%BYTES_RECEIVED%`와 ORCA 원문을 함께 보내는 데에만 라우트 패치를 사용했다. 참조 RLS와 EG는 xDS 연결에 mTLS를 쓴다. [bootstrap](../bootstrap/kcp.sh)이 `envoy-gateway certgen`으로 RLS 인증서·개인 키·CA를 발급한다. RLS 컨테이너의 `/run/secrets/rls/`에는 이 파일들이 담긴 `rls-keys` 볼륨을 읽기 전용으로 마운트한다. [적응형 패치](../config/resource/rls-patch.yaml) · [Compose 구성](../compose.yaml) · [EG 비용 API](https://github.com/envoyproxy/gateway/blob/v1.10.1/api/v1alpha1/ratelimit_types.go)
 
@@ -74,7 +76,7 @@ EG v1.10의 `cost.response`는 수치 또는 동적 메타데이터 하나를 �
 
 ### 백엔드 부하를 측정하는 방법
 
-부하 테스트를 실행할 때만 테스트용 백엔드와 적응형 RLS를 실행한다. 적응형 RLS는 `load.poc.localhost`의 `ingest`와 `profile` 요청을 처리할 때 백엔드 CPU 사용률과 키별 트래픽을 보고 차단 여부를 정한다.
+테스트가 `/metrics/rls.sock` Unix 소켓에서 ORCA 모드를 켜고 종료 시 해제한다. 이 소켓으로 적응형 정책의 상태도 조회한다. 실험이 꺼져 있으면 부하 실험용 인증 요청은 503을 받는다. 앱의 일반 정책은 계속 동작한다.
 
 백엔드는 응답 헤더에 부하 정보를 담아 보낸다. 이때 쓰는 보고서 형식이 ORCA(Open Request Cost Aggregation)다. 테스트 백엔드는 측정 구간 동안 프로세스가 쓴 CPU 시간을 경과 시간으로 나눠 1코어 기준 사용률을 구한다. 같은 구간의 초당 요청 수도 보고한다. 아래 예시의 CPU 사용률은 92%다.
 
@@ -112,7 +114,7 @@ endpoint-load-metrics: JSON {"cpu_utilization":0.92,"rps_fractional":12.0}
 
 ### 차단 범위와 해제 조건
 
-처음에는 키 1개를 차단한다. 평균이 계속 85%를 넘으면 7초마다 1개, 2개, 4개 순으로 더 차단한다. 평균이 65~85%이면 기존 차단을 유지하고 새로 차단하지 않는다. 평균이 65% 미만으로 떨어지면 차단을 모두 해제한다. [Honeybadger 원문](https://www.honeybadger.io/blog/load-shedding/) · [PoC RLS](../loadshed/rls.py)
+처음에는 키 1개를 차단한다. 평균이 계속 85%를 넘으면 7초마다 1개, 2개, 4개 순으로 더 차단한다. 평균이 65~85%이면 기존 차단을 유지하고 새로 차단하지 않는다. 평균이 65% 미만으로 떨어지면 차단을 모두 해제한다. [Honeybadger 원문](https://www.honeybadger.io/blog/load-shedding/) · [PoC RLS](../loadshed/policy.go)
 
 요청이 백엔드에 도달해야 새 보고서를 받을 수 있다. 첫 표본을 받기 전에는 요청을 허용한다. 유효한 보고서가 5초간 끊기면 차단과 CPU 평균을 초기화해 트래픽을 다시 받는다. 운영 시에는 목표 복구 시간과 실제 보고 주기에 맞춰 이 값을 정해야 한다. 적응형 RLS가 응답할 수 없으면 Envoy는 503을 반환한다.
 
@@ -122,7 +124,7 @@ endpoint-load-metrics: JSON {"cpu_utilization":0.92,"rps_fractional":12.0}
 
 [통합 테스트](../tests/verify.py)는 연속된 두 구간에 `steady`의 요청을 22건씩 보낸다. 두 번째 구간에만 `flash`의 요청을 추가하고 CPU 부하를 일으킨다. `flash` 테넌트의 다른 사용자가 같은 라우트에 요청해도 차단이 유지돼야 한다. CPU가 회복된 뒤에는 같은 요청이 다시 통과해야 한다.
 
-[정책 단위 테스트](../tests/test_policy.py)에서는 요청 수가 그대로인데 수신 바이트만 늘어난 경우도 확인한다.
+[정책 단위 테스트](../loadshed/policy_test.go)에서는 요청 수가 그대로인데 수신 바이트만 늘어난 경우도 확인한다.
 
 | 조건 | 기대 결과 |
 | --- | --- |
@@ -134,10 +136,10 @@ endpoint-load-metrics: JSON {"cpu_utilization":0.92,"rps_fractional":12.0}
 | audience 불일치 또는 클레임 누락 후 동명 헤더 제출 | 403, RLS 호출 없음 |
 | 같은 키로 HTTPS 8,192바이트, HTTP 31바이트 POST | 완료 통지로 8,192바이트, 이어서 누적 8,223바이트 기록 |
 | 백엔드가 보고서를 생략하고 클라이언트가 같은 이름의 헤더 제출 | 완료 descriptor에 수신 바이트만 기록 |
-| 적응형 RLS 중단 | 유효 토큰은 503, 토큰 누락은 401 |
+| 적응형 정책 비활성화 | 유효 토큰은 503, 토큰 누락은 401 |
 | Alice가 OIDC로 로그인해 같은 초에 `/ingest`에 네 번 요청 | 차례로 200, 200, 200, 429. Alice의 `/profile`과 다른 테넌트에 속한 Bob의 `/ingest`는 모두 200. 다음 초에는 Alice의 `/ingest`도 200 |
 
-부하 실험에서는 두 라우트가 같은 백엔드 한 개로 요청을 보낸다. RLS 인스턴스 한 개가 두 라우트의 요청을 차단할지 결정한다. 테스트는 생성된 업스트림 클러스터의 부하 분산 정책과 ORCA 기반 차단·복구를 확인한다. 여러 엔드포인트에 가중치대로 트래픽이 분산되는지, 운영 환경에서 요청을 얼마나 처리할 수 있는지는 검증하지 않았다.
+부하 실험에서는 두 라우트가 같은 백엔드 한 개로 요청을 보낸다. RLS 인스턴스 한 개가 두 라우트의 요청을 차단할지 결정한다. 테스트는 생성된 업스트림 클러스터의 [부하 분산 정책](https://system-pattern-atlas.turastory.com/concepts/lb-algorithms)과 ORCA 기반 차단·복구를 확인한다. 여러 엔드포인트에 가중치대로 트래픽이 분산되는지, 운영 환경에서 요청을 얼마나 처리할 수 있는지는 검증하지 않았다.
 
 ## 다음 실험 — 서버별 판정과 자동 증설
 

@@ -23,7 +23,6 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import PlainTextResponse
 from starlette.routing import Route
 
-from loadshed.rls import RateLimiter, start_rls
 from .base_routes import BROWSER_ACCEPT, active_config, assert_html, assert_problem, verify_base_routes
 
 KEYS = Path("/run/secrets")
@@ -113,6 +112,23 @@ def start_process(stack, command, **kwargs):
     return p
 
 
+def start_experiment(stack, mode):
+    transport = httpx2.HTTPTransport(uds="/metrics/rls.sock")
+    admin = stack.enter_context(httpx2.Client(transport=transport, base_url="http://rls", timeout=2))
+    eventually(lambda: admin.put("/" + mode).raise_for_status(), 20)
+
+    def stop():
+        admin.delete("/").raise_for_status()
+
+    def snapshot():
+        return admin.get("/").raise_for_status().json()
+
+    cleanup = ExitStack()
+    cleanup.callback(stop)
+    stack.enter_context(cleanup)
+    return cleanup.close, snapshot
+
+
 def verify_httpbun_breaker(client):
     base = "https://httpbun.poc.localhost"
     # Saturate the upstream without relying on exact scheduling across Envoy workers.
@@ -147,19 +163,7 @@ def verify():
             return response.status_code, response.headers
 
         start_process(stack, [sys.executable, "-m", "tests.verify", "--origin"])
-        class ObservedLimiter(RateLimiter):
-            probe_entries = None
-
-            def ShouldRateLimit(self, request, context):
-                response = super().ShouldRateLimit(request, context)
-                descriptor = request.descriptors[0]
-                if descriptor.hits_addend.value == 37:
-                    self.probe_entries = [(e.key, e.value) for e in descriptor.entries]
-                return response
-
-        svc = ObservedLimiter(window=10)
-        server = start_rls(svc)
-        stack.callback(lambda: server.stop(0).wait())
+        stop, snapshot = start_experiment(stack, "orca")
         def ready():
             return client.get("http://127.0.0.1:19001/ready").status_code == 200 and request("/ingest", steady)[0] == 200
         eventually(ready, 40)
@@ -207,26 +211,24 @@ def verify():
                 assert names.count(rls_name) == 1 and names.index("envoy.filters.http.jwt_authn") < names.index(rls_name)
                 config = filters[names.index(rls_name)]["typed_config"]
                 grpc_service = config["rate_limit_service"]["grpc_service"]
-                if section == "https":
-                    assert grpc_service["envoy_grpc"]["cluster_name"] == "ratelimit_cluster"
-                    continue
-                assert any("lua" in n for n in names)
-                assert grpc_service["google_grpc"]["target_uri"] == "127.0.0.1:19182"
+                assert grpc_service["envoy_grpc"]["cluster_name"] == "ratelimit_cluster"
                 assert config["status_on_error"]["code"] == "ServiceUnavailable"
-            print(f"{name}: adaptive RLS on load, reference RLS on https", flush=True)
+                if section == "https":
+                    continue
+                orca = filters[names.index("envoy.filters.http.lua/0")]["typed_config"]
+                assert orca["@type"].endswith(".Lua")
+            print(f"{name}: one RLS cluster for load and https", flush=True)
         clusters = [item["cluster"] for item in active_config(client, "dynamic_active_clusters")]
         for route in ("ingest", "profile"):
             assert any(route in c["name"] and "client_side_weighted_round_robin" in
                        json.dumps(c.get("load_balancing_policy")) for c in clusters), route
         def seen(k):
-            with svc.lock:
-                return sum(c[k] for _, c, _ in svc.policy.buckets)
+            return sum(t["Requests"] for t in snapshot()["traffic"] if (t["Route"], t["Tenant"]) == k)
         # A successful upstream response alone cannot prove that a patch matched.
         assert seen(("ingest", "steady")) > 0
         assert request("/profile", steady)[0] == 200 and seen(("profile", "steady")) == 1
         def volume():
-            with svc.lock:
-                return sum(sum(c.values()) for _, c, _ in svc.policy.buckets)
+            return sum(t["Requests"] for t in snapshot()["traffic"])
         before = volume()
         wrong_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
         for case, invalid in {"missing": None, "bad signature": token(wrong_key, "flash"),
@@ -240,8 +242,8 @@ def verify():
         assert volume() == before
         print("Missing claim with client header: 403; zero RLS checks for invalid requests", flush=True)
         def received_bytes():
-            with svc.lock:
-                return sum(s["ingest", "flash"] for _, _, s in svc.policy.buckets)
+            return sum(t["Bytes"] for t in snapshot()["traffic"]
+                       if (t["Route"], t["Tenant"]) == ("ingest", "flash"))
         assert request("/ingest", flash, body=b"x" * 8192)[0] == 200
         eventually(lambda: received_bytes() == 8192, 2)
         assert request(http_ingest, flash, body=b"x" * 31)[0] == 200
@@ -250,14 +252,13 @@ def verify():
         def report_seen():
             code, headers = request("/ingest", steady)
             assert code == 200 and "endpoint-load-metrics" not in headers
-            with svc.lock:
-                return svc.policy.last_report is not None
+            return snapshot()["cpu"] is not None
         eventually(report_seen, 4)
         assert request("/ingest/no-report", steady, {"endpoint-load-metrics": 'JSON {"cpu_utilization":1}'},
                        body=b"x" * 37)[0] == 200
-        eventually(lambda: svc.probe_entries is not None, 2)
+        eventually(lambda: any(t["Bytes"] == 37 and t["Tenant"] == "steady" for t in snapshot()["traffic"]), 2)
         route_id = "httproute/poc/ingest/rule/0/match/0/load_poc_localhost"
-        assert svc.probe_entries == [(route_id, route_id), ("rule-0-match-0", "steady")], svc.probe_entries
+        assert snapshot()["completion"] == [[route_id, route_id], ["rule-0-match-0", "steady"]]
         print("ORCA read from upstream response only; client header ignored", flush=True)
         # Place two equal traffic batches one window apart. At the hot sample the
         # larger steady tenant has zero growth, the smaller flash tenant has grown.
@@ -273,8 +274,8 @@ def verify():
             busy = pool.submit(request, "/ingest/work", flash)
             def shedding():
                 assert request("/profile", steady)[0] == 200
-                with svc.lock:
-                    return ("ingest", "flash") in svc.policy.blocked
+                return any(t["Blocked"] and (t["Route"], t["Tenant"]) == ("ingest", "flash")
+                           for t in snapshot()["traffic"])
             eventually(shedding, 8.8, interval=1.05)
             # Same tenant via a different end user, with an untrusted header.
             code, headers = request("/ingest", token(key, "flash", sub="second-user"),
@@ -290,15 +291,15 @@ def verify():
             assert busy.result()[0] == 200
         def recovered():
             assert request("/profile", steady)[0] == 200
-            with svc.lock:
-                return svc.policy.cpu is not None and svc.policy.cpu < 0.65 and not svc.policy.blocked
+            state = snapshot()
+            return state["cpu"] is not None and state["cpu"] < 0.65 and not any(t["Blocked"] for t in state["traffic"])
         eventually(recovered, 6, interval=1.05)
         assert request("/ingest", flash)[0] == 200
         print("Recovered: (ingest, flash) 200", flush=True)
-        server.stop(0).wait()
+        stop()
         assert request("/ingest", steady)[0] == 503
         assert request("/ingest")[0] == 401
-        print("RLS unavailable: valid JWT 503; missing JWT 401", flush=True)
+        print("Adaptive policy inactive: valid JWT 503; missing JWT 401", flush=True)
 
 
 if __name__ == "__main__":
