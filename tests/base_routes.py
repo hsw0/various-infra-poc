@@ -4,6 +4,7 @@ from http import HTTPStatus
 import httpx2
 
 BROWSER_ACCEPT = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+HTTPBUN_CLUSTER = "service/poc/httpbun/80/http"
 
 
 def assert_error_headers(response, status, internal):
@@ -196,15 +197,20 @@ def verify_base_routes(tls):
         for rule in dashboard["routes"]:
             assert "overall_sampling" not in rule.get("tracing", {})
             assert "random_sampling" not in rule.get("tracing", {})
-        host = next(v for v in hosts if "httpbun.poc.localhost" in v["domains"])
-        route = next(r["route"] for r in host["routes"] if r["name"].startswith("httproute/poc/httpbun/"))
-        assert route["retry_policy"]["retriable_status_codes"] == [408, 500, 502, 503, 504]
+        for name in ("httpbun", "app-ingest", "app-profile", "app-quota", "app-static"):
+            rules = [r["route"] for v in hosts for r in v["routes"]
+                     if r["name"].startswith(f"httproute/poc/{name}/")]
+            assert rules, name
+            for rule in rules:
+                assert rule["cluster"] == HTTPBUN_CLUSTER, name
+                if name == "httpbun":
+                    assert rule["retry_policy"]["retriable_status_codes"] == [408, 500, 502, 503, 504]
+                else:
+                    assert "retry_policy" not in rule, name
         configs = active_config(client, "dynamic_active_clusters")
         clusters = {c["cluster"]["name"]: c["cluster"] for c in configs}
         for name in (
-            "httproute/poc/httpbun/rule/0",
-            "httproute/poc/app-ingest/rule/0",
-            "httproute/poc/app-profile/rule/0",
+            HTTPBUN_CLUSTER,
             "httproute/poc/local-idp/rule/0",
             "httproute/observability/aspire-ui/rule/0",
             "securitypolicy/poc/app-identity/oidc/0",
@@ -213,7 +219,13 @@ def verify_base_routes(tls):
         ):
             dns = clusters[name]["cluster_type"]["typed_config"]
             assert dns["dns_refresh_rate"] == "1s" and not dns.get("respect_dns_ttl", False), name
-        cluster = clusters["httproute/poc/httpbun/rule/0"]
+        origins = [name for name, c in clusters.items()
+                   if any(lb["endpoint"]["address"].get("socket_address", {}).get("address")
+                          == "httpbun.poc.svc.cluster.local"
+                          for group in c.get("load_assignment", {}).get("endpoints", [])
+                          for lb in group.get("lb_endpoints", []))]
+        assert origins == [HTTPBUN_CLUSTER], origins
+        cluster = clusters[HTTPBUN_CLUSTER]
         limits = cluster["circuit_breakers"]["thresholds"][0]
         assert limits["max_requests"] == 64
         assert limits["max_pending_requests"] == 64

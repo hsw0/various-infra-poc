@@ -130,27 +130,6 @@ def start_experiment(stack, mode):
     return cleanup.close, snapshot
 
 
-def verify_httpbun_breaker(client):
-    base = "https://httpbun.poc.localhost"
-    # Saturate the upstream without relying on exact scheduling across Envoy workers.
-    # Spread TLS handshakes over 250 ms while the one-second requests overlap.
-    with ThreadPoolExecutor(max_workers=96) as pool:
-        requests = []
-        for group in range(6):
-            if group:
-                time.sleep(0.05)
-            requests.extend(pool.submit(client.get, base + "/delay/1") for _ in range(16))
-        responses = [request.result() for request in requests]
-    rejected = [r for r in responses if r.status_code == 503]
-    assert rejected and any(r.status_code == 200 for r in responses), [r.status_code for r in responses]
-    assert all(r.status_code in (200, 503) for r in responses)
-    for response in rejected:
-        assert_problem(response, 503)
-        assert "UO" in response.json()["envoy"]["response_flags"]
-    assert client.get(base + "/get").status_code == 200
-    print(f"HTTPbun: {len(rejected)}/{len(responses)} rejected with 503 UO, then /get 200", flush=True)
-
-
 def verify_access_logs(scope):
     logs = scope["access_log"]
     assert [log["name"] for log in logs] == ["envoy.access_loggers.open_telemetry"]
@@ -226,7 +205,6 @@ def verify():
         runtime = client.get("http://127.0.0.1:19001/runtime").raise_for_status().json()["entries"]
         assert runtime["tracing.opentelemetry.min_flush_spans"]["final_value"] == "64"
         assert runtime["tracing.opentelemetry.flush_interval_ms"]["final_value"] == "1000"
-        verify_httpbun_breaker(client)
         upstream = client.get("/ingest/upstream-429", headers={"Authorization": "Bearer " + steady,
                                                                "Accept": BROWSER_ACCEPT})
         assert upstream.status_code == 429 and upstream.text == "Origin limit"

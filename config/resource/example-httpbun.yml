@@ -65,9 +65,7 @@ metadata:
 spec:
   mergeType: StrategicMerge
   targetRefs:
-    - name: httpbun
-      kind: HTTPRoute
-      group: gateway.networking.k8s.io
+    - {group: "", kind: Service, name: httpbun}
   dns:
     dnsRefreshRate: 1s
     respectDnsTtl: false
@@ -82,8 +80,6 @@ spec:
   timeout:
     tcp:
       connectTimeout: 2s
-    # 이 정책은 HTTPRoute에 적용한다. 백엔드에 직접 적용하면
-    # requestTimeout과 streamIdleTimeout을 설정할 수 없다.
     http:
       connectionIdleTimeout: 345s
   http1:
@@ -93,6 +89,16 @@ spec:
     connectionKeepalive:
       idleInterval: 55s
       interval: 55s
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  namespace: poc
+  name: httpbun-retry
+spec:
+  mergeType: StrategicMerge
+  targetRefs:
+    - {group: gateway.networking.k8s.io, kind: HTTPRoute, name: httpbun}
   retry:
     retryOn:
       triggers: [connect-failure, reset-before-request, refused-stream, unavailable, cancelled, retriable-status-codes]

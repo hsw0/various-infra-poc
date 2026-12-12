@@ -1,4 +1,5 @@
 """Exercise the OIDC code flow, reference RLS and shared-IP quota."""
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 from html.parser import HTMLParser
 import secrets
@@ -7,7 +8,7 @@ import time
 
 import httpx2
 
-from .base_routes import BROWSER_ACCEPT, assert_html, assert_problem, verify_base_routes
+from .base_routes import BROWSER_ACCEPT, HTTPBUN_CLUSTER, assert_html, assert_problem, verify_base_routes
 from .verify import GATEWAY_CA, eventually
 
 APP = "https://app.poc.localhost:8443"
@@ -94,9 +95,39 @@ def verify_profile(subject, response, expected_cookies=()):
     return headers
 
 
+def verify_shared_bulkhead(ctx, app):
+    paths = ("/ingest", "/profile")
+    with httpx2.Client(base_url="https://httpbun.poc.localhost", verify=ctx, trust_env=False) as origin:
+        def saturated():
+            name = f"cluster.{HTTPBUN_CLUSTER}.upstream_rq_active"
+            stats = origin.get("http://127.0.0.1:19001/stats", params={"filter": f"^{name}$"})
+            return stats.text.strip() == f"{name}: 64"
+
+        # Stagger TLS handshakes. Only the direct HTTPbun host fills the shared pool.
+        with ThreadPoolExecutor(max_workers=96) as pool:
+            requests = []
+            for group in range(6):
+                if group:
+                    time.sleep(0.05)
+                requests.extend(pool.submit(origin.get, "/delay/2") for _ in range(16))
+            eventually(saturated, 2, interval=0.02)
+            probes = [app.get(path, follow_redirects=False) for path in paths]
+            responses = [request.result() for request in requests]
+        rejected = [r for r in responses if r.status_code == 503]
+        assert rejected and any(r.status_code == 200 for r in responses)
+        assert all(r.status_code in (200, 503) for r in responses)
+        for response in rejected + probes:
+            assert_problem(response, 503)
+            assert "UO" in response.json()["envoy"]["response_flags"]
+        assert origin.get("/get").status_code == 200
+        for path in paths:
+            assert app.get(path, follow_redirects=False).status_code == 200
+        print(f"HTTPbun: {len(rejected)}/96 rejected, authenticated /ingest and /profile 503 UO then 200", flush=True)
+
+
 def verify_static(client, admin):
     def accepted():
-        name = "cluster.httproute/poc/app-static/rule/0.ratelimit.ok"
+        name = f"cluster.{HTTPBUN_CLUSTER}.ratelimit.ok"
         stats = admin.get("http://127.0.0.1:19001/stats", params={"filter": name}).text
         return int(stats.split(":")[-1]) if stats.strip() else 0
 
@@ -175,6 +206,7 @@ def verify_login():
         b = stack.enter_context(browser(ctx))
         bob, profile = login(b, "bob", "/profile")
         verify_profile(bob, profile)
+        verify_shared_bulkhead(ctx, a)
 
         # Start a fresh wall-clock second after both OIDC flows have finished.
         time.sleep(1.05 - time.time() % 1)

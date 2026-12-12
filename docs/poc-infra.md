@@ -122,7 +122,11 @@ Envoy가 요청을 받을 준비를 마쳤는지는 다음 두 단계로 확인�
 docker compose exec toolbox kubectl apply --server-side -f /run/configmaps/resource/
 ```
 
-파일에서 삭제한 리소스는 kcp에 남는다. 필요하면 해당 객체를 `kubectl delete`로 직접 지운다.
+파일에서 삭제한 리소스는 kcp에 남는다. HTTPbun 클러스터를 통합하기 전부터 쓰던 환경이라면 위 명령으로 적용한 뒤 기존 라우트별 DNS 정책을 한 번 삭제한다. 이 정책이 남아 있으면 `/quota`와 정적 경로는 별도 클러스터를 사용한다. 같은 이름의 `HTTPRoute`와 `EnvoyPatchPolicy`는 유지한다.
+
+```sh
+docker compose exec toolbox kubectl -n poc delete backendtrafficpolicy.gateway.envoyproxy.io app-quota --ignore-not-found
+```
 
 ## Python 워크스페이스
 
@@ -252,7 +256,11 @@ curl --noproxy '*' --cacert local/ca.pem https://httpbun.poc.localhost:8443/get
 
 ### HTTPbun 동시 요청 제한
 
-**설계 패턴 관점에서 HTTPbun의 동시 요청 제한은 [Bulkhead](https://system-pattern-atlas.turastory.com/patterns/bulkhead)에 해당한다.** Envoy Gateway는 [Envoy의 `circuit_breakers`](https://www.envoyproxy.io/docs/envoy/latest/intro/arch_overview/upstream/circuit_breaking)를 `BackendTrafficPolicy.spec.circuitBreaker`로 제공한다. 이 중 `maxParallelRequests`는 Envoy 인스턴스마다 업스트림 클러스터별로 처리 중인 요청 수를 제한한다. 같은 HTTPbun을 호출해도 앱의 `/ingest`와 `/profile`은 별도 클러스터를 사용하므로 이 한도를 공유하지 않는다.
+**설계 패턴 관점에서 HTTPbun의 동시 요청 제한은 [Bulkhead](https://system-pattern-atlas.turastory.com/patterns/bulkhead)에 해당한다.** Envoy Gateway는 [Envoy의 `circuit_breakers`](https://www.envoyproxy.io/docs/envoy/latest/intro/arch_overview/upstream/circuit_breaking)를 `BackendTrafficPolicy.spec.circuitBreaker`로 제공한다. 이 중 `maxParallelRequests`는 Envoy 인스턴스마다 업스트림 클러스터별로 처리 중인 요청 수를 제한한다.
+
+[`mergeBackends: {}`](../config/resource/system.yml)를 사용하면 `httpbun.poc.localhost`와 앱의 `/ingest`, `/profile`, `/quota`, 정적 경로가 `service/poc/httpbun/80/http` 클러스터 하나를 사용한다. **모든 경로를 합쳐 동시 요청 64개**까지 처리한다. 따라서 직접 호출로 한도를 채우면 인증에 성공한 앱 요청도 503을 받는다.
+
+EG 1.10.1은 [HTTPRoute에 DNS나 연결 설정을 지정하면 병합 대상에서 제외한다](https://github.com/envoyproxy/gateway/blob/v1.10.1/internal/gatewayapi/backendtrafficpolicy.go#L88-L144). DNS, 연결 설정과 Bulkhead는 `Service/httpbun`에 적용한다. 라우트별 정책에는 `mergeType: StrategicMerge`를 지정하고, 직접 호출의 [재시도](../config/resource/example-httpbun.yml)와 앱의 [테넌트별 요청 제한](../config/resource/kubernetes-fixed-quota.yaml)을 분리한다.
 
 | 패턴 | 언제 요청을 거절하나? | 언제 다시 허용하나? |
 | --- | --- | --- |
@@ -261,7 +269,9 @@ curl --noproxy '*' --cacert local/ca.pem https://httpbun.poc.localhost:8443/get
 
 [HTTPbun 설정](../config/resource/example-httpbun.yml)에서 동시 요청은 64개, 동시 재시도는 2개까지 허용한다. `maxPendingRequests`의 64개는 업스트림 연결을 기다리는 요청에만 적용된다. 동시 요청 한도가 차면 HTTPbun이 정상이어도 Envoy가 초과 요청을 거절할 수 있다. [k6 부하 테스트 결과](robots.md)에서 동시 요청 수에 따른 성공 처리량과 503 비율을 확인할 수 있다.
 
-아래 명령은 1초가 걸리는 요청 96개를 동시에 보낸다. 처리 한도를 넘은 요청은 503(`UO`)을 받는다. 진행 중인 요청이 끝나면 `/get`이 다시 200을 반환한다. 작업자별 처리 시점에 따라 차단 건수는 달라질 수 있다.
+[로그인 통합 테스트](../tests/verify_login.py)는 직접 호출로 클러스터의 `upstream_rq_active`가 64에 도달하면 로그인한 세션으로 `/ingest`와 `/profile`을 호출한다. 두 경로에서 모두 503(`UO`)을 확인하고 지연 요청이 끝난 뒤 같은 세션으로 다시 200을 확인한다.
+
+아래 명령은 직접 호출만으로 차단과 복구를 확인한다. 작업자별 처리 시점에 따라 차단 건수는 달라질 수 있다.
 
 ```sh
 seq 96 | xargs -P 96 -n 1 sh -c 'curl -sS --noproxy "*" --cacert local/ca.pem -o /dev/null -w "%{http_code}\n" https://httpbun.poc.localhost:8443/delay/1' | sort | uniq -c
