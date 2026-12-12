@@ -127,6 +127,7 @@ uv run --locked --package tests python -m unittest discover -s tests
 | --- | --- |
 | `toolbox` | [초기화 스크립트](../bootstrap/__main__.py)가 Gateway TLS 인증서, IdP 키 저장소, OIDC 클라이언트 Secret, 테스트 JWT 서명 키와 JWKS를 준비한다. [kcp 초기화](../bootstrap/kcp.sh) 후에도 kubectl, jq, yq, rg, socat 등을 사용할 수 있다. |
 | `kcp` | [kcp v0.34.1](https://docs.kcp.io/kcp/main/)이 Kubernetes API를 제공한다. 데이터와 관리자 kubeconfig는 `kcp-state`에 보관한다. |
+| `extension` | [Go Extension Server](gateway-errors.md#gatewayerrorpolicy와-extension-server)가 오류 응답 ConfigMap을 감시하고 EG의 리스너를 수정한다. |
 | `gateway` | [Envoy Gateway](../gateway/config.yaml)가 Kubernetes provider로 kcp의 변경을 감시한다. Host provider가 Envoy를 자식 프로세스로 실행한다. |
 | `tests` | `test` 프로필에 속하며 `compose run`으로 따로 실행한다. [테스트 코드](../tests/)는 검증에 필요한 Uvicorn 백엔드와 적응형 RLS를 실행하고 종료 시 정리한다. Gateway 설정은 변경하지 않는다. |
 | `mock-idp` | `ghcr.io/navikt/mock-oauth2-server:7.0.2`. Compose 내부망의 `mock-idp.poc.svc.cluster.local:8080`에서 HTTPS로 로그인, 토큰 교환, JWKS 조회를 처리한다. [IdP 설정](../mockidp/config.json) |
@@ -137,9 +138,9 @@ uv run --locked --package tests python -m unittest discover -s tests
 
 kcp는 새 볼륨을 쓸 수 있을 때까지 기다린다. toolbox의 초기화 스크립트가 볼륨 소유권을 맞추고 UID 10001로 전환한다. [Wait4X](https://github.com/wait4x/wait4x)가 `kubectl`로 Workspace API를 조회할 수 있을 때까지 최대 60초 기다린다. 초기화 스크립트는 `root:gateway`에 CRD와 [권한](../config/kcp/access.yaml), 매니페스트를 모두 등록한 뒤 toolbox의 tmpfs에 `/run/toolbox/kubeconfig`를 저장한다.
 
-toolbox가 kubeconfig를 저장하면 Compose가 Gateway와 mock IdP를 시작한다. HTTPbun과 Valkey는 각각 독립적으로 실행된다. Envoy의 `/ready`와 Valkey의 `PING`이 모두 성공하면 RLS가 시작된다. Envoy는 RLS 주소를 1초마다 다시 조회한다.
+toolbox가 kubeconfig를 저장하면 Compose가 extension과 mock IdP를 시작한다. extension은 전용 서비스 계정으로 kcp의 ConfigMap을 동기화한 뒤 Unix 소켓을 연다. 소켓이 준비되면 Gateway가 시작된다. HTTPbun과 Valkey는 각각 독립적으로 실행된다. Envoy의 `/ready`와 Valkey의 `PING`이 모두 성공하면 RLS가 시작된다. Envoy는 RLS 주소를 1초마다 다시 조회한다.
 
-Compose는 `gateway/config.yaml`을 `/run/configmaps/config.yaml`에 읽기 전용으로 마운트한다. Gateway 이미지의 PID 1은 Tini v0.19.0이다. Host provider는 `dataHome`인 `/usr/local/share/envoy-gateway` 아래에서 `envoyVersion`에 맞는 `envoy-versions/1.40.2/bin/envoy`를 실행한다. 이미지 빌드 시 이 경로에 바이너리를 설치한다.
+Compose는 `gateway/config.yaml`을 gateway에, `gateway/errors.lua`를 toolbox에 읽기 전용으로 마운트한다. Gateway 이미지의 PID 1은 Tini v0.19.0이다. Host provider는 `dataHome`인 `/usr/local/share/envoy-gateway` 아래에서 `envoyVersion`에 맞는 `envoy-versions/1.40.2/bin/envoy`를 실행한다. 이미지 빌드 시 이 경로에 바이너리를 설치한다.
 
 ## 인증서와 키 갱신
 
@@ -147,7 +148,9 @@ Gateway의 HTTPS 리스너 두 개는 `*.poc.localhost` 인증서 하나를 공�
 
 bootstrap은 `gateway-keys`에 HTTPS 인증서와 공개 CA를 저장한다. CA 개인 키는 저장하지 않는다. 테스트는 `client-keys`에서 공개 CA를 읽는다. mock IdP에는 별도 CA로 발급한 인증서를 쓴다. PKCS#12는 `idp-keys`에 보관한다. `changeit`은 로컬 테스트용 암호다. RLS에는 `rls-keys`를 읽기 전용으로 마운트한다.
 
-초기화 스크립트는 키 볼륨과 `kcp-state`의 최상위 디렉터리만 UID·GID 10001 소유로 맞춘다. 어느 컨테이너가 먼저 마운트했는지, 기존 볼륨의 소유자가 누구인지에 따라 쓰기에 실패할 수 있기 때문이다. s6-rc는 `setpriv`로 초기화 프로세스의 권한을 `CHOWN`, `SETGID`, `SETUID`로 제한한다. 인증서와 키를 읽거나 만들기 전에 보조 그룹을 비우고 UID·GID 10001로 전환한다. 디렉터리 권한은 `0750`, mock IdP가 그룹으로 읽는 `idp.p12`는 `0640`이다.
+초기화 스크립트는 키 볼륨, `extension-socket`과 `kcp-state`의 최상위 디렉터리를 UID·GID 10001 소유로 맞춘다. 어느 컨테이너가 먼저 마운트했는지, 기존 볼륨의 소유자가 누구인지에 따라 쓰기에 실패할 수 있기 때문이다. s6-rc는 `setpriv`로 초기화 프로세스의 권한을 `CHOWN`, `SETGID`, `SETUID`로 제한한다. 인증서와 키를 읽거나 만들기 전에 보조 그룹을 비우고 UID·GID 10001로 전환한다. 디렉터리 권한은 `0750`, mock IdP가 그룹으로 읽는 `idp.p12`는 `0640`이다.
+
+`extension-keys`에는 kcp의 CA와 `poc/gateway-errors` 서비스 계정의 토큰을 저장한다. bootstrap은 EG와 extension의 토큰을 요청할 때 유효기간을 각각 720시간으로 지정한다. 두 서비스의 인증 정보는 서로 다른 볼륨에 보관한다.
 
 `docker compose down` 후에도 키와 Valkey 데이터가 남는다. 인증서 유효기간은 30일이다. `docker compose --profile test down -v`는 **인증서, kcp 상태와 Valkey 데이터를 모두 삭제**한다. 초기화한 뒤에는 브라우저의 테스트용 CA도 새로 가져온다.
 
@@ -188,6 +191,7 @@ Compose의 `mem_reservation`은 메모리가 부족할 때 적용하는 소프�
 | `toolbox` | 96 | 384 |
 | `kcp` | 768 | 1536 |
 | `gateway` (Envoy 포함) | 320 | 640 |
+| `extension` | 미지정 | 128 |
 | `tests` | 192 | 384 |
 | `mock-idp` | 256 | 384 |
 | `httpbun` | 16 | 64 |

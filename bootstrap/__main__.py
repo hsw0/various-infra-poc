@@ -24,7 +24,8 @@ def prepare_volumes():
     # A read-only consumer may have mounted an empty volume first.
     runtime = Path("/run/toolbox")
     runtime.mkdir(exist_ok=True)
-    volumes = (Path("/var/lib/kcp"), GATEWAY, IDP, CLIENT, Path("/run/secrets"), runtime)
+    volumes = (Path("/var/lib/kcp"), GATEWAY, IDP, CLIENT, Path("/run/secrets"), runtime,
+               Path("/extension"), Path("/extension-keys"))
     for path in volumes:
         os.chown(path, 10001, 10001)
     os.setgroups([])

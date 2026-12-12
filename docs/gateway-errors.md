@@ -118,19 +118,52 @@ curl --cacert local/ca.pem --noproxy '*' -H 'Host: nxdomain.example.invalid' htt
 curl --cacert local/ca.pem --noproxy '*' https://app.poc.localhost:8443/missing
 ```
 
-## EnvoyPatchPolicy로 오류 필터 적용하기
+## GatewayErrorPolicy와 Extension Server
 
-[오류 응답 정책](../config/resource/gateway-errors.yaml)은 `tcp-80`, `tcp-443`, `udp-443` 리스너마다
-HTTP 연결 관리자에 패치 세 개를 적용한다. 먼저 [errors.lua](../gateway/errors.lua)를 실행할 필터를
-맨 앞에 넣고, 그 앞에 내부 요청 판정을 보존하는 필터를 넣는다. 마지막으로 `local_reply_config`에
-내부 진단 정보를 Lua에 전달할 규칙을 설정한다.
+[GatewayErrorPolicy](../config/resource/gateway-errors.yaml)는 같은 네임스페이스의 Gateway를 대상으로 한다.
+이 PoC의 [Go Extension Server](../extension/)는 `poc/gateway-errors` 정책과 같은 이름의 ConfigMap 하나를 처리한다.
+`spec.lua.configMapRef.key`가 Lua 원문이 들어 있는 키를 지정한다.
 
-Compose는 `gateway/errors.lua`를 gateway 컨테이너의 `/run/configmaps/errors.lua`에 읽기 전용으로 마운트한다.
-Lua를 수정한 뒤에는 `docker compose up -d --force-recreate gateway`로 파일을 다시 읽는다.
+1. toolbox가 [CRD](../config/kcp/crds/gatewayerrorpolicy.yaml)를 설치하고 [errors.lua](../gateway/errors.lua)를
+   `poc/gateway-errors` ConfigMap의 `data["errors.lua"]`에 등록한다.
+2. 서버가 client-go로 ConfigMap을 감시한다. 변경을 감지하면 정책의 `spec.configMapVersion`에
+   ConfigMap의 `resourceVersion`을 기록한다. 이 필드는 서버가 관리하며 EG의 재변환을 유도한다.
+3. EG는 기존 정적 패치를 적용한 뒤 [Translation 훅](../gateway/config.yaml)으로 리스너와 대상 정책을 전달한다.
+   라우트, 클러스터, Secret 목록은 전송하지 않는다. gRPC는 공유 Unix 소켓을 사용한다.
+4. 서버는 리스너의 기본 필터 체인과 일반 필터 체인에서 RDS를 사용하는 HTTP 연결 관리자를 찾아
+   [오류 필터와 진단 설정](../extension/filters.yaml)을 추가한다. EG가 최종 xDS를 Envoy에 배포한다.
+   EG의 준비 상태 확인용 인라인 라우트는 유지한다.
+
+일반 HTTP 요청은 Extension Server를 호출하지 않는다. 훅의 제한 시간은 3초다.
+`failOpen: false`이므로 훅이 실패하면 EG가 이전 설정을 유지한다. 최초 배포에는 서버가 필요하다.
+`Accepted`는 정책이 대상에 연결됐는지를 나타낸다. 실제로 정책이 반영됐는지는 아래 테스트로 확인한다.
+[서비스 계정 권한](../config/kcp/access.yaml)을 제한해 지정된 ConfigMap을 조회·감시하고 정책을 패치하는 작업만 허용한다.
+이 ConfigMap을 수정하면 Envoy에서 실행되는 코드가 바뀌므로 쓰기 권한은 관리자에게만 부여한다.
+Go 코드를 변경할 때는 `cd extension && go test ./...`로 검증한다. Compose 이미지 빌드 중에도
+Go 1.27.5로 같은 테스트를 실행한다. [필터 구성](../extension/filters.yaml)은 Go 바이너리에 포함되므로
+이 파일을 수정한 경우에는 extension 이미지를 다시 빌드하고 EG에서 재변환을 실행해야 한다.
+
+### 재시작 없이 Lua 변경하기
 
 Problem Details 본문은 [rxi/json.lua v0.1.2](https://github.com/rxi/json.lua/tree/v0.1.2)의 `json.encode`로 직렬화한다.
 [gateway 이미지](../gateway/Dockerfile)에 모듈을 설치하므로 처음 도입하거나 버전을 바꿀 때는
 `docker compose up -d --build gateway`로 이미지를 다시 빌드한다.
+
+저장소 루트에서 파일을 수정한 뒤 다음 명령으로 kcp에 반영한다. toolbox 초기화 때는 마운트한 파일을 다시 적용한다.
+
+```sh
+docker compose exec -T toolbox kubectl -n poc create configmap gateway-errors \
+  --from-file=errors.lua=/dev/stdin --dry-run=client -o yaml < gateway/errors.lua | \
+  docker compose exec -T toolbox kubectl apply --server-side -f -
+docker compose exec toolbox kubectl -n poc get gatewayerrorpolicy gateway-errors -o yaml
+```
+
+다음 검증은 로컬 테스트 환경에서 ConfigMap의 404 제목을 잠시 변경한 다음 원복한다.
+두 단계 모두 새 HTTPS 연결로 실제 응답을 확인한다. 다른 작업자가 동시에 수정한 경우에는 덮어쓰지 않는다.
+
+```sh
+docker compose exec -T toolbox /poc/.venv/bin/python - < tests/verify_reload.py
+```
 
 ### 적용 범위와 설정 비용
 

@@ -47,6 +47,13 @@ kubectl config set-credentials gateway --token="$(kubectl -n "$ns" create token 
 kubectl config set-context gateway --cluster=root --user=gateway
 kubectl --context=gateway config view --raw --minify > /resources/eg.kubeconfig
 
+kubectl -n poc create token gateway-errors --duration=720h > /extension-keys/token
+kubectl config view --raw --minify --flatten -o jsonpath='{.clusters[0].cluster.certificate-authority-data}' \
+    | base64 -d > /extension-keys/ca.crt
+test -s /extension-keys/ca.crt
+kubectl -n poc create configmap gateway-errors --from-file=errors.lua=/run/configmaps/errors.lua \
+    --dry-run=client -o yaml > /run/toolbox/errors.yaml
+kubectl apply --server-side -f /run/toolbox/errors.yaml
 kubectl apply --server-side -f /resources/credentials -f /run/configmaps/resource
 
 # Publish the interactive context only after all manifests have been applied.

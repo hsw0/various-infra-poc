@@ -20,6 +20,22 @@ metadata:
   name: gateway
 rules:
   - apiGroups:
+      - extension.envoygateway.syscall.io
+    resources:
+      - gatewayerrorpolicies
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
+      - extension.envoygateway.syscall.io
+    resources:
+      - gatewayerrorpolicies/status
+    verbs:
+      - get
+      - update
+      - patch
+  - apiGroups:
       - gateway.envoyproxy.io
       - gateway.networking.k8s.io
     resources:
@@ -82,3 +98,43 @@ subjects:
   - kind: ServiceAccount
     name: gateway
     namespace: envoy-gateway-system
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  namespace: poc
+  name: gateway-errors
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  namespace: poc
+  name: gateway-errors
+rules:
+  - apiGroups:
+      - ""
+    resources:
+      - configmaps
+    resourceNames:
+      - gateway-errors
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
+      - extension.envoygateway.syscall.io
+    resources:
+      - gatewayerrorpolicies
+    resourceNames:
+      - gateway-errors
+    verbs:
+      - patch
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  namespace: poc
+  name: gateway-errors
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: gateway-errors}
+subjects:
+  - {kind: ServiceAccount, name: gateway-errors, namespace: poc}

@@ -18,6 +18,27 @@ runtimeFlags:
   enabled:
     - ApplyClientTrafficPolicyHTTP1SettingsToClientsOnly
     - XDSNameSchemeV2
+extensionManager:
+  failOpen: false
+  policyResources:
+    - {group: extension.envoygateway.syscall.io, version: v1alpha1, kind: GatewayErrorPolicy}
+  hooks:
+    xdsTranslator:
+      post:
+        - Translation
+      translation:
+        listener:
+          includeAll: true
+        route:
+          includeAll: false
+        cluster:
+          includeAll: false
+        secret:
+          includeAll: false
+  service:
+    unix:
+      path: /extension/server.sock
+    timeout: 3s
 extensionApis:
   enableEnvoyPatchPolicy: true
   enableBackend: true

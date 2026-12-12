@@ -29,6 +29,9 @@ services:
       - /run:exec,mode=755
     volumes:
       - ${POC_CONFIG_ROOT:-.}/bootstrap:/poc/bootstrap:ro,z
+      - ${POC_CONFIG_ROOT:-.}/gateway/errors.lua:/run/configmaps/errors.lua:ro,z
+      - extension-keys:/extension-keys
+      - extension-socket:/extension
       - gateway-keys:/resources
       - idp-keys:/idp
       - client-keys:/client
@@ -72,6 +75,29 @@ services:
     tmpfs:
       - /tmp
       - /run
+  extension:
+    image: localhost/gateway-errors:0.1.0
+    pull_policy: never
+    build: ./extension
+    environment:
+      NO_PROXY: *cluster_no_proxy
+      no_proxy: *cluster_no_proxy
+    read_only: true
+    mem_limit: 128m
+    depends_on:
+      toolbox:
+        condition: service_healthy
+    volumes:
+      - extension-keys:/extension-keys:ro
+      - extension-socket:/extension
+    healthcheck:
+      test:
+        - CMD
+        - /server
+        - -check
+      interval: 2s
+      timeout: 2s
+      retries: 30
   gateway:
     image: localhost/claim-shedding-gateway:1.10.1
     mem_reservation: 320m
@@ -79,6 +105,8 @@ services:
     pull_policy: never
     build: ./gateway
     depends_on:
+      extension:
+        condition: service_healthy
       toolbox:
         condition: service_healthy
     read_only: true
@@ -95,7 +123,7 @@ services:
       - "127.0.0.1:19001:19001"
     volumes:
       - ${POC_CONFIG_ROOT:-.}/gateway/config.yaml:/run/configmaps/config.yaml:ro,z
-      - ${POC_CONFIG_ROOT:-.}/gateway/errors.lua:/run/configmaps/errors.lua:ro,z
+      - extension-socket:/extension:ro
       - gateway-keys:/resources:ro
     networks:
       default:
@@ -240,6 +268,8 @@ networks:
     driver: bridge
 
 volumes:
+  extension-keys:
+  extension-socket:
   redis:
   kcp-state:
   rls-keys:

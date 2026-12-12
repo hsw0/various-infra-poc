@@ -1,0 +1,79 @@
+http_filters:
+  - name: envoy.filters.http.header_to_metadata
+    typed_config:
+      "@type": type.googleapis.com/envoy.extensions.filters.http.header_to_metadata.v3.Config
+      request_rules:
+        - header: proxy-envoy-internal
+          on_header_present:
+            metadata_namespace: gateway-errors
+            key: internal
+  - name: gateway-errors
+    typed_config:
+      "@type": type.googleapis.com/envoy.extensions.common.matching.v3.ExtensionWithMatcher
+      extension_config:
+        name: envoy.filters.http.lua
+        typed_config:
+          "@type": type.googleapis.com/envoy.extensions.filters.http.lua.v3.Lua
+          default_source_code:
+            inline_string: ""
+          shared_vm_id: gateway-errors
+      xds_matcher:
+        matcher_list:
+          matchers:
+            - predicate:
+                not_matcher:
+                  and_matcher:
+                    predicate:
+                      - single_predicate:
+                          input:
+                            name: local-reply
+                            typed_config:
+                              "@type": type.googleapis.com/envoy.type.matcher.v3.HttpResponseLocalReplyMatchInput
+                          value_match:
+                            exact: "true"
+                      - single_predicate:
+                          input:
+                            name: status
+                            typed_config:
+                              "@type": type.googleapis.com/envoy.type.matcher.v3.HttpResponseStatusCodeMatchInput
+                          value_match:
+                            safe_regex:
+                              google_re2: {}
+                              regex: "[45][0-9][0-9]"
+              on_match:
+                action:
+                  name: skip
+                  typed_config:
+                    "@type": type.googleapis.com/envoy.extensions.filters.common.matcher.action.v3.SkipFilter
+local_reply_config:
+  mappers:
+    - filter:
+        and_filter:
+          filters:
+            - metadata_filter:
+                match_if_key_not_found: false
+                matcher:
+                  filter: gateway-errors
+                  path:
+                    - key: internal
+                  value:
+                    string_match:
+                      exact: "true"
+            - status_code_filter:
+                comparison:
+                  op: GE
+                  value:
+                    default_value: 400
+      headers_to_add:
+        - header:
+            key: x-poc-error-details
+            value: "%RESPONSE_CODE_DETAILS%"
+          append_action: OVERWRITE_IF_EXISTS_OR_ADD
+        - header:
+            key: x-poc-error-flags
+            value: "%RESPONSE_FLAGS%"
+          append_action: OVERWRITE_IF_EXISTS_OR_ADD
+        - header:
+            key: x-poc-error-cluster
+            value: "%UPSTREAM_CLUSTER%"
+          append_action: OVERWRITE_IF_EXISTS_OR_ADD

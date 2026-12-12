@@ -200,7 +200,7 @@ def verify():
                 renderer = filters[1]["typed_config"]
                 assert renderer["@type"].endswith(".ExtensionWithMatcher")
                 lua = renderer["extension_config"]["typed_config"]
-                assert lua["default_source_code"] == {"filename": "/run/configmaps/errors.lua"}
+                assert "function envoy_on_response" in lua["default_source_code"]["inline_string"]
                 assert lua["shared_vm_id"] == "gateway-errors"
                 assert "HttpResponseLocalReplyMatchInput" in json.dumps(renderer["xds_matcher"])
                 rls_name = "envoy.filters.http.ratelimit"
