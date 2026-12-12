@@ -183,3 +183,39 @@ UML은 정지한 상태였다. 앱, 테스트 코드와 기본 시간 제한은 
 
 마지막 결과는 테스트 전용 샌드박스 구성에서 얻었다. Gateway가 테스트용 키에 접근할 수 있어
 격리와 권한 검증에 쓰면 안 된다. 기본 Compose와 kind 네트워크의 실패 판정은 그대로다.
+
+### kcp를 제외한 UML 단일 노드 kind
+
+runsc 스택을 내린 뒤 Debian UML 6.12.113을 RAM 3,550 MiB, ext4 6 GiB, 스왑 1,536 MiB로 부팅했다.
+Docker 27.5.1, cgroupfs, overlay2, iptables-legacy를 사용했다. 노드 이미지를 로드한 뒤
+`kind create cluster --name uml137 --image kindest/node:v1.37.0 --retain`을 실행했다.
+
+- UML의 /proc/cpuinfo에 CPU 주파수가 없어 kubelet이 `could not detect clock speed`로 재시작했다.
+  노드 안에서만 cpu MHz 행을 보완한 사본을 바인드 마운트했다. 값은 호스트에서 읽었으며
+  게스트 성능 측정값으로 쓰지 않는다. kubelet을 다시 시작했고 kubeadm 제한 시간은 그대로 뒀다.
+- kind 종료 코드 0, API /readyz ok, 노드 Ready를 확인했다. CoreDNS 두 개, kindnet, kube-proxy,
+  local-path-provisioner가 모두 1/1 Running에 도달했다. 이 상태만으로 워크로드 성공을 판정하지 않는다.
+- 이미지 로드와 첫 RBAC 적용이 겹쳤다. API 서버 컨테이너의 memory.high는 232 MiB,
+  memory.swap.max는 0이었다. OpenAPI v2 조회가 기본 32초를 넘겼고 컨트롤러와 스케줄러가 재시작했다.
+  이 배포는 실패다. 게스트에 스왑을 켜도 kubelet의 기본 정책에 따라 컨테이너 스왑이 금지될 수 있다.
+- 이미지 로드 중 UML 타이머 인터럽트 카운터가 멈췄다. 해당 실험의 UML 커널 프로세스에만
+  SIGALRM을 한 번 보낸 뒤 카운터와 로드가 다시 진행됐다. 무인 실행의 안정성은 확인하지 못했다.
+
+#### 이미지 로드 완료 후 단독 배포 재시도
+
+API 서버 컨테이너의 memory.swap.max를 512 MiB, memory.high를 250 MiB로 조정하고
+게스트 vm.page-cluster를 0으로 설정했다. 이미지 7개를 순서대로 가져온 뒤 같은 클러스터에서
+/readyz 응답을 확인하고 [kind 배포 초안](https://github.com/hsw0/envoygateway-standalone-poc/pull/4)을
+실행했다. 요청 시간 제한과 유효성 검사는 변경하지 않았다.
+
+- 네임스페이스와 RBAC 적용, toolbox 1/1 Running을 확인했다. CRD 적용 중에도 노드는 Ready였다.
+- toolbox의 CRD를 서버 측 적용하는 과정에서 API가 `Timeout: request did not complete within
+  requested timeout - context deadline exceeded`를 반환했다. kubectl 종료 코드는 1이었다.
+  /readyz는 이후에도 ok였지만 CRD 20개만 조회됐다. 원본에 들어 있는
+  `envoyproxies.gateway.envoyproxy.io`는 개별 조회에서도 NotFound였다.
+- 실패 직후 API 서버 cgroup의 pgmajfault는 누적 726,741회, oom_kill은 0이었다.
+  호스트에서 표본으로 확인한 단일 UML 자식 프로세스의 최대 매핑 수는 63,801개였다.
+  메모리 회수 비용이 컸지만 시간 초과의 단일 원인은 확인하지 못했다.
+
+**kubeadm 초기화는 통과했지만 kcp 없이도 기본 API 요청이 시간 초과됐다.**
+이 환경에서 UML kind 전체 스택은 실패다. 인증서 생성, Gateway와 RLS 기동, 통합 테스트에는 도달하지 못했다.
