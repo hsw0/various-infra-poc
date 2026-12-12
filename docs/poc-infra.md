@@ -276,6 +276,27 @@ curl -sS --noproxy '*' --cacert local/ca.pem -o /dev/null -w '%{http_code}\n' ht
 
 `ASPIRE_DASHBOARD_TELEMETRY_OPTOUT=true`로 [Aspire 자체 사용 통계와 오류 보고](https://github.com/microsoft/aspire/blob/v17.0.1/src/Aspire.Dashboard/Telemetry/DashboardTelemetryConfiguration.cs)를 껐다. Envoy가 보내는 OTLP 로그, 트레이스, 메트릭은 계속 수신한다.
 
+Structured logs에서 접근 로그 한 건을 열면 본문과 함께 [HTTP](https://opentelemetry.io/docs/specs/semconv/http/http-spans/)와 [네트워크](https://opentelemetry.io/docs/specs/semconv/general/attributes/) 속성을 볼 수 있다. 예를 들어 `https://httpbun.poc.localhost:8443/robots.txt` 요청의 `server.port`는 요청 주소의 8443이고 `network.local.port`는 Envoy가 연결을 받은 443이다. `url.path`에는 쿼리 문자열을 넣지 않는다.
+
+로그 본문 끝의 요청 ID는 `envoy.request.id`로도 검색할 수 있다. 이 사용자 정의 속성에는 Envoy가 요청에 사용한 `X-Request-ID`가 들어간다. 응답에 같은 이름의 헤더가 없어도 기록된다.
+
+[공통 EnvoyPatchPolicy](../config/resource/example-gateway.yml)의 OTLP `custom_tags`는 값이 없거나 빈 문자열인 속성을 생략한다. 다음 헤더를 별도 속성으로 기록한다.
+
+| 속성 접두사 | 헤더 이름 |
+| --- | --- |
+| `http.request.header.` | `x-client-request-id`, `content-type`, `accept`, `accept-language`, `sec-fetch-mode`, `sec-fetch-user`, `sec-fetch-site`, `origin` |
+| `http.request.header.` | `idempotency-key`, `cache-control`, `via`, `range`, `repr-digest`, `content-digest`, `forwarded`, `x-forwarded-for` |
+| `http.request.header.` | `if-match`, `if-none-match`, `if-modified-since`, `if-unmodified-since` |
+| `http.response.header.` | `x-request-id`, `content-type`, `location`, `content-location`, `cache-control`, `etag`, `via`, `www-authenticate`, `content-disposition`, `content-range`, `server-timing` |
+
+`Forwarded`와 `X-Forwarded-For`는 Envoy가 헤더를 변경하기 전에 클라이언트가 보낸 값을 기록한다. 클라이언트가 임의로 지정할 수 있으므로 인증이나 IP 판정에 사용하지 않는다. 공개 리스너와 OIDC 백채널 모두 `earlyRequestHeaders`에서 클라이언트의 `Proxy-Private-*` 헤더를 먼저 제거한다. 이후 `Proxy-Private-Original-Forwarded`와 `Proxy-Private-Original-X-Forwarded-For`에 원본을 복사하고, `header_to_metadata`가 값을 요청 메타데이터에 저장한 뒤 임시 헤더를 제거한다. Envoy 1.40.2에서 각 값이 8 KiB 이상이면 해당 속성은 생략된다.
+
+`Location`과 `Content-Location` 값에서 첫 번째 `?` 또는 `#`부터 끝까지 제거한다. 예를 들어 `/callback?code=abc#section`은 `/callback`으로 기록한다. 남는 값이 없으면 속성도 생략한다. 이 처리는 로그에만 적용하며 클라이언트에 보내는 응답 헤더는 유지한다.
+
+HTTP 4xx·5xx 접근 로그에만 `error.type`을 추가한다. 값은 Envoy의 [응답 코드 상세 사유](https://www.envoyproxy.io/docs/envoy/latest/configuration/http/http_conn_man/response_code_details)다. 라우트 미매칭은 `route_not_found`, 요청 제한은 `request_rate_limited`로 표시된다. 업스트림이 반환한 오류는 `via_upstream`으로 표시되므로 `http.response.status_code`를 함께 확인한다.
+
+문자열 속성에는 `%CEL(...)%`을 사용한다. EG의 `format.type`을 생략하면 `text`는 OTLP 본문, `json`은 개별 로그 속성으로 전달된다. `%TYPED_CEL(...)%`로 계산한 상태 코드, 본문 크기, 포트도 [Envoy 1.40.2의 OTLP 접근 로그 포매터](https://github.com/envoyproxy/envoy/blob/v1.40.2/source/extensions/access_loggers/open_telemetry/substitution_formatter.cc#L85-L99)가 문자열로 전송한다. 수치 집계 시 해당 속성을 정수로 변환해야 한다.
+
 [Aspire 리소스](../config/resource/aspire.yaml)는 `observability` 네임스페이스에 둔다. `poc/example`의 HTTPS 리스너가 UI 요청을 내부 8080 포트로 전달한다. [EnvoyProxy](../config/resource/system.yml)는 `ReferenceGrant`로 허용한 `observability/aspire`에 OTLP/gRPC로 세 신호를 보낸다. UI와 OTLP 포트(4317, 4318)는 호스트에 직접 공개하지 않는다.
 
 접근 로그는 쿼리 문자열을 제외하고 Aspire에만 보낸다. EG와 Envoy의 실행 로그는 그대로 남는다. Aspire UI를 포함한 모든 라우트의 트레이스 샘플링 비율은 100%다. 트레이스의 요청 URL에는 Blazor 연결 토큰 등 민감한 쿼리 값이 포함될 수 있다.

@@ -75,6 +75,122 @@ spec:
     name: example
   type: JSONPatch
   jsonPatches:
+    # Consume the early copies before authentication and routing. Do not depend on GatewayErrorPolicy.
+    - type: type.googleapis.com/envoy.config.listener.v3.Listener
+      name: tcp-80
+      operation: &original_forwarding_headers
+        op: add
+        jsonPath: "$..filters[?(@.name=='envoy.filters.network.http_connection_manager')].typed_config"
+        path: /http_filters/0
+        value:
+          name: original-forwarding-headers
+          typed_config:
+            "@type": type.googleapis.com/envoy.extensions.filters.http.header_to_metadata.v3.Config
+            request_rules:
+              - header: proxy-private-original-forwarded
+                remove: true
+                on_header_present:
+                  metadata_namespace: access-log
+                  key: forwarded
+              - header: proxy-private-original-x-forwarded-for
+                remove: true
+                on_header_present:
+                  metadata_namespace: access-log
+                  key: x-forwarded-for
+    - type: type.googleapis.com/envoy.config.listener.v3.Listener
+      name: tcp-443
+      operation: *original_forwarding_headers
+    - type: type.googleapis.com/envoy.config.listener.v3.Listener
+      name: udp-443
+      operation: *original_forwarding_headers
+    - type: type.googleapis.com/envoy.config.listener.v3.Listener
+      name: tcp-8443
+      operation: *original_forwarding_headers
+
+    # Unlike OTLP attributes, custom_tags omit empty formatter results.
+    - type: type.googleapis.com/envoy.config.listener.v3.Listener
+      name: tcp-80
+      operation: &optional_log_attributes
+        op: add
+        jsonPath: "$..access_log[?(@.name=='envoy.access_loggers.open_telemetry')].typed_config"
+        path: /custom_tags
+        value:
+          - tag: envoy.request.id
+            value: "%REQ(X-REQUEST-ID)%"
+          - tag: http.request.header.x-client-request-id
+            value: "%REQ(X-CLIENT-REQUEST-ID)%"
+          - tag: http.request.header.content-type
+            value: "%REQ(CONTENT-TYPE)%"
+          - tag: http.request.header.accept
+            value: "%REQ(ACCEPT)%"
+          - tag: http.request.header.accept-language
+            value: "%REQ(ACCEPT-LANGUAGE)%"
+          - tag: http.request.header.sec-fetch-mode
+            value: "%REQ(SEC-FETCH-MODE)%"
+          - tag: http.request.header.sec-fetch-user
+            value: "%REQ(SEC-FETCH-USER)%"
+          - tag: http.request.header.sec-fetch-site
+            value: "%REQ(SEC-FETCH-SITE)%"
+          - tag: http.request.header.origin
+            value: "%REQ(ORIGIN)%"
+          - tag: http.request.header.idempotency-key
+            value: '%CEL(request.headers["idempotency-key"])%'
+          - tag: http.request.header.cache-control
+            value: '%CEL(request.headers["cache-control"])%'
+          - tag: http.request.header.via
+            value: '%CEL(request.headers["via"])%'
+          - tag: http.request.header.range
+            value: '%CEL(request.headers["range"])%'
+          - tag: http.request.header.repr-digest
+            value: '%CEL(request.headers["repr-digest"])%'
+          - tag: http.request.header.content-digest
+            value: '%CEL(request.headers["content-digest"])%'
+          - tag: http.request.header.if-match
+            value: '%CEL(request.headers["if-match"])%'
+          - tag: http.request.header.if-none-match
+            value: '%CEL(request.headers["if-none-match"])%'
+          - tag: http.request.header.if-modified-since
+            value: '%CEL(request.headers["if-modified-since"])%'
+          - tag: http.request.header.if-unmodified-since
+            value: '%CEL(request.headers["if-unmodified-since"])%'
+          - tag: http.request.header.forwarded
+            value: "%DYNAMIC_METADATA(access-log:forwarded)%"
+          - tag: http.request.header.x-forwarded-for
+            value: "%DYNAMIC_METADATA(access-log:x-forwarded-for)%"
+          - tag: http.response.header.x-request-id
+            value: "%RESP(X-REQUEST-ID)%"
+          - tag: http.response.header.content-type
+            value: "%RESP(CONTENT-TYPE)%"
+          - tag: http.response.header.location
+            value: '%CEL(re.capture(response.headers["location"], "^([^?#]*)(?:[?#].*)?$"))%'
+          - tag: http.response.header.content-location
+            value: '%CEL(re.capture(response.headers["content-location"], "^([^?#]*)(?:[?#].*)?$"))%'
+          - tag: http.response.header.cache-control
+            value: '%CEL(response.headers["cache-control"])%'
+          - tag: http.response.header.etag
+            value: '%CEL(response.headers["etag"])%'
+          - tag: http.response.header.via
+            value: '%CEL(response.headers["via"])%'
+          - tag: http.response.header.www-authenticate
+            value: '%CEL(response.headers["www-authenticate"])%'
+          - tag: http.response.header.content-disposition
+            value: '%CEL(response.headers["content-disposition"])%'
+          - tag: http.response.header.content-range
+            value: '%CEL(response.headers["content-range"])%'
+          - tag: http.response.header.server-timing
+            value: '%CEL(response.headers["server-timing"])%'
+          - tag: error.type
+            value: '%CEL(response.code >= 400 && response.code < 600 ? response.code_details : "")%'
+    - type: type.googleapis.com/envoy.config.listener.v3.Listener
+      name: tcp-443
+      operation: *optional_log_attributes
+    - type: type.googleapis.com/envoy.config.listener.v3.Listener
+      name: udp-443
+      operation: *optional_log_attributes
+    - type: type.googleapis.com/envoy.config.listener.v3.Listener
+      name: tcp-8443
+      operation: *optional_log_attributes
+
     - type: "type.googleapis.com/envoy.config.route.v3.RouteConfiguration"
       name: http-80
       operation: &ignore_path_parameters_in_path_matching
@@ -188,6 +304,22 @@ spec:
   headers:
     # Strip client input before Envoy classifies the request and OAuth2/JWT run.
     earlyRequestHeaders:
+      # Keep client values before HCM appends XFF or the gateway replaces Forwarded.
+      # Clear the private namespace before writing the two log-only copies.
+      mutations:
+        - removeOnMatch:
+            type: Prefix
+            value: proxy-private-
+        - write:
+            action: Set
+            header:
+              name: proxy-private-original-forwarded
+              value: '%CEL(request.headers["forwarded"])%'
+        - write:
+            action: Set
+            header:
+              name: proxy-private-original-x-forwarded-for
+              value: '%CEL(request.headers["x-forwarded-for"])%'
       removeOnMatch:
         - type: Prefix
           value: proxy-identity-

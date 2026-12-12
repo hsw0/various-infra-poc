@@ -17,6 +17,24 @@ metadata:
 spec:
   targetRefs: [{group: gateway.networking.k8s.io, kind: Gateway, name: example, sectionName: backchannel}]
   # The dashboard's OIDC backchannel only needs HTTPS over TCP.
+  headers:
+    earlyRequestHeaders:
+      # Keep client values before HCM appends XFF or the gateway replaces Forwarded.
+      # Clear the private namespace before writing the two log-only copies.
+      mutations:
+        - removeOnMatch:
+            type: Prefix
+            value: proxy-private-
+        - write:
+            action: Set
+            header:
+              name: proxy-private-original-forwarded
+              value: '%CEL(request.headers["forwarded"])%'
+        - write:
+            action: Set
+            header:
+              name: proxy-private-original-x-forwarded-for
+              value: '%CEL(request.headers["x-forwarded-for"])%'
   tls:
     alpnProtocols:
       - h2

@@ -163,6 +163,8 @@ def verify_base_routes(tls):
             ("X-Envoy-Extra", "one"), ("x-EnVoY-ExTrA", "two"),
             ("Proxy-Envoy-Extra", "one"), ("pRoXy-EnVoY-ExTrA", "two"),
             ("Proxy-Identity-Tenant", "forged"),
+            ("Proxy-Private-Original-Forwarded", "forged"), ("Proxy-Private-Original-X-Forwarded-For", "forged"),
+            ("Proxy-Private-Extra", "one"), ("pRoXy-PrIvAtE-Extra", "two"),
             ("Proxy-Identity-Extra", "one"), ("pRoXy-IdEnTiTy-ExTrA", "two"),
             ("Sec-Fetch-Mode", "navigate"), ("Proxy-Identity", "keep"),
         ])
@@ -170,7 +172,7 @@ def verify_base_routes(tls):
         assert received["Host"] == "httpbun.poc.localhost"
         names = {name.lower() for name in received}
         assert "proxy-envoy-internal" not in names and "proxy-envoy-extra" not in names
-        assert not any(n.startswith(("x-envoy-", "proxy-identity-")) for n in names)
+        assert not any(n.startswith(("x-envoy-", "proxy-identity-", "proxy-private-")) for n in names)
         assert {"sec-fetch-mode", "proxy-identity"} <= names
 
         configs = active_config(client, "dynamic_route_configs")

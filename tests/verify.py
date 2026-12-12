@@ -145,6 +145,50 @@ def verify_httpbun_breaker(client):
     print(f"HTTPbun: {len(rejected)}/16 rejected with 503 UO, then /get 200", flush=True)
 
 
+def verify_access_logs(scope):
+    logs = scope["access_log"]
+    assert [log["name"] for log in logs] == ["envoy.access_loggers.open_telemetry"]
+    config = logs[0]["typed_config"]
+    assert "%REQ_WITHOUT_QUERY(:PATH)%" in config["body"]["string_value"]
+    tags = {t["tag"]: t["value"] for t in config["custom_tags"]}
+    assert len(tags) == len(config["custom_tags"]) == 33
+    assert tags["envoy.request.id"] == "%REQ(X-REQUEST-ID)%"
+    for header in ("x-client-request-id", "content-type", "accept", "accept-language",
+                   "sec-fetch-mode", "sec-fetch-user", "sec-fetch-site", "origin"):
+        assert tags[f"http.request.header.{header}"] == f"%REQ({header.upper()})%"
+    for header in ("x-request-id", "content-type"):
+        assert tags[f"http.response.header.{header}"] == f"%RESP({header.upper()})%"
+    for header in ("idempotency-key", "cache-control", "via", "range", "repr-digest", "content-digest",
+                   "if-match", "if-none-match", "if-modified-since", "if-unmodified-since"):
+        assert tags[f"http.request.header.{header}"] == f'%CEL(request.headers["{header}"])%'
+    for header in ("forwarded", "x-forwarded-for"):
+        assert tags[f"http.request.header.{header}"] == f"%DYNAMIC_METADATA(access-log:{header})%"
+    for header in ("cache-control", "etag", "via", "www-authenticate", "content-disposition",
+                   "content-range", "server-timing"):
+        assert tags[f"http.response.header.{header}"] == f'%CEL(response.headers["{header}"])%'
+    for header in ("location", "content-location"):
+        assert f're.capture(response.headers["{header}"], "^([^?#]*)' in tags[f"http.response.header.{header}"]
+    if "http_filters" in scope:
+        capture = next(f for f in scope["http_filters"] if f["name"] == "original-forwarding-headers")
+        rules = capture["typed_config"]["request_rules"]
+        assert rules == [
+            {"header": f"proxy-private-original-{header}", "remove": True,
+             "on_header_present": {"metadata_namespace": "access-log", "key": header}}
+            for header in ("forwarded", "x-forwarded-for")
+        ]
+    assert tags["error.type"] == '%CEL(response.code >= 400 && response.code < 600 ? response.code_details : "")%'
+
+    attrs = {a["key"]: a["value"]["string_value"] for a in config["attributes"]["values"]}
+    assert tags.keys().isdisjoint(attrs)
+    assert attrs["http.response.status_code"] == "%TYPED_CEL(response.code)%"
+    assert attrs["url.path"] == "%CEL(request.url_path)%"
+    assert {"http.request.method", "client.address", "server.address", "server.port",
+            "network.peer.address", "network.local.port", "network.protocol.version",
+            "network.transport", "network.type"} <= attrs.keys()
+    assert not {"url.query", "url.full", "http.request.header.authorization",
+                "http.request.header.cookie"} & attrs.keys()
+
+
 def verify():
     key = serialization.load_pem_private_key((KEYS / "jwt.pem").read_bytes(), password=None)
     steady, flash = token(key, "steady"), token(key, "flash")
@@ -190,6 +234,7 @@ def verify():
         assert "udp-8443" not in listeners
         for protocol, port in (("TCP", 80), ("TCP", 443), ("UDP", 443), ("TCP", 8443)):
             name = f"{protocol.lower()}-{port}"
+            verify_access_logs(listeners[name])
             address = listeners[name]["address"]["socket_address"]
             assert address["port_value"] == port and address.get("protocol", "TCP") == protocol, name
         for name in ("tcp-443", "udp-443"):
@@ -201,8 +246,7 @@ def verify():
                     assert "h2" in tls_config["alpn_protocols"], section
                 manager = next(f["typed_config"] for f in chain["filters"]
                                if f["name"] == "envoy.filters.network.http_connection_manager")
-                for scope in (listeners[name], manager):
-                    assert [log["name"] for log in scope["access_log"]] == ["envoy.access_loggers.open_telemetry"]
+                verify_access_logs(manager)
                 assert manager["tracing"]["provider"]["name"] == "envoy.tracers.opentelemetry"
                 assert manager["tracing"]["overall_sampling"]["value"] == 100
                 assert manager["tracing"]["random_sampling"]["value"] == 100
