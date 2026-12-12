@@ -18,7 +18,9 @@ type limiter struct {
 	rls.UnimplementedRateLimitServiceServer
 	mu             sync.Mutex
 	p              *policy
+	collector      *collector
 	ctx            context.Context
+	startCollector sync.Once
 	lastCompletion [][2]string
 }
 
@@ -47,7 +49,7 @@ func (l *limiter) ShouldRateLimit(_ context.Context, r *rls.RateLimitRequest) (*
 		for _, entry := range e {
 			l.lastCompletion = append(l.lastCompletion, [2]string{entry.Key, entry.Value})
 		}
-		if len(e) == 3 {
+		if l.collector == nil && len(e) == 3 {
 			if cpu, ok := reportedCPU(e[2].Value); ok {
 				l.p.sample(now, cpu)
 			}
@@ -55,6 +57,9 @@ func (l *limiter) ShouldRateLimit(_ context.Context, r *rls.RateLimitRequest) (*
 	} else {
 		l.p.expire(now)
 		l.p.record(now, k, traffic{Requests: 1})
+		if l.collector != nil {
+			l.startCollector.Do(func() { go l.collector.run(l) })
+		}
 		if l.p.blocked[k] {
 			code = rls.RateLimitResponse_OVER_LIMIT
 		}

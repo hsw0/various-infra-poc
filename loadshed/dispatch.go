@@ -87,6 +87,15 @@ func (d *dispatcher) serveExperiments(ctx context.Context) error {
 		d.replace(ctx, &limiter{p: newPolicy(time.Now(), 10)})
 		w.WriteHeader(http.StatusNoContent)
 	})
+	mux.HandleFunc("PUT /pod-cpu", func(w http.ResponseWriter, r *http.Request) {
+		c, err := newCollector()
+		if err != nil {
+			http.Error(w, err.Error(), 500)
+			return
+		}
+		d.replace(ctx, &limiter{p: newPolicy(time.Now(), 60), collector: c})
+		w.WriteHeader(http.StatusNoContent)
+	})
 	mux.HandleFunc("DELETE /", func(w http.ResponseWriter, r *http.Request) { d.replace(ctx, nil); w.WriteHeader(http.StatusNoContent) })
 	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
 		d.mu.RLock()

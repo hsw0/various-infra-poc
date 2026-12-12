@@ -119,16 +119,24 @@ func (p *policy) release() {
 
 func (p *policy) expire(now time.Time) {
 	if !p.report.IsZero() && now.Sub(p.report) >= reportTTL {
-		p.report = time.Time{}
-		p.sampleAt = time.Time{}
-		p.cpu = 0
-		p.release()
+		p.resetCPU()
 	}
 }
 
+func (p *policy) resetCPU() {
+	p.report = time.Time{}
+	p.sampleAt = time.Time{}
+	p.cpu = 0
+	p.release()
+}
+
 func (p *policy) sample(now time.Time, cpu float64) {
+	p.sampleAtTime(now, cpu, now)
+}
+
+func (p *policy) sampleAtTime(now time.Time, cpu float64, stamp time.Time) {
 	p.expire(now)
-	p.report = now
+	p.report = stamp
 	if !p.sampleAt.IsZero() {
 		if now.Sub(p.sampleAt) < time.Second {
 			return

@@ -44,4 +44,4 @@ COPY --parents --chmod=a=rX pyproject.toml */pyproject.toml ./
 RUN --network=none uv sync --package tests --locked --no-cache
 COPY --chmod=0444 tests/*.py ./tests/
 USER 10001:10001
-CMD ["sh", "-ec", "python -m tests.verify && exec python -m tests.verify_login"]
+CMD ["sh", "-ec", "python -m tests.verify && python -m tests.verify_metrics && exec python -m tests.verify_login"]

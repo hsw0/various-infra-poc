@@ -76,7 +76,7 @@ EG v1.10의 `cost.response`는 수치 또는 동적 메타데이터 하나를 �
 
 ### 백엔드 부하를 측정하는 방법
 
-테스트가 `/metrics/rls.sock` Unix 소켓에서 ORCA 모드를 켜고 종료 시 해제한다. 이 소켓으로 적응형 정책의 상태도 조회한다. 실험이 꺼져 있으면 부하 실험용 인증 요청은 503을 받는다. 앱의 일반 정책은 계속 동작한다.
+테스트가 `/metrics/rls.sock` Unix 소켓에서 ORCA 또는 Pod CPU 모드를 켜고 종료 시 해제한다. 이 소켓으로 적응형 정책의 상태도 조회한다. 실험이 꺼져 있으면 부하 실험용 인증 요청은 503을 받는다. 앱의 일반 정책은 계속 동작한다.
 
 백엔드는 응답 헤더에 부하 정보를 담아 보낸다. 이때 쓰는 보고서 형식이 ORCA(Open Request Cost Aggregation)다. 테스트 백엔드는 측정 구간 동안 프로세스가 쓴 CPU 시간을 경과 시간으로 나눠 1코어 기준 사용률을 구한다. 같은 구간의 초당 요청 수도 보고한다. 아래 예시의 CPU 사용률은 92%다.
 
@@ -149,12 +149,30 @@ Honeybadger의 최종 구성을 검증하려면 다음 세 가지를 확인해�
 2. **차단 건수에 따른 증설** — 응답 지연과 서버 오류율이 낮아도 과부하로 거절한 요청이 늘면 서버를 추가하는가? 이때 고정 한도를 초과해 발생한 429는 집계에서 제외한다.
 3. **증설 후 복구** — 유입량을 그대로 유지해도 새 서버가 트래픽을 분담하면 CPU 사용률과 차단 건수가 줄어드는가? 그동안 다른 테넌트의 요청은 얼마나 성공했는가?
 
-## 후속 설계 — Kubernetes Pod CPU
+## Kubernetes Pod CPU로 차단하기
 
-아래는 백엔드 풀 전체의 부하를 바탕으로 라우트별로 판단하는 대안이다. 서버마다 독립적으로 차단하려면 요청을 보낼 서버와 그 서버의 부하를 연결하는 방법도 필요하다.
+두 라우트가 공유하는 백엔드 풀의 CPU 사용률을 kcp에서 읽어 같은 차단 정책에 넣는다. [테스트](../tests/verify_metrics.py)가 공유 볼륨의 `/metrics/load`에 부하 상태를 지정하면 [mock-metrics](../mock-metrics/main.go)가 조회할 때마다 Pod 두 개의 표본을 생성한다. 실제 요청은 기존 로컬 백엔드 한 대로 간다. 이 실험은 서버별 트래픽 분산이나 실제 컨테이너 CPU 측정까지 검증하지 않는다.
 
-Kubernetes에서는 RLS와 별도로 수집기를 두고 Metrics Server의 `metrics.k8s.io/v1beta1`에서 Pod별 CPU 사용량을 주기적으로 읽는 방안을 고려할 수 있다. 이 방식을 쓰면 RLS는 요청마다 Kubernetes API를 호출하지 않고 수집 시각과 관측 구간(`timestamp`, `window`)을 포함한 최근 값을 참조한다. 이번 PoC에는 이 수집기를 구현하지 않았다. [Kubernetes 리소스 메트릭 파이프라인](https://kubernetes.io/docs/tasks/debug/debug-cluster/resource-metrics-pipeline/)
+전체 테스트에 이 실험도 포함된다. [빠른 실행](../README.md#빠른-실행) 후 Pod CPU 실험만 실행하려면 아래 명령을 쓴다.
 
-- **사용률의 분모.** 보호할 앱 컨테이너의 CPU 사용량을 코어 단위로 환산해 그 컨테이너의 CPU limit으로 나눈다. 예를 들어 500m 사용 / 1코어 limit은 50%다. CPU limit이 없으면 명시적인 코어 예산을 정한다. 예산이 없는 Pod는 집계에서 제외한다. 사이드카 CPU를 포함할지는 보호 대상에 맞춘다.
-- **판정 단위.** Envoy는 업스트림 엔드포인트를 선택하기 전에 RLS를 호출한다. Service의 EndpointSlice에서 준비된 엔드포인트의 `targetRef`를 Pod UID와 연결한다. 해당 백엔드 풀의 앱 CPU 사용량 합을 코어 예산 합으로 나눈 값을 라우트별 과부하 판단에 쓴다. Pod 재생성 시에는 UID를 기준으로 이전 값을 버린다. 풀 평균이 한 Pod의 과부하를 가릴 수 있으므로 개별 Pod로 보내는 트래픽 비중은 `BackendUtilization`에서 별도로 조절할 수 있다.
-- **갱신과 만료.** Metrics Server의 기본 수집 간격은 15초다. 같은 시각에 수집한 값은 한 번만 반영한다. 만료 시간과 해제 조건은 실제 수집 간격과 지연에 맞춰 정한다. 백엔드 풀에 최신 값이 부족할 때 새 차단을 유보하고 만료된 차단을 해제하는지 검증한다. 수집기에는 대상 네임스페이스의 Pod 메트릭, Pod, EndpointSlice 조회 권한이 필요하다. [Metrics Server](https://github.com/kubernetes-sigs/metrics-server)
+```sh
+podman compose exec toolbox kubectl get --raw /apis/metrics.k8s.io/v1beta1/namespaces/poc/pods
+podman compose run --rm --build --no-deps tests python -m tests.verify_metrics
+```
+
+toolbox 초기화가 끝나면 조회 결과에 `origin-a`와 `origin-b`가 보인다. 다른 부하 실험과는 적응형 정책의 상태를 공유하므로 한 번에 하나만 실행한다.
+
+### CPU 집계와 만료
+
+[수집기](../loadshed/metrics.go)는 별도 고루틴에서 1초마다 `shedding-origin`의 EndpointSlice, Pod, PodMetrics 목록을 읽는다. 요청 처리 중에는 kcp를 호출하지 않는다. 이때 RLS는 완료 통지에서 수신 바이트만 반영한다. ORCA는 계속 Envoy의 부하 분산에 쓸 수 있다.
+
+1. 준비된 엔드포인트의 `targetRef.uid`로 Pod를 찾고 `PodMetrics.metadata.uid`가 일치하는지 확인한다. 풀의 구성이나 CPU 예산이 바뀌면 기존 평균과 차단을 초기화한다.
+2. 각 Pod에서 `app` 컨테이너의 CPU limit을 예산으로 쓴다. limit이 없으면 Pod의 `poc.localhost/cpu-budget` 주석을 사용한다. 둘 다 없으면 집계에서 제외한다. 사이드카 사용량도 제외한다.
+3. 대상 Pod 모두에 새 표본이 있으면 사용량의 합을 예산의 합으로 나눈다. `origin-a`가 500m 중 350m, `origin-b`가 1코어 중 1코어를 쓰면 풀 사용률은 **1,350m / 1,500m = 90%**다. 첫 표본부터 85%를 넘으므로 가장 많이 증가한 키를 차단한다.
+4. 관측 구간(`window`)은 0초 초과 5초 이하로 제한한다. 중복·과거·미래 표본과 일부 Pod의 값만으로는 차단을 늘리지 않는다. 마지막 집계에서 가장 오래된 `timestamp`로부터 5초가 지나면 다음 요청부터 차단을 해제한다.
+
+`frozen`에서는 90% 표본 한 개를 같은 시각으로 반복해서 반환한다. 테스트는 `(ingest, flash)`만 429가 되고 표본이 만료되면 200으로 돌아오는지 확인한다. 이어 `full`로 100% 부하를 주고 차단되면 파일을 지워 0%로 복구한다. 이동평균이 65%일 때는 차단을 유지하고 42.25%가 되면 해제한다.
+
+### 실제 클러스터와의 차이
+
+kcp에서는 [가상 리소스](poc-infra.md#podmetrics-가상-리소스)를 통해 `metrics.k8s.io/v1beta1`의 Pod 목록을 조회할 수 있다. [Metrics Server](https://github.com/kubernetes-sigs/metrics-server)는 기본 수집 주기가 15초이므로 실제 도입 시 관측 구간과 만료 시간을 늘리고 Pod 식별 정보도 확인해야 한다.
