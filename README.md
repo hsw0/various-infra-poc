@@ -35,7 +35,7 @@ curl --retry 30 --retry-all-errors --retry-delay 1 --noproxy '*' --cacert local/
 | --- | --- |
 | [앱 /ingest](https://app.poc.localhost:8443/ingest) | `alice`로 로그인하면 200. 시계의 분이 바뀌기 전에 두 번 새로고침하면 차례로 200, 429 |
 | [앱 /profile](https://app.poc.localhost:8443/profile) | HTTPbun이 받은 전체 요청 헤더에서 `X-Poc-Sub`와 `X-Shed-Tenant` 확인. **ID 토큰과 쿠키가 포함되므로 응답 공유 금지** |
-| [HTTPbun /get](https://httpbun.poc.localhost:8443/get) | 로그인 없이 요청 헤더 확인 |
+| [HTTPbun /get](https://httpbun.poc.localhost:8443/get) | 로그인 없이 요청 헤더 확인. [회로 차단기 실험](docs/poc-infra.md#httpbun-회로-차단기)에서는 동시 요청이 몰릴 때 503과 복구 확인 |
 | [mock IdP](https://idp.poc.localhost:8443/poc/.well-known/openid-configuration) | OIDC 발급자와 엔드포인트 확인 |
 | [Envoy Gateway](http://127.0.0.1:19000/) · [Envoy](http://127.0.0.1:19001/) | 관리 콘솔과 적용된 설정 확인 |
 

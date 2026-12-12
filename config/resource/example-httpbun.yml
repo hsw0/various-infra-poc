@@ -75,6 +75,10 @@ spec:
     idleTime: 180s
     interval: 17s
     probes: 5
+  circuitBreaker:
+    maxParallelRequests: 8
+    maxPendingRequests: 4
+    maxParallelRetries: 2
   timeout:
     tcp:
       connectTimeout: 2s

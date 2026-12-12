@@ -110,6 +110,18 @@ def start_process(stack, command, **kwargs):
     return p
 
 
+def verify_httpbun_breaker(client):
+    base = "https://httpbun.poc.localhost"
+    # Saturate the upstream without relying on exact scheduling across Envoy workers.
+    with ThreadPoolExecutor(max_workers=16) as pool:
+        responses = list(pool.map(client.get, [base + "/delay/1"] * 16))
+    rejected = [r for r in responses if r.status_code == 503]
+    assert rejected and any(r.status_code == 200 for r in responses), [r.status_code for r in responses]
+    assert all(r.status_code in (200, 503) for r in responses)
+    assert client.get(base + "/get").status_code == 200
+    print(f"HTTPbun: {len(rejected)}/16 rejected with 503, then /get 200", flush=True)
+
+
 def verify():
     key = serialization.load_pem_private_key((KEYS / "jwt.pem").read_bytes(), password=None)
     steady, flash = token(key, "steady"), token(key, "flash")
@@ -144,6 +156,7 @@ def verify():
             return client.get("http://127.0.0.1:19001/ready").status_code == 200 and request("/ingest", steady)[0] == 200
         eventually(ready, 40)
         verify_base_routes(tls)
+        verify_httpbun_breaker(client)
         listeners = {item["name"]: item["active_state"]["listener"]
                      for item in active_config(client, "dynamic_listeners") if "active_state" in item}
         for protocol, port in (("TCP", 80), ("TCP", 443), ("UDP", 443)):
