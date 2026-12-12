@@ -51,7 +51,7 @@ if __name__ == "__main__":
     secret = ["--secret", f"id=build_ca,src={os.environ['BUILD_CA']}"] if os.getenv("BUILD_CA") else []
     subprocess.run(["docker", "build", *secret, "-f", "toolbox/Dockerfile", "-t", tag, "."], cwd=src, check=True)
     try:
-        pack(tag, "localhost/claim-shedding-toolbox:0.1.0")
+        pack(tag, "localhost/envoygateway-poc-toolbox:0.1.0")
     finally:
         docker("image", "rm", tag)
     docker("pull", kcp)

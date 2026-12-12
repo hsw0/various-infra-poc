@@ -64,7 +64,7 @@ start() {
     -v "$PWD/input/units:/run/systemd/system/bootstrap.service.d:ro,bind,nodev,nosuid,noexec" \
     -e NO_PROXY='*' -e no_proxy='*' -e KUBECONFIG=/run/toolbox/kubeconfig -d --pull=never \
     --network=volnet --systemd=always --read-only --tmpfs /run --tmpfs /tmp --tmpfs /var/log -t \
-    localhost/claim-shedding-toolbox:0.1.0
+    localhost/envoygateway-poc-toolbox:0.1.0
 }
 check() {
   sandbox exec svtb sh -ec '
@@ -75,7 +75,7 @@ check() {
     kubectl get httproute -n poc'
   pod run --rm --network none --read-only --cap-drop=all --pull=never \
     -v sv-gateway-keys:/resources:ro -v sv-idp-keys:/idp:ro -v sv-client-keys:/client:ro \
-    -v sv-rls-keys:/run/secrets:ro --entrypoint /bin/sh localhost/claim-shedding-toolbox:0.1.0 -ec '
+    -v sv-rls-keys:/run/secrets:ro --entrypoint /bin/sh localhost/envoygateway-poc-toolbox:0.1.0 -ec '
       for f in /resources/eg.kubeconfig /resources/certs/envoy/tls.key /client/jwt.pem /idp/idp.p12 /run/secrets/rls/tls.key
       do test -s "$f"; stat -c "%n %u:%g %a" "$f"; done
       openssl pkey -in /client/jwt.pem -check -noout

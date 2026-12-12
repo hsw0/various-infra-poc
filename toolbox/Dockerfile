@@ -35,7 +35,7 @@ ADD --chmod=0444 --checksum=sha256:c312f475e7662dc8cc2c29f2d3cf23f7711bec6432e20
 FROM docker.io/almalinux/10-toolbox:10.3@sha256:6e37c1eae6c57189c8d90bd6b35497405df34e1f766ea7e6498e4afbb98a5e4f
 ENV LANG=C LC_CTYPE=C.UTF8 LC_COLLATE=C TZ=:/etc/localtime
 ARG TARGETARCH
-RUN --mount=type=cache,id=toolbox-el10-${TARGETARCH},target=/var/cache/dnf,sharing=locked \
+RUN --mount=type=cache,id=envoygateway-poc-toolbox-el10-${TARGETARCH},target=/var/cache/dnf,sharing=locked \
     --mount=type=secret,id=build_ca,target=/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem <<'RUNEOF'
 set -eu
 dnf -y --setopt=install_weak_deps=False install \
@@ -48,7 +48,7 @@ ENV PATH="/poc/.venv/bin:${PATH}" PYTHONDONTWRITEBYTECODE=1
 WORKDIR /poc
 RUN --mount=type=bind,from=uv,source=/uv,target=/usr/local/bin/uv \
     --mount=type=bind,source=uv.lock,target=/poc/uv.lock \
-    --mount=type=cache,id=claim-shedding-uv-${TARGETARCH},target=/var/cache/uv,sharing=locked \
+    --mount=type=cache,id=envoygateway-poc-uv-${TARGETARCH},target=/var/cache/uv,sharing=locked \
     --mount=type=secret,id=build_ca,target=/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem \
     uv sync --package bootstrap --frozen --no-install-workspace --compile-bytecode \
         --preview-features frozen-lockfile --system-certs
