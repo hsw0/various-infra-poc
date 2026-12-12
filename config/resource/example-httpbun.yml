@@ -52,10 +52,10 @@ spec:
         - type: RequestHeaderModifier
           requestHeaderModifier:
             remove:
-              - X-Envoy-Original-Host
-              - X-Envoy-Internal
-              - X-Envoy-External-Address
-              - X-Envoy-Expected-Rq-Timeout-Ms
+              - Proxy-Envoy-Original-Host
+              - Proxy-Envoy-Internal
+              - Proxy-Envoy-External-Address
+              - Proxy-Envoy-Expected-Rq-Timeout-Ms
 ---
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: BackendTrafficPolicy
@@ -68,14 +68,21 @@ spec:
     - name: httpbun
       kind: HTTPRoute
       group: gateway.networking.k8s.io
+  dns:
+    dnsRefreshRate: 1s
+    respectDnsTtl: false
   tcpKeepalive:
     idleTime: 180s
     interval: 17s
     probes: 5
+  circuitBreaker:
+    maxParallelRequests: 8
+    maxPendingRequests: 4
+    maxParallelRetries: 2
   timeout:
     tcp:
       connectTimeout: 2s
-    # 이 정책은 HTTPRoute에 적용한다. 백엔드에 직접 적용할 때는
+    # 이 정책은 HTTPRoute에 적용한다. 백엔드에 직접 적용하면
     # requestTimeout과 streamIdleTimeout을 설정할 수 없다.
     http:
       connectionIdleTimeout: 345s

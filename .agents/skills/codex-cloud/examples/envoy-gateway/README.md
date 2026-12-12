@@ -26,15 +26,15 @@ fi
 "${dc[@]}" ps -a
 ```
 
-다른 세션이 같은 프로젝트나 포트를 쓰는지 확인한다. 기존 환경을 재사용할 수 있으면 재사용한다.
-다른 실험용 컨테이너가 실행 중이면 측정에 영향을 명시한다. 프로젝트 이름만 바꿔도 호스트 포트 충돌은 남는다.
+다른 세션이 같은 프로젝트나 포트를 쓰는지 확인한다. 가능하면 기존 환경을 그대로 쓴다.
+다른 실험용 컨테이너가 실행 중이면 측정에 어떤 영향을 미치는지 적는다. 프로젝트 이름만 바꿔서는 호스트 포트 충돌을 피할 수 없다.
 
 Docker 데몬 계정이 작업 디렉터리를 읽지 못하면 아래처럼 공개 설정만 복사한다.
 생성된 키나 kubeconfig는 복사하지 않는다. 설정 변경 후에는 새 디렉터리로 다시 복사한다.
 
 ```bash
 export POC_CONFIG_ROOT="$(mktemp -d /tmp/eg-config.XXXXXXXX)"
-tar cf - bootstrap/__main__.py bootstrap/kcp.sh gateway/config.yaml config/resource config/kcp \
+tar cf - bootstrap/__main__.py bootstrap/*.sh gateway/config.yaml gateway/errors.lua config/resource config/kcp \
   mockidp/config.json valkey/valkey.conf | tar xf - -C "$POC_CONFIG_ROOT"
 chmod -R a+rX "$POC_CONFIG_ROOT"
 ```
@@ -58,6 +58,6 @@ chmod -R a+rX "$POC_CONFIG_ROOT"
 
 ## 결과 보고
 
-커밋, 런타임과 버전, 변경한 파일, 이미지 빌드·로딩·서비스 준비·테스트 시간을 분리해 기록한다.
+커밋, 런타임과 버전, 변경한 파일을 기록한다. 이미지 빌드·로딩·서비스 준비·테스트에 걸린 시간은 단계별로 적는다.
 어떤 경로에서 어떤 서비스까지 검증했는지 밝힌다. 혼합 실험의 성공 범위는 kcp·toolbox·볼륨 소비자까지다.
 전체 Compose 통과는 해당 구성에서 tests를 실제 실행해 종료 코드를 확인한 경우에만 보고한다.

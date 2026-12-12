@@ -1,4 +1,4 @@
-"""Exercise the OIDC code flow and the reference RLS with two local sessions."""
+"""Exercise the OIDC code flow, reference RLS and shared-IP quota."""
 from contextlib import ExitStack
 import secrets
 import ssl
@@ -6,11 +6,12 @@ import time
 
 import httpx2
 
-from .base_routes import verify_base_routes
+from .base_routes import BROWSER_ACCEPT, assert_html, assert_problem, verify_base_routes
 from .verify import KEYS, eventually
 
 APP = "https://app.poc.localhost:8443"
 ISSUER = "https://idp.poc.localhost:8443/poc"
+AUTH_PREFIX = "__Host-GatewayAuth-"
 
 
 def browser(ctx):
@@ -29,23 +30,92 @@ def login(client, user, path):
     assert page.status_code == 200 and page.url.host == "idp.poc.localhost" and page.url.path == "/poc/authorize", page.status_code
     assert page.url.params["redirect_uri"] == APP + "/ingest/callback"
     assert page.url.params["client_id"] == "shedding-client"
+    for base in ("OauthNonce-app", "CodeVerifier-app"):
+        assert any(c.name.startswith(base) and c.path == "/ingest/callback" for c in client.cookies.jar), base
     # A fresh subject keeps repeated runs independent of earlier Valkey counters.
     subject = user + "-" + secrets.token_hex(6)
     response = client.post(page.url.copy_with(port=8443), data={"username": subject})
     assert any(r.url.path == "/ingest/callback" and "code" in r.url.params for r in response.history)
     assert response.status_code == 200 and response.url.path == path, response.status_code
+    session = {c.name.removeprefix(AUTH_PREFIX): c for c in client.cookies.jar if c.name.startswith(AUTH_PREFIX)}
+    assert {"AccessToken", "IdToken", "HMAC", "Expires"} <= session.keys()
+    for name, cookie in session.items():
+        assert cookie.secure and cookie.path == "/" and not cookie.domain_specified, name
     return subject, response
 
 
-def verify_profile(subject, response):
+def verify_profile(subject, response, expected_cookies=()):
     assert response.status_code == 200, response.status_code
     assert response.headers["cache-control"] == "no-store"
     headers = {k.lower(): v for k, v in response.json()["headers"].items()}
-    assert headers["x-poc-sub"] == subject
-    assert headers["x-shed-tenant"] == "tenant-" + subject
-    assert headers["x-poc-id-token"].count(".") == 2
-    assert "IdToken-" in headers["cookie"] and "AccessToken-" in headers["cookie"]
+    assert headers["proxy-identity-subject"] == subject
+    assert headers["proxy-identity-tenant"] == "tenant-" + subject
+    assert headers["proxy-identity-id-token"].count(".") == 2
+    assert "proxy-identity-extra" not in headers
+    sent = response.request.headers["cookie"]
+    assert all(AUTH_PREFIX + name + "=" in sent for name in ("IdToken", "AccessToken"))
+    if expected_cookies:
+        assert sorted(headers["cookie"].split("; ")) == sorted(expected_cookies)
+    else:
+        assert "cookie" not in headers
     return headers
+
+
+def verify_static(client, admin):
+    def accepted():
+        name = "cluster.httproute/poc/app-static/rule/0.ratelimit.ok"
+        stats = admin.get("http://127.0.0.1:19001/stats", params={"filter": name}).text
+        return int(stats.split(":")[-1]) if stats.strip() else 0
+
+    before = accepted()
+    invalid = {"Cookie": AUTH_PREFIX + "IdToken=bad.token.signature"}
+    for path, status in (("/robots.txt", 200), ("/favicon.ico", 404), ("/static/site.css", 404)):
+        response = client.get(path, headers=invalid, follow_redirects=False)
+        assert response.status_code == status, path
+        assert response.headers["content-type"].startswith("text/plain")
+    for path in ("/robots.txt/extra", "/favicon.ico/extra", "/static-other"):
+        response = client.get(path, follow_redirects=False)
+        assert_problem(response, 404)
+    assert accepted() == before + 3
+
+
+def verify_quota(stack, ctx, other):
+    anonymous = stack.enter_context(browser(ctx))
+    team = []
+    for member in "abcd":
+        session = stack.enter_context(browser(ctx))
+        # Split callbacks across both routes to stay below their existing 3/s tenant quotas.
+        login(session, "team-" + member, "/profile" if member in "ab" else "/ingest")
+        team.append(session)
+
+    def check(session, expected, headers=None):
+        response = session.get("/quota", headers=headers, follow_redirects=False)
+        assert response.status_code == expected, (expected, response.status_code)
+        if expected == 429:
+            assert_problem(response, 429)
+            assert response.headers["retry-after"] == "1"
+
+    forged = {"proxy-identity-tenant": "other", "proxy-identity-subject": "other"}
+    invalid = {"Cookie": AUTH_PREFIX + "IdToken=bad.token.signature"}
+    time.sleep(1.05 - time.time() % 1)
+    check(anonymous, 302, invalid)
+    for _ in range(3):
+        check(team[0], 200)
+    check(team[0], 429, forged)
+    # Only accepted requests consumed IP slots. The remaining two go to guests.
+    check(anonymous, 200)
+    check(anonymous, 200)
+    check(anonymous, 429, forged)
+    for session in team[1:3]:
+        for _ in range(3):
+            check(session, 200)
+    check(team[3], 200)
+    check(team[3], 429)  # The team has used ten slots, this member only one.
+    check(other, 200)
+    time.sleep(1.05 - time.time() % 1)
+    check(anonymous, 200)
+    check(team[0], 200)
+    print("Shared IP: guest 5/s, tenant 10/s, subject 3/s, no charge on rejection", flush=True)
 
 
 def verify_login():
@@ -66,28 +136,42 @@ def verify_login():
         assert metadata["issuer"] == ISSUER and metadata["authorization_endpoint"] == ISSUER + "/authorize"
         assert metadata["token_endpoint"] == ISSUER + "/token" and metadata["jwks_uri"] == ISSUER + "/jwks"
         verify_base_routes(ctx)
-        # Keep the three requests inside one minute even on a wall-clock boundary.
-        if time.time() % 60 > 55:
-            time.sleep(5)
-        alice, first = login(a, "alice", "/ingest")
-        statuses = [first.status_code]
-        for _ in range(2):
-            statuses.append(a.get("/ingest", follow_redirects=False).status_code)
-        assert statuses == [200, 200, 429], statuses
+        verify_static(a, rls_admin)
+        alice, _ = login(a, "alice", "/ingest")
+        b = stack.enter_context(browser(ctx))
+        bob, profile = login(b, "bob", "/profile")
+        verify_profile(bob, profile)
+
+        # Start a fresh wall-clock second after both OIDC flows have finished.
+        time.sleep(1.05 - time.time() % 1)
+        for _ in range(3):
+            assert a.get("/ingest", follow_redirects=False).status_code == 200
+        for accept, check in (("application/problem+json", assert_problem), (BROWSER_ACCEPT, assert_html)):
+            limited = a.get("/ingest", headers={"Accept": accept}, follow_redirects=False)
+            check(limited, 429)
+            assert limited.headers["retry-after"] == "1"
+        assert b.get("/ingest", follow_redirects=False).status_code == 200
         forged = {
-            "x-poc-sub": "forged",
-            "x-shed-tenant": "forged",
+            "proxy-identity-id-token": "forged",
+            "proxy-identity-extra": "forged",
+            "proxy-identity-subject": "forged",
+            "proxy-identity-tenant": "forged",
             "authorization": "Bearer forged",
             "proxy-authorization": "Basic forged",
         }
-        echoed = verify_profile(alice, a.get("/profile", headers=forged, follow_redirects=False))
+        a.cookies.set("theme", "dark", domain="app.poc.localhost")
+        a.cookies.set("prefs", "a=b", domain="app.poc.localhost")
+        a.cookies.set("IdToken-display", "compact", domain="app.poc.localhost")
+        for name in (AUTH_PREFIX + "Extra", AUTH_PREFIX + "IdToken_1"):
+            a.cookies.set(name, "unused", domain="app.poc.localhost")
+        echoed = verify_profile(alice, a.get("/profile", headers=forged, follow_redirects=False),
+                                expected_cookies=("theme=dark", "prefs=a=b", "IdToken-display=compact"))
         assert echoed["authorization"] == forged["authorization"]
         assert echoed["proxy-authorization"] == forged["proxy-authorization"]
-        with browser(ctx) as b:
-            bob, profile = login(b, "bob", "/profile")
-            verify_profile(bob, profile)
-            assert b.get("/ingest", follow_redirects=False).status_code == 200
-        print("OIDC: A /ingest 200,200,429; B /ingest 200; both /profile 200 with verified sub and tenant_id", flush=True)
+        time.sleep(1.05 - time.time() % 1)
+        assert a.get("/ingest", follow_redirects=False).status_code == 200
+        print("OIDC: A /ingest 200,200,200,429 then 200 next second; B /ingest and both /profile 200", flush=True)
+        verify_quota(stack, ctx, a)
 
 
 if __name__ == "__main__":

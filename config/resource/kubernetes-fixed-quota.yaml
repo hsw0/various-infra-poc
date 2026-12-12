@@ -12,14 +12,18 @@ spec:
     - group: gateway.networking.k8s.io
       kind: HTTPRoute
       name: app-profile
+  # Both app routes resolve HTTPbun through Compose DNS.
+  dns:
+    dnsRefreshRate: 1s
+    respectDnsTtl: false
   rateLimit:
     global:
       rules:
         - shared: false
           clientSelectors:
             - headers:
-                - name: x-shed-tenant
+                - name: proxy-identity-tenant
                   type: Distinct
           limit:
-            requests: 2
-            unit: Minute
+            requests: 3
+            unit: Second

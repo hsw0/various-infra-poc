@@ -168,9 +168,18 @@ spec:
       timeout: 60s
   http3: {}
   headers:
+    # Strip client input before Envoy classifies the request and OAuth2/JWT run.
+    earlyRequestHeaders:
+      removeOnMatch:
+        - type: Prefix
+          value: proxy-identity-
+        - type: Prefix
+          value: x-envoy-
+        - type: Prefix
+          value: proxy-envoy-
     withUnderscoresAction: RejectRequest
     requestID: Generate
-    enableEnvoyHeaders: false # upstream: added X-Envoy-Expected-Rq-Timeout-Ms, X-Envoy-Original-Host
+    enableEnvoyHeaders: false
     host:
       stripTrailingHostDot: true
     maxRequestHeaderLimit: 64Ki

@@ -8,10 +8,15 @@ tests/**
 !toolbox/
 toolbox/**
 !toolbox/bootstrap.up
-!loadshed/*.py
+!loadshed/*.go
+!loadshed/build.sh
+!loadshed/noaws/credentials_aws.go.in
+!loadshed/quota/*.go
+!loadshed/quota/*.lua
+!loadshed/go.mod
+!loadshed/go.sum
 !tests/*.py
 !bootstrap/pyproject.toml
-!loadshed/pyproject.toml
 !tests/pyproject.toml
 !pyproject.toml
 !uv.lock

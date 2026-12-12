@@ -29,9 +29,13 @@ services:
       - /run:exec,mode=755
     volumes:
       - ${POC_CONFIG_ROOT:-.}/bootstrap:/poc/bootstrap:ro,z
+      - ${POC_CONFIG_ROOT:-.}/gateway/errors.lua:/run/configmaps/errors.lua:ro,z
+      - extension-keys:/extension-keys
+      - extension-socket:/extension
       - gateway-keys:/resources
       - idp-keys:/idp
       - client-keys:/client
+      - metrics-data:/metrics
       - kcp-state:/var/lib/kcp
       - rls-keys:/run/secrets
       - ${POC_CONFIG_ROOT:-.}/config/resource:/run/configmaps/resource:ro,z
@@ -51,7 +55,13 @@ services:
         echo "Cannot write /var/lib/kcp. Check toolbox logs." >&2
         exit 1
       - kcp
-    command: [start, --bind-address=0.0.0.0, --secure-port=443, --shard-external-url=https://localhost:6443, --root-directory=/var/lib/kcp]
+    command:
+      - start
+      - --bind-address=0.0.0.0
+      - --secure-port=443
+      - --shard-external-url=https://localhost:6443
+      - --root-directory=/var/lib/kcp
+      - --feature-gates=CacheAPIs=true
     sysctls:
       net.ipv4.ip_unprivileged_port_start: "443"
     ports:
@@ -72,6 +82,42 @@ services:
     tmpfs:
       - /tmp
       - /run
+  mock-metrics:
+    image: localhost/mock-metrics:0.1.0
+    pull_policy: never
+    build: ./mock-metrics
+    network_mode: service:kcp
+    depends_on:
+      kcp:
+        condition: service_started
+        restart: true
+    read_only: true
+    mem_limit: 64m
+    volumes:
+      - metrics-data:/metrics:ro
+  extension:
+    image: localhost/gateway-errors:0.1.0
+    pull_policy: never
+    build: ./extension
+    environment:
+      NO_PROXY: *cluster_no_proxy
+      no_proxy: *cluster_no_proxy
+    read_only: true
+    mem_limit: 128m
+    depends_on:
+      toolbox:
+        condition: service_healthy
+    volumes:
+      - extension-keys:/extension-keys:ro
+      - extension-socket:/extension
+    healthcheck:
+      test:
+        - CMD
+        - /server
+        - -check
+      interval: 2s
+      timeout: 2s
+      retries: 30
   gateway:
     image: localhost/claim-shedding-gateway:1.10.1
     mem_reservation: 320m
@@ -79,6 +125,8 @@ services:
     pull_policy: never
     build: ./gateway
     depends_on:
+      extension:
+        condition: service_healthy
       toolbox:
         condition: service_healthy
     read_only: true
@@ -95,6 +143,7 @@ services:
       - "127.0.0.1:19001:19001"
     volumes:
       - ${POC_CONFIG_ROOT:-.}/gateway/config.yaml:/run/configmaps/config.yaml:ro,z
+      - extension-socket:/extension:ro
       - gateway-keys:/resources:ro
     networks:
       default:
@@ -125,10 +174,13 @@ services:
     network_mode: service:gateway
     volumes:
       - client-keys:/run/secrets:ro
+      - metrics-data:/metrics
     tmpfs:
       - /tmp
       - /run
     depends_on:
+      mock-metrics:
+        condition: service_started
       gateway:
         condition: service_healthy
       rls:
@@ -193,7 +245,11 @@ services:
   rls:
     mem_reservation: 48m
     mem_limit: 128m
-    image: docker.io/envoyproxy/ratelimit:a7a61514@sha256:0277b070ac7c1856d7bf430cecc413d84d7cb2023443e8560aaa12d30aba6e55
+    image: localhost/claim-shedding-rls:0.1.0
+    pull_policy: never
+    build:
+      context: .
+      target: rls
     depends_on:
       gateway:
         condition: service_healthy
@@ -213,8 +269,10 @@ services:
       NO_PROXY: *cluster_no_proxy
       no_proxy: *cluster_no_proxy
       LOG_LEVEL: info
+      SHEDDING_CONTROL_SOCKET: /metrics/rls.sock
       REDIS_SOCKET_TYPE: tcp
-      REDIS_URL: valkey.poc.svc.cluster.local:6379
+      REDIS_URL: &valkey_address valkey.poc.svc.cluster.local:6379
+      QUOTA_VALKEY_ADDR: *valkey_address
       USE_STATSD: "false"
       CONFIG_TYPE: GRPC_XDS_SOTW
       CONFIG_GRPC_XDS_SERVER_URL: gateway.poc.svc.cluster.local:18001
@@ -231,6 +289,7 @@ services:
       GRPC_CLIENT_TLS_SAN: '*.envoy-gateway-system'
     volumes:
       - rls-keys:/run/secrets:ro
+      - metrics-data:/metrics
 
 networks:
   default:
@@ -239,6 +298,9 @@ networks:
     driver: bridge
 
 volumes:
+  metrics-data:
+  extension-keys:
+  extension-socket:
   redis:
   kcp-state:
   rls-keys:

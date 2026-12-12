@@ -23,6 +23,11 @@ kubectl --kubeconfig="$admin" config view --raw --minify > "$KUBECONFIG"
 kubectl config set-cluster root --server="$api" --tls-server-name=localhost
 kubectl apply -f /run/configmaps/kcp/workspace.yaml
 kubectl wait --for=jsonpath='{.status.phase}'=Ready workspace/gateway --timeout=60s
+cluster=$(kubectl get workspace gateway -o jsonpath='{.spec.cluster}')
+test -n "$cluster"
+kubectl apply -f /run/configmaps/kcp/metrics-endpoint-crd.yaml
+kubectl wait --for=condition=Established crd/metricsendpointslices.extension.envoygateway.syscall.io --timeout=60s
+kubectl apply -f /run/configmaps/kcp/metrics-export.yaml
 kubectl config set-cluster root --server="$api:gateway" --tls-server-name=localhost
 kubectl apply --server-side -f /poc/crds -f /run/configmaps/kcp/crds
 kubectl wait --for=condition=Established crd --all --timeout=60s
@@ -47,6 +52,14 @@ kubectl config set-credentials gateway --token="$(kubectl -n "$ns" create token 
 kubectl config set-context gateway --cluster=root --user=gateway
 kubectl --context=gateway config view --raw --minify > /resources/eg.kubeconfig
 
+kubectl -n poc create token gateway-errors --duration=720h > /extension-keys/token
+kubectl config view --raw --minify --flatten -o jsonpath='{.clusters[0].cluster.certificate-authority-data}' \
+    | base64 -d > /extension-keys/ca.crt
+test -s /extension-keys/ca.crt
+sh /poc/bootstrap/metrics.sh "$cluster"
+kubectl -n poc create configmap gateway-errors --from-file=errors.lua=/run/configmaps/errors.lua \
+    --dry-run=client -o yaml > /run/toolbox/errors.yaml
+kubectl apply --server-side -f /run/toolbox/errors.yaml
 kubectl apply --server-side -f /resources/credentials -f /run/configmaps/resource
 
 # Publish the interactive context only after all manifests have been applied.

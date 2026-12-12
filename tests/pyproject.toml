@@ -5,10 +5,6 @@ requires-python = ">=3.12,<3.15"
 dependencies = [
     "cryptography",
     "httpx2",
-    "loadshed",
     "starlette",
     "uvicorn",
 ]
-
-[tool.uv.sources]
-loadshed = { workspace = true }

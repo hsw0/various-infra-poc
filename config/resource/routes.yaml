@@ -69,12 +69,12 @@ spec:
           valueRef: {group: '', kind: ConfigMap, name: shedding-jwks}
         claimToHeaders:
           - claim: tenant_id
-            header: x-shed-tenant
+            header: proxy-identity-tenant
   authorization:
     defaultAction: Deny
     rules:
       - name: require-tenant
         action: Allow
         cel: >-
-          request.headers['x-shed-tenant'].size() <= 64 &&
-          request.headers['x-shed-tenant'].matches('^[A-Za-z0-9_-]+$')
+          request.headers['proxy-identity-tenant'].size() <= 64 &&
+          request.headers['proxy-identity-tenant'].matches('^[A-Za-z0-9_-]+$')

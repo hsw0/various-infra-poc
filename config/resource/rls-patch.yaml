@@ -9,37 +9,15 @@ spec:
   jsonPatches:
     - type: type.googleapis.com/envoy.config.listener.v3.Listener
       name: tcp-443
-      operation: &rls_address
-        op: replace
-        # Keep the browser's HTTPS listener on the reference RLS.
-        jsonPath: &rls "$..http_filters[?(@.name=='envoy.filters.http.ratelimit' && match(@.typed_config.domain, '.*/(http|load)$'))].typed_config"
-        path: /rate_limit_service/grpc_service
-        value:
-          google_grpc:
-            target_uri: '127.0.0.1:19182'
-            stat_prefix: shedding_rls
-            # The test RLS stops between runs. Bound the wait for its next start.
-            channel_args:
-              args:
-                grpc.max_reconnect_backoff_ms:
-                  int_value: 1000
-    - type: type.googleapis.com/envoy.config.listener.v3.Listener
-      name: tcp-443
       operation: &rls_error
         op: add
-        jsonPath: *rls
+        jsonPath: "$..http_filters[?(@.name=='envoy.filters.http.ratelimit')].typed_config"
         path: /status_on_error
         value:
           code: ServiceUnavailable
     - type: type.googleapis.com/envoy.config.listener.v3.Listener
       name: udp-443
-      operation: *rls_address
-    - type: type.googleapis.com/envoy.config.listener.v3.Listener
-      name: udp-443
       operation: *rls_error
-    - type: type.googleapis.com/envoy.config.listener.v3.Listener
-      name: tcp-80
-      operation: *rls_address
     - type: type.googleapis.com/envoy.config.listener.v3.Listener
       name: tcp-80
       operation: *rls_error

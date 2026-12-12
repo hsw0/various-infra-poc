@@ -30,6 +30,9 @@ spec:
   bootstrap:
     type: JSONPatch
     jsonPatches:
+      - op: add
+        path: /header_prefix
+        value: proxy-envoy
       - op: replace
         path: /admin/address/socket_address/port_value
         value: 19001

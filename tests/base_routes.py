@@ -1,5 +1,61 @@
 """Check the repository's original policies and routes alongside each PoC scenario."""
+from http import HTTPStatus
+
 import httpx2
+
+BROWSER_ACCEPT = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+
+
+def assert_error_headers(response, status, internal):
+    assert response.status_code == status, response.status_code
+    assert int(response.headers["content-length"]) == len(response.content)
+    assert response.headers["vary"] == "Accept, Accept-Language"
+    assert response.headers["x-robots-tag"] == "noindex, nofollow"
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert not any(name.startswith("x-poc-error-") for name in response.headers)
+    private = not internal and status != 429 and response.headers["content-type"] == "application/problem+json"
+    expected_cache = "private, max-age=1" if private else "no-store"
+    assert response.headers["cache-control"] == expected_cache, response.headers["cache-control"]
+
+
+def assert_html(response, status, *, internal=True):
+    assert_error_headers(response, status, internal)
+    assert response.headers["content-type"] == "text/html; charset=utf-8"
+    assert response.headers["content-language"] == "en"
+    assert '<html lang="en">' in response.text and f"HTTP {status}" in response.text
+    assert ("Response code details" in response.text) == internal
+    assert ("Envoy diagnostics" in response.text) == internal
+    assert "<h2>Request details</h2>" in response.text
+    assert response.text.count("<dt>Request ID</dt>") == 1
+    assert "<dt>Client IP</dt>" in response.text and "<dt>URL</dt>" in response.text
+    assert f"<dt>Method</dt><dd><code>{response.request.method}</code>" in response.text
+    assert ("<dt>Protocol</dt>" in response.text) == internal
+    if internal and status == 429:
+        assert "<code>RL</code>" in response.text
+
+
+def assert_problem(response, status, *, internal=True, client_request_id=None):
+    assert_error_headers(response, status, internal)
+    assert response.headers["content-type"] == "application/problem+json"
+    problem = response.json()
+    assert problem.pop("request_id")
+    if client_request_id is not None:
+        assert problem.pop("client_request_id") == client_request_id
+    if internal:
+        envoy = problem.pop("envoy")
+        assert "detail" not in envoy and envoy["response_code_details"] not in ("", "-")
+        if "response_flags" in envoy:
+            flags = envoy["response_flags"]
+            assert isinstance(flags, list) and flags
+            assert all(isinstance(flag, str) and flag not in ("", "-") and "," not in flag for flag in flags)
+        assert envoy["protocol"] in ("HTTP/1.1", "HTTP/2", "HTTP/3")
+        assert "request_id" not in envoy
+        assert all(value not in ("", "-") for value in envoy.values())
+        if status == 429:
+            assert envoy["response_flags"] == ["RL"]
+        if status != 404:
+            assert envoy["route"].startswith("httproute/poc/")
+    assert problem == {"type": "about:blank", "title": HTTPStatus(status).phrase, "status": status}
 
 
 def active_config(client, resource):
@@ -11,24 +67,122 @@ def verify_base_routes(tls):
     with httpx2.Client(verify=tls, trust_env=False, timeout=5) as client:
         https = "https://httpbun.poc.localhost"
         for base in ("http://localhost", https):
-            host = {"Host": "unlisted.example.test"}
+            # A valid app path on an unknown host selects the wildcard direct response.
+            host = {"Host": "nxdomain.example.invalid"}
             health = client.get(base + "/.internal/proxy/health", headers=host)
-            assert health.status_code == 200 and "x-envoy-upstream-healthchecked-cluster" in health.headers
+            assert health.status_code == 200 and "proxy-envoy-upstream-healthchecked-cluster" in health.headers
+            assert "x-envoy-upstream-healthchecked-cluster" not in health.headers
             robots = client.get(base + "/robots.txt", headers=host)
             assert robots.status_code == 200 and robots.text == "User-agent: *\nDisallow: /\n"
-            missing = client.get(base + "/missing", headers=host)
+            missing = client.get(base + "/ingest", headers={**host, "Accept": BROWSER_ACCEPT})
             scheme = httpx2.URL(base).scheme
-            assert missing.status_code == 404 and missing.text == f"Not found: {scheme}://unlisted.example.test/missing\n"
+            assert missing.status_code == 404 and missing.text == f"Not found: {scheme}://nxdomain.example.invalid/ingest\n"
+            assert missing.headers["content-type"].startswith("text/plain")
+            assert "vary" not in missing.headers
+            assert not any(name.startswith("x-poc-error-") for name in missing.headers)
+            assert missing.headers["cache-control"] == "public, max-age=5"
             assert missing.headers["x-robots-tag"] == "noindex, nofollow"
 
-        naver = client.get(https + "/robots.txt", headers={"Host": "naver.com"})
-        assert naver.status_code == 500 and naver.text.startswith("Proxy connection error: ")
+        # This virtual host exists, but no route handles the requested path.
+        unrouted = client.get(https + "/missing", headers={"Host": "app.poc.localhost"})
+        assert_problem(unrouted, 404)
+        envoy = unrouted.json()["envoy"]
+        assert envoy["response_code_details"] == "route_not_found" and envoy["response_flags"] == ["NR"]
+        assert "route" not in envoy and "upstream_cluster" not in envoy
+        head = client.head(https + "/missing", headers={"Host": "app.poc.localhost"})
+        assert head.status_code == 404 and not head.content
+        assert "content-length" not in head.headers
 
-        httpbun = client.get(https + "/get", headers={"Host": "httpbun.poc.localhost:8443"})
-        assert httpbun.raise_for_status().json()["headers"]["Host"] == "httpbun.poc.localhost"
+        challenge = client.get("https://load.poc.localhost/ingest")
+        assert_problem(challenge, 401)
+        assert challenge.json()["envoy"]["response_code_details"].startswith("jwt_authn_access_denied")
+        assert "response_flags" not in challenge.json()["envoy"]
+        assert challenge.json()["envoy"]["upstream_cluster"].startswith("httproute/poc/ingest/")
+        assert challenge.headers["www-authenticate"].startswith("Bearer ")
+
+        naver = client.get(https + "/robots.txt", headers={"Host": "naver.com"})
+        assert_problem(naver, 500)
+        for accept in ("application/problem+json", "text/html;q=0,*/*", "application/json,text/html"):
+            assert_problem(client.get(https + "/robots.txt", headers={"Host": "naver.com", "Accept": accept}), 500)
+        browser = {"Accept": BROWSER_ACCEPT, "Accept-Language": "ko-KR"}
+        assert_html(client.get(https + "/robots.txt", headers={**browser, "Host": "naver.com"}), 500)
+        assert_html(client.get(https + "/missing", headers={**browser, "Host": "app.poc.localhost"}), 404)
+        login = client.get("https://load.poc.localhost/ingest", headers=browser)
+        assert_html(login, 401)
+        assert "jwt_authn_access_denied" in login.text and "httproute/poc/ingest/" in login.text
+        assert "<dt>Upstream cluster</dt>" in login.text
+        assert login.headers["www-authenticate"].startswith("Bearer ")
+        unsafe = client.get("https://load.poc.localhost/ingest", headers={"X-Request-ID": "<script>"})
+        assert "request_id" not in unsafe.json() and "request_id" not in unsafe.json()["envoy"]
+        assert_problem(client.get("https://load.poc.localhost/ingest", headers={"Accept": "text/html;q=0"}), 401)
+
+        # With use_remote_address, a pre-existing XFF makes this an external request.
+        # Reuse the same client to catch accidental connection-wide state.
+        spoofed = {"X-Forwarded-For": "203.0.113.42", "X-Envoy-Internal": "true", "Proxy-Envoy-Internal": "true"}
+        for path, status in (("https://load.poc.localhost/ingest", 401),
+                             ("https://app.poc.localhost/missing", 404)):
+            assert_problem(client.get(path, headers=spoofed), status, internal=False)
+            external = client.get(path, headers={**browser, **spoofed})
+            assert_html(external, status, internal=False)
+            assert "httproute/" not in external.text and "Traceparent" not in external.text
+            assert "203.0.113.42" not in external.text and f"<code>{path}</code>" in external.text
+
+        trace = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+        url = "https://app.poc.localhost/missing"
+        traced = client.post(url + "?page=2&sort=asc", headers={
+            **browser, **spoofed, "traceparent": trace, "Host": "app.poc.localhost:8443",
+            "Proxy-Envoy-Original-Path": "/forged", "Proxy-Envoy-Original-Host": "forged.example",
+        })
+        assert_html(traced, 404, internal=False)
+        assert f"<code>{trace}</code>" in traced.text and "forged" not in traced.text
+        assert "<code>https://app.poc.localhost:8443/missing?page=2&amp;sort=asc</code>" in traced.text
+        same_path = client.get("https://load.poc.localhost/ingest/callback?page=2", headers=browser)
+        assert_html(same_path, 401)
+        assert "<code>https://load.poc.localhost/ingest/callback?page=2</code>" in same_path.text
+        hidden = client.get(url + "?%63ode=secret", headers={
+            **browser, "X-Request-ID": "check-123", "traceparent": "<script>",
+        })
+        assert_html(hidden, 404)
+        assert "<code>check-123</code>" in hidden.text and "secret" not in hidden.text
+        assert "Traceparent" not in hidden.text and "<script>" not in hidden.text
+        client_id = {"X-Client-Request-ID": "client-456"}
+        correlated = client.get(url, headers={**client_id, "X-Request-ID": "check-123", "traceparent": trace})
+        assert_problem(correlated, 404, client_request_id="client-456")
+        assert correlated.json()["request_id"] == "check-123" and trace not in correlated.text
+        assert_problem(client.get(url, headers={**client_id, **spoofed}), 404,
+                       internal=False, client_request_id="client-456")
+        assert_problem(client.get(url, headers={"X-Client-Request-ID": "a" * 129}), 404)
+        page = client.get(url, headers={**client_id, **browser})
+        assert_html(page, 404)
+        assert "client-456" not in page.text
+
+        # The gateway keeps its internal decision even when HTTPbun must not receive the header.
+        httpbun = client.get(https + "/get", headers=[
+            ("Host", "httpbun.poc.localhost:8443"),
+            ("X-Envoy-Internal", "true"), ("Proxy-Envoy-Internal", "true"),
+            ("X-Envoy-Extra", "one"), ("x-EnVoY-ExTrA", "two"),
+            ("Proxy-Envoy-Extra", "one"), ("pRoXy-EnVoY-ExTrA", "two"),
+            ("Proxy-Identity-Tenant", "forged"),
+            ("Proxy-Identity-Extra", "one"), ("pRoXy-IdEnTiTy-ExTrA", "two"),
+            ("Sec-Fetch-Mode", "navigate"), ("Proxy-Identity", "keep"),
+        ])
+        received = httpbun.raise_for_status().json()["headers"]
+        assert received["Host"] == "httpbun.poc.localhost"
+        names = {name.lower() for name in received}
+        assert "proxy-envoy-internal" not in names and "proxy-envoy-extra" not in names
+        assert not any(n.startswith(("x-envoy-", "proxy-identity-")) for n in names)
+        assert {"sec-fetch-mode", "proxy-identity"} <= names
 
         configs = active_config(client, "dynamic_route_configs")
         routes = {c["route_config"]["name"]: c["route_config"] for c in configs}
+        for config in routes.values():
+            for host in config["virtual_hosts"]:
+                for route in host["routes"]:
+                    per_filter = route.get("typed_per_filter_config", {})
+                    assert "gateway-errors" not in per_filter
+                    for name, config_entry in per_filter.items():
+                        if name.startswith("envoy.filters.http.lua/"):
+                            assert "application/problem+json" not in config_entry["source_code"]["inline_string"]
         for name in ("http-80", "poc/example/https"):
             assert routes[name]["ignore_path_parameters_in_path_matching"], name
         hosts = routes["poc/example/https"]["virtual_hosts"]
@@ -40,10 +194,23 @@ def verify_base_routes(tls):
         route = next(r["route"] for r in host["routes"] if r["name"].startswith("httproute/poc/httpbun/"))
         assert route["retry_policy"]["retriable_status_codes"] == [408, 500, 502, 503, 504]
         configs = active_config(client, "dynamic_active_clusters")
-        rls = next(c["cluster"] for c in configs if c["cluster"]["name"] == "ratelimit_cluster")
-        dns = rls["cluster_type"]["typed_config"]
-        assert dns["dns_refresh_rate"] == "1s" and not dns.get("respect_dns_ttl", False)
-        cluster = next(c["cluster"] for c in configs if c["cluster"]["name"] == "httproute/poc/httpbun/rule/0")
+        clusters = {c["cluster"]["name"]: c["cluster"] for c in configs}
+        for name in (
+            "httproute/poc/httpbun/rule/0",
+            "httproute/poc/app-ingest/rule/0",
+            "httproute/poc/app-profile/rule/0",
+            "httproute/poc/local-idp/rule/0",
+            "securitypolicy/poc/app-identity/oidc/0",
+            "securitypolicy/poc/app-identity/jwt/0",
+            "ratelimit_cluster",
+        ):
+            dns = clusters[name]["cluster_type"]["typed_config"]
+            assert dns["dns_refresh_rate"] == "1s" and not dns.get("respect_dns_ttl", False), name
+        cluster = clusters["httproute/poc/httpbun/rule/0"]
+        limits = cluster["circuit_breakers"]["thresholds"][0]
+        assert limits["max_requests"] == 8
+        assert limits["max_pending_requests"] == 4
+        assert limits["max_retries"] == 2
         endpoint = cluster["load_assignment"]["endpoints"][0]["lb_endpoints"][0]["endpoint"]
         address = endpoint["address"]["socket_address"]
         assert (address["address"], address["port_value"]) == ("httpbun.poc.svc.cluster.local", 80)

@@ -16,25 +16,3 @@ spec:
         - path:
             type: Exact
             value: /robots.txt
----
-apiVersion: gateway.envoyproxy.io/v1alpha1
-kind: BackendTrafficPolicy
-metadata:
-  namespace: poc
-  name: response-override-local
-spec:
-  mergeType: StrategicMerge
-  targetRefs:
-    - group: gateway.networking.k8s.io
-      kind: HTTPRoute
-      name: naver
-  responseOverride:
-    - match:
-        statusCodes:
-          - value: 500
-      source: Local
-      response:
-        contentType: text/plain
-        body:
-          type: Inline
-          inline: "Proxy connection error: uc=%UPSTREAM_CLUSTER% route=%ROUTE_NAME%\n"

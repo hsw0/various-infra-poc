@@ -6,7 +6,7 @@
 ## 비교 조건
 
 Envoy Gateway PoC의 systemd 리비전에서 이미지 8개를 준비했다. 빌드와 다운로드는 측정에서 제외했다.
-게스트는 EROFS에 담은 아카이브를 읽고, 빈 tmpfs 위의 Podman overlay 저장소에 순차적으로 로드했다.
+게스트는 EROFS에 담은 아카이브를 읽고 빈 tmpfs 위의 Podman overlay 저장소에 차례로 로드했다.
 서비스별 네트워크 네임스페이스와 DNS를 따로 구성하고 컨테이너별 cgroup 제한을 껐다.
 시작 시간은 호스트의 단조 시계로 기록했다. 아래 값은 배타 실행한 단일 표본이며 평균값이 아니다.
 
@@ -75,7 +75,7 @@ E2E는 이 실험에서 검증하지 않았다.
 
 - Docker Engine 29.9.2가 rootless, cgroup v2, 드라이버 `none`으로 실행됐다. `writable-cgroups=true`는 거부됐고
   `/sys/fs/cgroup`은 읽기 전용이었다. 등록된 runsc는 20260413.0이었다. Docker의 `--runtime`은 임의 절대 경로를
-  거부했다. 별도 데몬은 설정 검증 후 RootlessKit에서 agent의 subuid 부재로 실패했다.
+  거부했다. 별도 데몬은 설정 검증 후 RootlessKit 단계에서 실패했다. agent에 subuid가 없었기 때문이다.
 - rootless Podman 6.2.1과 crun은 `--systemd=always`로 PID 1까지 실행했지만 `/init.scope` 생성에서 EACCES를 받았다.
   `--cgroups=disabled`도 해결하지 못했다. `ignore_chown_errors`는 이미지 로드에만 도움이 됐다.
 - Tini 자식인 systemd 257 `--user`도 init.scope 쓰기가 필요했다. tmpfs에 빈 디렉터리와
@@ -84,7 +84,7 @@ E2E는 이 실험에서 검증하지 않았다.
 - 전체 스택을 runsc 안에 넣어 테스트는 통과했지만 네트워크와 스토리지 운영 부담이 컸다.
   호스트에서 미리 gzip을 풀면 게스트 로드가 45.22초까지 줄었다. 압축 해제 시간과 추가 디스크 사용량은 별도다.
 - `SIGRTMIN+3`(37)을 전달했지만 toolbox가 유예 시간 8초와 45초 안에 종료되지 않아 SIGKILL이 필요했다.
-  로그에서 runsc 호출은 확인했다. PID 1의 실제 수신과 종료 지연 원인은 미확인이다.
+  로그에서 runsc 호출은 확인했다. PID 1이 실제로 신호를 받았는지, 종료가 왜 늦어졌는지는 확인하지 못했다.
 
 ## 2026-12-12 추가 실험 — UML 매핑 회수와 kind v0.33.0
 
@@ -118,13 +118,13 @@ memory.high는 바이트 기준의 회수·지연 장치다. 매핑 수 상한�
   cgroupfs, MemoryQoS 및 cgroupsPerQOS 비활성화, enforceNodeAllocatable 빈 목록을 사용했다.
   실제 커널 로그나 자원 격리가 보장되지 않는다. 컨트롤 플레인 4개와 /readyz는 정상이었다.
   임시 ptp CNI 설정 후 Ready였지만 경로 추가가 거부됐고 kindnet과 kube-proxy는 iptables와
-  conntrack 문제로 실패했다. CoreDNS와 일반 파드 통신이 필요한 테스트에는 사용할 수 없다.
+  conntrack 문제로 실패했다. 테스트에 CoreDNS와 일반 파드 통신이 필요하면 이 구성을 사용할 수 없다.
 
 ### UML에서 s6 기반 전체 스택 기동 실패
 
 **판정 기준은 저장소의 기본 시간 제한이다.** UML 6.12.113에서 `bootstrap/kcp.sh`의
 Workspace API 조회가 기본 60초 안에 성공하지 못해 toolbox가 종료됐다. 이 시점에 실패로 판정한다.
-이미지 로드와 서비스 기동이 겹쳤으므로 이를 독립적인 기동 시간 측정으로 해석하지 않는다.
+이미지 로드와 서비스 기동이 겹쳤으므로 기동 시간만 따로 측정한 결과로 보지 않는다.
 Gateway와 RLS는 기동하지 못했고 JWT·부하 차단·복구·OIDC 통합 테스트는 실행하지 못했다.
 kind에서는 kcp를 제외하고 kube-apiserver가 API를 제공한다. kubeadm과 API 서버의 기본 시간 제한,
 일반 파드 통신은 별도로 검증한다.
@@ -156,7 +156,7 @@ kind에서는 kcp를 제외하고 kube-apiserver가 API를 제공한다. kubeadm
   kcp-admin의 조회가 일시적으로 403을 반환했다. 이후 조회에 성공했지만 workspace.yaml 적용 중
   OpenAPI v2 다운로드가 32초를 넘겨 다시 실패했다.
 - 진단용으로 서버 측 적용과 `--validate=false`를 시도했다. kcp 상위 그룹에서 `pgmajfault`가
-  61만 회를 넘었고, 이후 게스트 콘솔과 mconsole이 응답하지 않았다. 매핑 한도 도달이나 OOM은
+  61만 회를 넘었다. 이후 게스트 콘솔과 mconsole이 응답하지 않았다. 매핑 한도 도달이나 OOM은
   관측하지 못했다. 지연과 응답 중단의 원인은 확정하지 못했다.
 - Debian UML 7.3.4에서도 기존 디스크를 재사용해 별도로 진단했다. 게스트에서 NAT 테이블을
   만들 수 없어 Docker의 iptables와 IP 마스커레이드를 끄고 고정 IP와 extra_hosts를 사용했다.
@@ -182,7 +182,7 @@ UML은 정지한 상태였다. 앱, 테스트 코드와 기본 시간 제한은 
    503과 401, OIDC 테넌트·라우트별 한도를 확인했다. 테스트 실행은 36.5초, 종료 코드는 0이었다.
 
 마지막 결과는 테스트 전용 샌드박스 구성에서 얻었다. Gateway가 테스트용 키에 접근할 수 있어
-격리와 권한 검증에 쓰면 안 된다. 기본 Compose와 kind 네트워크의 실패 판정은 그대로다.
+격리와 권한 검증에 쓰면 안 된다. 기본 Compose와 kind 네트워크는 여전히 실패로 판정한다.
 
 ### kcp를 제외한 UML 단일 노드 kind
 
@@ -199,7 +199,7 @@ Docker 27.5.1, cgroupfs, overlay2, iptables-legacy를 사용했다. 노드 이�
   memory.swap.max는 0이었다. OpenAPI v2 조회가 기본 32초를 넘겼고 컨트롤러와 스케줄러가 재시작했다.
   이 배포는 실패다. 게스트에 스왑을 켜도 kubelet의 기본 정책에 따라 컨테이너 스왑이 금지될 수 있다.
 - 이미지 로드 중 UML 타이머 인터럽트 카운터가 멈췄다. 해당 실험의 UML 커널 프로세스에만
-  SIGALRM을 한 번 보낸 뒤 카운터와 로드가 다시 진행됐다. 무인 실행의 안정성은 확인하지 못했다.
+  SIGALRM을 한 번 보낸 뒤 카운터와 로드가 다시 진행됐다. 무인으로 실행해도 안정적인지는 확인하지 못했다.
 
 #### 이미지 로드 완료 후 단독 배포 재시도
 
@@ -214,7 +214,7 @@ API 서버 컨테이너의 memory.swap.max를 512 MiB, memory.high를 250 MiB로
   /readyz는 이후에도 ok였지만 CRD 20개만 조회됐다. 원본에 들어 있는
   `envoyproxies.gateway.envoyproxy.io`는 개별 조회에서도 NotFound였다.
 - 실패 직후 API 서버 cgroup의 pgmajfault는 누적 726,741회, oom_kill은 0이었다.
-  호스트에서 표본으로 확인한 단일 UML 자식 프로세스의 최대 매핑 수는 63,801개였다.
+  호스트에서 매핑 수를 표본 조사한 결과, UML 자식 프로세스 하나에서 최대 63,801개를 관측했다.
   메모리 회수 비용이 컸지만 시간 초과의 단일 원인은 확인하지 못했다.
 
 **kubeadm 초기화는 통과했지만 kcp 없이도 기본 API 요청이 시간 초과됐다.**

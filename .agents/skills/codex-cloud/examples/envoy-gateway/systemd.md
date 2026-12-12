@@ -40,8 +40,8 @@ lab status
 ## 판정
 
 `lab status`에서 세 유닛이 모두 active가 될 때까지 기다린다. 시작 직후에는 systemd 버스가 아직 없을 수 있다.
-`lab check`는 PID 1, 원본 bootstrap의 kubeconfig, HTTPRoute 목록, 키 파일 일치와 별도 crun 컨테이너의
-OpenSSL 검사를 수행한다. 상태 조회와 검증은 서로 다른 명령이다.
+`lab check`는 PID 1, 원본 bootstrap의 kubeconfig, HTTPRoute 목록을 확인하고 키 파일이 일치하는지 검사한다.
+별도 crun 컨테이너에서 OpenSSL 검사도 실행한다. 상태 조회와 검증은 서로 다른 명령이다.
 
 - kcp는 capability를 모두 제거한 rootless crun의 UID 0에서 실행한다. 내부망 기본 경로를 위해
   `10.91.0.0/24`를 별도 bridge로 만든다. 주소가 겹치면 스크립트의 subnet과 gateway를 함께 조정한다.
@@ -60,6 +60,6 @@ lab stop
 `stop`은 컨테이너와 두 네트워크만 정리한다. 종료 신호에 응답하지 않으면 Podman이 강제 종료할 수 있다.
 `$LAB`에 키·이미지·kcp 상태가 남으므로 Git에 넣지 말고 보존 요청을 확인한다.
 
-검증 범위는 체크섬 확인, 도구 설치, 기존 이미지 아카이브로 prepare/start/status/check/stop 실행,
-별도 실험에서 컨테이너 재생성 후 JWT 키·IdP 키 저장소·CA의 해시 일치까지다.
-새 빌드 도우미의 전체 빌드와 혼합 런타임에서의 7개 서비스 E2E는 검증하지 않았다.
+체크섬을 확인하고 도구를 설치한 뒤 기존 이미지 아카이브로 prepare/start/status/check/stop을 실행했다.
+별도 실험에서는 컨테이너를 다시 만든 뒤에도 JWT 키·IdP 키 저장소·CA의 해시가 일치했다.
+새 빌드 도우미로 전체 빌드가 되는지는 검증하지 않았다. 혼합 런타임에서 7개 서비스를 대상으로 한 E2E도 검증하지 않았다.
