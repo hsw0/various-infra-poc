@@ -276,6 +276,8 @@ curl -sS --noproxy '*' --cacert local/ca.pem -o /dev/null -w '%{http_code}\n' ht
 
 `ASPIRE_DASHBOARD_TELEMETRY_OPTOUT=true`로 [Aspire 자체 사용 통계와 오류 보고](https://github.com/microsoft/aspire/blob/v17.0.1/src/Aspire.Dashboard/Telemetry/DashboardTelemetryConfiguration.cs)를 껐다. Envoy가 보내는 OTLP 로그, 트레이스, 메트릭은 계속 수신한다.
 
+Envoy는 작업자별로 [접근 로그](../config/resource/example-gateway.yml)를 64 KiB까지, [트레이스](../config/resource/system.yml)를 64개 스팬까지 모아 OTLP/gRPC로 전송한다. 두 버퍼 모두 1초마다 남은 데이터를 전송한다. 트레이스 샘플링은 100%다. 전송이 밀리면 [부하 테스트](robots.md)에서처럼 일부 데이터가 누락될 수 있다.
+
 Structured logs에서 접근 로그 한 건을 열면 본문과 함께 [HTTP](https://opentelemetry.io/docs/specs/semconv/http/http-spans/)와 [네트워크](https://opentelemetry.io/docs/specs/semconv/general/attributes/) 속성을 볼 수 있다. 예를 들어 `https://httpbun.poc.localhost:8443/robots.txt` 요청의 `server.port`는 요청 주소의 8443이고 `network.local.port`는 Envoy가 연결을 받은 443이다. `url.path`에는 쿼리 문자열을 넣지 않는다.
 
 로그 본문 끝의 요청 ID는 `envoy.request.id`로도 검색할 수 있다. 이 사용자 정의 속성에는 Envoy가 요청에 사용한 `X-Request-ID`가 들어간다. 응답에 같은 이름의 헤더가 없어도 기록된다.

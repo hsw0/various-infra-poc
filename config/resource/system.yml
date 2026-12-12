@@ -89,6 +89,12 @@ spec:
       - op: add
         path: /layered_runtime/layers/0/static_layer/envoy.reloadable_features.max_request_headers_count
         value: 100
+      - op: add
+        path: /layered_runtime/layers/0/static_layer/tracing.opentelemetry.min_flush_spans
+        value: 64
+      - op: add
+        path: /layered_runtime/layers/0/static_layer/tracing.opentelemetry.flush_interval_ms
+        value: 1000
 
   ipFamily: DualStack
 

@@ -107,6 +107,24 @@ spec:
       name: tcp-8443
       operation: *original_forwarding_headers
 
+    # Batch OTLP/gRPC logs up to 64 KiB per worker, keeping the 1s flush timer.
+    - type: type.googleapis.com/envoy.config.listener.v3.Listener
+      name: tcp-80
+      operation: &log_buffer
+        op: add
+        jsonPath: "$..access_log[?(@.name=='envoy.access_loggers.open_telemetry')].typed_config.common_config"
+        path: /buffer_size_bytes
+        value: 65536
+    - type: type.googleapis.com/envoy.config.listener.v3.Listener
+      name: tcp-443
+      operation: *log_buffer
+    - type: type.googleapis.com/envoy.config.listener.v3.Listener
+      name: udp-443
+      operation: *log_buffer
+    - type: type.googleapis.com/envoy.config.listener.v3.Listener
+      name: tcp-8443
+      operation: *log_buffer
+
     # Unlike OTLP attributes, custom_tags omit empty formatter results.
     - type: type.googleapis.com/envoy.config.listener.v3.Listener
       name: tcp-80

@@ -149,6 +149,7 @@ def verify_access_logs(scope):
     logs = scope["access_log"]
     assert [log["name"] for log in logs] == ["envoy.access_loggers.open_telemetry"]
     config = logs[0]["typed_config"]
+    assert config["common_config"]["buffer_size_bytes"] == 65536
     assert "%REQ_WITHOUT_QUERY(:PATH)%" in config["body"]["string_value"]
     tags = {t["tag"]: t["value"] for t in config["custom_tags"]}
     assert len(tags) == len(config["custom_tags"]) == 33
@@ -216,6 +217,9 @@ def verify():
         dump = client.get("http://127.0.0.1:19001/config_dump", params={"mask": "bootstrap.stats_sinks"})
         bootstrap = dump.raise_for_status().json()["configs"][0]["bootstrap"]
         assert any(s["name"] == "envoy.stat_sinks.open_telemetry" for s in bootstrap["stats_sinks"])
+        runtime = client.get("http://127.0.0.1:19001/runtime").raise_for_status().json()["entries"]
+        assert runtime["tracing.opentelemetry.min_flush_spans"]["final_value"] == "64"
+        assert runtime["tracing.opentelemetry.flush_interval_ms"]["final_value"] == "1000"
         verify_httpbun_breaker(client)
         upstream = client.get("/ingest/upstream-429", headers={"Authorization": "Bearer " + steady,
                                                                "Accept": BROWSER_ACCEPT})
