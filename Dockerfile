@@ -41,6 +41,7 @@ RUN --mount=type=cache,id=claim-shedding-uv-${TARGETARCH},target=/var/cache/uv,s
         --preview-features frozen-lockfile --system-certs
 COPY --parents --chmod=a=rX pyproject.toml */pyproject.toml ./
 RUN --network=none uv sync --package tests --locked --no-cache
+COPY --chmod=0444 loadshed/*.py ./loadshed/
 COPY --chmod=0444 tests/*.py ./tests/
 USER 10001:10001
-CMD ["python", "-m", "tests.verify_login"]
+CMD ["sh", "-ec", "python -m unittest discover -s tests && python -m tests.verify && exec python -m tests.verify_login"]

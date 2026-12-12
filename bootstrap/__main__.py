@@ -1,13 +1,14 @@
 """Prepare shared volumes and local identities for Compose."""
 import base64
 from datetime import datetime, timedelta, timezone
+import json
 import os
 from pathlib import Path
 import secrets
 
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.asymmetric import ec, rsa
 from cryptography.hazmat.primitives.serialization import pkcs12
 from cryptography.x509.oid import NameOID
 import yaml
@@ -102,6 +103,18 @@ def initialize():
     client = MANIFESTS / "client.yaml"
     if renew or not client.exists():
         save(client, secret("local-oidc-client", **{"client-secret": secrets.token_urlsafe(24).encode()}))
+
+    jwks = MANIFESTS / "jwks.yaml"
+    if renew or not jwks.exists() or not (CLIENT / "jwt.pem").exists():
+        key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        (CLIENT / "jwt.pem").write_bytes(private_pem(key))
+        numbers = key.public_key().public_numbers()
+
+        def uint(n):
+            return base64.urlsafe_b64encode(n.to_bytes((n.bit_length() + 7) // 8, "big")).rstrip(b"=").decode()
+
+        jwk = {"kty": "RSA", "kid": "demo", "alg": "RS256", "n": uint(numbers.n), "e": uint(numbers.e)}
+        save(jwks, config_map("shedding-jwks", "jwks", json.dumps({"keys": [jwk]}).encode()))
 
 
 if __name__ == "__main__":

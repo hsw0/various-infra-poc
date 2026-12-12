@@ -18,15 +18,21 @@ podman compose up -d --build --force-recreate
 
 ## Python 워크스페이스
 
-[루트 pyproject.toml](../pyproject.toml)의 `tool.uv.constraint-dependencies`에 버전 범위를 지정한다. 각 멤버는 필요한 패키지 이름만 선언하고 하나의 `uv.lock`을 공유한다. [Python Dockerfile](../Dockerfile)은 `bootstrap`과 `tests`에 필요한 의존성을 따로 설치한다.
+[루트 pyproject.toml](../pyproject.toml)의 `tool.uv.constraint-dependencies`에 버전 범위를 지정한다. 각 멤버는 필요한 패키지 이름만 선언하고 하나의 `uv.lock`을 공유한다. [Python Dockerfile](../Dockerfile)은 `bootstrap`과 `tests`에 필요한 의존성을 따로 설치한다. `tests`는 워크스페이스의 [loadshed](../loadshed/rls.py)를 사용한다.
+
+컨테이너 없이 부하 차단 정책만 테스트하려면 저장소 루트에서 다음 명령을 실행한다.
+
+```sh
+uv run --locked --package tests python -m unittest discover -s tests
+```
 
 ## 컨테이너와 시작 순서
 
 | 서비스 | 역할 |
 | --- | --- |
-| `bootstrap` | [초기화 스크립트](../bootstrap/__main__.py)가 Gateway TLS 인증서, IdP 키 저장소, OIDC 클라이언트 Secret을 준비한다. 네트워크를 사용하지 않는다. |
+| `bootstrap` | [초기화 스크립트](../bootstrap/__main__.py)가 Gateway TLS 인증서, IdP 키 저장소, OIDC 클라이언트 Secret, 테스트 JWT 서명 키와 JWKS를 준비한다. 네트워크를 사용하지 않는다. |
 | `gateway` | `localhost/claim-shedding-gateway:1.10.1`. [Gateway 전용 이미지](../gateway/Dockerfile)에서 File/Host provider가 Envoy를 자식 프로세스로 실행한다. 시작할 때 `envoy-gateway certgen --local --config-home /run/eg/config`로 xDS용 인증서를 생성한다. |
-| `tests` | `test` 프로필에 속하며 `compose run`으로 따로 실행한다. [테스트 코드](../tests/)는 기존 라우트와 OIDC 로그인, 라우트·테넌트별 한도를 검증한다.
+| `tests` | `test` 프로필에 속하며 `compose run`으로 따로 실행한다. [테스트 코드](../tests/)는 검증에 필요한 Uvicorn 백엔드와 적응형 RLS를 실행하고 종료 시 정리한다. Gateway 설정은 변경하지 않는다. |
 | `mock-idp` | `ghcr.io/navikt/mock-oauth2-server:7.0.2`. Compose 내부망의 `mock-idp.poc.svc.cluster.local:8080`에서 HTTPS로 로그인, 토큰 교환, JWKS 조회를 처리한다. [IdP 설정](../mockidp/config.json) |
 | `rls`, `valkey` | Gateway v1.10.1이 지정한 참조 RLS `a7a61514`와 Valkey 9.2.2. 고정 한도 테스트에서 카운터를 공유한다. `REDIS_URL`은 참조 RLS의 환경변수 이름이다. |
 | `httpbun` | [HTTPbun의 /get](https://httpbun.poc.localhost:8443/get)은 로그인 없이 요청 헤더를 보여 준다. 앱의 `/ingest`와 `/profile`은 각각 같은 컨테이너의 `/status/200`과 `/headers`로 연결된다. |
@@ -39,7 +45,7 @@ Compose는 `gateway/config.yaml`을 `/run/configmaps/config.yaml`에 읽기 전�
 
 ## 인증서와 키 갱신
 
-Gateway의 `*.poc.localhost` 인증서는 `poc.localhost` 바로 아래에 있는 호스트 이름에 유효하다.
+Gateway의 HTTPS 리스너 두 개는 `*.poc.localhost` 인증서 하나를 공유한다. 이 인증서는 `app`, `idp`, `httpbun`, `load`처럼 `poc.localhost` 바로 아래에 있는 호스트 이름에 유효하다.
 
 bootstrap은 `gateway-keys`에 HTTPS 인증서와 공개 CA를 저장한다. CA 개인 키는 저장하지 않는다. 테스트는 `client-keys`에서 공개 CA를 읽는다. mock IdP에는 별도 CA로 발급한 인증서를 쓴다. PKCS#12는 `idp-keys`에 보관한다. `changeit`은 로컬 테스트용 암호다. RLS에는 `rls-keys`를 읽기 전용으로 마운트한다.
 
@@ -65,7 +71,15 @@ Gateway와 앱, IdP의 라우트·정책·인증서 리소스는 `poc` 네임스
 
 Compose는 `gateway/config.yaml`, `config/resource/`, `mockidp/config.json`, `valkey/valkey.conf`를 읽기 전용으로 마운트하고 SELinux 공유 레이블(`z`)을 적용한다. 컨테이너의 UID 10001이 `config/resource/`를 읽고 탐색할 수 있어야 한다. `system.yml`을 포함한 설정 파일도 읽을 수 있어야 한다.
 
-Gateway는 [config/resource](../config/resource/)의 매니페스트를 읽는다. HTTPS 리스너의 `cert-1` Secret은 bootstrap이 생성한다. Compose 없이 호스트에서 직접 실행할 때는 `poc` 네임스페이스에 같은 이름의 TLS Secret을 별도로 제공해야 한다. Gateway의 `example` ClientTrafficPolicy, 기존 HTTPbun·Naver BackendTrafficPolicy와 두 리스너의 `*` 가상 호스트는 모든 경로에서 그대로 동작한다. 미등록 Host의 `/robots.txt`는 200, 그 밖의 경로는 원본 404 응답을 반환한다. 기존 HTTPbun 라우트의 재시도와 TCP keepalive는 Envoy 설정 덤프로 검증한다.
+Gateway는 [config/resource](../config/resource/)의 매니페스트를 읽는다. HTTPS 리스너의 `cert-1` Secret은 bootstrap이 생성한다. Compose 없이 호스트에서 직접 실행할 때는 `poc` 네임스페이스에 같은 이름의 TLS Secret을 별도로 제공해야 한다. Gateway의 `example` ClientTrafficPolicy, 기존 HTTPbun·Naver BackendTrafficPolicy와 두 리스너의 `*` 가상 호스트는 모든 경로에서 그대로 동작한다. 미등록 Host의 `/robots.txt`는 200, 그 밖의 경로는 원본 404 응답을 반환한다. 기존 HTTPbun 라우트의 재시도와 TCP keepalive는 Envoy 설정 덤프로 검증한다. 부하 테스트 트래픽은 Compose 내부에서만 발생시킨다.
+
+## HTTPS 리스너와 HTTP/2
+
+[Envoy Gateway v1.10](https://github.com/envoyproxy/gateway/blob/v1.10.1/internal/xds/translator/listener.go#L551-L559)은 인증서의 SAN이 겹치면 기본적으로 ALPN에 HTTP/1.1만 지정한다. 이 PoC는 [ClientTrafficPolicy](../config/resource/example-gateway.yml)에 `h2`와 `http/1.1`을 명시한다. 두 리스너가 인증서를 공유하므로 Gateway 상태에 `OverlappingCertificates`가 표시될 수 있다.
+
+앱과 IdP는 같은 인증서를 쓴다. 브라우저는 앱에 접속할 때 열어 둔 HTTP/2 연결로 IdP 로그인 페이지를 요청할 수 있다. 이때 두 호스트의 라우트가 서로 다른 리스너에 있으면 앱 쪽 리스너에서 IdP 라우트를 찾지 못할 수 있다.
+
+그래서 앱, IdP, HTTPbun의 라우트를 모두 `https` 리스너에 등록한다. 부하 테스트 클라이언트는 별도 연결을 사용하므로 `load.poc.localhost`의 HTTPS 라우트는 `load` 리스너에만 등록한다.
 
 ## 컨테이너 메모리
 
@@ -138,4 +152,4 @@ curl -fsS 'http://127.0.0.1:19001/config_dump?resource=dynamic_route_configs' |
          | contains(["http-80", "poc/example/https"])'
 ```
 
-라우팅 규칙만 따로 테스트할 때는 Envoy의 `router_check_tool`에 `RouteConfiguration`과 테스트 YAML을 전달할 수 있다. 공식 예제는 `authority`, `path`, `method`를 입력해 선택된 클러스터 이름을 검증한다. 이 PoC에서는 실행 중인 Envoy에서 필터 순서와 BTP 값을 읽고 실제 요청으로 라우팅과 요청 한도를 검증한다. [공식 라우트 테스트 예제](https://github.com/envoyproxy/envoy/blob/v1.40.2/docs/root/configuration/operations/tools/router_check.rst#L33-L46)
+라우팅 규칙만 따로 테스트할 때는 Envoy의 `router_check_tool`에 `RouteConfiguration`과 테스트 YAML을 전달할 수 있다. 공식 예제는 `authority`, `path`, `method`를 입력해 선택된 클러스터 이름을 검증한다. 이 PoC에서는 실행 중인 Envoy에서 필터 순서와 BTP 값을 읽고 실제 요청으로 라우팅과 부하 차단을 검증한다. [공식 라우트 테스트 예제](https://github.com/envoyproxy/envoy/blob/v1.40.2/docs/root/configuration/operations/tools/router_check.rst#L33-L46)

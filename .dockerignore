@@ -1,11 +1,15 @@
 **
 !bootstrap/
+!loadshed/
 !tests/
 bootstrap/**
+loadshed/**
 tests/**
 !bootstrap/*.py
+!loadshed/*.py
 !tests/*.py
 !bootstrap/pyproject.toml
+!loadshed/pyproject.toml
 !tests/pyproject.toml
 !pyproject.toml
 !uv.lock

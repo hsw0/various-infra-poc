@@ -4,9 +4,16 @@
 
 ## 실험 목록
 
-### [라우트와 테넌트별 요청 한도](docs/load-shedding.md)
+### [Load Shedding](docs/load-shedding.md)
 
-JWT의 `tenant_id`로 테넌트를 구분한다. 브라우저에서 로그인하면 테넌트별로 각 라우트에 분당 2회까지 요청할 수 있다. `/ingest`의 한도를 다 써도 `/profile`에는 별도 한도가 적용된다.
+평소 요청을 많이 보내던 테넌트 A와 갑자기 요청을 늘린 테넌트 B가 있다. B의 요청량이 여전히 A보다 적어도 백엔드가 과부하 상태라면 B의 요청부터 차단할 수 있을까?
+
+[Honeybadger의 부하 차단 실험](https://www.honeybadger.io/blog/load-shedding/)에서 출발했다. 먼저 백엔드 한 대에서 어떤 요청을 차단하고 언제 다시 허용할지 확인한다. 최종 목표는 차단 건수에 따라 서버를 자동으로 늘리고, 새 서버가 부하를 분담하면 차단이 풀리는지 검증하는 것이다.
+
+아래 두 방식 모두 JWT의 `tenant_id`로 테넌트를 구분한다.
+
+- **고정 한도** — 브라우저에서 로그인하면 테넌트별로 각 라우트에 분당 2회까지 요청할 수 있다. `/ingest`의 한도를 다 써도 `/profile`에는 별도 한도가 적용된다.
+- **적응형 차단** — 부하 테스트에서는 백엔드가 ORCA 보고서로 CPU 사용률을 알린다. CPU 사용률이 높아지면 트래픽이 급증한 라우트와 테넌트 조합부터 차단하고 부하가 줄면 차단을 해제한다.
 
 ## 빠른 실행
 
@@ -32,7 +39,7 @@ curl --retry 10 --retry-all-errors --retry-delay 1 --noproxy '*' --cacert local/
 | [Envoy Gateway](http://127.0.0.1:19000/) · [Envoy](http://127.0.0.1:19001/) | 관리 콘솔과 적용된 설정 확인 |
 
 ```sh
-podman compose run --rm --build --no-deps tests  # OIDC 한도 검증
+podman compose run --rm --build --no-deps tests  # 부하 차단·복구와 OIDC 한도 검증
 podman compose down
 ```
 

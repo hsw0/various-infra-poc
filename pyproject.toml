@@ -1,9 +1,13 @@
 [tool.uv]
 constraint-dependencies = [
     "cryptography>=51,<52",
+    "grpcio>=1.86,<1.87",
     "httpx2>=2.18,<3",
     "pyyaml>=6,<7",
+    "starlette>=1.10,<2",
+    "uvicorn>=0.56,<1",
+    "xds-protos>=1.86,<1.87",
 ]
 
 [tool.uv.workspace]
-members = ["bootstrap", "tests"]
+members = ["bootstrap", "loadshed", "tests"]
