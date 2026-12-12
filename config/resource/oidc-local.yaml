@@ -66,10 +66,17 @@ spec:
   oidc:
     clientID: shedding-client
     clientSecret: {name: local-oidc-client}
+    cookieNames:
+      suffix: app
+      accessToken: __Host-GatewayAuth-AccessToken
+      idToken: __Host-GatewayAuth-IdToken
+      refreshToken: __Host-GatewayAuth-RefreshToken
+      oauthHmac: __Host-GatewayAuth-HMAC
+      oauthExpires: __Host-GatewayAuth-Expires
     redirectURL: https://app.poc.localhost:8443/ingest/callback
     passThroughAuthHeader: false
     forwardIDToken:
-      header: x-poc-id-token
+      header: proxy-identity-id-token
     provider:
       issuer: https://idp.poc.localhost:8443/poc
       authorizationEndpoint: https://idp.poc.localhost:8443/poc/authorize
@@ -87,21 +94,51 @@ spec:
           - shedding-client
         extractFrom:
           headers:
-            - name: x-poc-id-token
+            - name: proxy-identity-id-token
         remoteJWKS:
           uri: https://idp.poc.localhost:8443/poc/jwks
           backendRefs: [{group: gateway.envoyproxy.io, kind: Backend, name: local-idp}]
           backendSettings: *localIdpSettings
         claimToHeaders:
           - claim: sub
-            header: x-poc-sub
+            header: proxy-identity-subject
           - claim: tenant_id
-            header: x-shed-tenant
+            header: proxy-identity-tenant
   authorization:
     defaultAction: Deny
     rules:
       - name: require-tenant
         action: Allow
         cel: >-
-          request.headers['x-shed-tenant'].size() <= 64 &&
-          request.headers['x-shed-tenant'].matches('^[A-Za-z0-9_-]+$')
+          request.headers['proxy-identity-tenant'].size() <= 64 &&
+          request.headers['proxy-identity-tenant'].matches('^[A-Za-z0-9_-]+$')
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: EnvoyExtensionPolicy
+metadata:
+  name: app-oidc-cookies
+  namespace: poc
+spec:
+  targetRefs:
+    - {group: gateway.networking.k8s.io, kind: HTTPRoute, name: app-ingest}
+    - {group: gateway.networking.k8s.io, kind: HTTPRoute, name: app-profile}
+  lua:
+    - type: Inline
+      inline: |
+        -- Envoy consumes the callback cookies before this filter.
+        local prefix = "__Host-GatewayAuth-"
+
+        function envoy_on_request(h)
+          local headers = h:headers()
+          local keep = {}
+          for i = 0, headers:getNumValues("cookie") - 1 do
+            for pair in headers:getAtIndex("cookie", i):gmatch("[^;]+") do
+              local name = pair:match("^%s*([^=%s]+)%s*=")
+              if name and name:sub(1, #prefix) ~= prefix then
+                keep[#keep + 1] = pair:match("^%s*(.-)%s*$")
+              end
+            end
+          end
+          headers:remove("cookie")
+          if #keep > 0 then headers:add("cookie", table.concat(keep, "; ")) end
+        end

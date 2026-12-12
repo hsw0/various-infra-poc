@@ -236,7 +236,7 @@ def verify():
             status = request("/ingest", invalid)[0]
             print(f"JWT {case}: {status}", flush=True)
             assert status == (403 if case == "wrong audience" else 401)
-        assert request("/ingest", token(key), {"x-shed-tenant": "steady"})[0] == 403
+        assert request("/ingest", token(key), {"proxy-identity-tenant": "steady"})[0] == 403
         assert volume() == before
         print("Missing claim with client header: 403; zero RLS checks for invalid requests", flush=True)
         def received_bytes():
@@ -278,7 +278,7 @@ def verify():
             eventually(shedding, 8.8, interval=1.05)
             # Same tenant via a different end user, with an untrusted header.
             code, headers = request("/ingest", token(key, "flash", sub="second-user"),
-                                    {"x-shed-tenant": "steady"})
+                                    {"proxy-identity-tenant": "steady"})
             assert code == 429 and headers["retry-after"] == "2" and "x-origin" not in headers
             assert request(http_ingest, flash)[0] == 429
             limited = client.get("/ingest", headers={"Authorization": "Bearer " + flash, "Accept": BROWSER_ACCEPT})

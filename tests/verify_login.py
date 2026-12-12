@@ -11,6 +11,7 @@ from .verify import KEYS, eventually
 
 APP = "https://app.poc.localhost:8443"
 ISSUER = "https://idp.poc.localhost:8443/poc"
+AUTH_PREFIX = "__Host-GatewayAuth-"
 
 
 def browser(ctx):
@@ -29,22 +30,34 @@ def login(client, user, path):
     assert page.status_code == 200 and page.url.host == "idp.poc.localhost" and page.url.path == "/poc/authorize", page.status_code
     assert page.url.params["redirect_uri"] == APP + "/ingest/callback"
     assert page.url.params["client_id"] == "shedding-client"
+    for base in ("OauthNonce-app", "CodeVerifier-app"):
+        assert any(c.name.startswith(base) and c.path == "/ingest/callback" for c in client.cookies.jar), base
     # A fresh subject keeps repeated runs independent of earlier Valkey counters.
     subject = user + "-" + secrets.token_hex(6)
     response = client.post(page.url.copy_with(port=8443), data={"username": subject})
     assert any(r.url.path == "/ingest/callback" and "code" in r.url.params for r in response.history)
     assert response.status_code == 200 and response.url.path == path, response.status_code
+    session = {c.name.removeprefix(AUTH_PREFIX): c for c in client.cookies.jar if c.name.startswith(AUTH_PREFIX)}
+    assert {"AccessToken", "IdToken", "HMAC", "Expires"} <= session.keys()
+    for name, cookie in session.items():
+        assert cookie.secure and cookie.path == "/" and not cookie.domain_specified, name
     return subject, response
 
 
-def verify_profile(subject, response):
+def verify_profile(subject, response, expected_cookies=()):
     assert response.status_code == 200, response.status_code
     assert response.headers["cache-control"] == "no-store"
     headers = {k.lower(): v for k, v in response.json()["headers"].items()}
-    assert headers["x-poc-sub"] == subject
-    assert headers["x-shed-tenant"] == "tenant-" + subject
-    assert headers["x-poc-id-token"].count(".") == 2
-    assert "IdToken-" in headers["cookie"] and "AccessToken-" in headers["cookie"]
+    assert headers["proxy-identity-subject"] == subject
+    assert headers["proxy-identity-tenant"] == "tenant-" + subject
+    assert headers["proxy-identity-id-token"].count(".") == 2
+    assert "proxy-identity-extra" not in headers
+    sent = response.request.headers["cookie"]
+    assert all(AUTH_PREFIX + name + "=" in sent for name in ("IdToken", "AccessToken"))
+    if expected_cookies:
+        assert sorted(headers["cookie"].split("; ")) == sorted(expected_cookies)
+    else:
+        assert "cookie" not in headers
     return headers
 
 
@@ -81,12 +94,20 @@ def verify_login():
             assert limited.headers["retry-after"] == "1"
         assert b.get("/ingest", follow_redirects=False).status_code == 200
         forged = {
-            "x-poc-sub": "forged",
-            "x-shed-tenant": "forged",
+            "proxy-identity-id-token": "forged",
+            "proxy-identity-extra": "forged",
+            "proxy-identity-subject": "forged",
+            "proxy-identity-tenant": "forged",
             "authorization": "Bearer forged",
             "proxy-authorization": "Basic forged",
         }
-        echoed = verify_profile(alice, a.get("/profile", headers=forged, follow_redirects=False))
+        a.cookies.set("theme", "dark", domain="app.poc.localhost")
+        a.cookies.set("prefs", "a=b", domain="app.poc.localhost")
+        a.cookies.set("IdToken-display", "compact", domain="app.poc.localhost")
+        for name in (AUTH_PREFIX + "Extra", AUTH_PREFIX + "IdToken_1"):
+            a.cookies.set(name, "unused", domain="app.poc.localhost")
+        echoed = verify_profile(alice, a.get("/profile", headers=forged, follow_redirects=False),
+                                expected_cookies=("theme=dark", "prefs=a=b", "IdToken-display=compact"))
         assert echoed["authorization"] == forged["authorization"]
         assert echoed["proxy-authorization"] == forged["proxy-authorization"]
         time.sleep(1.05 - time.time() % 1)

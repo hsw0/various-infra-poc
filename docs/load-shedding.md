@@ -26,8 +26,10 @@ podman compose run --rm --build --no-deps tests
 
 ## Envoy에서 RLS로 보내는 키
 
-1. `SecurityPolicy.jwt`가 JWKS, 발급자, audience로 토큰을 검증한다. 클라이언트가 보낸 `x-shed-tenant` 헤더는 인증 필터가 지운다. `claimToHeaders`는 검증한 `tenant_id`를 이 헤더에 넣는다. 필수 값이 없으면 RBAC가 403을 반환한다.
-2. `BackendTrafficPolicy.rateLimit.global`에서 `shared: false`와 `x-shed-tenant` 헤더의 `type: Distinct`를 지정한다. Envoy Gateway(EG)가 라우트 식별자와 검증된 클레임을 **같은** descriptor에 넣는다. 컨테이너에서 `https://load.poc.localhost/ingest`를 요청하면 `ShouldRateLimit`은 다음 값을 받는다.
+부하 테스트 라우트는 Bearer 토큰을 검증한다. 브라우저 로그인과 인증 헤더 처리 과정은 [OIDC 인증 데모](oidc.md)를 참고한다.
+
+1. `SecurityPolicy.jwt`가 JWKS, 발급자, audience로 토큰을 검증한다. `claimToHeaders`는 검증한 `tenant_id`를 `Proxy-Identity-Tenant`에 넣는다. 필수 값이 없으면 RBAC가 403을 반환한다.
+2. `BackendTrafficPolicy.rateLimit.global`에서 `shared: false`와 `proxy-identity-tenant` 헤더의 `type: Distinct`를 지정한다. Envoy Gateway(EG)가 라우트 식별자와 검증된 클레임을 **같은** descriptor에 넣는다. 컨테이너에서 `https://load.poc.localhost/ingest`를 요청하면 `ShouldRateLimit`은 다음 값을 받는다.
 
    ```text
    domain = poc/example/load
@@ -68,13 +70,7 @@ EG v1.10의 `cost.response`는 수치 또는 동적 메타데이터 하나를 �
 
 **기본 RLS**는 `(HTTPRoute, tenant_id)` 조합마다 초당 3회까지 요청을 허용한다. 같은 테넌트의 사용자는 라우트별 한도를 공유한다. 매초 카운터가 초기화되므로 같은 초의 네 번째 요청부터 429를 반환하고 다음 초에는 다시 허용한다.
 
-[mock IdP](../mockidp/config.json)는 `alice`와 `bob`에게 각각 `tenant-alice`와 `tenant-bob`을 발급한다. 로그인 테스트는 이전 실행의 요청 수가 누적되지 않도록 매번 두 로그인 이름에 고유한 접미사를 붙인다. 이 접미사는 `tenant_id`에도 포함된다.
-
-Envoy가 인증 코드를 교환하고 `forwardIDToken`으로 ID 토큰을 전달하면 JWT 필터가 IdP의 `/poc/jwks`에서 받은 공개 키로 서명을 검증한다. 발급자와 audience `shedding-client`도 확인한다. [OIDC 정책](../config/resource/oidc-local.yaml) · [고정 한도 정책](../config/resource/kubernetes-fixed-quota.yaml)
-
-[앱의 /profile](../config/resource/app.yaml)은 HTTPbun의 `/headers`로 연결된다. `SecurityPolicy.jwt`의 `claimToHeaders`가 검증된 `sub`와 `tenant_id`를 각각 `X-Poc-Sub`와 `X-Shed-Tenant`로 전달한다. 클라이언트가 이 헤더에 다른 값을 넣어 보내도 JWT 필터가 검증한 클레임 값으로 덮어쓴다. `sub`는 로그인 사용자를 확인하는 용도이며 고정 한도의 키는 계속 `(HTTPRoute, tenant_id)`다.
-
-[앱 라우트](../config/resource/app.yaml)는 `app-ingest`와 `app-profile`이다. 브라우저와 JWT 검증기가 사용하는 발급자는 `https://idp.poc.localhost:8443/poc`이다. 토큰 교환과 JWKS 조회는 `backendRefs`로 mock IdP에 직접 연결한다. `BackendTLSPolicy`가 bootstrap이 만든 CA로 `mock-idp.poc.svc.cluster.local`을 검증한다. [로그인 테스트](../tests/verify_login.py)
+[고정 한도 정책](../config/resource/kubernetes-fixed-quota.yaml)은 앱의 두 라우트에 적용된다. [브라우저에서 한도 확인하기](oidc.md#라우트별-한도-확인하기)
 
 ### 백엔드 부하를 측정하는 방법
 
@@ -140,7 +136,6 @@ endpoint-load-metrics: JSON {"cpu_utilization":0.92,"rps_fractional":12.0}
 | 백엔드가 보고서를 생략하고 클라이언트가 같은 이름의 헤더 제출 | 완료 descriptor에 수신 바이트만 기록 |
 | 적응형 RLS 중단 | 유효 토큰은 503, 토큰 누락은 401 |
 | Alice가 OIDC로 로그인해 같은 초에 `/ingest`에 네 번 요청 | 차례로 200, 200, 200, 429. Alice의 `/profile`과 다른 테넌트에 속한 Bob의 `/ingest`는 모두 200. 다음 초에는 Alice의 `/ingest`도 200 |
-| `/profile` 요청에 임의의 `X-Poc-Sub`와 `X-Shed-Tenant` 설정 | HTTPbun은 로그인한 사용자의 `sub`와 `tenant_id`를 받는다. ID 토큰과 세션 쿠키도 확인할 수 있다. |
 
 부하 실험에서는 두 라우트가 같은 백엔드 한 개로 요청을 보낸다. RLS 인스턴스 한 개가 두 라우트의 요청을 차단할지 결정한다. 테스트는 생성된 업스트림 클러스터의 부하 분산 정책과 ORCA 기반 차단·복구를 확인한다. 여러 엔드포인트에 가중치대로 트래픽이 분산되는지, 운영 환경에서 요청을 얼마나 처리할 수 있는지는 검증하지 않았다.
 

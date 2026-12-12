@@ -1,0 +1,84 @@
+# OIDC 인증 데모
+
+브라우저에서 로컬 IdP에 로그인하고 HTTPbun이 받은 요청 헤더를 확인한다. [API 게이트웨이](https://system-pattern-atlas.turastory.com/patterns/api-gateway) 역할을 하는 Envoy가 토큰을 검증하고
+백엔드에 사용자와 테넌트 정보를 전달하는 과정을 살펴본다. 세션 쿠키가 어디까지 전달되는지도 확인한다.
+
+**로컬 테스트 계정만 사용한다.** `/profile` 응답에는 ID 토큰 원문과 일반 앱 쿠키가 포함될 수 있다.
+응답이나 화면 캡처를 공유하지 않는다.
+
+## 브라우저에서 로그인하기
+
+[빠른 실행](../README.md#빠른-실행)으로 서비스를 시작한다. Docker에서는 아래 명령의 `podman compose`를 `docker compose`로 바꾼다.
+
+```sh
+podman compose ps -a toolbox kcp gateway mock-idp rls
+mkdir -p local
+podman compose cp gateway:/resources/ca.pem local/ca.pem
+curl --retry 12 --retry-all-errors --retry-delay 1 --cacert local/ca.pem https://idp.poc.localhost:8443/poc/.well-known/openid-configuration
+```
+
+1. 테스트용 브라우저 프로필에서만 `local/ca.pem`을 신뢰할 CA로 등록한다.
+2. [앱의 /ingest](https://app.poc.localhost:8443/ingest)를 열고 mock IdP에 `alice` 또는 `bob`을 입력한다. Claims는 비워 둔다.
+3. 로그인 후 `/ingest`가 빈 본문과 200을 반환하면 [앱의 /profile](https://app.poc.localhost:8443/profile)을 연다.
+   [앱 라우트](../config/resource/app.yaml)가 HTTPbun의 `/headers`로 요청을 보내므로 백엔드가 실제로 받은 헤더를 JSON으로 확인할 수 있다.
+
+## HTTPbun에 전달되는 헤더
+
+`alice`로 로그인하면 다음 값을 확인할 수 있다. [mock IdP](../mockidp/config.json)는 `bob`에게는 `tenant-bob`을 발급한다.
+
+| 헤더 | 값 | 용도 |
+| --- | --- | --- |
+| `Proxy-Identity-Subject` | `alice` | 검증된 `sub`로 로그인 사용자를 확인한다. |
+| `Proxy-Identity-Tenant` | `tenant-alice` | 검증된 `tenant_id`로 라우트별 요청 한도를 구분한다. |
+| `Proxy-Identity-Id-Token` | ID 토큰 원문 | JWT 필터가 검증한 토큰을 백엔드에도 전달한다. |
+
+[ClientTrafficPolicy](../config/resource/example-gateway.yml)의 `earlyRequestHeaders`가 모든 Gateway 리스너에서
+인증 전에 이름이 `Proxy-Identity-`로 시작하는 요청 헤더를 제거한다. 브라우저 스크립트는
+[Fetch 표준](https://fetch.spec.whatwg.org/#forbidden-request-header)에 따라 `Proxy-` 헤더를 직접 설정할 수 없지만
+다른 HTTP 클라이언트는 임의의 값을 보낼 수 있다. 백엔드는 신뢰하는 게이트웨이를 거친 요청에서만 이 헤더를 신뢰해야 한다.
+
+일반 로그인 요청에는 `Authorization`이 없다. 클라이언트가 직접 넣은 `Authorization`과 `Proxy-Authorization`은 그대로 전달된다.
+`/profile` 응답에는 `Cache-Control: no-store`를 설정했다.
+
+## 인증 코드 교환과 JWT 검증
+
+1. Envoy가 브라우저를 [발급자](https://idp.poc.localhost:8443/poc/.well-known/openid-configuration)의 로그인 화면으로 보낸다.
+   호스트의 `127.0.0.1:8443`은 Gateway의 443 포트에 연결된다. `strip_matching_host_port`는 리스너와 같은 포트만 제거하므로
+   콜백 주소 `https://app.poc.localhost:8443/ingest/callback`에는 `:8443`이 유지된다.
+2. [OIDC 정책](../config/resource/oidc-local.yaml)에 따라 Envoy가 인증 코드를 토큰으로 교환한다.
+   토큰을 교환하거나 공개 키를 조회할 때는 `backendRefs`로 mock IdP에 직접 연결한다.
+   `BackendTLSPolicy`가 bootstrap에서 만든 CA로 `mock-idp.poc.svc.cluster.local`의 인증서를 검증한다.
+3. `forwardIDToken`이 ID 토큰을 `Proxy-Identity-Id-Token`에 넣는다. JWT 필터는 `/poc/jwks`의 공개 키로 서명을 검증하고
+   발급자 `https://idp.poc.localhost:8443/poc`와 audience `shedding-client`를 확인한다.
+4. `claimToHeaders`가 사용자와 테넌트 헤더를 생성한다. 정책에서 허용한 형식의 테넌트 값이 없으면 403을 반환한다.
+
+## 세션 쿠키
+
+[`app-oidc-cookies` 정책](../config/resource/oidc-local.yaml)은 `/ingest`와 `/profile`에서 OAuth2와 JWT 검증이 끝난 뒤
+HTTPbun으로 요청을 전달하기 전에 이름이 `__Host-GatewayAuth-`로 시작하는 쿠키만 제거한다.
+세션 쿠키는 `Secure`와 `Path=/`를 설정하고 `Domain`은 생략한다. 다른 앱 쿠키와 브라우저로 보내는 `Set-Cookie`는 유지한다.
+Envoy가 콜백에서 사용하는 nonce와 PKCE 쿠키는 `Path=/ingest/callback`으로 제한하므로
+`__Host-`를 붙이지 않고 `suffix: app`으로 이름을 지정한다.
+
+이전 설정으로 로그인한 브라우저에서는 `app.poc.localhost`의 쿠키를 지우고 다시 로그인한다.
+이전 이름의 쿠키는 새 접두사에 해당하지 않아 HTTPbun에 전달될 수 있다.
+
+## 라우트별 한도 확인하기
+
+`/ingest`에서 1초 이상 기다린 뒤 브라우저 개발자 도구 콘솔에서 실행한다.
+
+```js
+await Promise.all(Array.from({length: 4}, () => fetch('/ingest', {cache: 'no-store'}).then(r => r.status)))
+```
+
+네 요청이 같은 초에 도착하면 200 세 개와 429 한 개를 받는다. 다음 초에는 다시 허용한다.
+`/profile`은 별도의 한도를 사용한다. 자세한 기준은 [부하 차단 실험](load-shedding.md#고정-한도와-cpu-기반-차단)을 참고한다.
+
+## 자동 검증
+
+```sh
+podman compose run --rm --build --no-deps tests python -m tests.verify_login
+```
+
+[로그인 테스트](../tests/verify_login.py)는 두 계정의 이름에 매번 고유한 접미사를 붙여 이전 실행의 카운터와 구분한다.
+위조한 헤더를 보내도 검증된 클레임만 전달되는지, 인증 쿠키는 제거되고 일반 쿠키는 유지되는지 확인한다.

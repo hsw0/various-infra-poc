@@ -22,7 +22,7 @@ spec:
         - shared: false
           clientSelectors:
             - headers:
-                - name: x-shed-tenant
+                - name: proxy-identity-tenant
                   type: Distinct
           limit:
             requests: 3
