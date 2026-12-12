@@ -126,7 +126,8 @@ memory.high는 바이트 기준의 회수·지연 장치다. 매핑 수 상한�
 Workspace API 조회가 기본 60초 안에 성공하지 못해 toolbox가 종료됐다. 이 시점에 실패로 판정한다.
 이미지 로드와 서비스 기동이 겹쳤으므로 이를 독립적인 기동 시간 측정으로 해석하지 않는다.
 Gateway와 RLS는 기동하지 못했고 JWT·부하 차단·복구·OIDC 통합 테스트는 실행하지 못했다.
-이 결과로는 전체 스택을 kind에 포팅하는 단계로 넘어가지 않는다.
+kind에서는 kcp를 제외하고 kube-apiserver가 API를 제공한다. kubeadm과 API 서버의 기본 시간 제한,
+일반 파드 통신은 별도로 검증한다.
 
 #### 실험 환경
 
@@ -161,3 +162,24 @@ Gateway와 RLS는 기동하지 못했고 JWT·부하 차단·복구·OIDC 통합
   만들 수 없어 Docker의 iptables와 IP 마스커레이드를 끄고 고정 IP와 extra_hosts를 사용했다.
   toolbox가 API를 기다리는 중에 종료했다. 이 실행은 기본 조건의 성공 여부를 판정하는 데 쓰지 않는다.
 - 저장소의 Compose, 부트스트랩, 테스트 코드는 변경하지 않았다.
+
+### 호스트 Docker의 runsc로 s6 기반 스택 검증
+
+같은 `2ad99c8` 이미지에 Docker 29.9.2의 등록 런타임 runsc 20260413.0을 선택했다.
+UML은 정지한 상태였다. 앱, 테스트 코드와 기본 시간 제한은 그대로 뒀다.
+
+1. 모든 서비스에 `runtime: runsc`만 지정하면 toolbox의 60초 대기가 끝나고 종료 코드 1이 나왔다.
+   Docker DNS 127.0.0.11이 질의를 거부했다. toolbox에서 kcp의 IP를 직접 지정한 /readyz는 HTTP 200이었다.
+2. 새 프로젝트와 빈 볼륨에서 내부 브리지에 고정 IP와 extra_hosts를 지정했다.
+   Gateway는 같은 브리지의 CoreDNS 1.14.6을 resolv.conf로 사용했다. hosts 플러그인에 서비스 이름과
+   별칭을 등록했다. 이미지 빌드 없이 `compose up --wait`에 약 56초가 걸렸고 HTTPRoute 8개를 조회했다.
+   그러나 tests의 `network_mode: service:gateway`로는 Gateway의 루프백에 닿지 않았다.
+   Gateway 내부의 127.0.0.1:19001은 LIVE, tests 쪽은 연결 거부였다. 단위 테스트 4개가 통과한 뒤
+   tests.verify의 40초 준비 검사가 실패했다.
+3. 같은 프로젝트에서 Gateway와 RLS만 다시 만들었다. tests 이미지에서 꺼낸 /poc, Python 3.14 실행 파일과
+   라이브러리, client-keys를 Gateway에 읽기 전용으로 마운트했다. Gateway 안에서 compose exec로
+   tests의 세 명령을 차례로 실행했다. 단위 테스트 4개, JWT 검증, 과부하 429와 복구 200, RLS 중단 시
+   503과 401, OIDC 테넌트·라우트별 한도를 확인했다. 테스트 실행은 36.5초, 종료 코드는 0이었다.
+
+마지막 결과는 테스트 전용 샌드박스 구성에서 얻었다. Gateway가 테스트용 키에 접근할 수 있어
+격리와 권한 검증에 쓰면 안 된다. 기본 Compose와 kind 네트워크의 실패 판정은 그대로다.
