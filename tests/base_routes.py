@@ -215,8 +215,8 @@ def verify_base_routes(tls):
             assert dns["dns_refresh_rate"] == "1s" and not dns.get("respect_dns_ttl", False), name
         cluster = clusters["httproute/poc/httpbun/rule/0"]
         limits = cluster["circuit_breakers"]["thresholds"][0]
-        assert limits["max_requests"] == 8
-        assert limits["max_pending_requests"] == 4
+        assert limits["max_requests"] == 64
+        assert limits["max_pending_requests"] == 64
         assert limits["max_retries"] == 2
         endpoint = cluster["load_assignment"]["endpoints"][0]["lb_endpoints"][0]["endpoint"]
         address = endpoint["address"]["socket_address"]

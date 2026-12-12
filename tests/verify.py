@@ -133,8 +133,14 @@ def start_experiment(stack, mode):
 def verify_httpbun_breaker(client):
     base = "https://httpbun.poc.localhost"
     # Saturate the upstream without relying on exact scheduling across Envoy workers.
-    with ThreadPoolExecutor(max_workers=16) as pool:
-        responses = list(pool.map(client.get, [base + "/delay/1"] * 16))
+    # Spread TLS handshakes over 250 ms while the one-second requests overlap.
+    with ThreadPoolExecutor(max_workers=96) as pool:
+        requests = []
+        for group in range(6):
+            if group:
+                time.sleep(0.05)
+            requests.extend(pool.submit(client.get, base + "/delay/1") for _ in range(16))
+        responses = [request.result() for request in requests]
     rejected = [r for r in responses if r.status_code == 503]
     assert rejected and any(r.status_code == 200 for r in responses), [r.status_code for r in responses]
     assert all(r.status_code in (200, 503) for r in responses)
@@ -142,7 +148,7 @@ def verify_httpbun_breaker(client):
         assert_problem(response, 503)
         assert "UO" in response.json()["envoy"]["response_flags"]
     assert client.get(base + "/get").status_code == 200
-    print(f"HTTPbun: {len(rejected)}/16 rejected with 503 UO, then /get 200", flush=True)
+    print(f"HTTPbun: {len(rejected)}/{len(responses)} rejected with 503 UO, then /get 200", flush=True)
 
 
 def verify_access_logs(scope):

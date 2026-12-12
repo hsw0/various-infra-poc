@@ -76,8 +76,8 @@ spec:
     interval: 17s
     probes: 5
   circuitBreaker:
-    maxParallelRequests: 8
-    maxPendingRequests: 4
+    maxParallelRequests: 64
+    maxPendingRequests: 64
     maxParallelRetries: 2
   timeout:
     tcp:

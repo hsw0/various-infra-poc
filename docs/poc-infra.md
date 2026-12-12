@@ -250,16 +250,21 @@ docker compose cp gateway:/resources/ca.pem local/ca.pem
 curl --noproxy '*' --cacert local/ca.pem https://httpbun.poc.localhost:8443/get
 ```
 
-### HTTPbun 회로 차단기
+### HTTPbun 동시 요청 제한
 
-[k6로 /robots.txt 부하 측정하기](robots.md)에서 동시 요청 수에 따른 성공 처리량과 503 비율을 확인할 수 있다.
+**설계 패턴 관점에서 HTTPbun의 동시 요청 제한은 [Bulkhead](https://system-pattern-atlas.turastory.com/patterns/bulkhead)에 해당한다.** Envoy Gateway는 [Envoy의 `circuit_breakers`](https://www.envoyproxy.io/docs/envoy/latest/intro/arch_overview/upstream/circuit_breaking)를 `BackendTrafficPolicy.spec.circuitBreaker`로 제공한다. 이 중 `maxParallelRequests`는 Envoy 인스턴스마다 업스트림 클러스터별로 처리 중인 요청 수를 제한한다. 같은 HTTPbun을 호출해도 앱의 `/ingest`와 `/profile`은 별도 클러스터를 사용하므로 이 한도를 공유하지 않는다.
 
-`httpbun.poc.localhost`의 [BackendTrafficPolicy](../config/resource/example-httpbun.yml)는 Envoy가 HTTPbun으로 보내는 동시 요청을 8개, 연결을 기다리는 요청을 4개, 동시 재시도를 2개로 제한한다. 이 [회로 차단기](https://system-pattern-atlas.turastory.com/patterns/circuit-breaker)는 실패율을 집계해 회로를 여는 대신 동시 처리 한도에 도달하면 추가 요청을 거절한다. 같은 HTTPbun을 쓰는 앱의 `/ingest`와 `/profile`은 별도 라우트라 이 제한을 공유하지 않는다.
+| 패턴 | 언제 요청을 거절하나? | 언제 다시 허용하나? |
+| --- | --- | --- |
+| Bulkhead | 처리 중인 요청이 한도에 도달했을 때 | 진행 중인 요청이 끝나 자리가 생기는 즉시 |
+| [Circuit Breaker](https://system-pattern-atlas.turastory.com/patterns/circuit-breaker) | 연속 실패 횟수나 실패율이 임계값을 넘어 회로가 열렸을 때 | 대기 후 일부 요청으로 복구를 확인하고 정상 호출을 재개 |
 
-아래 명령은 1초가 걸리는 요청 16개를 동시에 보낸다. 처리 한도를 넘은 요청은 503(`UO`)을 받는다. 진행 중인 요청이 끝나면 `/get`이 다시 200을 반환한다. 작업자별 처리 시점에 따라 차단 건수는 달라질 수 있다.
+[HTTPbun 설정](../config/resource/example-httpbun.yml)에서 동시 요청은 64개, 동시 재시도는 2개까지 허용한다. `maxPendingRequests`의 64개는 업스트림 연결을 기다리는 요청에만 적용된다. 동시 요청 한도가 차면 HTTPbun이 정상이어도 Envoy가 초과 요청을 거절할 수 있다. [k6 부하 테스트 결과](robots.md)에서 동시 요청 수에 따른 성공 처리량과 503 비율을 확인할 수 있다.
+
+아래 명령은 1초가 걸리는 요청 96개를 동시에 보낸다. 처리 한도를 넘은 요청은 503(`UO`)을 받는다. 진행 중인 요청이 끝나면 `/get`이 다시 200을 반환한다. 작업자별 처리 시점에 따라 차단 건수는 달라질 수 있다.
 
 ```sh
-seq 16 | xargs -P 16 -n 1 sh -c 'curl -sS --noproxy "*" --cacert local/ca.pem -o /dev/null -w "%{http_code}\n" https://httpbun.poc.localhost:8443/delay/1' | sort | uniq -c
+seq 96 | xargs -P 96 -n 1 sh -c 'curl -sS --noproxy "*" --cacert local/ca.pem -o /dev/null -w "%{http_code}\n" https://httpbun.poc.localhost:8443/delay/1' | sort | uniq -c
 curl -sS --noproxy '*' --cacert local/ca.pem -o /dev/null -w '%{http_code}\n' https://httpbun.poc.localhost:8443/get
 ```
 
