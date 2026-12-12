@@ -33,6 +33,9 @@ spec:
       - op: replace
         path: /admin/address/socket_address/port_value
         value: 19001
+      - op: replace
+        path: /admin/address/socket_address/address
+        value: 0.0.0.0
       - op: add
         path: /layered_runtime/layers/0/static_layer/envoy.reloadable_features.max_request_headers_count
         value: 100

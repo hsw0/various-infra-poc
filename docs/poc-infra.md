@@ -1,0 +1,89 @@
+# 공통 실행 환경
+
+이 문서는 로컬에서 Envoy Gateway와 Envoy를 실행하고 설정을 바꾸는 방법을 다룬다. 처음 실행할 때는 [빠른 실행](../README.md#빠른-실행)부터 따라 한다.
+
+저장소 루트에서 Docker Compose v2로 실행한다. 이 PoC는 Envoy Gateway v1.10.1과 Envoy v1.40.2를 사용한다. Gateway와 bootstrap 이미지는 AlmaLinux 10.3을 사용한다. Podman을 쓸 때는 아래의 `docker compose`를 `podman compose`로 바꾼다.
+
+## macOS에서 Podman Machine을 쓰는 경우
+
+바인드 마운트를 쓰면 Podman Machine의 VM이 호스트에 있는 원본 파일을 읽는다. macOS용 Podman 6.2.1의 [기본 공유 경로](https://github.com/containers/podman/blob/v6.2.1/vendor/go.podman.io/common/pkg/config/default_darwin.go#L15-L22)에 없는 디렉터리에서 실행하면 호스트에 파일이 있어도 VM에는 빈 디렉터리가 생길 수 있다. 저장소는 그대로 두고 설정만 공유 경로에 복사하려면 저장소 루트에서 다음과 같이 실행한다.
+
+```sh
+export POC_CONFIG_ROOT="$(mktemp -d /private/tmp/envoygateway.XXXXXX)"
+tar -cf - gateway/config.yaml config/resource | tar -xf - -C "$POC_CONFIG_ROOT"
+podman compose up -d --build --force-recreate
+```
+
+설정을 바꿨다면 새 디렉터리에 복사한다. 그래야 호스트에서 삭제한 파일이 VM에 남지 않는다. `POC_CONFIG_ROOT`를 해제하면 저장소의 원본을 다시 마운트한다.
+
+## Python 워크스페이스
+
+[루트 pyproject.toml](../pyproject.toml)의 `tool.uv.constraint-dependencies`에 버전 범위를 지정한다. 각 멤버는 필요한 패키지 이름만 선언하고 하나의 `uv.lock`을 공유한다.
+
+## 컨테이너와 시작 순서
+
+| 서비스 | 역할 |
+| --- | --- |
+| `bootstrap` | [초기화 스크립트](../bootstrap/__main__.py)가 Gateway TLS 인증서를 준비한다. 네트워크를 사용하지 않는다. |
+| `gateway` | `localhost/claim-shedding-gateway:1.10.1`. [Gateway 전용 이미지](../gateway/Dockerfile)에서 File/Host provider가 Envoy를 자식 프로세스로 실행한다. 시작할 때 `envoy-gateway certgen --local --config-home /run/eg/config`로 xDS용 인증서를 생성한다. |
+| `httpbun` | [HTTPbun의 /get](https://httpbun.poc.localhost:8443/get)은 로그인 없이 요청 헤더를 보여 준다.
+
+모든 컨테이너의 루트 파일시스템은 읽기 전용이다. `/tmp`와 `/run`에는 tmpfs를 쓴다. Gateway의 UID 10001이 `/run/eg`를 권한 `0700`으로 만든다.
+
+Gateway는 `bootstrap`이 성공한 뒤 시작한다. HTTPbun은 독립적으로 시작한다.
+
+Compose는 `gateway/config.yaml`을 `/run/configmaps/config.yaml`에 읽기 전용으로 마운트한다. Gateway 이미지의 PID 1은 Tini v0.19.0이다. Host provider는 `dataHome`인 `/usr/local/share/envoy-gateway` 아래에서 `envoyVersion`에 맞는 `envoy-versions/1.40.2/bin/envoy`를 실행한다. 이미지 빌드 시 이 경로에 바이너리를 설치한다.
+
+## 인증서와 키 갱신
+
+Gateway의 `*.poc.localhost` 인증서는 `poc.localhost` 바로 아래에 있는 호스트 이름에 유효하다.
+
+bootstrap은 `gateway-keys`에 HTTPS 인증서와 공개 CA를 저장한다. CA 개인 키는 저장하지 않는다.
+
+초기화 컨테이너는 키 볼륨의 최상위 디렉터리만 UID·GID 10001 소유로 맞춘다. 어느 컨테이너가 먼저 마운트했는지, 기존 볼륨의 소유자가 누구인지에 따라 쓰기에 실패할 수 있기 때문이다. 이때만 컨테이너 안에서 root로 실행하며 권한은 `CHOWN`, `SETGID`, `SETUID`로 제한한다. 인증서와 키를 읽거나 만들기 전에 보조 그룹을 비우고 UID·GID 10001로 전환한다. 디렉터리 권한은 `0750`이다.
+
+`docker compose down` 후에도 키가 남는다. 인증서 유효기간은 30일이다. `docker compose down -v`는 **인증서와 키를 모두 삭제**한다. 초기화한 뒤에는 브라우저의 테스트용 CA도 새로 가져온다.
+
+인증서를 갱신하려면 아래 명령으로 테스트용 키와 인증서를 다시 만들고 브라우저에서 새 CA를 신뢰하도록 설정한다.
+
+```sh
+docker compose down
+docker compose run --rm --no-deps --build -e RENEW_POC_KEYS=1 bootstrap
+docker compose up -d --build
+mkdir -p local
+docker compose cp gateway:/resources/ca.pem local/ca.pem
+```
+
+## 네트워크와 설정 파일
+
+Gateway와 HTTPbun의 라우트·정책·인증서 리소스는 `poc` 네임스페이스에 둔다. Compose 내부에서 서비스끼리 연결할 때는 `<서비스명>.poc.svc.cluster.local` 별칭을 쓴다.
+
+컨테이너 안에서 Envoy가 요청을 받는 포트는 HTTP가 TCP 80, HTTPS가 TCP 443, HTTP/3가 UDP 443이다. Compose가 Gateway의 네트워크 네임스페이스에 `net.ipv4.ip_unprivileged_port_start=80`을 설정하므로 UID 10001로 실행하는 Envoy가 추가 권한 없이 바인딩한다. [EG의 Host provider](https://github.com/envoyproxy/gateway/blob/v1.10.1/internal/gatewayapi/listener.go#L1463-L1469)는 리스너 포트를 그대로 사용한다. [Gateway와 EnvoyPatchPolicy](../config/resource/example-gateway.yml)에서 `http-80`, `tcp-80`, `tcp-443`, `udp-443`을 직접 지정한다. HTTPS RouteConfiguration은 `poc/example/https`처럼 리스너 이름을 사용한다.
+
+Compose는 `gateway/config.yaml`과 `config/resource/`를 읽기 전용으로 마운트하고 SELinux 공유 레이블(`z`)을 적용한다. 컨테이너의 UID 10001이 `config/resource/`와 그 안의 설정 파일을 읽을 수 있어야 한다.
+
+Gateway는 [기존 리소스](../config/resource/)와 bootstrap이 생성한 `cert-1` Secret을 읽는다. Compose 없이 호스트에서 직접 실행할 때는 `poc` 네임스페이스에 같은 이름의 TLS Secret을 별도로 제공해야 한다. 미등록 Host의 `/robots.txt`는 200, 그 밖의 경로는 원본 404 응답을 반환한다.
+
+## 컨테이너 메모리
+
+Compose의 `mem_reservation`은 메모리가 부족할 때 적용하는 소프트 한도이며 최소 메모리를 보장하지 않는다. `mem_limit`은 컨테이너의 상한이다. 두 설정을 적용하려면 컨테이너 런타임이 메모리 cgroup을 지원해야 한다.
+
+| 서비스 | 예약량(MiB) | 상한(MiB) |
+| --- | ---: | ---: |
+| `bootstrap` | 32 | 96 |
+| `gateway` (Envoy 포함) | 320 | 640 |
+| `httpbun` | 16 | 64 |
+
+## HTTPbun 접속
+
+[HTTPbun 라우트](../config/resource/example-httpbun.yml)는 `httpbun.poc.localhost` 요청을 받는다. Gateway가 TLS를 종료하고 Compose 내부의 `httpbun.poc.svc.cluster.local:80`으로 요청을 전달한다. HTTPbun이 받은 `Host`는 `httpbun.poc.localhost`다.
+
+```sh
+mkdir -p local
+docker compose cp gateway:/resources/ca.pem local/ca.pem
+curl --noproxy '*' --cacert local/ca.pem https://httpbun.poc.localhost:8443/get
+```
+
+## 호스트에서 관리 화면 보기
+
+제어면은 [Envoy Gateway 콘솔](http://127.0.0.1:19000/), 데이터면은 [Envoy admin](http://127.0.0.1:19001/)에서 확인한다. Compose는 두 포트를 호스트 루프백에 게시한다. Envoy의 컨테이너용 bootstrap에는 admin 바인딩 주소만 추가한다.

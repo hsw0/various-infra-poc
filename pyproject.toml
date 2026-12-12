@@ -1,0 +1,8 @@
+[tool.uv]
+constraint-dependencies = [
+    "cryptography>=51,<52",
+    "pyyaml>=6,<7",
+]
+
+[tool.uv.workspace]
+members = ["bootstrap"]

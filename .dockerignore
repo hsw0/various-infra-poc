@@ -1,0 +1,12 @@
+**
+!bootstrap/
+bootstrap/**
+!bootstrap/*.py
+!bootstrap/pyproject.toml
+!pyproject.toml
+!uv.lock
+
+/bin/
+/local/
+/run/
+/tmp/

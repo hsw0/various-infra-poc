@@ -1,0 +1,37 @@
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: EnvoyGateway
+gateway:
+  controllerName: gateway.envoyproxy.io/gatewayclass-controller
+provider:
+  type: Custom
+  custom:
+    resource:
+      type: File
+      file:
+        paths:
+          - /run/configmaps/resource
+          - /resources/credentials
+    infrastructure:
+      type: Host
+      host:
+        configHome: /run/eg/config
+        dataHome: /usr/local/share/envoy-gateway
+        stateHome: /run/eg/state
+        runtimeDir: /run/eg/runtime
+runtimeFlags:
+  enabled:
+    - ApplyClientTrafficPolicyHTTP1SettingsToClientsOnly
+    - XDSNameSchemeV2
+extensionApis:
+  enableEnvoyPatchPolicy: true
+  enableBackend: true
+  enableLua: true
+admin:
+  address:
+    host: 0.0.0.0
+    port: 19000
+# The repository reserves 19001 for Envoy admin, which collides with EG Prometheus.
+telemetry:
+  metrics:
+    prometheus:
+      disable: true

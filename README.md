@@ -1,3 +1,33 @@
-# envoy-gateway standalone test
+# Envoy Gateway Standalone PoC
 
-https://github.com/envoyproxy/gateway
+[Envoy Gateway](https://github.com/envoyproxy/gateway) v1.10과 Envoy v1.40의 기능을 로컬에서 실험하는 저장소다. Kubernetes 클러스터 없이 Compose로 실행한다. Envoy Gateway는 로컬 파일에서 Gateway API 리소스를 읽고 같은 컨테이너에서 Envoy를 실행한다.
+
+## 실험 목록
+
+- **HTTPS 라우팅** — Gateway를 거쳐 로컬 HTTPbun에 요청을 보내고 HTTPbun이 받은 헤더를 확인한다.
+
+## 빠른 실행
+
+저장소 루트에서 실행한다. Docker를 쓰면 `podman compose`를 `docker compose`로 바꾼다. [macOS에서 Podman Machine을 쓰는 경우](docs/poc-infra.md#macos에서-podman-machine을-쓰는-경우)
+
+```sh
+podman compose up -d --build
+mkdir -p local
+podman compose cp gateway:/resources/ca.pem local/ca.pem
+curl --retry 10 --retry-all-errors --retry-delay 1 --noproxy '*' --cacert local/ca.pem https://httpbun.poc.localhost:8443/get
+```
+
+브라우저에서는 테스트용 프로필에만 `local/ca.pem`을 신뢰할 CA로 등록한다. [인증서 갱신 방법](docs/poc-infra.md#인증서와-키-갱신)
+
+## 데모 URL
+
+| URL | 확인할 내용 |
+| --- | --- |
+| [HTTPbun /get](https://httpbun.poc.localhost:8443/get) | 로그인 없이 요청 헤더 확인 |
+| [Envoy Gateway](http://127.0.0.1:19000/) · [Envoy](http://127.0.0.1:19001/) | 관리 콘솔과 적용된 설정 확인 |
+
+```sh
+podman compose down
+```
+
+[실행 환경과 설정](docs/poc-infra.md) · [호스트 실행 메모](docs/memo.md)

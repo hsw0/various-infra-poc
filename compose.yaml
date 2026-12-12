@@ -1,0 +1,76 @@
+services:
+  bootstrap:
+    image: localhost/claim-shedding-bootstrap:0.1.0
+    mem_reservation: 32m
+    mem_limit: 96m
+    pull_policy: never
+    build:
+      context: .
+      target: bootstrap
+    read_only: true
+    network_mode: none
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - SETGID
+      - SETUID
+    tmpfs:
+      - /tmp
+      - /run
+    volumes:
+      - gateway-keys:/resources
+  gateway:
+    image: localhost/claim-shedding-gateway:1.10.1
+    mem_reservation: 320m
+    mem_limit: 640m
+    pull_policy: never
+    build: ./gateway
+    depends_on:
+      bootstrap:
+        condition: service_completed_successfully
+    read_only: true
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: "80"
+    environment:
+      HOME: /run/eg
+    ports:
+      - "127.0.0.1:8443:443"
+      - "127.0.0.1:19000:19000"
+      - "127.0.0.1:19001:19001"
+    volumes:
+      - ${POC_CONFIG_ROOT:-.}/gateway/config.yaml:/run/configmaps/config.yaml:ro,z
+      - ${POC_CONFIG_ROOT:-.}/config/resource:/run/configmaps/resource:ro,z
+      - gateway-keys:/resources:ro
+    networks:
+      default:
+        aliases: [gateway.poc.svc.cluster.local, httpbun.poc.localhost]
+      admin:
+    healthcheck:
+      test: [CMD, curl, -fsS, -o, /dev/null, --noproxy, "*", http://127.0.0.1:19000/]
+      interval: 1s
+      timeout: 1s
+      retries: 20
+    tmpfs:
+      - /tmp:mode=1777
+      - /run:mode=1777
+  httpbun:
+    mem_reservation: 16m
+    mem_limit: 64m
+    image: docker.io/sharat87/httpbun:e6260370f331ac1a5c150ff6aa516a9ca1ca34c8@sha256:f1e541351c10b51639595c92405ade3c77efba792578cb845c409f635be44695
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /run
+    networks:
+      default:
+        aliases: [httpbun.poc.svc.cluster.local]
+
+networks:
+  default:
+    internal: true
+  admin:
+    driver: bridge
+
+volumes:
+  gateway-keys:

@@ -2,7 +2,7 @@
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
-  namespace: default
+  namespace: poc
   name: naver
 spec:
   parentRefs:
@@ -20,7 +20,7 @@ spec:
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: BackendTrafficPolicy
 metadata:
-  namespace: default
+  namespace: poc
   name: response-override-local
 spec:
   mergeType: StrategicMerge

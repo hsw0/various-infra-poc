@@ -2,41 +2,25 @@
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: Backend
 metadata:
-  namespace: default
+  namespace: poc
   name: httpbun
 spec:
   endpoints:
     - fqdn:
-        hostname: httpbun.com
-        port: 443
----
-apiVersion: gateway.networking.k8s.io/v1alpha3
-kind: BackendTLSPolicy
-metadata:
-  namespace: default
-  name: httpbun
-spec:
-  targetRefs:
-    - group: gateway.envoyproxy.io
-      kind: Backend
-      name: httpbun
-  validation:
-    hostname: httpbun.com
-    wellKnownCACertificates: System
-
+        hostname: httpbun.poc.svc.cluster.local
+        port: 80
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
-  namespace: default
+  namespace: poc
   name: httpbun
 spec:
   parentRefs:
     - name: example
       sectionName: https
   hostnames:
-    - httpbun.com
-    - example.com
+    - httpbun.poc.localhost
   rules:
     - backendRefs:
         - group: gateway.envoyproxy.io
@@ -45,7 +29,7 @@ spec:
       filters:
         - type: URLRewrite
           urlRewrite:
-            hostname: httpbun.com
+            hostname: httpbun.poc.localhost
         - type: RequestHeaderModifier
           requestHeaderModifier:
             remove:
@@ -57,7 +41,7 @@ spec:
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: BackendTrafficPolicy
 metadata:
-  namespace: default
+  namespace: poc
   name: httpbun
 spec:
   mergeType: StrategicMerge
@@ -71,9 +55,9 @@ spec:
     probes: 5
   timeout:
     tcp:
-      connectTimeout: 2s # including tls handshake
-    # Invalid value: timeout.http.requestTimeout and timeout.http.streamIdleTimeout are not allowed when targeting a backend
-    # HTTPRoute 에서만 됨
+      connectTimeout: 2s
+    # 이 정책은 HTTPRoute에 적용한다. 백엔드에 직접 적용할 때는
+    # requestTimeout과 streamIdleTimeout을 설정할 수 없다.
     http:
       connectionIdleTimeout: 345s
   http1:
