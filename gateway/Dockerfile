@@ -26,7 +26,7 @@ RUN --network=none <<'RUNEOF'
 set -eu
 printf '%s\n' 'gateway:x:10001:' >>/etc/group
 printf '%s\n' 'gateway:x:10001:10001:Envoy Gateway:/home/gateway:/sbin/nologin' >>/etc/passwd
-install -d -m 0755 /home/gateway
+install -d -m 0755 /home/gateway /usr/local/share/lua/5.1
 ln -s "/usr/local/share/envoy-gateway/envoy-versions/${ENVOY_VERSION}/bin/envoy" /usr/local/bin/envoy
 ln -s /resources/certs/envoy-gateway /certs
 ln -s /etc/pki/tls/certs/ca-bundle.crt /etc/ssl/certs/ca-certificates.crt
@@ -34,6 +34,9 @@ RUNEOF
 COPY --from=gateway --chown=0:0 /usr/local/bin/envoy-gateway /usr/local/bin/
 COPY --from=proxy --chown=0:0 /usr/local/bin/envoy /usr/local/share/envoy-gateway/envoy-versions/${ENVOY_VERSION}/bin/envoy
 COPY --chmod=0555 start.sh /usr/local/bin/start-gateway
+ADD --chmod=0444 --checksum=sha256:b13df59b32c77db3bec7a1619280ea77ee5014e715ccffaa4876d857e3e9ab87 \
+  https://raw.githubusercontent.com/rxi/json.lua/v0.1.2/json.lua /usr/local/share/lua/5.1/json.lua
 
 USER 10001:10001
+RUN --network=none test -r /usr/local/share/lua/5.1/json.lua
 ENTRYPOINT ["/sbin/tini", "-s", "-v", "-g", "--", "/usr/local/bin/start-gateway"]

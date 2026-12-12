@@ -52,10 +52,10 @@ spec:
         - type: RequestHeaderModifier
           requestHeaderModifier:
             remove:
-              - X-Envoy-Original-Host
-              - X-Envoy-Internal
-              - X-Envoy-External-Address
-              - X-Envoy-Expected-Rq-Timeout-Ms
+              - Proxy-Envoy-Original-Host
+              - Proxy-Envoy-Internal
+              - Proxy-Envoy-External-Address
+              - Proxy-Envoy-Expected-Rq-Timeout-Ms
 ---
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: BackendTrafficPolicy

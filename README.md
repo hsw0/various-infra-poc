@@ -44,4 +44,4 @@ podman compose run --rm --build --no-deps tests  # 부하 차단·복구와 OIDC
 podman compose down
 ```
 
-[kcp kubeconfig 꺼내기](docs/poc-infra.md#호스트에서-kcp-kubeconfig-꺼내기) · [실행 환경과 설정](docs/poc-infra.md) · [호스트 실행 메모](docs/memo.md)
+[게이트웨이 오류 응답](docs/gateway-errors.md) · [kcp kubeconfig 꺼내기](docs/poc-infra.md#호스트에서-kcp-kubeconfig-꺼내기) · [실행 환경과 설정](docs/poc-infra.md) · [호스트 실행 메모](docs/memo.md)

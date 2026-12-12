@@ -24,7 +24,7 @@ from starlette.responses import PlainTextResponse
 from starlette.routing import Route
 
 from loadshed.rls import RateLimiter, start_rls
-from .base_routes import active_config, verify_base_routes
+from .base_routes import BROWSER_ACCEPT, active_config, assert_html, assert_problem, verify_base_routes
 
 KEYS = Path("/run/secrets")
 ISSUER = "https://id.example.test"
@@ -47,6 +47,9 @@ def token(key, tenant=None, **extra):
 
 async def echo(request):
     await request.body()
+    if request.url.path == "/ingest/upstream-429":
+        return PlainTextResponse("Origin limit", status_code=429,
+                                 headers={"x-origin": "poc", "retry-after": "17", "vary": "Origin"})
     return PlainTextResponse("OK", headers={"x-origin": "poc"})
 
 
@@ -118,8 +121,11 @@ def verify_httpbun_breaker(client):
     rejected = [r for r in responses if r.status_code == 503]
     assert rejected and any(r.status_code == 200 for r in responses), [r.status_code for r in responses]
     assert all(r.status_code in (200, 503) for r in responses)
+    for response in rejected:
+        assert_problem(response, 503)
+        assert "UO" in response.json()["envoy"]["response_flags"]
     assert client.get(base + "/get").status_code == 200
-    print(f"HTTPbun: {len(rejected)}/16 rejected with 503, then /get 200", flush=True)
+    print(f"HTTPbun: {len(rejected)}/16 rejected with 503 UO, then /get 200", flush=True)
 
 
 def verify():
@@ -136,6 +142,8 @@ def verify():
             if bearer:
                 h["Authorization"] = "Bearer " + bearer
             response = client.request("POST" if body is not None else "GET", path, content=body, headers=h)
+            if response.status_code in (401, 403, 429, 503):
+                assert_problem(response, response.status_code)
             return response.status_code, response.headers
 
         start_process(stack, [sys.executable, "-m", "tests.verify", "--origin"])
@@ -157,6 +165,18 @@ def verify():
         eventually(ready, 40)
         verify_base_routes(tls)
         verify_httpbun_breaker(client)
+        upstream = client.get("/ingest/upstream-429", headers={"Authorization": "Bearer " + steady,
+                                                               "Accept": BROWSER_ACCEPT})
+        assert upstream.status_code == 429 and upstream.text == "Origin limit"
+        assert upstream.headers["content-type"].startswith("text/plain")
+        assert upstream.headers["vary"] == "Origin"
+        assert "cache-control" not in upstream.headers and "x-robots-tag" not in upstream.headers
+        assert "x-content-type-options" not in upstream.headers
+        assert upstream.headers["x-origin"] == "poc" and upstream.headers["retry-after"] == "17"
+        # Starlette rejects PUT on this route. Preserve its 405 and Allow header.
+        method_error = client.put("/ingest", headers={"Authorization": "Bearer " + steady})
+        assert method_error.status_code == 405 and method_error.text == "Method Not Allowed"
+        assert "GET" in method_error.headers["allow"]
         listeners = {item["name"]: item["active_state"]["listener"]
                      for item in active_config(client, "dynamic_listeners") if "active_state" in item}
         for protocol, port in (("TCP", 80), ("TCP", 443), ("UDP", 443)):
@@ -175,6 +195,14 @@ def verify():
                 assert manager["rds"]["route_config_name"] == chain["name"], name
                 filters = manager["http_filters"]
                 names = [f["name"] for f in filters]
+                assert names[:2] == ["envoy.filters.http.header_to_metadata", "gateway-errors"]
+                assert names.count("gateway-errors") == 1
+                renderer = filters[1]["typed_config"]
+                assert renderer["@type"].endswith(".ExtensionWithMatcher")
+                lua = renderer["extension_config"]["typed_config"]
+                assert lua["default_source_code"] == {"filename": "/run/configmaps/errors.lua"}
+                assert lua["shared_vm_id"] == "gateway-errors"
+                assert "HttpResponseLocalReplyMatchInput" in json.dumps(renderer["xds_matcher"])
                 rls_name = "envoy.filters.http.ratelimit"
                 assert names.count(rls_name) == 1 and names.index("envoy.filters.http.jwt_authn") < names.index(rls_name)
                 config = filters[names.index(rls_name)]["typed_config"]
@@ -253,6 +281,9 @@ def verify():
                                     {"x-shed-tenant": "steady"})
             assert code == 429 and headers["retry-after"] == "2" and "x-origin" not in headers
             assert request(http_ingest, flash)[0] == 429
+            limited = client.get("/ingest", headers={"Authorization": "Bearer " + flash, "Accept": BROWSER_ACCEPT})
+            assert_html(limited, 429)
+            assert limited.headers["retry-after"] == "2" and "Too Many Requests" in limited.text
             assert request("/ingest", steady)[0] == 200
             assert request("/profile", flash)[0] == 200
             print("HOT: (ingest, flash) 429 Retry-After=2; (ingest, steady) and (profile, flash) 200", flush=True)

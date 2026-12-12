@@ -18,7 +18,7 @@ docker compose up -d --build
 
 ```sh
 export POC_CONFIG_ROOT="$(mktemp -d /private/tmp/envoygateway.XXXXXX)"
-tar -cf - bootstrap/__main__.py bootstrap/kcp.sh gateway/config.yaml config/resource config/kcp mockidp/config.json valkey/valkey.conf | tar -xf - -C "$POC_CONFIG_ROOT"
+tar -cf - bootstrap/__main__.py bootstrap/kcp.sh gateway/config.yaml gateway/errors.lua config/resource config/kcp mockidp/config.json valkey/valkey.conf | tar -xf - -C "$POC_CONFIG_ROOT"
 podman compose up -d --build --force-recreate
 ```
 
@@ -167,9 +167,9 @@ Gateway와 앱, IdP의 라우트·정책·인증서 리소스는 `poc` 네임스
 
 컨테이너 안에서 Envoy는 HTTP 요청을 TCP 80, HTTPS 요청을 TCP 443, HTTP/3 요청을 UDP 443으로 받는다. Compose가 Gateway의 네트워크 네임스페이스에 `net.ipv4.ip_unprivileged_port_start=80`을 설정하므로 UID 10001로 실행하는 Envoy가 추가 권한 없이 바인딩한다. [EG의 Host provider](https://github.com/envoyproxy/gateway/blob/v1.10.1/internal/gatewayapi/listener.go#L1463-L1469)는 리스너 포트를 그대로 사용한다. [Gateway와 EnvoyPatchPolicy](../config/resource/example-gateway.yml)에서 `http-80`, `tcp-80`, `tcp-443`, `udp-443`을 직접 지정한다. HTTPS RouteConfiguration은 `poc/example/https`처럼 리스너 이름을 사용한다.
 
-Compose는 `bootstrap/`, `gateway/config.yaml`, `config/resource/`, `config/kcp/`, `mockidp/config.json`, `valkey/valkey.conf`를 읽기 전용으로 마운트하고 SELinux 공유 레이블(`z`)을 적용한다. UID 10001이 `bootstrap/`과 `config/`의 하위 디렉터리를 탐색하고 `bootstrap/kcp.sh`, `system.yml` 등 파일을 읽을 수 있어야 한다.
+Compose는 `bootstrap/`, `gateway/config.yaml`, `gateway/errors.lua`, `config/resource/`, `config/kcp/`, `mockidp/config.json`, `valkey/valkey.conf`를 읽기 전용으로 마운트하고 SELinux 공유 레이블(`z`)을 적용한다. UID 10001이 `bootstrap/`과 `config/`의 하위 디렉터리를 탐색하고 `bootstrap/kcp.sh`, `system.yml` 등 파일을 읽을 수 있어야 한다.
 
-bootstrap이 [config/resource](../config/resource/)의 Gateway, HTTPRoute, 정책과 직접 발급한 TLS Secret을 kcp에 등록한다. 기존 CTP와 HTTPbun·Naver BTP, HTTP·HTTPS의 `*` 가상 호스트를 함께 사용한다. 미등록 Host의 `/robots.txt`는 200, 나머지 경로는 404를 반환한다. 부하 테스트는 Compose 내부에서만 실행한다.
+bootstrap이 [config/resource](../config/resource/)의 Gateway, HTTPRoute, 정책과 직접 발급한 TLS Secret을 kcp에 등록한다. 기존 CTP와 HTTPbun BTP, [게이트웨이 오류 응답 정책](gateway-errors.md), HTTP·HTTPS의 `*` 가상 호스트를 함께 사용한다. 미등록 Host의 `/robots.txt`는 200, 나머지 경로는 404를 반환한다. 부하 테스트는 Compose 내부에서만 실행한다.
 
 ## HTTPS 리스너와 HTTP/2
 

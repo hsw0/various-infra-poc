@@ -1,0 +1,130 @@
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: EnvoyPatchPolicy
+metadata:
+  name: gateway-errors
+  namespace: poc
+spec:
+  targetRef: {group: gateway.networking.k8s.io, kind: Gateway, name: example}
+  type: JSONPatch
+  jsonPatches:
+    # Run before authentication and rate limiting, including when no route matches.
+    - type: &listener type.googleapis.com/envoy.config.listener.v3.Listener
+      name: tcp-80
+      operation: &local_errors
+        op: add
+        jsonPath: &hcm "$..filters[?(@.name=='envoy.filters.network.http_connection_manager')].typed_config"
+        path: /http_filters/0
+        value:
+          name: gateway-errors
+          typed_config:
+            "@type": type.googleapis.com/envoy.extensions.common.matching.v3.ExtensionWithMatcher
+            extension_config:
+              name: envoy.filters.http.lua
+              typed_config:
+                "@type": type.googleapis.com/envoy.extensions.filters.http.lua.v3.Lua
+                default_source_code:
+                  filename: /run/configmaps/errors.lua
+                shared_vm_id: gateway-errors
+            xds_matcher:
+              matcher_list:
+                matchers:
+                  - predicate:
+                      not_matcher:
+                        and_matcher:
+                          predicate:
+                            - single_predicate:
+                                input:
+                                  name: local-reply
+                                  typed_config:
+                                    "@type": type.googleapis.com/envoy.type.matcher.v3.HttpResponseLocalReplyMatchInput
+                                value_match:
+                                  exact: "true"
+                            - single_predicate:
+                                input:
+                                  name: status
+                                  typed_config:
+                                    "@type": type.googleapis.com/envoy.type.matcher.v3.HttpResponseStatusCodeMatchInput
+                                value_match:
+                                  safe_regex:
+                                    google_re2: {}
+                                    regex: "[45][0-9][0-9]"
+                    on_match:
+                      action:
+                        name: skip
+                        typed_config:
+                          "@type": type.googleapis.com/envoy.extensions.filters.common.matcher.action.v3.SkipFilter
+    - type: *listener
+      name: tcp-443
+      operation: *local_errors
+    - type: *listener
+      name: udp-443
+      operation: *local_errors
+
+    # Snapshot the HCM's sanitized decision before any route can remove the header.
+    - type: *listener
+      name: tcp-80
+      operation: &internal_request
+        op: add
+        jsonPath: *hcm
+        path: /http_filters/0
+        value:
+          name: envoy.filters.http.header_to_metadata
+          typed_config:
+            "@type": type.googleapis.com/envoy.extensions.filters.http.header_to_metadata.v3.Config
+            request_rules:
+              - header: proxy-envoy-internal
+                on_header_present:
+                  metadata_namespace: gateway-errors
+                  key: internal
+    - type: *listener
+      name: tcp-443
+      operation: *internal_request
+    - type: *listener
+      name: udp-443
+      operation: *internal_request
+
+    # Lua cannot read these StreamInfo fields directly. Consume the headers in errors.lua.
+    - type: *listener
+      name: tcp-80
+      operation: &diagnostics
+        op: add
+        jsonPath: *hcm
+        path: /local_reply_config
+        value:
+          mappers:
+            - filter:
+                and_filter:
+                  filters:
+                    - metadata_filter:
+                        match_if_key_not_found: false
+                        matcher:
+                          filter: gateway-errors
+                          path:
+                            - key: internal
+                          value:
+                            string_match:
+                              exact: "true"
+                    - status_code_filter:
+                        comparison:
+                          op: GE
+                          value:
+                            default_value: 400
+              headers_to_add:
+                - header:
+                    key: x-poc-error-details
+                    value: "%RESPONSE_CODE_DETAILS%"
+                  append_action: OVERWRITE_IF_EXISTS_OR_ADD
+                - header:
+                    key: x-poc-error-flags
+                    value: "%RESPONSE_FLAGS%"
+                  append_action: OVERWRITE_IF_EXISTS_OR_ADD
+                - header:
+                    key: x-poc-error-cluster
+                    value: "%UPSTREAM_CLUSTER%"
+                  append_action: OVERWRITE_IF_EXISTS_OR_ADD
+    - type: *listener
+      name: tcp-443
+      operation: *diagnostics
+    - type: *listener
+      name: udp-443
+      operation: *diagnostics

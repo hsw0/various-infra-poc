@@ -6,7 +6,7 @@ import time
 
 import httpx2
 
-from .base_routes import verify_base_routes
+from .base_routes import BROWSER_ACCEPT, assert_html, assert_problem, verify_base_routes
 from .verify import KEYS, eventually
 
 APP = "https://app.poc.localhost:8443"
@@ -66,14 +66,16 @@ def verify_login():
         assert metadata["issuer"] == ISSUER and metadata["authorization_endpoint"] == ISSUER + "/authorize"
         assert metadata["token_endpoint"] == ISSUER + "/token" and metadata["jwks_uri"] == ISSUER + "/jwks"
         verify_base_routes(ctx)
-        # Keep the three requests inside one minute even on a wall-clock boundary.
+        # Keep the quota checks inside one minute even on a wall-clock boundary.
         if time.time() % 60 > 55:
             time.sleep(5)
         alice, first = login(a, "alice", "/ingest")
-        statuses = [first.status_code]
-        for _ in range(2):
-            statuses.append(a.get("/ingest", follow_redirects=False).status_code)
-        assert statuses == [200, 200, 429], statuses
+        assert first.status_code == 200
+        assert a.get("/ingest", follow_redirects=False).status_code == 200
+        for accept, check in (("application/problem+json", assert_problem), (BROWSER_ACCEPT, assert_html)):
+            limited = a.get("/ingest", headers={"Accept": accept}, follow_redirects=False)
+            check(limited, 429)
+            assert 1 <= int(limited.headers["retry-after"]) <= 60
         forged = {
             "x-poc-sub": "forged",
             "x-shed-tenant": "forged",

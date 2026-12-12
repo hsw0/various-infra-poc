@@ -95,6 +95,7 @@ services:
       - "127.0.0.1:19001:19001"
     volumes:
       - ${POC_CONFIG_ROOT:-.}/gateway/config.yaml:/run/configmaps/config.yaml:ro,z
+      - ${POC_CONFIG_ROOT:-.}/gateway/errors.lua:/run/configmaps/errors.lua:ro,z
       - gateway-keys:/resources:ro
     networks:
       default:
