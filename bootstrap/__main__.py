@@ -1,4 +1,4 @@
-"""Prepare shared volumes and local identities for Compose."""
+"""Prepare shared volumes, local identities and the kcp workspace."""
 import base64
 from datetime import datetime, timedelta, timezone
 import json
@@ -22,7 +22,7 @@ PEM = serialization.Encoding.PEM
 
 def prepare_volumes():
     # A read-only consumer may have mounted an empty volume first.
-    volumes = (GATEWAY, IDP, CLIENT, Path("/run/secrets"))
+    volumes = (Path("/var/lib/kcp"), GATEWAY, IDP, CLIENT, Path("/run/secrets"))
     for path in volumes:
         os.chown(path, 10001, 10001)
     os.setgroups([])
@@ -121,3 +121,4 @@ if __name__ == "__main__":
     os.umask(0o077)
     prepare_volumes()
     initialize()
+    os.execl("/usr/local/bin/init-kcp", "init-kcp")

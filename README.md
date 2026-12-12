@@ -1,6 +1,6 @@
 # Envoy Gateway Standalone PoC
 
-[Envoy Gateway](https://github.com/envoyproxy/gateway) v1.10과 Envoy v1.40의 기능을 로컬에서 실험하는 저장소다. Kubernetes 클러스터 없이 Compose로 실행한다. Envoy Gateway는 로컬 파일에서 Gateway API 리소스를 읽고 같은 컨테이너에서 Envoy를 실행한다.
+[Envoy Gateway](https://github.com/envoyproxy/gateway) v1.10과 Envoy v1.40의 기능을 로컬에서 실험하는 저장소다. Kubernetes 클러스터 없이 Compose로 실행한다. Envoy Gateway는 로컬 파일에서 Gateway API 리소스를 읽고 같은 컨테이너에서 Envoy를 실행한다. [kcp 워크스페이스](docs/poc-infra.md#kcp-워크스페이스)도 초기화하지만 아직 라우팅에는 사용하지 않는다.
 
 ## 실험 목록
 
@@ -43,4 +43,4 @@ podman compose run --rm --build --no-deps tests  # 부하 차단·복구와 OIDC
 podman compose down
 ```
 
-[실행 환경과 설정](docs/poc-infra.md) · [호스트 실행 메모](docs/memo.md)
+[kcp kubeconfig 꺼내기](docs/poc-infra.md#호스트에서-kcp-kubeconfig-꺼내기) · [실행 환경과 설정](docs/poc-infra.md) · [호스트 실행 메모](docs/memo.md)

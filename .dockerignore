@@ -6,6 +6,7 @@ bootstrap/**
 loadshed/**
 tests/**
 !bootstrap/*.py
+!bootstrap/kcp.sh
 !loadshed/*.py
 !tests/*.py
 !bootstrap/pyproject.toml

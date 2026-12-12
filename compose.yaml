@@ -1,14 +1,21 @@
 services:
   bootstrap:
     image: localhost/claim-shedding-bootstrap:0.1.0
-    mem_reservation: 32m
-    mem_limit: 96m
+    mem_reservation: 96m
+    mem_limit: 384m
     pull_policy: never
     build:
       context: .
       target: bootstrap
     read_only: true
-    network_mode: none
+    init: true
+    depends_on:
+      kcp:
+        condition: service_started
+    environment:
+      HOME: /tmp
+      NO_PROXY: &cluster_no_proxy "*.cluster.local"
+      no_proxy: *cluster_no_proxy
     cap_drop:
       - ALL
     cap_add:
@@ -22,7 +29,45 @@ services:
       - gateway-keys:/resources
       - idp-keys:/idp
       - client-keys:/client
+      - kcp-state:/var/lib/kcp
       - rls-keys:/run/secrets
+      - ${POC_CONFIG_ROOT:-.}/config/kcp:/run/configmaps/kcp:ro,z
+  kcp:
+    image: ghcr.io/kcp-dev/kcp:v0.34.1@sha256:88541ff096e3252350ea1a663d092ae09460a4a6f47c0dd15d19345835e3d1fe
+    user: "10001:10001"
+    # bootstrap fixes ownership of a fresh volume before kcp writes to it.
+    entrypoint:
+      - /busybox/sh
+      - -ec
+      - |
+        for i in $$(seq 1 60); do
+          if [ -w /var/lib/kcp ]; then exec /kcp "$$@"; fi
+          sleep 1
+        done
+        echo "Cannot write /var/lib/kcp. Check bootstrap logs." >&2
+        exit 1
+      - kcp
+    command: [start, --bind-address=0.0.0.0, --secure-port=443, --shard-external-url=https://localhost:6443, --root-directory=/var/lib/kcp]
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: "443"
+    ports:
+      - "127.0.0.1:6443:443"
+    mem_reservation: 768m
+    mem_limit: 1536m
+    read_only: true
+    environment:
+      GOMAXPROCS: "2"
+      GOMEMLIMIT: 1GiB
+    networks:
+      default:
+        aliases: [kcp.poc.svc.cluster.local]
+      # kcp derives its advertised address from the default route.
+      admin:
+    volumes:
+      - kcp-state:/var/lib/kcp
+    tmpfs:
+      - /tmp
+      - /run
   gateway:
     image: localhost/claim-shedding-gateway:1.10.1
     mem_reservation: 320m
@@ -161,8 +206,8 @@ services:
       - /tmp
       - /run
     environment:
-      NO_PROXY: &rls_no_proxy "*.cluster.local"
-      no_proxy: *rls_no_proxy
+      NO_PROXY: *cluster_no_proxy
+      no_proxy: *cluster_no_proxy
       LOG_LEVEL: info
       REDIS_SOCKET_TYPE: tcp
       REDIS_URL: valkey.poc.svc.cluster.local:6379
@@ -191,6 +236,7 @@ networks:
 
 volumes:
   redis:
+  kcp-state:
   rls-keys:
   gateway-keys:
   idp-keys:
