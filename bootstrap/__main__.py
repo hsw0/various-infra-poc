@@ -22,7 +22,9 @@ PEM = serialization.Encoding.PEM
 
 def prepare_volumes():
     # A read-only consumer may have mounted an empty volume first.
-    volumes = (Path("/var/lib/kcp"), GATEWAY, IDP, CLIENT, Path("/run/secrets"))
+    runtime = Path("/run/toolbox")
+    runtime.mkdir(exist_ok=True)
+    volumes = (Path("/var/lib/kcp"), GATEWAY, IDP, CLIENT, Path("/run/secrets"), runtime)
     for path in volumes:
         os.chown(path, 10001, 10001)
     os.setgroups([])
@@ -121,4 +123,4 @@ if __name__ == "__main__":
     os.umask(0o077)
     prepare_volumes()
     initialize()
-    os.execl("/usr/local/bin/init-kcp", "init-kcp")
+    os.execl("/bin/sh", "sh", "/poc/bootstrap/kcp.sh")

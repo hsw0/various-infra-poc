@@ -1,31 +1,35 @@
 services:
-  bootstrap:
-    image: localhost/claim-shedding-bootstrap:0.1.0
+  toolbox:
+    image: localhost/claim-shedding-toolbox:0.1.0
     mem_reservation: 96m
     mem_limit: 384m
     pull_policy: never
     build:
       context: .
-      target: bootstrap
+      dockerfile: toolbox/Dockerfile
     read_only: true
-    init: true
     depends_on:
       kcp:
         condition: service_started
     environment:
       HOME: /tmp
+      KUBECONFIG: /run/toolbox/kubeconfig
       NO_PROXY: &cluster_no_proxy "*.cluster.local"
       no_proxy: *cluster_no_proxy
-    cap_drop:
-      - ALL
-    cap_add:
-      - CHOWN
-      - SETGID
-      - SETUID
+    networks:
+      default:
+        aliases: [toolbox.poc.svc.cluster.local]
+    healthcheck:
+      test: [CMD, test, -s, /run/toolbox/kubeconfig]
+      interval: 1s
+      timeout: 2s
+      retries: 120
     tmpfs:
       - /tmp
       - /run
+      - /var/log
     volumes:
+      - ${POC_CONFIG_ROOT:-.}/bootstrap:/poc/bootstrap:ro,z
       - gateway-keys:/resources
       - idp-keys:/idp
       - client-keys:/client
@@ -45,7 +49,7 @@ services:
           if [ -w /var/lib/kcp ]; then exec /kcp "$$@"; fi
           sleep 1
         done
-        echo "Cannot write /var/lib/kcp. Check bootstrap logs." >&2
+        echo "Cannot write /var/lib/kcp. Check toolbox logs." >&2
         exit 1
       - kcp
     command: [start, --bind-address=0.0.0.0, --secure-port=443, --shard-external-url=https://localhost:6443, --root-directory=/var/lib/kcp]
@@ -76,8 +80,8 @@ services:
     pull_policy: never
     build: ./gateway
     depends_on:
-      bootstrap:
-        condition: service_completed_successfully
+      toolbox:
+        condition: service_healthy
     read_only: true
     sysctls:
       net.ipv4.ip_unprivileged_port_start: "80"
@@ -138,8 +142,8 @@ services:
     mem_reservation: 256m
     mem_limit: 384m
     depends_on:
-      bootstrap:
-        condition: service_completed_successfully
+      toolbox:
+        condition: service_healthy
     group_add:
       - '10001'
     image: ghcr.io/navikt/mock-oauth2-server:7.0.2@sha256:95966a61e512c003daa3c884623665c2bbf04f46f85ce97d7ee659384d804202

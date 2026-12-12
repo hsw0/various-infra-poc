@@ -17,10 +17,11 @@
 
 ## 빠른 실행
 
-저장소 루트에서 실행한다. Docker를 쓰면 `podman compose`를 `docker compose`로 바꾼다. [macOS에서 Podman Machine을 쓰는 경우](docs/poc-infra.md#macos에서-podman-machine을-쓰는-경우)
+저장소 루트에서 실행한다. [macOS의 Podman Machine](docs/poc-infra.md#macos에서-podman-machine을-쓰는-경우) · [Docker Compose](docs/poc-infra.md#docker-compose)
 
 ```sh
 podman compose up -d --build
+podman compose exec toolbox kubectl get gateway,httproute
 mkdir -p local
 podman compose cp gateway:/resources/ca.pem local/ca.pem
 curl --retry 30 --retry-all-errors --retry-delay 1 --noproxy '*' --cacert local/ca.pem https://httpbun.poc.localhost:8443/get

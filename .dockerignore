@@ -5,8 +5,9 @@
 bootstrap/**
 loadshed/**
 tests/**
-!bootstrap/*.py
-!bootstrap/kcp.sh
+!toolbox/
+toolbox/**
+!toolbox/bootstrap.service
 !loadshed/*.py
 !tests/*.py
 !bootstrap/pyproject.toml
