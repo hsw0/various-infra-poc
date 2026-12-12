@@ -1,0 +1,8 @@
+**
+!*.go
+!build.sh
+!noaws/credentials_aws.go.in
+!quota/*.go
+!quota/*.lua
+!go.mod
+!go.sum

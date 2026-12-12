@@ -126,7 +126,7 @@ docker compose exec toolbox kubectl apply --server-side -f /run/configmaps/resou
 
 ## Python 워크스페이스
 
-[루트 pyproject.toml](../pyproject.toml)의 `tool.uv.constraint-dependencies`에 버전 범위를 지정한다. 각 멤버는 필요한 패키지 이름만 선언하고 하나의 `uv.lock`을 공유한다. [toolbox](../toolbox/Dockerfile)와 [tests](../Dockerfile)는 EL 10.3의 Python 3.14를 쓴다. `uv.lock`으로 각 멤버의 의존성을 먼저 설치하고 워크스페이스 설정을 확인한다. toolbox에는 `bootstrap/` 코드를 복사하지 않는다. [Go RLS](../loadshed/server.go)는 `rls` 이미지로 빌드한다.
+[루트 pyproject.toml](../pyproject.toml)의 `tool.uv.constraint-dependencies`에 버전 범위를 지정한다. 각 멤버는 필요한 패키지 이름만 선언하고 하나의 `uv.lock`을 공유한다. [toolbox](../toolbox/Dockerfile)와 [tests](../Dockerfile)는 EL 10.3의 Python 3.14를 쓴다. `uv.lock`으로 각 멤버의 의존성을 먼저 설치하고 워크스페이스 설정을 확인한다. toolbox에는 `bootstrap/` 코드를 복사하지 않는다. [Go RLS](../loadshed/server.go)는 [전용 Dockerfile](../loadshed/Dockerfile)에서 단위 테스트를 실행한 뒤 `rls` 이미지로 빌드한다.
 
 컨테이너 없이 부하 차단 정책만 테스트하려면 저장소 루트에서 다음 명령을 실행한다.
 

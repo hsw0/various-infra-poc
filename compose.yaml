@@ -247,9 +247,7 @@ services:
     mem_limit: 128m
     image: localhost/claim-shedding-rls:0.1.0
     pull_policy: never
-    build:
-      context: .
-      target: rls
+    build: ./loadshed
     depends_on:
       gateway:
         condition: service_healthy
