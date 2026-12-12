@@ -7,7 +7,7 @@ loadshed/**
 tests/**
 !toolbox/
 toolbox/**
-!toolbox/bootstrap.service
+!toolbox/bootstrap.up
 !loadshed/*.py
 !tests/*.py
 !bootstrap/pyproject.toml

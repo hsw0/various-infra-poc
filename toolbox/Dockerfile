@@ -2,15 +2,24 @@
 
 ARG UV_DIGEST=sha256:d3b601f0c7b118bc1753febf7c41cc80981df678445e0254284eecf84db79a7d
 ARG GATEWAY_DIGEST=sha256:2a44052a88f02ae07e693543b19f88a8b800e6487433b9ec63d3eefff05cf9fd
-FROM scratch AS egctl-amd64
+FROM scratch AS s6-common
+ARG S6_OVERLAY_VERSION=3.2.3.2
+ADD --checksum=sha256:5379750ed30a84bbd2e2dd74847ba6b5bd29cd0b2e3ea2ec58049b57eb2eda12 \
+  https://github.com/just-containers/s6-overlay/releases/download/v${S6_OVERLAY_VERSION}/s6-overlay-noarch.tar.xz /tmp/s6-overlay-noarch.tar.xz
+
+FROM s6-common AS tools-amd64
+ADD --checksum=sha256:e6befcc96a437a3831386ecfc51808c5d3e939dc5fe3c02ae9284599e8aa2408 \
+  https://github.com/just-containers/s6-overlay/releases/download/v${S6_OVERLAY_VERSION}/s6-overlay-x86_64.tar.xz /tmp/s6-overlay.tar.xz
 ADD --checksum=sha256:ac462e567f7c46698b1d664bac82627614bcb0d2fc00bb5bf055cc1a04def0c1 \
   https://github.com/envoyproxy/gateway/releases/download/v1.10.1/egctl_v1.10.1_linux_amd64.tar.gz /tmp/egctl.tar.gz
 
-FROM scratch AS egctl-arm64
+FROM s6-common AS tools-arm64
+ADD --checksum=sha256:b17f17a82e7a515c682a91edaf2ffdabb73f891981b6c1fd712115693a2f8b4c \
+  https://github.com/just-containers/s6-overlay/releases/download/v${S6_OVERLAY_VERSION}/s6-overlay-aarch64.tar.xz /tmp/s6-overlay.tar.xz
 ADD --checksum=sha256:74c5e3bdbc381abdd64ef6872f23d56b3186f1b825737037d19f84eff20f3877 \
   https://github.com/envoyproxy/gateway/releases/download/v1.10.1/egctl_v1.10.1_linux_arm64.tar.gz /tmp/egctl.tar.gz
 
-FROM egctl-${TARGETARCH} AS egctl
+FROM tools-${TARGETARCH} AS tools
 FROM registry.k8s.io/kubectl:v1.37.3@sha256:82f06779a0dcd86225ffdb96c005418b9716093a39907a5ecf686d7a22e6b788 AS kubectl
 FROM docker.io/envoyproxy/gateway:v1.10.1@${GATEWAY_DIGEST} AS certgen
 FROM docker.io/astral/uv:0.13.9@${UV_DIGEST} AS uv
@@ -30,8 +39,8 @@ RUN --mount=type=cache,id=toolbox-el10-${TARGETARCH},target=/var/cache/dnf,shari
     --mount=type=secret,id=build_ca,target=/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem <<'RUNEOF'
 set -eu
 dnf -y --setopt=install_weak_deps=False install \
-  systemd python3.14 jq yq ripgrep iproute socat bind-utils openssl \
-  gzip unzip tar zstd xxd which
+  python3.14 jq yq ripgrep iproute socat bind-utils openssl \
+  gzip unzip tar xz zstd xxd which /usr/bin/setpriv
 RUNEOF
 
 ENV UV_LINK_MODE=copy UV_CACHE_DIR=/var/cache/uv UV_PYTHON=/usr/bin/python3.14
@@ -45,23 +54,21 @@ RUN --mount=type=bind,from=uv,source=/uv,target=/usr/local/bin/uv \
         --preview-features frozen-lockfile --system-certs
 RUN --network=none --mount=type=bind,target=/tmp/build \
     --mount=type=bind,from=uv,source=/uv,target=/usr/local/bin/uv \
-    --mount=type=bind,from=egctl,source=/tmp/egctl.tar.gz,target=/tmp/egctl.tar.gz \
+    --mount=type=bind,from=tools,source=/tmp,target=/tmp/tools \
     --mount=type=bind,from=crds,source=/poc/crds,target=/tmp/crds <<'RUNEOF'
 set -eu
 UV_PROJECT_ENVIRONMENT=/poc/.venv uv sync --project /tmp/build --package bootstrap --locked --no-cache
-tar -xzf /tmp/egctl.tar.gz --no-same-owner --strip-components=3 -C /usr/local/bin "bin/linux/${TARGETARCH}/egctl"
+tar -xzf /tmp/tools/egctl.tar.gz --no-same-owner --strip-components=3 -C /usr/local/bin "bin/linux/${TARGETARCH}/egctl"
 chmod 0555 /usr/local/bin/egctl
 install -d -m 0755 /poc/crds
 install -m 0444 /tmp/crds/*.yaml /poc/crds/
-install -m 0644 /tmp/build/toolbox/bootstrap.service /etc/systemd/system/
-: > /etc/machine-id
-systemctl mask dev-hugepages.mount sys-kernel-config.mount sys-fs-fuse-connections.mount \
-  systemd-remount-fs.service systemd-sysctl.service \
-  systemd-udev-trigger.service systemd-udevd.service \
-  systemd-random-seed.service systemd-machine-id-commit.service
-systemctl disable dnf-makecache.timer
-systemctl enable bootstrap.service
-systemctl set-default multi-user.target
+tar -C / -Jxpf /tmp/tools/s6-overlay-noarch.tar.xz
+tar -C / -Jxpf /tmp/tools/s6-overlay.tar.xz
+service=/etc/s6-overlay/s6-rc.d/bootstrap
+install -d "$service/dependencies.d"
+printf '%s\n' oneshot > "$service/type"
+install -m 0644 /tmp/build/toolbox/bootstrap.up "$service/up"
+touch "$service/dependencies.d/base" /etc/s6-overlay/user-bundles.d/user/contents.d/bootstrap
 RUNEOF
 
 COPY --from=kubectl --chown=0:0 --chmod=0555 /bin/kubectl /usr/local/bin/kubectl
@@ -69,5 +76,6 @@ COPY --from=wait4x --chown=0:0 --chmod=0555 /usr/bin/wait4x /usr/local/bin/wait4
 COPY --from=valkey --chown=0:0 --chmod=0555 /usr/local/bin/valkey-cli /usr/local/bin/valkey-cli
 COPY --from=certgen --chown=0:0 --chmod=0555 /usr/local/bin/envoy-gateway /usr/local/bin/envoy-gateway
 
-STOPSIGNAL SIGRTMIN+3
-CMD ["/sbin/init"]
+ENV S6_READ_ONLY_ROOT=1 S6_BEHAVIOUR_IF_STAGE2_FAILS=2
+STOPSIGNAL SIGTERM
+CMD ["/init"]

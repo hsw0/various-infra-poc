@@ -6,10 +6,9 @@
 
 ## Docker Compose
 
-Podman은 `/sbin/init`을 감지해 systemd에 필요한 cgroup을 준비한다. Docker에서 cgroup이 읽기 전용이면 systemd가 `/init.scope`를 만들 수 없다. Docker Compose를 쓰는 셸에서 아래 설정을 먼저 적용한다. [Docker용 설정](../compose.docker.yaml)은 Tini 아래에서 같은 초기화 코드를 실행한 뒤 toolbox를 계속 띄워 둔다.
+Docker와 Podman 모두 [compose.yaml](../compose.yaml)을 사용한다. 빠른 실행 예시에서 `podman compose`를 `docker compose`로 바꾸면 된다. 이전 설정으로 `COMPOSE_FILE=compose.yaml:compose.docker.yaml`을 내보낸 셸에서는 먼저 `unset COMPOSE_FILE`을 실행한다.
 
 ```sh
-export COMPOSE_FILE=compose.yaml:compose.docker.yaml
 docker compose up -d --build
 ```
 
@@ -27,11 +26,13 @@ podman compose up -d --build --force-recreate
 
 ## Toolbox
 
-Podman에서 toolbox의 PID 1은 systemd다. [bootstrap.service](../toolbox/bootstrap.service)는 읽기 전용으로 마운트한 [bootstrap/](../bootstrap/)을 한 번 실행한다. 초기화가 끝나면 서비스는 `active (exited)` 상태로 남는다. 코드만 수정했으면 이미지 빌드 없이 `podman compose restart toolbox`로 다시 실행할 수 있다.
+[s6-overlay](https://github.com/just-containers/s6-overlay)는 [s6-linux-init](https://www.skarnet.org/software/s6-linux-init/)으로 toolbox를 시작한다. PID 1은 `s6-svscan`이다. 루트 파일시스템과 cgroup이 읽기 전용이어도 동작한다. s6가 시작 스크립트를 실행할 수 있도록 toolbox의 `/run`에만 `exec` 옵션을 지정해 tmpfs를 마운트한다.
+
+[bootstrap](../toolbox/bootstrap.up)은 컨테이너가 시작될 때마다 한 번 실행되는 s6-rc 서비스다. 초기화에 성공하면 toolbox가 계속 실행되므로 `compose exec`로 도구를 쓸 수 있다. 실패하면 toolbox가 종료된다. `compose logs toolbox`에서 원인을 확인한다. 읽기 전용으로 마운트한 [bootstrap/](../bootstrap/) 코드만 수정했으면 이미지 빌드 없이 `podman compose restart toolbox`로 다시 실행할 수 있다.
 
 ```sh
-podman compose exec toolbox systemctl status bootstrap.service --no-pager
-podman compose exec toolbox journalctl -u bootstrap.service --no-pager
+podman compose logs toolbox
+podman compose exec toolbox /command/s6-rc -b -a list
 podman compose exec toolbox kubectl get gateway,httproute,service,endpointslice
 podman compose exec toolbox egctl x status httproute -n poc
 podman compose exec toolbox valkey-cli -h valkey.poc.svc.cluster.local PING
@@ -40,7 +41,7 @@ podman compose exec toolbox sh -c 'kubectl get gateway example -o yaml | yq ".sp
 podman compose exec toolbox bash
 ```
 
-toolbox의 kubectl은 `root:gateway` 워크스페이스의 `poc` 네임스페이스를 기본값으로 쓴다. **관리자 권한이 있고 키 볼륨에 접근할 수 있으므로 로컬 테스트용으로만 사용한다.** 컨테이너 밖에 kubeconfig를 복사할 필요가 없다. Docker에서는 systemd 관련 두 명령 대신 `docker compose logs toolbox`로 초기화 로그를 확인한다.
+toolbox의 kubectl은 `root:gateway` 워크스페이스의 `poc` 네임스페이스를 기본값으로 쓴다. **관리자 권한이 있고 키 볼륨에 접근할 수 있으므로 로컬 테스트용으로만 사용한다.** 컨테이너 밖에 kubeconfig를 복사할 필요가 없다.
 
 ## kcp 워크스페이스
 
@@ -146,7 +147,7 @@ Gateway의 HTTPS 리스너 두 개는 `*.poc.localhost` 인증서 하나를 공�
 
 bootstrap은 `gateway-keys`에 HTTPS 인증서와 공개 CA를 저장한다. CA 개인 키는 저장하지 않는다. 테스트는 `client-keys`에서 공개 CA를 읽는다. mock IdP에는 별도 CA로 발급한 인증서를 쓴다. PKCS#12는 `idp-keys`에 보관한다. `changeit`은 로컬 테스트용 암호다. RLS에는 `rls-keys`를 읽기 전용으로 마운트한다.
 
-초기화 스크립트는 키 볼륨과 `kcp-state`의 최상위 디렉터리만 UID·GID 10001 소유로 맞춘다. 어느 컨테이너가 먼저 마운트했는지, 기존 볼륨의 소유자가 누구인지에 따라 쓰기에 실패할 수 있기 때문이다. `bootstrap.service`는 `CHOWN`, `SETGID`, `SETUID`만 허용한다. 인증서와 키를 읽거나 만들기 전에 보조 그룹을 비우고 UID·GID 10001로 전환한다. 디렉터리 권한은 `0750`, mock IdP가 그룹으로 읽는 `idp.p12`는 `0640`이다.
+초기화 스크립트는 키 볼륨과 `kcp-state`의 최상위 디렉터리만 UID·GID 10001 소유로 맞춘다. 어느 컨테이너가 먼저 마운트했는지, 기존 볼륨의 소유자가 누구인지에 따라 쓰기에 실패할 수 있기 때문이다. s6-rc는 `setpriv`로 초기화 프로세스의 권한을 `CHOWN`, `SETGID`, `SETUID`로 제한한다. 인증서와 키를 읽거나 만들기 전에 보조 그룹을 비우고 UID·GID 10001로 전환한다. 디렉터리 권한은 `0750`, mock IdP가 그룹으로 읽는 `idp.p12`는 `0640`이다.
 
 `docker compose down` 후에도 키와 Valkey 데이터가 남는다. 인증서 유효기간은 30일이다. `docker compose --profile test down -v`는 **인증서, kcp 상태와 Valkey 데이터를 모두 삭제**한다. 초기화한 뒤에는 브라우저의 테스트용 CA도 새로 가져온다.
 

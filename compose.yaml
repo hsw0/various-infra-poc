@@ -26,8 +26,7 @@ services:
       retries: 120
     tmpfs:
       - /tmp
-      - /run
-      - /var/log
+      - /run:exec,mode=755
     volumes:
       - ${POC_CONFIG_ROOT:-.}/bootstrap:/poc/bootstrap:ro,z
       - gateway-keys:/resources

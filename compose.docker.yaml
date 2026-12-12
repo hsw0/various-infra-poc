@@ -1,6 +1,0 @@
-# Docker mounts the cgroup hierarchy read-only. Run the same bootstrap under Tini.
-services:
-  toolbox:
-    init: true
-    stop_signal: SIGTERM
-    command: [sh, -ec, "python -m bootstrap && exec sleep infinity"]
