@@ -3,6 +3,18 @@
 ARG UV_DIGEST=sha256:d3b601f0c7b118bc1753febf7c41cc80981df678445e0254284eecf84db79a7d
 ARG ALMA_DIGEST=sha256:37494fde965664316a6ce8579baec3bd9830ce150278ac1d39a94a06fbd35243
 FROM docker.io/astral/uv:0.13.9@${UV_DIGEST} AS uv
+FROM docker.io/library/golang:1.27.5-alpine@sha256:116c17d8c68fa18fe4d06e6701246279c4640780f2b45d91282fa33b3bc8e3b1 AS rls-build
+RUN --mount=type=bind,source=loadshed,target=/src \
+    --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    --mount=type=secret,id=build_ca,target=/etc/ssl/certs/ca-certificates.crt \
+    cd /src && CGO_ENABLED=0 sh build.sh /rls
+
+FROM scratch AS rls
+COPY --from=rls-build /rls /rls
+USER 10001:10001
+ENTRYPOINT ["/rls"]
+
 FROM docker.io/almalinux/10-minimal:10.3@${ALMA_DIGEST} AS tests
 ENV LANG=C LC_CTYPE=C.UTF8 LC_COLLATE=C TZ=:/etc/localtime
 

@@ -121,6 +121,12 @@ docker compose exec toolbox kubectl apply --server-side -f /run/configmaps/resou
 uv run --locked --package tests python -m unittest discover -s tests
 ```
 
+## RLS 빌드와 Valkey
+
+[공식 Redis 모듈](https://github.com/envoyproxy/ratelimit/blob/a7a61514108a/src/redis/credentials_aws.go)은 ElastiCache IAM 인증을 지원하기 위해 AWS SDK를 가져온다. 이 버전에는 IAM을 제외하는 빌드 태그가 없다. Compose는 [빌드 스크립트](../loadshed/build.sh)에서 고정 버전의 모듈을 임시로 복사해 IAM 구현만 교체한다. 원본 모듈 캐시와 `go.mod`는 유지한다. 이 이미지에서 `REDIS_AWS_IAM_AUTH` 또는 `REDIS_PERSECOND_AWS_IAM_AUTH`를 활성화하면 시작에 실패한다.
+
+로컬에서도 AWS SDK를 다운로드하지 않고 빌드하려면 `cd loadshed && sh build.sh /tmp/rls`를 실행한다. 이 명령은 단위 테스트도 실행한다. 일반 `go test ./...`와 `go build`는 원본 모듈을 사용한다.
+
 ## 컨테이너와 시작 순서
 
 | 서비스 | 역할 |
@@ -131,7 +137,7 @@ uv run --locked --package tests python -m unittest discover -s tests
 | `gateway` | [Envoy Gateway](../gateway/config.yaml)가 Kubernetes provider로 kcp의 변경을 감시한다. Host provider가 Envoy를 자식 프로세스로 실행한다. |
 | `tests` | `test` 프로필에 속하며 `compose run`으로 따로 실행한다. [테스트 코드](../tests/)는 검증에 필요한 Uvicorn 백엔드와 적응형 RLS를 실행하고 종료 시 정리한다. Gateway 설정은 변경하지 않는다. |
 | `mock-idp` | `ghcr.io/navikt/mock-oauth2-server:7.0.2`. Compose 내부망의 `mock-idp.poc.svc.cluster.local:8080`에서 HTTPS로 로그인, 토큰 교환, JWKS 조회를 처리한다. [IdP 설정](../mockidp/config.json) |
-| `rls`, `valkey` | Gateway v1.10.1이 지정한 참조 RLS `a7a61514`와 Valkey 9.2.2. 고정 한도 테스트에서 카운터를 공유한다. `REDIS_URL`은 참조 RLS의 환경변수 이름이다. |
+| `rls`, `valkey` | [Go 서버](../loadshed/server.go)가 공식 RLS `a7a61514`의 xDS 설정과 Valkey 9.2.2를 사용한다. [요청 처리기](../loadshed/dispatch.go)는 모든 요청을 공식 RLS에 그대로 전달한다. |
 | `httpbun` | [HTTPbun의 /get](https://httpbun.poc.localhost:8443/get)은 로그인 없이 요청 헤더를 보여 준다. 앱의 `/ingest`와 `/profile`은 각각 같은 컨테이너의 `/status/200`과 `/headers`로 연결된다. |
 
 모든 컨테이너의 루트 파일시스템은 읽기 전용이다. `/tmp`, `/run`과 Gateway의 Wasm 캐시 경로 `/var/lib/eg`에는 tmpfs를 쓴다. 여러 컨테이너가 공유하는 키와 kcp 데이터는 named volume에 둔다.

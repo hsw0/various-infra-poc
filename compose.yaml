@@ -222,7 +222,11 @@ services:
   rls:
     mem_reservation: 48m
     mem_limit: 128m
-    image: docker.io/envoyproxy/ratelimit:a7a61514@sha256:0277b070ac7c1856d7bf430cecc413d84d7cb2023443e8560aaa12d30aba6e55
+    image: localhost/claim-shedding-rls:0.1.0
+    pull_policy: never
+    build:
+      context: .
+      target: rls
     depends_on:
       gateway:
         condition: service_healthy

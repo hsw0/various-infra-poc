@@ -9,6 +9,11 @@ tests/**
 toolbox/**
 !toolbox/bootstrap.up
 !loadshed/*.py
+!loadshed/*.go
+!loadshed/build.sh
+!loadshed/noaws/credentials_aws.go.in
+!loadshed/go.mod
+!loadshed/go.sum
 !tests/*.py
 !bootstrap/pyproject.toml
 !loadshed/pyproject.toml
