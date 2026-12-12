@@ -1,7 +1,7 @@
 # Codex Cloud에서 채택하지 않은 실행 경로
 
-2026-12-12에 x86-64 Cloud 한 세션에서 얻은 관측값이다. CPU 할당량은 4개, 메모리는 16 GiB였고
-`/dev/kvm`은 없었다. 다른 세션에서 같은 제약이 있다고 가정하지 않는다.
+2026-12-12에 x86-64 Cloud에서 진행한 실험이다. 전체 스택을 비교한 세션의 CPU 할당량은 4개,
+메모리는 16 GiB였고 `/dev/kvm`은 없었다. 다른 세션에서 같은 제약이 있다고 가정하지 않는다.
 
 ## 비교 조건
 
@@ -45,6 +45,31 @@ kcp는 CRD를 적용 중이었다. QEMU가 이 앱을 실행할 수 없다는 �
 - KVM이 제공되거나 미리 채운 별도 Podman 디스크를 스냅샷으로 재사용할 수 있을 때 재검토한다.
   [Podman 6.2.1 Linux amd64 공급자](https://github.com/containers/podman/blob/v6.2.1/pkg/machine/qemu/options_linux_amd64.go)는
   `-accel kvm -cpu host`를 설정한다. 이 버전의 `podman machine`은 TCG 자동 전환을 제공하지 않았다.
+
+### QEMU 게스트의 Podman으로 toolbox만 검증하기
+
+별도 세션에서는 호스트의 cgroup이 읽기 전용이라 메모리 한도와 PID 1 동작을 VM에서 확인했다.
+kcp는 호스트의 Docker에 두고 Linux 6.12.117 게스트에서 Podman 6.2.1과 crun, conmon을
+root로 직접 실행했다.
+
+1. 호스트에서 `docker create`와 `docker export`로 toolbox의 루트 파일시스템을 tar로 준비했다.
+   `qemu-system-x86_64`에 `-machine pc,accel=tcg -cpu max -smp 3 -m 4608`과
+   `-drive file=toolbox.tar,if=virtio,format=raw,readonly=on`을 주고 커널과 initramfs를 부팅했다.
+2. initramfs에서 crun의 `pivot_root`가 `EINVAL`로 실패해 루트를 tmpfs로 복사한 뒤
+   BusyBox의 `switch_root`로 전환했다. cgroup v2를 `/sys/fs/cgroup`에 마운트하고
+   `tar -xf /dev/vda -C /tool`로 아카이브를 풀었다.
+3. 게스트에서 `kcp.poc.svc.cluster.local`을 `127.0.0.1`로 지정하고 socat으로
+   `127.0.0.1:443`을 QEMU 사용자 네트워크의 호스트 주소 `10.0.2.2:6443`에 연결했다.
+   실험용 kcp의 `admin.kubeconfig`만 게스트에 전달하고 실험 후 사본을 폐기한다.
+4. `podman --storage-driver vfs run`에 `--network=host`(게스트 네트워크), `--read-only`,
+   `--memory 384m --memory-reservation 96m`을 지정했다. tar에는 이미지 설정이 빠지므로
+   Dockerfile과 Compose를 보고 환경 변수, 시작 명령, tmpfs와 볼륨을 직접 지정했다.
+   s6 버전은 `S6_READ_ONLY_ROOT=1`, `--tmpfs /run:exec,mode=755`, `--rootfs /tool /init`을 사용했다.
+
+systemd 버전은 bootstrap 유닛이 `active (exited)`에 도달했다. s6 버전은 PID 1이 `s6-svscan`이었고
+`podman stop`으로 SIGTERM을 보낸 뒤 종료 코드는 0이었다. 두 버전 모두 `memory.max`가
+`402653184`(384 MiB)였고 `kubectl`로 HTTPRoute 8개를 조회했다. Podman Compose와 전체 스택의
+E2E는 이 실험에서 검증하지 않았다.
 
 ## 호스트 런타임과 systemd 우회 실험
 

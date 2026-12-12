@@ -51,6 +51,8 @@ chmod -R a+rX "$POC_CONFIG_ROOT"
   tests 종료 코드, JWT 과부하 차단·복구, RLS 장애, OIDC 테넌트 분리 결과를 확인한다.
 - rootless Docker에서 cgroup 드라이버가 `none`이면 Compose 메모리 설정이 실제로 적용되는지
   `/sys/fs/cgroup/memory.max`와 비교한다. sudo나 KVM 가용 여부도 세션마다 확인한다.
+  Podman에서 PID 1과 메모리 한도를 따로 확인하려면
+  [QEMU 게스트에서 toolbox만 실행한 기록](../../references/alternatives.md#qemu-게스트의-podman으로-toolbox만-검증하기)을 참고한다.
 - 새로 만든 실험을 종료할 때는 `"${dc[@]}" --profile test down`을 사용한다.
   `down -v`는 키·kcp·Valkey 상태도 삭제한다. 공유 환경에서는 다른 세션의 컨테이너와 빌드 캐시를 보존한다.
 
