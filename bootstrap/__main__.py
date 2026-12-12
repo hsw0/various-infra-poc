@@ -92,7 +92,12 @@ def initialize():
         (GATEWAY / "ca.pem").write_bytes(ca.public_bytes(PEM))
         pair = {"tls.crt": cert.public_bytes(PEM), "tls.key": private_pem(key)}
         save(gateway, {**secret("cert-1", **pair), "type": "kubernetes.io/tls"})
-    (CLIENT / "ca.pem").write_bytes((GATEWAY / "ca.pem").read_bytes())
+    # Only this subdirectory is mounted by Aspire and the tests.
+    public = GATEWAY / "public"
+    public.mkdir(exist_ok=True)
+    public.chmod(0o750)
+    (public / "ca.pem").write_bytes((GATEWAY / "ca.pem").read_bytes())
+    (public / "ca.pem").chmod(0o640)
 
     idp = MANIFESTS / "idp.yaml"
     keystore = IDP / "idp.p12"

@@ -118,6 +118,44 @@ services:
       interval: 2s
       timeout: 2s
       retries: 30
+  aspire:
+    image: mcr.microsoft.com/aspire/dashboard:17.0.1@sha256:1a5bf5f466464c4e69e4a9c9de1051fd2e21f37376a66abde2625dc3d1170a6b
+    mem_limit: 1024m
+    depends_on:
+      toolbox:
+        condition: service_healthy
+      mock-idp:
+        condition: service_started
+    group_add:
+      - '10001'
+    volumes:
+      - &gateway_ca
+        type: volume
+        source: gateway-keys
+        target: /run/gateway-ca
+        read_only: true
+        volume:
+          subpath: public
+    environment:
+      SSL_CERT_FILE: /run/gateway-ca/ca.pem
+      NO_PROXY: idp.poc.localhost
+      no_proxy: idp.poc.localhost
+      Dashboard__Frontend__AuthMode: OpenIdConnect
+      Dashboard__Frontend__OpenIdConnect__NameClaimType: name,sub
+      Dashboard__Frontend__OpenIdConnect__UsernameClaimType: preferred_username,sub
+      Authentication__Schemes__OpenIdConnect__Authority: https://idp.poc.localhost:8443/poc
+      Authentication__Schemes__OpenIdConnect__ClientId: aspire-dashboard
+      Authentication__Schemes__OpenIdConnect__MapInboundClaims: "false"
+      ASPNETCORE_URLS: http://+:8080
+      ASPNETCORE_FORWARDEDHEADERS_ENABLED: "true"
+      Dashboard__Frontend__PublicUrl: https://aspire.poc.localhost:8443
+      ASPIRE_DASHBOARD_TELEMETRY_OPTOUT: "true"
+      ASPIRE_DASHBOARD_OTLP_ENDPOINT_URL: http://+:4317
+      ASPIRE_DASHBOARD_OTLP_HTTP_ENDPOINT_URL: http://+:4318
+    networks:
+      default:
+        aliases:
+          - aspire.observability.svc.cluster.local
   gateway:
     image: localhost/envoygateway-poc-gateway:1.10.1
     mem_reservation: 320m
@@ -147,7 +185,13 @@ services:
       - gateway-keys:/resources:ro
     networks:
       default:
-        aliases: [gateway.poc.svc.cluster.local, app.poc.localhost, httpbun.poc.localhost, idp.poc.localhost, load.poc.localhost]
+        aliases:
+          - gateway.poc.svc.cluster.local
+          - app.poc.localhost
+          - httpbun.poc.localhost
+          - idp.poc.localhost
+          - load.poc.localhost
+          - aspire.poc.localhost
       admin:
     healthcheck:
       # Host starts Envoy only after EG acquires the leader Lease.
@@ -174,11 +218,14 @@ services:
     network_mode: service:gateway
     volumes:
       - client-keys:/run/secrets:ro
+      - *gateway_ca
       - metrics-data:/metrics
     tmpfs:
       - /tmp
       - /run
     depends_on:
+      aspire:
+        condition: service_started
       mock-metrics:
         condition: service_started
       gateway:

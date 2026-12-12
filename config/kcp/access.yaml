@@ -9,6 +9,11 @@ metadata:
   name: poc
 ---
 apiVersion: v1
+kind: Namespace
+metadata:
+  name: observability
+---
+apiVersion: v1
 kind: ServiceAccount
 metadata:
   namespace: envoy-gateway-system

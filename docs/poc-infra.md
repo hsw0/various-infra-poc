@@ -148,6 +148,7 @@ cd loadshed && go test ./...
 | `kcp` | [kcp v0.34.1](https://docs.kcp.io/kcp/main/)이 Kubernetes API를 제공한다. 데이터와 관리자 kubeconfig는 `kcp-state`에 보관한다. |
 | `mock-metrics` | kcp가 위임한 PodMetrics 목록 요청에 모의 CPU 사용량을 반환한다. |
 | `extension` | [Go Extension Server](gateway-errors.md#gatewayerrorpolicy와-extension-server)가 오류 응답 ConfigMap을 감시하고 EG의 리스너를 수정한다. |
+| `aspire` | [Aspire 대시보드](#aspire-대시보드)가 Envoy의 OTLP 데이터를 수신한다. |
 | `gateway` | [Envoy Gateway](../gateway/config.yaml)가 Kubernetes provider로 kcp의 변경을 감시한다. Host provider가 Envoy를 자식 프로세스로 실행한다. |
 | `tests` | `test` 프로필에 속하며 `compose run`으로 따로 실행한다. [테스트 코드](../tests/)는 Uvicorn 백엔드를 띄우고 Unix 소켓으로 적응형 정책을 제어한다. Gateway 설정은 변경하지 않는다. |
 | `mock-idp` | `ghcr.io/navikt/mock-oauth2-server:7.0.2`. Compose 내부망의 `mock-idp.poc.svc.cluster.local:8080`에서 HTTPS로 로그인, 토큰 교환, JWKS 조회를 처리한다. [IdP 설정](../mockidp/config.json) |
@@ -164,9 +165,9 @@ Compose는 `gateway/config.yaml`을 gateway에, `gateway/errors.lua`를 toolbox�
 
 ## 인증서와 키 갱신
 
-Gateway의 HTTPS 리스너 두 개는 `*.poc.localhost` 인증서 하나를 공유한다. 이 인증서는 `app`, `idp`, `httpbun`, `load`처럼 `poc.localhost` 바로 아래에 있는 호스트 이름에 유효하다.
+Gateway의 `https`, `load`, `backchannel` 리스너는 `*.poc.localhost` 인증서 하나를 공유한다. 이 인증서는 `app`, `idp`, `httpbun`, `load`, `aspire`처럼 `poc.localhost` 바로 아래에 있는 호스트 이름에 유효하다.
 
-bootstrap은 `gateway-keys`에 HTTPS 인증서와 공개 CA를 저장한다. CA 개인 키는 저장하지 않는다. 테스트는 `client-keys`에서 공개 CA를 읽는다. mock IdP에는 별도 CA로 발급한 인증서를 쓴다. PKCS#12는 `idp-keys`에 보관한다. `changeit`은 로컬 테스트용 암호다. RLS에는 `rls-keys`를 읽기 전용으로 마운트한다. 이 볼륨에는 mTLS 키와 Pod CPU 조회용 `cpu-reader` 토큰, kcp CA가 들어 있다.
+bootstrap은 `gateway-keys`에 HTTPS 인증서와 공개 CA를 저장한다. CA 개인 키는 저장하지 않는다. Aspire와 테스트는 `volume.subpath`로 이 볼륨의 `public` 디렉터리만 `/run/gateway-ca`에 읽기 전용으로 마운트한다. Compose 제공자가 `volume.subpath`를 지원해야 한다. mock IdP에는 별도 CA로 발급한 인증서를 쓴다. PKCS#12는 `idp-keys`에 보관한다. `changeit`은 로컬 테스트용 암호다. RLS에는 `rls-keys`를 읽기 전용으로 마운트한다. 이 볼륨에는 mTLS 키와 Pod CPU 조회용 `cpu-reader` 토큰, kcp CA가 들어 있다.
 
 초기화 스크립트는 키 볼륨, `extension-socket`과 `kcp-state`의 최상위 디렉터리를 UID·GID 10001 소유로 맞춘다. 어느 컨테이너가 먼저 마운트했는지, 기존 볼륨의 소유자가 누구인지에 따라 쓰기에 실패할 수 있기 때문이다. s6-rc는 `setpriv`로 초기화 프로세스의 권한을 `CHOWN`, `SETGID`, `SETUID`로 제한한다. 인증서와 키를 읽거나 만들기 전에 보조 그룹을 비우고 UID·GID 10001로 전환한다. 디렉터리 권한은 `0750`, mock IdP가 그룹으로 읽는 `idp.p12`는 `0640`이다.
 
@@ -200,7 +201,9 @@ bootstrap이 [config/resource](../config/resource/)의 Gateway, HTTPRoute, 정�
 
 앱과 IdP는 같은 인증서를 쓴다. 브라우저는 앱에 접속할 때 열어 둔 HTTP/2 연결로 IdP 로그인 페이지를 요청할 수 있다. 이때 두 호스트의 라우트가 서로 다른 리스너에 있으면 앱 쪽 리스너에서 IdP 라우트를 찾지 못할 수 있다.
 
-그래서 앱, IdP, HTTPbun의 라우트를 모두 `https` 리스너에 등록한다. 부하 테스트 클라이언트는 별도 연결을 사용하므로 `load.poc.localhost`의 HTTPS 라우트는 `load` 리스너에만 등록한다.
+그래서 앱, IdP, HTTPbun, Aspire의 라우트를 모두 `https` 리스너에 등록한다. 부하 테스트 클라이언트는 별도 연결을 사용하므로 `load.poc.localhost`의 HTTPS 라우트는 `load` 리스너에만 등록한다.
+
+브라우저와 Aspire는 같은 발급자 주소 `https://idp.poc.localhost:8443/poc`를 쓴다. 호스트에서 들어온 요청은 Compose가 TCP 443으로 전달한다. 내부에서 Aspire가 보내는 Discovery, JWKS 조회, 토큰 교환 요청은 TCP 8443의 `backchannel` 리스너가 받는다. [IdP 전용 ClientTrafficPolicy](../config/resource/oidc-local.yaml)는 여기에 HTTP/2와 HTTP/1.1만 설정한다.
 
 ## 컨테이너 메모리
 
@@ -213,6 +216,7 @@ Compose의 `mem_reservation`은 메모리가 부족할 때 적용하는 소프�
 | `mock-metrics` | 미지정 | 64 |
 | `gateway` (Envoy 포함) | 320 | 640 |
 | `extension` | 미지정 | 128 |
+| `aspire` | 미지정 | 1024 |
 | `tests` | 192 | 384 |
 | `mock-idp` | 256 | 384 |
 | `httpbun` | 16 | 64 |
@@ -260,6 +264,21 @@ curl -sS --noproxy '*' --cacert local/ca.pem -o /dev/null -w '%{http_code}\n' ht
 ## 브라우저 로그인
 
 [OIDC 인증 데모](oidc.md)에서 로그인 절차와 HTTPbun에 전달되는 헤더, 세션 쿠키, 라우트별 한도를 확인한다.
+
+## Aspire 대시보드
+
+[Aspire Dashboard](https://aspire.dev/dashboard/standalone/)는 [게이트웨이의 HTTPS 주소](https://aspire.poc.localhost:8443/)로 연다. mock IdP에서 `alice` 같은 사용자 이름을 입력하면 대시보드로 돌아온다. Aspire가 OIDC 클라이언트 `aspire-dashboard`로 인증 코드를 교환하고 자체 세션 쿠키를 발급한다. [앱 로그인](oidc.md)과 세션을 공유하지 않는다. mock IdP는 임의의 사용자 이름을 허용하므로 로컬 실험에만 사용한다.
+
+1. [HTTPbun](https://httpbun.poc.localhost:8443/robots.txt)을 호출한다.
+2. 대시보드에서 `envoy`를 선택한다. Structured logs에서 `GET /robots.txt`, Traces에서 요청과 업스트림 호출, Metrics에서 다음 전송 주기 이후의 카운터를 확인한다.
+
+`ASPIRE_DASHBOARD_TELEMETRY_OPTOUT=true`로 [Aspire 자체 사용 통계와 오류 보고](https://github.com/microsoft/aspire/blob/v17.0.1/src/Aspire.Dashboard/Telemetry/DashboardTelemetryConfiguration.cs)를 껐다. Envoy가 보내는 OTLP 로그, 트레이스, 메트릭은 계속 수신한다.
+
+[Aspire 리소스](../config/resource/aspire.yaml)는 `observability` 네임스페이스에 둔다. `poc/example`의 HTTPS 리스너가 UI 요청을 내부 8080 포트로 전달한다. [EnvoyProxy](../config/resource/system.yml)는 `ReferenceGrant`로 허용한 `observability/aspire`에 OTLP/gRPC로 세 신호를 보낸다. UI와 OTLP 포트(4317, 4318)는 호스트에 직접 공개하지 않는다.
+
+접근 로그는 쿼리 문자열을 제외하고 Aspire에만 보낸다. EG와 Envoy의 실행 로그는 그대로 남는다. Aspire UI를 포함한 모든 라우트의 트레이스 샘플링 비율은 100%다. 트레이스의 요청 URL에는 Blazor 연결 토큰 등 민감한 쿼리 값이 포함될 수 있다.
+
+기존 환경에 처음 반영할 때는 `docker compose up -d --build --force-recreate toolbox mock-idp aspire gateway`로 공개 CA와 매니페스트를 다시 적용하고 Envoy를 재시작한다. 메트릭 전송 설정은 Envoy가 시작할 때 읽는다. Aspire 데이터는 메모리에만 저장되며 컨테이너가 재시작되면 사라진다.
 
 ## 호스트에서 관리 화면 보기
 

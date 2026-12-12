@@ -42,6 +42,7 @@ curl --retry 30 --retry-all-errors --retry-delay 1 --noproxy '*' --cacert local/
 | [앱 /profile](https://app.poc.localhost:8443/profile) | HTTPbun이 받은 전체 요청 헤더에서 `Proxy-Identity-Subject`와 `Proxy-Identity-Tenant` 확인. **ID 토큰과 쿠키가 포함되므로 응답 공유 금지** |
 | [HTTPbun /get](https://httpbun.poc.localhost:8443/get) | 로그인 없이 요청 헤더 확인. [회로 차단기 실험](docs/poc-infra.md#httpbun-회로-차단기)에서는 동시 요청이 몰릴 때 503과 복구 확인 |
 | [mock IdP](https://idp.poc.localhost:8443/poc/.well-known/openid-configuration) | OIDC 발급자와 엔드포인트 확인 |
+| [Aspire](https://aspire.poc.localhost:8443/) | [대시보드 로그인](docs/poc-infra.md#aspire-대시보드) 후 Envoy의 접근 로그, 트레이스, 메트릭 확인 |
 | [Envoy Gateway](http://127.0.0.1:19000/) · [Envoy](http://127.0.0.1:19001/) | 관리 콘솔과 적용된 설정 확인 |
 
 ```sh

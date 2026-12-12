@@ -188,8 +188,12 @@ def verify_base_routes(tls):
         hosts = routes["poc/example/https"]["virtual_hosts"]
         # HTTP/2 may reuse the app connection for IdP redirects and HTTPbun.
         domains = {domain for v in hosts for domain in v["domains"]}
-        assert {"app.poc.localhost", "idp.poc.localhost", "httpbun.poc.localhost"} <= domains
+        assert {"app.poc.localhost", "idp.poc.localhost", "httpbun.poc.localhost", "aspire.poc.localhost"} <= domains
         assert "load.poc.localhost" not in domains
+        dashboard = next(v for v in hosts if "aspire.poc.localhost" in v["domains"])
+        for rule in dashboard["routes"]:
+            assert "overall_sampling" not in rule.get("tracing", {})
+            assert "random_sampling" not in rule.get("tracing", {})
         host = next(v for v in hosts if "httpbun.poc.localhost" in v["domains"])
         route = next(r["route"] for r in host["routes"] if r["name"].startswith("httproute/poc/httpbun/"))
         assert route["retry_policy"]["retriable_status_codes"] == [408, 500, 502, 503, 504]
@@ -200,6 +204,7 @@ def verify_base_routes(tls):
             "httproute/poc/app-ingest/rule/0",
             "httproute/poc/app-profile/rule/0",
             "httproute/poc/local-idp/rule/0",
+            "httproute/observability/aspire-ui/rule/0",
             "securitypolicy/poc/app-identity/oidc/0",
             "securitypolicy/poc/app-identity/jwt/0",
             "ratelimit_cluster",

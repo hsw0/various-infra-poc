@@ -1,5 +1,6 @@
 """Exercise the OIDC code flow, reference RLS and shared-IP quota."""
 from contextlib import ExitStack
+from html.parser import HTMLParser
 import secrets
 import ssl
 import time
@@ -7,9 +8,10 @@ import time
 import httpx2
 
 from .base_routes import BROWSER_ACCEPT, assert_html, assert_problem, verify_base_routes
-from .verify import KEYS, eventually
+from .verify import GATEWAY_CA, eventually
 
 APP = "https://app.poc.localhost:8443"
+ASPIRE = "https://aspire.poc.localhost:8443"
 ISSUER = "https://idp.poc.localhost:8443/poc"
 AUTH_PREFIX = "__Host-GatewayAuth-"
 
@@ -17,12 +19,43 @@ AUTH_PREFIX = "__Host-GatewayAuth-"
 def browser(ctx):
     def local_only(request):
         url = request.url
-        if url.scheme != "https" or url.host not in {"app.poc.localhost", "idp.poc.localhost"} or url.port != 8443:
+        hosts = {"app.poc.localhost", "idp.poc.localhost", "aspire.poc.localhost"}
+        if url.scheme != "https" or url.host not in hosts or url.port != 8443:
             raise AssertionError(f"unexpected OIDC destination: {url.host}:{url.port}")
         # Inside the gateway namespace, the host's published port maps to 443.
         request.url = url.copy_with(port=443)
     return httpx2.Client(base_url=APP, verify=ctx, follow_redirects=True, trust_env=False,
                          event_hooks={"request": [local_only]}, timeout=5)
+
+
+class OIDCForm(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.fields = {}
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if tag == "form":
+            assert attrs["action"] == ASPIRE + "/" and attrs["method"].lower() == "post"
+        if tag == "input" and attrs.get("type") == "hidden":
+            self.fields[attrs["name"]] = attrs["value"]
+
+
+def verify_dashboard(ctx):
+    with browser(ctx) as client:
+        page = client.get(ASPIRE + "/structuredlogs")
+        assert page.url.host == "idp.poc.localhost" and page.url.path == "/poc/authorize"
+        assert page.url.params["client_id"] == "aspire-dashboard"
+        assert page.url.params["redirect_uri"] == ASPIRE + "/"
+        assert page.url.params["response_mode"] == "form_post"
+        # Submit the IdP's auto-post form as a browser would.
+        form = OIDCForm()
+        form.feed(client.post(page.url.copy_with(port=8443), data={"username": "alice"}).raise_for_status().text)
+        assert form.fields["code"] and form.fields["state"] == page.url.params["state"]
+        result = client.post(ASPIRE + "/", data=form.fields, follow_redirects=False)
+        assert result.status_code == 302 and result.headers["location"] == "/structuredlogs"
+        assert any(c.secure and c.name.startswith(".Aspire.Dashboard.Auth.") for c in client.cookies.jar)
+        assert client.get(ASPIRE + "/traces", follow_redirects=False).status_code == 200
 
 
 def login(client, user, path):
@@ -119,7 +152,7 @@ def verify_quota(stack, ctx, other):
 
 
 def verify_login():
-    ctx = ssl.create_default_context(cafile=str(KEYS / "ca.pem"))
+    ctx = ssl.create_default_context(cafile=GATEWAY_CA)
     with ExitStack() as stack:
         a = stack.enter_context(browser(ctx))
         rls_admin = stack.enter_context(httpx2.Client(base_url="http://rls.poc.svc.cluster.local:6070", trust_env=False, timeout=2))
@@ -136,6 +169,7 @@ def verify_login():
         assert metadata["issuer"] == ISSUER and metadata["authorization_endpoint"] == ISSUER + "/authorize"
         assert metadata["token_endpoint"] == ISSUER + "/token" and metadata["jwks_uri"] == ISSUER + "/jwks"
         verify_base_routes(ctx)
+        verify_dashboard(ctx)
         verify_static(a, rls_admin)
         alice, _ = login(a, "alice", "/ingest")
         b = stack.enter_context(browser(ctx))

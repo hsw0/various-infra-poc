@@ -26,6 +26,7 @@ from starlette.routing import Route
 from .base_routes import BROWSER_ACCEPT, active_config, assert_html, assert_problem, verify_base_routes
 
 KEYS = Path("/run/secrets")
+GATEWAY_CA = "/run/gateway-ca/ca.pem"
 ISSUER = "https://id.example.test"
 AUDIENCE = "shedding-api"
 
@@ -148,7 +149,7 @@ def verify():
     key = serialization.load_pem_private_key((KEYS / "jwt.pem").read_bytes(), password=None)
     steady, flash = token(key, "steady"), token(key, "flash")
     with ExitStack() as stack:
-        tls = ssl.create_default_context(cafile=str(KEYS / "ca.pem"))
+        tls = ssl.create_default_context(cafile=GATEWAY_CA)
         client = stack.enter_context(httpx2.Client(base_url="https://load.poc.localhost",
                                                   verify=tls, trust_env=False, timeout=14))
         http_ingest = "http://load.poc.localhost/ingest"
@@ -168,6 +169,9 @@ def verify():
             return client.get("http://127.0.0.1:19001/ready").status_code == 200 and request("/ingest", steady)[0] == 200
         eventually(ready, 40)
         verify_base_routes(tls)
+        dump = client.get("http://127.0.0.1:19001/config_dump", params={"mask": "bootstrap.stats_sinks"})
+        bootstrap = dump.raise_for_status().json()["configs"][0]["bootstrap"]
+        assert any(s["name"] == "envoy.stat_sinks.open_telemetry" for s in bootstrap["stats_sinks"])
         verify_httpbun_breaker(client)
         upstream = client.get("/ingest/upstream-429", headers={"Authorization": "Bearer " + steady,
                                                                "Accept": BROWSER_ACCEPT})
@@ -183,7 +187,8 @@ def verify():
         assert "GET" in method_error.headers["allow"]
         listeners = {item["name"]: item["active_state"]["listener"]
                      for item in active_config(client, "dynamic_listeners") if "active_state" in item}
-        for protocol, port in (("TCP", 80), ("TCP", 443), ("UDP", 443)):
+        assert "udp-8443" not in listeners
+        for protocol, port in (("TCP", 80), ("TCP", 443), ("UDP", 443), ("TCP", 8443)):
             name = f"{protocol.lower()}-{port}"
             address = listeners[name]["address"]["socket_address"]
             assert address["port_value"] == port and address.get("protocol", "TCP") == protocol, name
@@ -196,6 +201,11 @@ def verify():
                     assert "h2" in tls_config["alpn_protocols"], section
                 manager = next(f["typed_config"] for f in chain["filters"]
                                if f["name"] == "envoy.filters.network.http_connection_manager")
+                for scope in (listeners[name], manager):
+                    assert [log["name"] for log in scope["access_log"]] == ["envoy.access_loggers.open_telemetry"]
+                assert manager["tracing"]["provider"]["name"] == "envoy.tracers.opentelemetry"
+                assert manager["tracing"]["overall_sampling"]["value"] == 100
+                assert manager["tracing"]["random_sampling"]["value"] == 100
                 assert manager["rds"]["route_config_name"] == chain["name"], name
                 filters = manager["http_filters"]
                 names = [f["name"] for f in filters]

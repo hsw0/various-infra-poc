@@ -27,6 +27,33 @@ spec:
     host:
       envoyVersion: "1.40.2"
 
+  telemetry:
+    accessLog:
+      settings:
+        - format:
+            type: Text
+            text: "%REQ(:METHOD)% %REQ_WITHOUT_QUERY(:PATH)% %RESPONSE_CODE% %RESPONSE_FLAGS% %DURATION%ms %REQ(X-REQUEST-ID)%"
+          sinks:
+            - type: OpenTelemetry
+              openTelemetry:
+                backendRefs: &aspire
+                  - {group: gateway.envoyproxy.io, kind: Backend, namespace: observability, name: aspire, port: 4317}
+                resourceAttributes:
+                  service.name: envoy
+    tracing:
+      samplingRate: 100
+      provider:
+        type: OpenTelemetry
+        serviceName: envoy
+        backendRefs: *aspire
+    metrics:
+      sinks:
+        - type: OpenTelemetry
+          openTelemetry:
+            backendRefs: *aspire
+            resourceAttributes:
+              service.name: envoy
+
   bootstrap:
     type: JSONPatch
     jsonPatches:
