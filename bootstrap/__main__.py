@@ -3,6 +3,7 @@ import base64
 from datetime import datetime, timedelta, timezone
 import os
 from pathlib import Path
+import secrets
 
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
@@ -97,6 +98,10 @@ def initialize():
             b"mock-idp", key, cert, [ca], serialization.BestAvailableEncryption(b"changeit")))
         keystore.chmod(0o640)
         save(idp, config_map("local-idp-ca", "ca.crt", ca.public_bytes(PEM)))
+
+    client = MANIFESTS / "client.yaml"
+    if renew or not client.exists():
+        save(client, secret("local-oidc-client", **{"client-secret": secrets.token_urlsafe(24).encode()}))
 
 
 if __name__ == "__main__":

@@ -32,6 +32,9 @@ def verify_base_routes(tls):
         for name in ("http-80", "poc/example/https"):
             assert routes[name]["ignore_path_parameters_in_path_matching"], name
         hosts = routes["poc/example/https"]["virtual_hosts"]
+        # HTTP/2 may reuse the app connection for IdP redirects and HTTPbun.
+        domains = {domain for v in hosts for domain in v["domains"]}
+        assert {"app.poc.localhost", "idp.poc.localhost", "httpbun.poc.localhost"} <= domains
         host = next(v for v in hosts if "httpbun.poc.localhost" in v["domains"])
         route = next(r["route"] for r in host["routes"] if r["name"].startswith("httproute/poc/httpbun/"))
         assert route["retry_policy"]["retriable_status_codes"] == [408, 500, 502, 503, 504]

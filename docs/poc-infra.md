@@ -24,11 +24,11 @@ podman compose up -d --build --force-recreate
 
 | 서비스 | 역할 |
 | --- | --- |
-| `bootstrap` | [초기화 스크립트](../bootstrap/__main__.py)가 Gateway TLS 인증서, IdP 키 저장소를 준비한다. 네트워크를 사용하지 않는다. |
+| `bootstrap` | [초기화 스크립트](../bootstrap/__main__.py)가 Gateway TLS 인증서, IdP 키 저장소, OIDC 클라이언트 Secret을 준비한다. 네트워크를 사용하지 않는다. |
 | `gateway` | `localhost/claim-shedding-gateway:1.10.1`. [Gateway 전용 이미지](../gateway/Dockerfile)에서 File/Host provider가 Envoy를 자식 프로세스로 실행한다. 시작할 때 `envoy-gateway certgen --local --config-home /run/eg/config`로 xDS용 인증서를 생성한다. |
-| `tests` | `test` 프로필에 속하며 `compose run`으로 따로 실행한다. [테스트 코드](../tests/)는 기존 라우트와 트래픽 정책을 검증한다. |
+| `tests` | `test` 프로필에 속하며 `compose run`으로 따로 실행한다. [테스트 코드](../tests/)는 기존 라우트와 트래픽 정책, OIDC 로그인을 검증한다. |
 | `mock-idp` | `ghcr.io/navikt/mock-oauth2-server:7.0.2`. Compose 내부망의 `mock-idp.poc.svc.cluster.local:8080`에서 HTTPS로 로그인, 토큰 교환, JWKS 조회를 처리한다. [IdP 설정](../mockidp/config.json) |
-| `httpbun` | [HTTPbun의 /get](https://httpbun.poc.localhost:8443/get)은 로그인 없이 요청 헤더를 보여 준다.
+| `httpbun` | [HTTPbun의 /get](https://httpbun.poc.localhost:8443/get)은 로그인 없이 요청 헤더를 보여 준다. 앱의 `/ingest`와 `/profile`은 각각 같은 컨테이너의 `/status/200`과 `/headers`로 연결된다. |
 
 모든 컨테이너의 루트 파일시스템은 읽기 전용이다. `/tmp`와 `/run`에는 tmpfs를 쓴다. Gateway의 UID 10001이 `/run/eg`를 권한 `0700`으로 만든다.
 
@@ -46,7 +46,7 @@ bootstrap은 `gateway-keys`에 HTTPS 인증서와 공개 CA를 저장한다. CA 
 
 `docker compose down` 후에도 키가 남는다. 인증서 유효기간은 30일이다. `docker compose down -v`는 **인증서와 키를 모두 삭제**한다. 초기화한 뒤에는 브라우저의 테스트용 CA도 새로 가져온다.
 
-인증서를 갱신하려면 아래 명령으로 테스트용 키와 인증서를 다시 만들고 브라우저에서 새 CA를 신뢰하도록 설정한다.
+인증서를 갱신하려면 아래 명령으로 테스트용 키와 인증서를 다시 만들고 브라우저에서 새 CA를 신뢰하도록 설정한다. 기존 로그인 세션은 만료된다.
 
 ```sh
 docker compose down
@@ -58,7 +58,7 @@ docker compose cp gateway:/resources/ca.pem local/ca.pem
 
 ## 네트워크와 설정 파일
 
-Gateway와 IdP의 라우트·정책·인증서 리소스는 `poc` 네임스페이스에 둔다. Compose 내부에서 서비스끼리 연결할 때는 `<서비스명>.poc.svc.cluster.local` 별칭을 쓴다.
+Gateway와 앱, IdP의 라우트·정책·인증서 리소스는 `poc` 네임스페이스에 둔다. Compose 내부에서 서비스끼리 연결할 때는 `<서비스명>.poc.svc.cluster.local` 별칭을 쓴다.
 
 컨테이너 안에서 Envoy가 요청을 받는 포트는 HTTP가 TCP 80, HTTPS가 TCP 443, HTTP/3가 UDP 443이다. Compose가 Gateway의 네트워크 네임스페이스에 `net.ipv4.ip_unprivileged_port_start=80`을 설정하므로 UID 10001로 실행하는 Envoy가 추가 권한 없이 바인딩한다. [EG의 Host provider](https://github.com/envoyproxy/gateway/blob/v1.10.1/internal/gatewayapi/listener.go#L1463-L1469)는 리스너 포트를 그대로 사용한다. [Gateway와 EnvoyPatchPolicy](../config/resource/example-gateway.yml)에서 `http-80`, `tcp-80`, `tcp-443`, `udp-443`을 직접 지정한다. HTTPS RouteConfiguration은 `poc/example/https`처럼 리스너 이름을 사용한다.
 
@@ -90,7 +90,7 @@ docker compose cp gateway:/resources/ca.pem local/ca.pem
 curl --noproxy '*' --cacert local/ca.pem https://httpbun.poc.localhost:8443/get
 ```
 
-## mock IdP 접속
+## 호스트 브라우저에서 OIDC 로그인
 
 ```sh
 docker compose ps -a bootstrap gateway mock-idp
@@ -99,7 +99,14 @@ docker compose cp gateway:/resources/ca.pem local/ca.pem
 curl --retry 12 --retry-all-errors --retry-delay 1 --cacert local/ca.pem https://idp.poc.localhost:8443/poc/.well-known/openid-configuration
 ```
 
-호스트에 공개하는 HTTPS 포트는 `127.0.0.1:8443`이다. IdP 호스트도 Gateway의 TCP 443으로 연결된다. `idp.poc.localhost`의 [발급자 메타데이터](https://idp.poc.localhost:8443/poc/.well-known/openid-configuration)와 로그인 화면은 `/poc` 경로의 HTTPRoute를 통해 제공한다.
+1. `local/ca.pem`의 공개 CA 인증서를 테스트용 브라우저 프로필에서만 신뢰하도록 설정한다.
+2. [앱의 /ingest](https://app.poc.localhost:8443/ingest)를 열고 mock IdP에서 `alice` 또는 `bob`을 입력한다. Claims는 비워 둔다.
+3. 로그인 후 앱으로 돌아오면 HTTPbun이 본문 없이 200으로 응답한다.
+4. [앱의 /profile](https://app.poc.localhost:8443/profile)을 열면 HTTPbun이 받은 요청 헤더가 JSON으로 보인다. `alice`로 로그인한 경우 `headers.X-Poc-Sub`는 `alice`, `headers.X-Shed-Tenant`는 `tenant-alice`다.
+
+`/profile`에는 `X-Poc-Id-Token`과 세션 `Cookie` 원문도 표시된다. 브라우저에서 일반 로그인을 하면 `Authorization`은 없다. 요청에 직접 넣은 `Authorization`과 `Proxy-Authorization`은 그대로 표시된다. 응답에는 `Cache-Control: no-store`를 설정했다. 로컬 테스트 계정만 사용하고 응답이나 화면 캡처를 공유하지 않는다.
+
+호스트에 공개하는 HTTPS 포트는 `127.0.0.1:8443`이다. `app.poc.localhost`와 `idp.poc.localhost`로 보낸 요청은 모두 Gateway의 TCP 443 포트로 전달된다. `idp.poc.localhost`의 [발급자 메타데이터](https://idp.poc.localhost:8443/poc/.well-known/openid-configuration)와 로그인 화면은 `/poc` 경로의 HTTPRoute를 통해 제공한다. 컨테이너의 HTTP 연결 관리자는 `strip_matching_host_port`로 리스너와 같은 포트만 제거해 로그인 복귀 주소에 `:8443`을 유지한다.
 
 ## 호스트에서 관리 화면 보기
 

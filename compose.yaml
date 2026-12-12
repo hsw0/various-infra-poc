@@ -46,7 +46,7 @@ services:
       - gateway-keys:/resources:ro
     networks:
       default:
-        aliases: [gateway.poc.svc.cluster.local, httpbun.poc.localhost, idp.poc.localhost]
+        aliases: [gateway.poc.svc.cluster.local, app.poc.localhost, httpbun.poc.localhost, idp.poc.localhost]
       admin:
     healthcheck:
       test: [CMD, curl, -fsS, -o, /dev/null, --noproxy, "*", http://127.0.0.1:19000/]

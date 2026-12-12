@@ -6,7 +6,7 @@
 
 - **HTTPS 라우팅** — Gateway를 거쳐 로컬 HTTPbun에 요청을 보내고 HTTPbun이 받은 헤더를 확인한다.
 - **트래픽 정책** — HTTP/2 설정과 등록하지 않은 호스트로 요청했을 때의 응답을 확인한다.
-- **OIDC 발급자 조회** — 테스트용 인증 서버(mock IdP)의 발급자 정보를 HTTPS로 조회한다.
+- **OIDC 로그인** — 테스트용 인증 서버(mock IdP)로 로그인한 뒤 HTTPbun에 전달된 JWT 클레임을 확인한다.
 
 ## 빠른 실행
 
@@ -25,12 +25,14 @@ curl --retry 10 --retry-all-errors --retry-delay 1 --noproxy '*' --cacert local/
 
 | URL | 확인할 내용 |
 | --- | --- |
+| [앱 /ingest](https://app.poc.localhost:8443/ingest) | `alice` 또는 `bob`으로 로그인하면 200 |
+| [앱 /profile](https://app.poc.localhost:8443/profile) | HTTPbun이 받은 전체 요청 헤더에서 `X-Poc-Sub`와 `X-Shed-Tenant` 확인. **ID 토큰과 쿠키가 포함되므로 응답 공유 금지** |
 | [HTTPbun /get](https://httpbun.poc.localhost:8443/get) | 로그인 없이 요청 헤더 확인 |
 | [mock IdP](https://idp.poc.localhost:8443/poc/.well-known/openid-configuration) | OIDC 발급자와 엔드포인트 확인 |
 | [Envoy Gateway](http://127.0.0.1:19000/) · [Envoy](http://127.0.0.1:19001/) | 관리 콘솔과 적용된 설정 확인 |
 
 ```sh
-podman compose run --rm --build --no-deps tests  # 기본 라우팅과 트래픽 정책 검증
+podman compose run --rm --build --no-deps tests  # 라우팅과 OIDC 로그인 검증
 podman compose down
 ```
 
