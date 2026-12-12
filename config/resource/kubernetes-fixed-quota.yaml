@@ -25,5 +25,5 @@ spec:
                 - name: x-shed-tenant
                   type: Distinct
           limit:
-            requests: 2
-            unit: Minute
+            requests: 3
+            unit: Second

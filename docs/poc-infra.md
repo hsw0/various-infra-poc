@@ -247,7 +247,7 @@ curl --retry 12 --retry-all-errors --retry-delay 1 --cacert local/ca.pem https:/
 
 1. `local/ca.pem`의 공개 CA 인증서를 테스트용 브라우저 프로필에서만 신뢰하도록 설정한다.
 2. [앱의 /ingest](https://app.poc.localhost:8443/ingest)를 열고 mock IdP에서 `alice` 또는 `bob`을 입력한다. Claims는 비워 둔다.
-3. 로그인 후 앱으로 돌아오면 HTTPbun이 본문 없이 200으로 응답한다. 시계의 분이 바뀌기 전에 두 번 새로고침한다. 브라우저 개발자 도구의 네트워크 탭에서 첫 새로고침은 200, 두 번째는 429인지 확인한다.
+3. 로그인 후 앱으로 돌아오면 HTTPbun이 본문 없이 200으로 응답한다. 1초 이상 기다린 뒤 브라우저 개발자 도구 콘솔에서 `await Promise.all(Array.from({length: 4}, () => fetch('/ingest', {cache: 'no-store'}).then(r => r.status)))`를 실행한다. 네 요청이 같은 초에 도착하면 200 세 개와 429 한 개를 받는다. 다음 초에 다시 요청하면 200을 받는다.
 4. [앱의 /profile](https://app.poc.localhost:8443/profile)을 열면 HTTPbun이 받은 요청 헤더가 JSON으로 보인다. `alice`로 로그인한 경우 `headers.X-Poc-Sub`는 `alice`, `headers.X-Shed-Tenant`는 `tenant-alice`다. 이 경로는 별도 한도를 사용하므로 `/ingest`에서 429가 나와도 확인할 수 있다.
 
 `/profile`에는 `X-Poc-Id-Token`과 세션 `Cookie` 원문도 표시된다. 브라우저에서 일반 로그인을 하면 `Authorization`은 없다. 요청에 직접 넣은 `Authorization`과 `Proxy-Authorization`은 그대로 표시된다. 응답에는 `Cache-Control: no-store`를 설정했다. 로컬 테스트 계정만 사용하고 응답이나 화면 캡처를 공유하지 않는다.

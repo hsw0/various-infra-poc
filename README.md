@@ -12,7 +12,7 @@
 
 아래 두 방식 모두 JWT의 `tenant_id`로 테넌트를 구분한다.
 
-- **고정 한도** — 브라우저에서 로그인하면 테넌트별로 각 라우트에 분당 2회까지 요청할 수 있다. `/ingest`의 한도를 다 써도 `/profile`에는 별도 한도가 적용된다.
+- **고정 한도** — 브라우저에서 로그인하면 테넌트별로 각 라우트에 초당 3회까지 요청할 수 있다. `/ingest`의 한도를 다 써도 `/profile`에는 별도 한도가 적용된다.
 - **적응형 차단** — 부하 테스트에서는 백엔드가 ORCA 보고서로 CPU 사용률을 알린다. CPU 사용률이 높아지면 트래픽이 급증한 라우트와 테넌트 조합부터 차단하고 부하가 줄면 차단을 해제한다.
 
 ## 빠른 실행
@@ -33,7 +33,7 @@ curl --retry 30 --retry-all-errors --retry-delay 1 --noproxy '*' --cacert local/
 
 | URL | 확인할 내용 |
 | --- | --- |
-| [앱 /ingest](https://app.poc.localhost:8443/ingest) | `alice`로 로그인하면 200. 시계의 분이 바뀌기 전에 두 번 새로고침하면 차례로 200, 429 |
+| [앱 /ingest](https://app.poc.localhost:8443/ingest) | 같은 초에 네 번 요청하면 처음 세 번은 200, 네 번째는 429. 다음 초에 다시 허용 |
 | [앱 /profile](https://app.poc.localhost:8443/profile) | HTTPbun이 받은 전체 요청 헤더에서 `X-Poc-Sub`와 `X-Shed-Tenant` 확인. **ID 토큰과 쿠키가 포함되므로 응답 공유 금지** |
 | [HTTPbun /get](https://httpbun.poc.localhost:8443/get) | 로그인 없이 요청 헤더 확인. [회로 차단기 실험](docs/poc-infra.md#httpbun-회로-차단기)에서는 동시 요청이 몰릴 때 503과 복구 확인 |
 | [mock IdP](https://idp.poc.localhost:8443/poc/.well-known/openid-configuration) | OIDC 발급자와 엔드포인트 확인 |

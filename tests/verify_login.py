@@ -66,16 +66,20 @@ def verify_login():
         assert metadata["issuer"] == ISSUER and metadata["authorization_endpoint"] == ISSUER + "/authorize"
         assert metadata["token_endpoint"] == ISSUER + "/token" and metadata["jwks_uri"] == ISSUER + "/jwks"
         verify_base_routes(ctx)
-        # Keep the quota checks inside one minute even on a wall-clock boundary.
-        if time.time() % 60 > 55:
-            time.sleep(5)
-        alice, first = login(a, "alice", "/ingest")
-        assert first.status_code == 200
-        assert a.get("/ingest", follow_redirects=False).status_code == 200
+        alice, _ = login(a, "alice", "/ingest")
+        b = stack.enter_context(browser(ctx))
+        bob, profile = login(b, "bob", "/profile")
+        verify_profile(bob, profile)
+
+        # Start a fresh wall-clock second after both OIDC flows have finished.
+        time.sleep(1.05 - time.time() % 1)
+        for _ in range(3):
+            assert a.get("/ingest", follow_redirects=False).status_code == 200
         for accept, check in (("application/problem+json", assert_problem), (BROWSER_ACCEPT, assert_html)):
             limited = a.get("/ingest", headers={"Accept": accept}, follow_redirects=False)
             check(limited, 429)
-            assert 1 <= int(limited.headers["retry-after"]) <= 60
+            assert limited.headers["retry-after"] == "1"
+        assert b.get("/ingest", follow_redirects=False).status_code == 200
         forged = {
             "x-poc-sub": "forged",
             "x-shed-tenant": "forged",
@@ -85,11 +89,9 @@ def verify_login():
         echoed = verify_profile(alice, a.get("/profile", headers=forged, follow_redirects=False))
         assert echoed["authorization"] == forged["authorization"]
         assert echoed["proxy-authorization"] == forged["proxy-authorization"]
-        with browser(ctx) as b:
-            bob, profile = login(b, "bob", "/profile")
-            verify_profile(bob, profile)
-            assert b.get("/ingest", follow_redirects=False).status_code == 200
-        print("OIDC: A /ingest 200,200,429; B /ingest 200; both /profile 200 with verified sub and tenant_id", flush=True)
+        time.sleep(1.05 - time.time() % 1)
+        assert a.get("/ingest", follow_redirects=False).status_code == 200
+        print("OIDC: A /ingest 200,200,200,429 then 200 next second; B /ingest and both /profile 200", flush=True)
 
 
 if __name__ == "__main__":
