@@ -2,7 +2,9 @@
 
 ARG UV_DIGEST=sha256:d3b601f0c7b118bc1753febf7c41cc80981df678445e0254284eecf84db79a7d
 ARG ALMA_DIGEST=sha256:37494fde965664316a6ce8579baec3bd9830ce150278ac1d39a94a06fbd35243
+ARG GATEWAY_DIGEST=sha256:2a44052a88f02ae07e693543b19f88a8b800e6487433b9ec63d3eefff05cf9fd
 FROM registry.k8s.io/kubectl:v1.37.3@sha256:82f06779a0dcd86225ffdb96c005418b9716093a39907a5ecf686d7a22e6b788 AS kubectl
+FROM docker.io/envoyproxy/gateway:v1.10.1@${GATEWAY_DIGEST} AS certgen
 FROM docker.io/astral/uv:0.13.9@${UV_DIGEST} AS uv
 FROM docker.io/almalinux/10-minimal:10.3@${ALMA_DIGEST} AS runtime
 ENV LANG=C LC_CTYPE=C.UTF8 LC_COLLATE=C TZ=:/etc/localtime
@@ -38,6 +40,7 @@ RUN --mount=type=cache,id=claim-shedding-uv-${TARGETARCH},target=/var/cache/uv,s
         --preview-features frozen-lockfile --system-certs
 COPY --parents --chmod=a=rX pyproject.toml */pyproject.toml ./
 RUN --network=none uv sync --package bootstrap --locked --no-cache
+COPY --from=certgen --chown=0:0 /usr/local/bin/envoy-gateway /usr/local/bin/
 COPY --chmod=0555 bootstrap/kcp.sh /usr/local/bin/init-kcp
 COPY --chmod=0444 bootstrap/*.py ./bootstrap/
 CMD ["python", "-m", "bootstrap"]

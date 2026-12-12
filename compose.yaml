@@ -31,6 +31,7 @@ services:
       - client-keys:/client
       - kcp-state:/var/lib/kcp
       - rls-keys:/run/secrets
+      - ${POC_CONFIG_ROOT:-.}/config/resource:/run/configmaps/resource:ro,z
       - ${POC_CONFIG_ROOT:-.}/config/kcp:/run/configmaps/kcp:ro,z
   kcp:
     image: ghcr.io/kcp-dev/kcp:v0.34.1@sha256:88541ff096e3252350ea1a663d092ae09460a4a6f47c0dd15d19345835e3d1fe
@@ -82,6 +83,7 @@ services:
       net.ipv4.ip_unprivileged_port_start: "80"
     environment:
       HOME: /run/eg
+      KUBECONFIG: /resources/eg.kubeconfig
       NO_PROXY: &gateway_no_proxy "*.cluster.local,127.0.0.1,localhost"
       no_proxy: *gateway_no_proxy
     ports:
@@ -90,22 +92,21 @@ services:
       - "127.0.0.1:19001:19001"
     volumes:
       - ${POC_CONFIG_ROOT:-.}/gateway/config.yaml:/run/configmaps/config.yaml:ro,z
-      - ${POC_CONFIG_ROOT:-.}/config/resource:/run/configmaps/resource:ro,z
       - gateway-keys:/resources:ro
-      - rls-keys:/run/secrets
     networks:
       default:
         aliases: [gateway.poc.svc.cluster.local, app.poc.localhost, httpbun.poc.localhost, idp.poc.localhost, load.poc.localhost]
       admin:
     healthcheck:
-      # RLS needs EG and its certificates before Envoy's first DNS lookup.
-      test: [CMD, curl, -fsS, -o, /dev/null, --noproxy, "*", http://127.0.0.1:19000/]
+      # Host starts Envoy only after EG acquires the leader Lease.
+      test: [CMD, curl, -fsS, -o, /dev/null, --noproxy, "*", http://127.0.0.1:19001/ready]
       interval: 1s
       timeout: 1s
-      retries: 20
+      retries: 60
     tmpfs:
       - /tmp:mode=1777
       - /run:mode=1777
+      - /var/lib/eg:mode=1777
   tests:
     profiles:
       - test

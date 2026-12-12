@@ -1,14 +1,36 @@
 ---
-apiVersion: gateway.envoyproxy.io/v1alpha1
-kind: Backend
+apiVersion: v1
+kind: Service
 metadata:
   namespace: poc
   name: httpbun
 spec:
-  endpoints:
-    - fqdn:
-        hostname: httpbun.poc.svc.cluster.local
-        port: 80
+  type: ClusterIP
+  clusterIP: None
+  ports:
+    - name: http
+      protocol: TCP
+      port: 80
+      targetPort: 80
+---
+apiVersion: discovery.k8s.io/v1
+kind: EndpointSlice
+metadata:
+  namespace: poc
+  name: httpbun
+  labels:
+    kubernetes.io/service-name: httpbun
+    endpointslice.kubernetes.io/managed-by: poc.localhost
+addressType: FQDN
+ports:
+  - name: http
+    protocol: TCP
+    port: 80
+endpoints:
+  - addresses:
+      - httpbun.poc.svc.cluster.local
+    conditions:
+      ready: true
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -22,10 +44,7 @@ spec:
   hostnames:
     - httpbun.poc.localhost
   rules:
-    - backendRefs:
-        - group: gateway.envoyproxy.io
-          kind: Backend
-          name: httpbun
+    - backendRefs: [{name: httpbun, port: 80}]
       filters:
         - type: URLRewrite
           urlRewrite:

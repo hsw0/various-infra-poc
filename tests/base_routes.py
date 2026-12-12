@@ -44,6 +44,9 @@ def verify_base_routes(tls):
         dns = rls["cluster_type"]["typed_config"]
         assert dns["dns_refresh_rate"] == "1s" and not dns.get("respect_dns_ttl", False)
         cluster = next(c["cluster"] for c in configs if c["cluster"]["name"] == "httproute/poc/httpbun/rule/0")
+        endpoint = cluster["load_assignment"]["endpoints"][0]["lb_endpoints"][0]["endpoint"]
+        address = endpoint["address"]["socket_address"]
+        assert (address["address"], address["port_value"]) == ("httpbun.poc.svc.cluster.local", 80)
         assert cluster["connect_timeout"] == "2s"
         assert cluster["upstream_connection_options"]["tcp_keepalive"] == {
             "keepalive_time": 180, "keepalive_interval": 17, "keepalive_probes": 5,

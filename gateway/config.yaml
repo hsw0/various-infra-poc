@@ -6,12 +6,7 @@ provider:
   type: Custom
   custom:
     resource:
-      type: File
-      file:
-        paths:
-          - /run/configmaps/resource
-          - /resources/credentials
-          - /run/eg/control/envoy.yaml
+      type: Kubernetes
     infrastructure:
       type: Host
       host:

@@ -1,4 +1,4 @@
-"""Exercise the repository's file/host provider, real Envoy, RLS and a local origin."""
+"""Exercise Envoy Gateway with kcp, Host Envoy, RLS and a local origin."""
 import argparse
 import base64
 from concurrent.futures import ThreadPoolExecutor

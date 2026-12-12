@@ -45,6 +45,45 @@ chmod 600 local/kcp-admin.kubeconfig
 
 기본 컨텍스트는 `root`다. 괄호 안에서만 `KUBECONFIG`를 설정하므로 평소 쓰던 kubectl 설정은 바뀌지 않는다. `kcp-state` 볼륨을 새로 만들면 관리자 kubeconfig도 다시 꺼낸다.
 
+### Gateway 서비스 계정으로 조회하기
+
+Gateway에는 `envoy-gateway-system/gateway` 서비스 계정의 kubeconfig만 전달한다. 관리자 파일 없이도 다음 명령으로 `root:gateway`의 라우트와 리더를 확인할 수 있다. 이 계정은 Secret을 읽고 정책과 Lease를 갱신할 수 있으므로 복사본도 비공개로 보관한다.
+
+```sh
+umask 077
+mkdir -p local
+docker compose cp gateway:/resources/eg.kubeconfig local/kcp.kubeconfig
+chmod 600 local/kcp.kubeconfig
+(
+  export KUBECONFIG="$PWD/local/kcp.kubeconfig"
+  kubectl config set-cluster root --server=https://localhost:6443/clusters/root:gateway
+  kubectl -n poc get gateway,httproute,service,endpointslice
+  kubectl -n envoy-gateway-system get lease 5b9825d2.gateway.envoyproxy.io
+)
+curl --noproxy '*' -fsS http://127.0.0.1:19001/ready
+```
+
+토큰은 30일간 유효하다. `docker compose down` 후 `docker compose up -d`로 다시 시작하면 bootstrap이 새 토큰을 발급한다. 새 토큰이 든 kubeconfig를 호스트에 다시 복사한다.
+
+이 구성에서는 Gateway 한 대를 실행한다. Envoy Gateway(EG)는 기본 설정에 따라 리더를 선출하고 Lease를 획득한 인스턴스가 Envoy를 시작한다.
+
+**여기서는 `Accepted=True`와 함께 `Programmed=False (AddressNotAssigned)`가 표시돼도 정상이다.** Host provider가 Envoy를 직접 실행하므로 프록시용 Kubernetes Service와 Deployment를 만들지 않는다. 따라서 Gateway 상태에 표시할 Service 주소가 없다.
+
+Envoy가 요청을 받을 준비를 마쳤는지는 다음 두 단계로 확인한다.
+
+1. Envoy의 `/ready`가 `LIVE`를 반환하는지 확인한다.
+2. [빠른 실행](../README.md#빠른-실행)의 HTTPS 요청으로 HTTPbun이 응답하는지 확인한다.
+
+### 리소스 변경
+
+[HTTPbun](../config/resource/example-httpbun.yml)의 Service에는 selector가 없다. EndpointSlice에는 Compose DNS 이름 `httpbun.poc.svc.cluster.local`과 포트 80을 지정한다. EG는 kcp의 변경을 감시한다. 로컬 매니페스트를 수정한 뒤에는 앞에서 복사한 관리자 kubeconfig로 다시 등록한다. macOS에서 별도 공유 디렉터리를 쓴다면 먼저 그 안의 설정을 갱신한다.
+
+```sh
+kubectl --kubeconfig=local/kcp-admin.kubeconfig --server=https://localhost:6443/clusters/root:gateway apply --server-side -f config/resource/
+```
+
+파일에서 삭제한 리소스는 kcp에 남는다. 필요하면 해당 객체를 `kubectl delete`로 직접 지운다.
+
 ## Python 워크스페이스
 
 [루트 pyproject.toml](../pyproject.toml)의 `tool.uv.constraint-dependencies`에 버전 범위를 지정한다. 각 멤버는 필요한 패키지 이름만 선언하고 하나의 `uv.lock`을 공유한다. [Python Dockerfile](../Dockerfile)은 `bootstrap`과 `tests`에 필요한 의존성을 따로 설치한다. `tests`는 워크스페이스의 [loadshed](../loadshed/rls.py)를 사용한다.
@@ -61,15 +100,15 @@ uv run --locked --package tests python -m unittest discover -s tests
 | --- | --- |
 | `bootstrap` | [초기화 스크립트](../bootstrap/__main__.py)가 Gateway TLS 인증서, IdP 키 저장소, OIDC 클라이언트 Secret, 테스트 JWT 서명 키와 JWKS를 준비한다. [kcp 초기화](../bootstrap/kcp.sh)까지 마치고 종료한다. |
 | `kcp` | [kcp v0.34.1](https://docs.kcp.io/kcp/main/)이 Kubernetes API를 제공한다. 데이터와 관리자 kubeconfig는 `kcp-state`에 보관한다. |
-| `gateway` | `localhost/claim-shedding-gateway:1.10.1`. [Gateway 전용 이미지](../gateway/Dockerfile)에서 File/Host provider가 Envoy를 자식 프로세스로 실행한다. 시작할 때 `envoy-gateway certgen --local --config-home /run/eg/config`로 xDS용 인증서를 생성한다. |
+| `gateway` | [Envoy Gateway](../gateway/config.yaml)가 Kubernetes provider로 kcp의 변경을 감시한다. Host provider가 Envoy를 자식 프로세스로 실행한다. |
 | `tests` | `test` 프로필에 속하며 `compose run`으로 따로 실행한다. [테스트 코드](../tests/)는 검증에 필요한 Uvicorn 백엔드와 적응형 RLS를 실행하고 종료 시 정리한다. Gateway 설정은 변경하지 않는다. |
 | `mock-idp` | `ghcr.io/navikt/mock-oauth2-server:7.0.2`. Compose 내부망의 `mock-idp.poc.svc.cluster.local:8080`에서 HTTPS로 로그인, 토큰 교환, JWKS 조회를 처리한다. [IdP 설정](../mockidp/config.json) |
 | `rls`, `valkey` | Gateway v1.10.1이 지정한 참조 RLS `a7a61514`와 Valkey 9.2.2. 고정 한도 테스트에서 카운터를 공유한다. `REDIS_URL`은 참조 RLS의 환경변수 이름이다. |
 | `httpbun` | [HTTPbun의 /get](https://httpbun.poc.localhost:8443/get)은 로그인 없이 요청 헤더를 보여 준다. 앱의 `/ingest`와 `/profile`은 각각 같은 컨테이너의 `/status/200`과 `/headers`로 연결된다. |
 
-모든 컨테이너의 루트 파일시스템은 읽기 전용이다. `/tmp`와 `/run`에는 tmpfs를 쓴다. Gateway의 UID 10001이 `/run/eg`를 권한 `0700`으로 만든다.
+모든 컨테이너의 루트 파일시스템은 읽기 전용이다. `/tmp`, `/run`과 Gateway의 Wasm 캐시 경로 `/var/lib/eg`에는 tmpfs를 쓴다. 여러 컨테이너가 공유하는 키와 kcp 데이터는 named volume에 둔다.
 
-kcp는 새 볼륨을 쓸 수 있을 때까지 기다린다. bootstrap이 볼륨의 소유권을 맞추고 UID 10001로 전환한다. Workspace API가 준비되면 `root:gateway`에 CRD와 [권한](../config/kcp/access.yaml)을 등록한다. Gateway와 mock IdP는 bootstrap이 성공한 뒤 시작한다. HTTPbun과 Valkey는 각각 독립적으로 실행된다. EG 관리 서버가 응답하고 Valkey가 준비되면 RLS가 시작된다. Envoy가 RLS 주소를 처음 조회할 때 컨테이너가 아직 없으면 1초마다 다시 조회한다.
+kcp는 새 볼륨을 쓸 수 있을 때까지 기다린다. bootstrap이 볼륨의 소유권을 맞추고 UID 10001로 전환한다. Workspace API가 준비되면 `root:gateway`에 CRD와 [권한](../config/kcp/access.yaml)을 등록한다. Gateway와 mock IdP는 bootstrap이 성공한 뒤 시작한다. HTTPbun과 Valkey는 각각 독립적으로 실행된다. Envoy의 `/ready`와 Valkey의 `PING`이 모두 성공하면 RLS가 시작된다. Envoy는 RLS 주소를 1초마다 다시 조회한다.
 
 Compose는 `gateway/config.yaml`을 `/run/configmaps/config.yaml`에 읽기 전용으로 마운트한다. Gateway 이미지의 PID 1은 Tini v0.19.0이다. Host provider는 `dataHome`인 `/usr/local/share/envoy-gateway` 아래에서 `envoyVersion`에 맞는 `envoy-versions/1.40.2/bin/envoy`를 실행한다. 이미지 빌드 시 이 경로에 바이너리를 설치한다.
 
@@ -101,7 +140,7 @@ Gateway와 앱, IdP의 라우트·정책·인증서 리소스는 `poc` 네임스
 
 Compose는 `gateway/config.yaml`, `config/resource/`, `config/kcp/`, `mockidp/config.json`, `valkey/valkey.conf`를 읽기 전용으로 마운트하고 SELinux 공유 레이블(`z`)을 적용한다. 컨테이너의 UID 10001이 `config/resource/`를 읽고 탐색할 수 있어야 한다. `system.yml`을 포함한 설정 파일도 읽을 수 있어야 한다.
 
-Gateway는 [config/resource](../config/resource/)의 매니페스트를 읽는다. HTTPS 리스너의 `cert-1` Secret은 bootstrap이 생성한다. Compose 없이 호스트에서 직접 실행할 때는 `poc` 네임스페이스에 같은 이름의 TLS Secret을 별도로 제공해야 한다. Gateway의 `example` ClientTrafficPolicy, 기존 HTTPbun·Naver BackendTrafficPolicy와 두 리스너의 `*` 가상 호스트는 모든 경로에서 그대로 동작한다. 미등록 Host의 `/robots.txt`는 200, 그 밖의 경로는 원본 404 응답을 반환한다. 기존 HTTPbun 라우트의 재시도와 TCP keepalive는 Envoy 설정 덤프로 검증한다. 부하 테스트 트래픽은 Compose 내부에서만 발생시킨다.
+bootstrap이 [config/resource](../config/resource/)의 Gateway, HTTPRoute, 정책과 직접 발급한 TLS Secret을 kcp에 등록한다. 기존 CTP와 HTTPbun·Naver BTP, HTTP·HTTPS의 `*` 가상 호스트를 함께 사용한다. 미등록 Host의 `/robots.txt`는 200, 나머지 경로는 404를 반환한다. 부하 테스트는 Compose 내부에서만 실행한다.
 
 ## HTTPS 리스너와 HTTP/2
 
@@ -173,7 +212,7 @@ curl --retry 12 --retry-all-errors --retry-delay 1 --cacert local/ca.pem https:/
 
 ## 호스트에서 관리 화면 보기
 
-제어면은 [Envoy Gateway 콘솔](http://127.0.0.1:19000/), 데이터면은 [Envoy admin](http://127.0.0.1:19001/)에서 확인한다. Compose는 두 포트를 호스트 루프백에 게시한다. Envoy의 컨테이너용 bootstrap에는 admin 바인딩 주소만 추가한다.
+제어면은 [Envoy Gateway 콘솔](http://127.0.0.1:19000/), 데이터면은 [Envoy admin](http://127.0.0.1:19001/)에서 확인한다. Compose는 두 포트를 호스트 루프백에 게시한다.
 
 Envoy 공식 예제처럼 `/config_dump?resource=...`로 적용된 리소스를 골라 조회한다. 다음 명령은 HTTP·HTTPS 라우트 구성에 각각 `*` 가상 호스트가 있으면 `true`와 종료 코드 0을 반환한다. 배포 전 Gateway API 매니페스트의 변환 결과는 EG의 `egctl x translate --from gateway-api --to xds`로 확인할 수 있다. [Envoy admin 예제](https://github.com/envoyproxy/envoy/blob/v1.40.2/docs/root/start/quick-start/admin.rst#L95-L112) · [EG 변환 예제](https://github.com/envoyproxy/gateway/blob/v1.10.1/site/content/en/v1.10/tasks/extensibility/envoy-patch-policy.md#L630-L637)
 

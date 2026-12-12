@@ -1,6 +1,6 @@
 # 호스트 실행 메모
 
-저장소 루트에서 실행한다. HTTPS 리스너에는 `poc` 네임스페이스의 `cert-1` TLS Secret이 필요하다. [Compose로 실행](../README.md)하면 bootstrap이 이 Secret을 만든다.
+아래는 [이전 호스트 실행 설정](https://github.com/hsw0/envoygateway-standalone-poc/tree/8d506e9cfce3ed52937893fb44144c5daeaa621f/config)으로 실행했던 명령이다. 현재 실행 방법은 [Compose 빠른 실행](../README.md#빠른-실행)을 참조한다.
 
 ```bash
 mkdir -p ./config/gateway/certs/envoy-gateway ./local/{data,state} ./run

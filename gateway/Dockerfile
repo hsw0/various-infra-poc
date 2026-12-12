@@ -28,7 +28,7 @@ printf '%s\n' 'gateway:x:10001:' >>/etc/group
 printf '%s\n' 'gateway:x:10001:10001:Envoy Gateway:/home/gateway:/sbin/nologin' >>/etc/passwd
 install -d -m 0755 /home/gateway
 ln -s "/usr/local/share/envoy-gateway/envoy-versions/${ENVOY_VERSION}/bin/envoy" /usr/local/bin/envoy
-ln -s /run/eg/config/certs/envoy /certs
+ln -s /resources/certs/envoy-gateway /certs
 ln -s /etc/pki/tls/certs/ca-bundle.crt /etc/ssl/certs/ca-certificates.crt
 RUNEOF
 COPY --from=gateway --chown=0:0 /usr/local/bin/envoy-gateway /usr/local/bin/

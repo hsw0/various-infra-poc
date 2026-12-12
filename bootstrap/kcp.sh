@@ -5,7 +5,7 @@ api=https://kcp.poc.svc.cluster.local/clusters/root
 admin=/var/lib/kcp/admin.kubeconfig
 export KUBECONFIG=/tmp/admin.kubeconfig
 
-for manifest in /run/configmaps/kcp/workspace.yaml /run/configmaps/kcp/access.yaml; do
+for manifest in /run/configmaps/kcp/workspace.yaml /run/configmaps/kcp/access.yaml /run/configmaps/resource/system.yml; do
     if [ ! -f "$manifest" ] || [ ! -r "$manifest" ]; then
         echo "Cannot read $manifest. Check the bind mounts and POC_CONFIG_ROOT (docs/poc-infra.md)." >&2
         exit 1
@@ -33,3 +33,24 @@ kubectl config set-cluster root --server="$api:gateway" --tls-server-name=localh
 kubectl apply --server-side -f /poc/crds -f /run/configmaps/kcp/crds
 kubectl wait --for=condition=Established crd --all --timeout=60s
 kubectl apply -f /run/configmaps/kcp/access.yaml
+
+# Host Envoy, the xDS server and RLS must all trust the same CA.
+envoy-gateway certgen --disable-topology-injector
+ns=envoy-gateway-system
+for secret in envoy-gateway envoy envoy-rate-limit; do
+    dir=/resources/certs/$secret
+    if [ "$secret" = envoy-rate-limit ]; then dir=/run/secrets/rls; fi
+    mkdir -m 0750 -p "$dir"
+    for key in ca.crt tls.crt tls.key; do
+        kubectl -n "$ns" get secret "$secret" -o go-template="{{index .data \"$key\" | base64decode}}" > "$dir/$key"
+        test -s "$dir/$key"
+        chmod 0640 "$dir/$key"
+    done
+done
+
+# Only bootstrap needs the kcp admin kubeconfig.
+kubectl config set-credentials gateway --token="$(kubectl -n "$ns" create token gateway --duration=720h)"
+kubectl config set-context gateway --cluster=root --user=gateway
+kubectl --context=gateway config view --raw --minify > /resources/eg.kubeconfig
+
+kubectl apply --server-side -f /resources/credentials -f /run/configmaps/resource

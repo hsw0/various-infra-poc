@@ -1,6 +1,6 @@
 # Envoy Gateway Standalone PoC
 
-[Envoy Gateway](https://github.com/envoyproxy/gateway) v1.10과 Envoy v1.40의 기능을 로컬에서 실험하는 저장소다. Kubernetes 클러스터 없이 Compose로 실행한다. Envoy Gateway는 로컬 파일에서 Gateway API 리소스를 읽고 같은 컨테이너에서 Envoy를 실행한다. [kcp 워크스페이스](docs/poc-infra.md#kcp-워크스페이스)도 초기화하지만 아직 라우팅에는 사용하지 않는다.
+[Envoy Gateway](https://github.com/envoyproxy/gateway) v1.10과 Envoy v1.40의 기능을 로컬에서 실험하는 저장소다. Kubernetes 클러스터 없이 Compose로 실행한다. Envoy Gateway는 [kcp](docs/poc-infra.md#kcp-워크스페이스)에 등록한 Gateway API 리소스를 읽고 같은 컨테이너에서 Envoy를 실행한다.
 
 ## 실험 목록
 
@@ -23,7 +23,7 @@
 podman compose up -d --build
 mkdir -p local
 podman compose cp gateway:/resources/ca.pem local/ca.pem
-curl --retry 10 --retry-all-errors --retry-delay 1 --noproxy '*' --cacert local/ca.pem https://httpbun.poc.localhost:8443/get
+curl --retry 30 --retry-all-errors --retry-delay 1 --noproxy '*' --cacert local/ca.pem https://httpbun.poc.localhost:8443/get
 ```
 
 브라우저에서는 테스트용 프로필에만 `local/ca.pem`을 신뢰할 CA로 등록한다. [인증서 갱신 방법](docs/poc-infra.md#인증서와-키-갱신)

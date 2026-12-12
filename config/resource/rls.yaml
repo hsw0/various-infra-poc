@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: Service
+metadata:
+  namespace: envoy-gateway-system
+  name: envoy-ratelimit
+spec:
+  type: ExternalName
+  externalName: rls.poc.svc.cluster.local
+  ports:
+    # EG uses static EDS endpoints for a port named http. Compose supplies DNS.
+    - name: grpc
+      port: 8081
+      protocol: TCP
