@@ -1,0 +1,4 @@
+/command/with-contenv
+/command/cd /poc
+/usr/bin/setpriv --bounding-set=-all,+chown,+setgid,+setuid
+/poc/.venv/bin/python -m bootstrap

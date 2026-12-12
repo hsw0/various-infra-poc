@@ -1,0 +1,55 @@
+#!/bin/sh
+set -eu
+umask 077
+api=https://kcp.poc.svc.cluster.local/clusters/root
+admin=/var/lib/kcp/admin.kubeconfig
+export KUBECONFIG=/run/toolbox/admin.kubeconfig
+
+for manifest in /run/configmaps/kcp/workspace.yaml /run/configmaps/kcp/access.yaml /run/configmaps/resource/system.yml; do
+    if [ ! -f "$manifest" ] || [ ! -r "$manifest" ]; then
+        echo "Cannot read $manifest. Check the bind mounts and POC_CONFIG_ROOT (docs/poc-infra.md)." >&2
+        exit 1
+    fi
+done
+
+# The generated serving certificate has a localhost SAN and a per-installation CA.
+echo "Waiting for the kcp Workspace API at $api"
+wait4x exec --quiet --timeout 60s "kubectl --kubeconfig=$admin --server=$api \
+    --tls-server-name=localhost --request-timeout=3s get --raw=/apis/tenancy.kcp.io/v1alpha1/workspaces" || {
+    echo "Cannot query the kcp Workspace API at $api with $admin" >&2
+    exit 1
+}
+kubectl --kubeconfig="$admin" config view --raw --minify > "$KUBECONFIG"
+kubectl config set-cluster root --server="$api" --tls-server-name=localhost
+kubectl apply -f /run/configmaps/kcp/workspace.yaml
+kubectl wait --for=jsonpath='{.status.phase}'=Ready workspace/gateway --timeout=60s
+kubectl config set-cluster root --server="$api:gateway" --tls-server-name=localhost
+kubectl apply --server-side -f /poc/crds -f /run/configmaps/kcp/crds
+kubectl wait --for=condition=Established crd --all --timeout=60s
+kubectl apply -f /run/configmaps/kcp/access.yaml
+
+# Host Envoy, the xDS server and RLS must all trust the same CA.
+envoy-gateway certgen --disable-topology-injector
+ns=envoy-gateway-system
+for secret in envoy-gateway envoy envoy-rate-limit; do
+    dir=/resources/certs/$secret
+    if [ "$secret" = envoy-rate-limit ]; then dir=/run/secrets/rls; fi
+    mkdir -m 0750 -p "$dir"
+    for key in ca.crt tls.crt tls.key; do
+        kubectl -n "$ns" get secret "$secret" -o go-template="{{index .data \"$key\" | base64decode}}" > "$dir/$key"
+        test -s "$dir/$key"
+        chmod 0640 "$dir/$key"
+    done
+done
+
+# Give EG only its service account, never the toolbox's admin credentials.
+kubectl config set-credentials gateway --token="$(kubectl -n "$ns" create token gateway --duration=720h)"
+kubectl config set-context gateway --cluster=root --user=gateway
+kubectl --context=gateway config view --raw --minify > /resources/eg.kubeconfig
+
+kubectl apply --server-side -f /resources/credentials -f /run/configmaps/resource
+
+# Publish the interactive context only after all manifests have been applied.
+kubectl config set-context --current --namespace=poc
+kubectl config view --raw --minify > /run/toolbox/kubeconfig.tmp
+mv /run/toolbox/kubeconfig.tmp /run/toolbox/kubeconfig

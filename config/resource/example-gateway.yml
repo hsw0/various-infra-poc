@@ -2,7 +2,7 @@
 apiVersion: gateway.networking.k8s.io/v1
 kind: Gateway
 metadata:
-  namespace: default
+  namespace: poc
   name: example
 spec:
   gatewayClassName: envoy-gateway
@@ -12,10 +12,17 @@ spec:
   listeners:
     - name: http
       protocol: HTTP
-      port: 8088
+      port: 80
     - name: https
       protocol: HTTPS
-      port: 8443
+      port: 443
+      tls:
+        certificateRefs:
+          - name: cert-1
+    - name: load
+      hostname: load.poc.localhost
+      protocol: HTTPS
+      port: 443
       tls:
         certificateRefs:
           - name: cert-1
@@ -23,7 +30,7 @@ spec:
 # apiVersion: gateway.networking.k8s.io/v1
 # kind: ListenerSet
 # metadata:
-#   namespace: default
+#   namespace: poc
 #   name: example
 # spec:
 #   parentRef:
@@ -33,7 +40,7 @@ spec:
 #   listeners:
 #     - name: https
 #       protocol: HTTPS
-#       port: 8443
+#       port: 443
 #       tls:
 #         certificateRefs:
 #           - name: cert-1
@@ -41,7 +48,7 @@ spec:
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: EnvoyPatchPolicy
 metadata:
-  namespace: default
+  namespace: poc
   name: custom-patch-policy
 spec:
   targetRef:
@@ -51,18 +58,18 @@ spec:
   type: JSONPatch
   jsonPatches:
     - type: "type.googleapis.com/envoy.config.route.v3.RouteConfiguration"
-      name: http-8088
+      name: http-80
       operation: &ignore_path_parameters_in_path_matching
         op: add
         path: "/ignore_path_parameters_in_path_matching"
         value: true
 
     - type: "type.googleapis.com/envoy.config.route.v3.RouteConfiguration"
-      name: default/example/https # https 만 구 컨벤션을 쓴다..?
+      name: poc/example/https # HTTPS uses the Gateway listener name.
       operation: *ignore_path_parameters_in_path_matching
 
     - type: "type.googleapis.com/envoy.config.listener.v3.Listener"
-      name: tcp-8088
+      name: tcp-80
       operation: &internal_address_config
         op: add
         jsonPath: "$..filters[?(@.name=='envoy.filters.network.http_connection_manager')].typed_config"
@@ -79,38 +86,38 @@ spec:
             - { address_prefix: "fc00::", prefix_len: 7 }
 
     - type: "type.googleapis.com/envoy.config.listener.v3.Listener"
-      name: tcp-8443
+      name: tcp-443
       operation: *internal_address_config
 
     - type: "type.googleapis.com/envoy.config.listener.v3.Listener"
-      name: udp-8443
+      name: udp-443
       operation: *internal_address_config
 
     - type: "type.googleapis.com/envoy.config.listener.v3.Listener"
-      name: tcp-8088
-      operation: &strip_any_host_port
+      name: tcp-80
+      operation: &strip_matching_host_port
         op: add
         jsonPath: "$..filters[?(@.name=='envoy.filters.network.http_connection_manager')].typed_config"
-        path: "/strip_any_host_port"
+        path: "/strip_matching_host_port"
         value: true
 
     - type: "type.googleapis.com/envoy.config.listener.v3.Listener"
-      name: tcp-8443
-      operation: *strip_any_host_port
+      name: tcp-443
+      operation: *strip_matching_host_port
 
     - type: "type.googleapis.com/envoy.config.listener.v3.Listener"
-      name: udp-8443
-      operation: *strip_any_host_port
+      name: udp-443
+      operation: *strip_matching_host_port
 
     # Workaround for "Didn't find a registered implementation for 'envoy.filters.listener.tls_inspector' with type URL: 'envoy.extensions.filters.listener.tls_inspector.v3.TlsInspector'"
     - type: "type.googleapis.com/envoy.config.listener.v3.Listener"
-      name: udp-8443
+      name: udp-443
       operation:
         op: remove
         jsonPath: "$..listener_filters[?(@.name=='envoy.filters.listener.tls_inspector')]"
 
     # - type: "type.googleapis.com/envoy.config.listener.v3.Listener"
-    #   name: default/example/http
+    #   name: poc/example/http
     #   operation:
     #     op: add
     #     path: "/default_filter_chain/filters/0/typed_config/common_http_protocol_options"
@@ -120,14 +127,14 @@ spec:
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: ClientTrafficPolicy
 metadata:
-  namespace: default
+  namespace: poc
   name: example
 spec:
   targetRefs:
     - group: gateway.networking.k8s.io
       kind: Gateway
       name: example
-  # darwin 미지원
+  # darwin에서는 tcpKeepalive를 지원하지 않음
   # tcpKeepalive:
   #   idleTime: 180s
   #   interval: 17s
@@ -145,6 +152,10 @@ spec:
   healthCheck: # for upstream LB
     path: /.internal/proxy/health
   tls:
+    # Browser origins share the https listener even when HTTP/2 reuses a connection.
+    alpnProtocols:
+      - h2
+      - http/1.1
     ecdhCurves: [X25519MLKEM768, P-384]
     signatureAlgorithms: [ecdsa_secp384r1_sha384, rsa_pss_rsae_sha384, rsa_pkcs1_sha384, rsa_pss_rsae_sha512, rsa_pkcs1_sha512]
     fingerprints: [JA3, JA4]
@@ -171,7 +182,7 @@ spec:
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
-  namespace: default
+  namespace: poc
   name: catch-all
 spec:
   parentRefs:
@@ -200,7 +211,7 @@ spec:
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: HTTPRouteFilter
 metadata:
-  namespace: default
+  namespace: poc
   name: catch-all-response
 spec:
   directResponse:
@@ -219,7 +230,7 @@ spec:
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: HTTPRouteFilter
 metadata:
-  namespace: default
+  namespace: poc
   name: catch-all-robots
 spec:
   directResponse:

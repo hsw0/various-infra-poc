@@ -1,0 +1,254 @@
+# 공통 실행 환경
+
+이 문서는 로컬에서 Envoy Gateway와 Envoy를 실행하고 설정을 바꾸는 방법을 다룬다. 처음 실행할 때는 [빠른 실행](../README.md#빠른-실행)부터 따라 한다.
+
+저장소 루트에서 실행한다. 이 PoC는 Envoy Gateway v1.10.1과 Envoy v1.40.2를 사용한다. gateway, toolbox, tests 이미지는 AlmaLinux 10.3을 사용한다. Podman을 쓸 때는 아래의 `docker compose`를 `podman compose`로 바꾼다.
+
+## Docker Compose
+
+Docker와 Podman 모두 [compose.yaml](../compose.yaml)을 사용한다. 빠른 실행 예시에서 `podman compose`를 `docker compose`로 바꾸면 된다. 이전 설정으로 `COMPOSE_FILE=compose.yaml:compose.docker.yaml`을 내보낸 셸에서는 먼저 `unset COMPOSE_FILE`을 실행한다.
+
+```sh
+docker compose up -d --build
+```
+
+## macOS에서 Podman Machine을 쓰는 경우
+
+바인드 마운트를 쓰면 Podman Machine의 VM이 호스트에 있는 원본 파일을 읽는다. macOS용 Podman 6.2.1의 [기본 공유 경로](https://github.com/containers/podman/blob/v6.2.1/vendor/go.podman.io/common/pkg/config/default_darwin.go#L15-L22)에 없는 디렉터리에서 실행하면 호스트에 파일이 있어도 VM에는 빈 디렉터리가 생길 수 있다. 저장소는 그대로 두고 설정만 공유 경로에 복사하려면 저장소 루트에서 다음과 같이 실행한다.
+
+```sh
+export POC_CONFIG_ROOT="$(mktemp -d /private/tmp/envoygateway.XXXXXX)"
+tar -cf - bootstrap/__main__.py bootstrap/kcp.sh gateway/config.yaml config/resource config/kcp mockidp/config.json valkey/valkey.conf | tar -xf - -C "$POC_CONFIG_ROOT"
+podman compose up -d --build --force-recreate
+```
+
+초기화 코드나 설정을 바꿨다면 새 디렉터리에 복사한다. 그래야 호스트에서 삭제한 파일이 VM에 남지 않는다. `POC_CONFIG_ROOT`를 해제하면 저장소의 원본을 다시 마운트한다.
+
+## Toolbox
+
+[s6-overlay](https://github.com/just-containers/s6-overlay)는 [s6-linux-init](https://www.skarnet.org/software/s6-linux-init/)으로 toolbox를 시작한다. PID 1은 `s6-svscan`이다. 루트 파일시스템과 cgroup이 읽기 전용이어도 동작한다. s6가 시작 스크립트를 실행할 수 있도록 toolbox의 `/run`에만 `exec` 옵션을 지정해 tmpfs를 마운트한다.
+
+[bootstrap](../toolbox/bootstrap.up)은 컨테이너가 시작될 때마다 한 번 실행되는 s6-rc 서비스다. 초기화에 성공하면 toolbox가 계속 실행되므로 `compose exec`로 도구를 쓸 수 있다. 실패하면 toolbox가 종료된다. `compose logs toolbox`에서 원인을 확인한다. 읽기 전용으로 마운트한 [bootstrap/](../bootstrap/) 코드만 수정했으면 이미지 빌드 없이 `podman compose restart toolbox`로 다시 실행할 수 있다.
+
+```sh
+podman compose logs toolbox
+podman compose exec toolbox /command/s6-rc -b -a list
+podman compose exec toolbox kubectl get gateway,httproute,service,endpointslice
+podman compose exec toolbox egctl x status httproute -n poc
+podman compose exec toolbox valkey-cli -h valkey.poc.svc.cluster.local PING
+podman compose exec toolbox sh -c 'kubectl get httproute -o json | jq -r ".items[].metadata.name"'
+podman compose exec toolbox sh -c 'kubectl get gateway example -o yaml | yq ".spec.listeners[].port"'
+podman compose exec toolbox bash
+```
+
+toolbox의 kubectl은 `root:gateway` 워크스페이스의 `poc` 네임스페이스를 기본값으로 쓴다. **관리자 권한이 있고 키 볼륨에 접근할 수 있으므로 로컬 테스트용으로만 사용한다.** 컨테이너 밖에 kubeconfig를 복사할 필요가 없다.
+
+## kcp 워크스페이스
+
+[bootstrap](../bootstrap/kcp.sh)은 [Gateway API v1.6.3 Experimental](https://github.com/kubernetes-sigs/gateway-api/releases/tag/v1.6.3)과 [Envoy Gateway v1.10.1](https://github.com/envoyproxy/gateway/releases/tag/v1.10.1)의 CRD를 설치한다.
+
+kcp의 APIExport 엔드포인트는 Kubernetes 서비스 디스커버리와 용도가 다르다. [Service와 EndpointSlice](../config/kcp/crds/network.yaml)는 Kubernetes v1.37.3 OpenAPI v3에서 필드와 타입을 옮긴 CRD다. ClusterIP 할당이나 엔드포인트 자동 생성은 지원하지 않는다. [나머지 여섯 API](../config/kcp/crds/watch.yaml)는 EG의 캐시가 목록을 조회하고 변경을 감시하는 데만 쓴다. Pod나 Deployment를 만들지 않는다.
+
+### 호스트에서 kcp kubeconfig 꺼내기
+
+kcp는 컨테이너에서 UID 10001로 TCP 443을 열고 호스트의 `127.0.0.1:6443`에만 공개한다. Compose 내부 API 주소는 `https://kcp.poc.svc.cluster.local`이다. 아래 명령은 호스트에 kubectl이 설치된 환경을 기준으로 한다. Podman을 쓰면 `docker compose` 대신 `podman compose`를 사용한다.
+
+관리자 kubeconfig에는 컨테이너 IP가 들어 있다. 호스트에 복사한 파일에서만 주소를 바꾼다. 인증서에 포함된 `localhost`와 kubeconfig에 내장된 CA로 서버를 검증한다. **관리자 인증 정보가 들어 있으므로 이 파일을 공유하거나 커밋하지 않는다.**
+
+```sh
+umask 077
+mkdir -p local
+docker compose cp kcp:/var/lib/kcp/admin.kubeconfig local/kcp-admin.kubeconfig
+chmod 600 local/kcp-admin.kubeconfig
+(
+  export KUBECONFIG="$PWD/local/kcp-admin.kubeconfig"
+  kubectl config set-cluster base --server=https://localhost:6443
+  kubectl config set-cluster system:admin --server=https://localhost:6443/clusters/system:admin
+  kubectl config set-cluster root --server=https://localhost:6443/clusters/root
+  kubectl get workspace gateway
+  kubectl --server=https://localhost:6443/clusters/root:gateway get crd
+)
+```
+
+기본 컨텍스트는 `root`다. 괄호 안에서만 `KUBECONFIG`를 설정하므로 평소 쓰던 kubectl 설정은 바뀌지 않는다. `kcp-state` 볼륨을 새로 만들면 관리자 kubeconfig도 다시 꺼낸다.
+
+### Gateway 서비스 계정으로 조회하기
+
+Gateway에는 `envoy-gateway-system/gateway` 서비스 계정의 kubeconfig만 전달한다. 관리자 파일 없이도 다음 명령으로 `root:gateway`의 라우트와 리더를 확인할 수 있다. 이 계정은 Secret을 읽고 정책과 Lease를 갱신할 수 있으므로 복사본도 비공개로 보관한다.
+
+```sh
+umask 077
+mkdir -p local
+docker compose cp gateway:/resources/eg.kubeconfig local/kcp.kubeconfig
+chmod 600 local/kcp.kubeconfig
+(
+  export KUBECONFIG="$PWD/local/kcp.kubeconfig"
+  kubectl config set-cluster root --server=https://localhost:6443/clusters/root:gateway
+  kubectl -n poc get gateway,httproute,service,endpointslice
+  kubectl -n envoy-gateway-system get lease 5b9825d2.gateway.envoyproxy.io
+)
+curl --noproxy '*' -fsS http://127.0.0.1:19001/ready
+```
+
+토큰은 30일간 유효하다. `docker compose down` 후 `docker compose up -d`로 다시 시작하면 bootstrap이 새 토큰을 발급한다. 새 토큰이 든 kubeconfig를 호스트에 다시 복사한다.
+
+이 구성에서는 Gateway 한 대를 실행한다. Envoy Gateway(EG)는 기본 설정에 따라 리더를 선출하고 Lease를 획득한 인스턴스가 Envoy를 시작한다.
+
+**여기서는 `Accepted=True`와 함께 `Programmed=False (AddressNotAssigned)`가 표시돼도 정상이다.** Host provider가 Envoy를 직접 실행하므로 프록시용 Kubernetes Service와 Deployment를 만들지 않는다. 따라서 Gateway 상태에 표시할 Service 주소가 없다.
+
+Envoy가 요청을 받을 준비를 마쳤는지는 다음 두 단계로 확인한다.
+
+1. Envoy의 `/ready`가 `LIVE`를 반환하는지 확인한다.
+2. [빠른 실행](../README.md#빠른-실행)의 HTTPS 요청으로 HTTPbun이 응답하는지 확인한다.
+
+### 리소스 변경
+
+[HTTPbun](../config/resource/example-httpbun.yml)의 Service에는 selector가 없다. EndpointSlice에는 Compose DNS 이름 `httpbun.poc.svc.cluster.local`과 포트 80을 지정한다. EG는 kcp의 변경을 감시한다. 로컬 매니페스트를 수정한 뒤에는 toolbox에서 다시 등록한다. macOS에서 별도 공유 디렉터리를 쓴다면 먼저 그 안의 설정을 갱신한다.
+
+```sh
+docker compose exec toolbox kubectl apply --server-side -f /run/configmaps/resource/
+```
+
+파일에서 삭제한 리소스는 kcp에 남는다. 필요하면 해당 객체를 `kubectl delete`로 직접 지운다.
+
+## Python 워크스페이스
+
+[루트 pyproject.toml](../pyproject.toml)의 `tool.uv.constraint-dependencies`에 버전 범위를 지정한다. 각 멤버는 필요한 패키지 이름만 선언하고 하나의 `uv.lock`을 공유한다. [toolbox](../toolbox/Dockerfile)와 [tests](../Dockerfile)는 EL 10.3의 Python 3.14를 쓴다. `uv.lock`으로 각 멤버의 의존성을 먼저 설치하고 워크스페이스 설정을 확인한다. toolbox에는 `bootstrap/` 코드를 복사하지 않는다. `tests`는 워크스페이스의 [loadshed](../loadshed/rls.py)를 사용한다.
+
+컨테이너 없이 부하 차단 정책만 테스트하려면 저장소 루트에서 다음 명령을 실행한다.
+
+```sh
+uv run --locked --package tests python -m unittest discover -s tests
+```
+
+## 컨테이너와 시작 순서
+
+| 서비스 | 역할 |
+| --- | --- |
+| `toolbox` | [초기화 스크립트](../bootstrap/__main__.py)가 Gateway TLS 인증서, IdP 키 저장소, OIDC 클라이언트 Secret, 테스트 JWT 서명 키와 JWKS를 준비한다. [kcp 초기화](../bootstrap/kcp.sh) 후에도 kubectl, jq, yq, rg, socat 등을 사용할 수 있다. |
+| `kcp` | [kcp v0.34.1](https://docs.kcp.io/kcp/main/)이 Kubernetes API를 제공한다. 데이터와 관리자 kubeconfig는 `kcp-state`에 보관한다. |
+| `gateway` | [Envoy Gateway](../gateway/config.yaml)가 Kubernetes provider로 kcp의 변경을 감시한다. Host provider가 Envoy를 자식 프로세스로 실행한다. |
+| `tests` | `test` 프로필에 속하며 `compose run`으로 따로 실행한다. [테스트 코드](../tests/)는 검증에 필요한 Uvicorn 백엔드와 적응형 RLS를 실행하고 종료 시 정리한다. Gateway 설정은 변경하지 않는다. |
+| `mock-idp` | `ghcr.io/navikt/mock-oauth2-server:7.0.2`. Compose 내부망의 `mock-idp.poc.svc.cluster.local:8080`에서 HTTPS로 로그인, 토큰 교환, JWKS 조회를 처리한다. [IdP 설정](../mockidp/config.json) |
+| `rls`, `valkey` | Gateway v1.10.1이 지정한 참조 RLS `a7a61514`와 Valkey 9.2.2. 고정 한도 테스트에서 카운터를 공유한다. `REDIS_URL`은 참조 RLS의 환경변수 이름이다. |
+| `httpbun` | [HTTPbun의 /get](https://httpbun.poc.localhost:8443/get)은 로그인 없이 요청 헤더를 보여 준다. 앱의 `/ingest`와 `/profile`은 각각 같은 컨테이너의 `/status/200`과 `/headers`로 연결된다. |
+
+모든 컨테이너의 루트 파일시스템은 읽기 전용이다. `/tmp`, `/run`과 Gateway의 Wasm 캐시 경로 `/var/lib/eg`에는 tmpfs를 쓴다. 여러 컨테이너가 공유하는 키와 kcp 데이터는 named volume에 둔다.
+
+kcp는 새 볼륨을 쓸 수 있을 때까지 기다린다. toolbox의 초기화 스크립트가 볼륨 소유권을 맞추고 UID 10001로 전환한다. [Wait4X](https://github.com/wait4x/wait4x)가 `kubectl`로 Workspace API를 조회할 수 있을 때까지 최대 60초 기다린다. 초기화 스크립트는 `root:gateway`에 CRD와 [권한](../config/kcp/access.yaml), 매니페스트를 모두 등록한 뒤 toolbox의 tmpfs에 `/run/toolbox/kubeconfig`를 저장한다.
+
+toolbox가 kubeconfig를 저장하면 Compose가 Gateway와 mock IdP를 시작한다. HTTPbun과 Valkey는 각각 독립적으로 실행된다. Envoy의 `/ready`와 Valkey의 `PING`이 모두 성공하면 RLS가 시작된다. Envoy는 RLS 주소를 1초마다 다시 조회한다.
+
+Compose는 `gateway/config.yaml`을 `/run/configmaps/config.yaml`에 읽기 전용으로 마운트한다. Gateway 이미지의 PID 1은 Tini v0.19.0이다. Host provider는 `dataHome`인 `/usr/local/share/envoy-gateway` 아래에서 `envoyVersion`에 맞는 `envoy-versions/1.40.2/bin/envoy`를 실행한다. 이미지 빌드 시 이 경로에 바이너리를 설치한다.
+
+## 인증서와 키 갱신
+
+Gateway의 HTTPS 리스너 두 개는 `*.poc.localhost` 인증서 하나를 공유한다. 이 인증서는 `app`, `idp`, `httpbun`, `load`처럼 `poc.localhost` 바로 아래에 있는 호스트 이름에 유효하다.
+
+bootstrap은 `gateway-keys`에 HTTPS 인증서와 공개 CA를 저장한다. CA 개인 키는 저장하지 않는다. 테스트는 `client-keys`에서 공개 CA를 읽는다. mock IdP에는 별도 CA로 발급한 인증서를 쓴다. PKCS#12는 `idp-keys`에 보관한다. `changeit`은 로컬 테스트용 암호다. RLS에는 `rls-keys`를 읽기 전용으로 마운트한다.
+
+초기화 스크립트는 키 볼륨과 `kcp-state`의 최상위 디렉터리만 UID·GID 10001 소유로 맞춘다. 어느 컨테이너가 먼저 마운트했는지, 기존 볼륨의 소유자가 누구인지에 따라 쓰기에 실패할 수 있기 때문이다. s6-rc는 `setpriv`로 초기화 프로세스의 권한을 `CHOWN`, `SETGID`, `SETUID`로 제한한다. 인증서와 키를 읽거나 만들기 전에 보조 그룹을 비우고 UID·GID 10001로 전환한다. 디렉터리 권한은 `0750`, mock IdP가 그룹으로 읽는 `idp.p12`는 `0640`이다.
+
+`docker compose down` 후에도 키와 Valkey 데이터가 남는다. 인증서 유효기간은 30일이다. `docker compose --profile test down -v`는 **인증서, kcp 상태와 Valkey 데이터를 모두 삭제**한다. 초기화한 뒤에는 브라우저의 테스트용 CA도 새로 가져온다.
+
+인증서를 갱신하려면 toolbox에서 초기화 명령을 한 번만 실행한 뒤 전체 서비스를 시작한다. 기존 로그인 세션은 만료된다. 브라우저에 새 CA를 등록한다.
+
+```sh
+docker compose down
+docker compose run --rm --build -e RENEW_POC_KEYS=1 toolbox python -m bootstrap
+docker compose up -d --build
+mkdir -p local
+docker compose cp gateway:/resources/ca.pem local/ca.pem
+```
+
+## 네트워크와 설정 파일
+
+Gateway와 앱, IdP의 라우트·정책·인증서 리소스는 `poc` 네임스페이스에 둔다. Compose 내부에서 서비스끼리 연결할 때는 `<서비스명>.poc.svc.cluster.local` 별칭을 쓴다. RLS는 `gateway.poc.svc.cluster.local:18001`에 연결하고 인증서의 서버 이름은 `envoy-gateway`로 검증한다. EG가 생성한 RLS 클러스터도 그대로 쓸 수 있도록 RLS에 `envoy-ratelimit.envoy-gateway-system.svc.cluster.local` 별칭을 추가했다. RLS의 `NO_PROXY`와 `no_proxy`는 모두 `*.cluster.local`이다.
+
+컨테이너 안에서 Envoy가 요청을 받는 포트는 HTTP가 TCP 80, HTTPS가 TCP 443, HTTP/3가 UDP 443이다. Compose가 Gateway의 네트워크 네임스페이스에 `net.ipv4.ip_unprivileged_port_start=80`을 설정하므로 UID 10001로 실행하는 Envoy가 추가 권한 없이 바인딩한다. [EG의 Host provider](https://github.com/envoyproxy/gateway/blob/v1.10.1/internal/gatewayapi/listener.go#L1463-L1469)는 리스너 포트를 그대로 사용한다. [Gateway와 EnvoyPatchPolicy](../config/resource/example-gateway.yml)에서 `http-80`, `tcp-80`, `tcp-443`, `udp-443`을 직접 지정한다. HTTPS RouteConfiguration은 `poc/example/https`처럼 리스너 이름을 사용한다.
+
+Compose는 `bootstrap/`, `gateway/config.yaml`, `config/resource/`, `config/kcp/`, `mockidp/config.json`, `valkey/valkey.conf`를 읽기 전용으로 마운트하고 SELinux 공유 레이블(`z`)을 적용한다. UID 10001이 `bootstrap/`과 `config/`의 하위 디렉터리를 탐색하고 `bootstrap/kcp.sh`, `system.yml` 등 파일을 읽을 수 있어야 한다.
+
+bootstrap이 [config/resource](../config/resource/)의 Gateway, HTTPRoute, 정책과 직접 발급한 TLS Secret을 kcp에 등록한다. 기존 CTP와 HTTPbun·Naver BTP, HTTP·HTTPS의 `*` 가상 호스트를 함께 사용한다. 미등록 Host의 `/robots.txt`는 200, 나머지 경로는 404를 반환한다. 부하 테스트는 Compose 내부에서만 실행한다.
+
+## HTTPS 리스너와 HTTP/2
+
+[Envoy Gateway v1.10](https://github.com/envoyproxy/gateway/blob/v1.10.1/internal/xds/translator/listener.go#L551-L559)은 인증서의 SAN이 겹치면 기본적으로 ALPN에 HTTP/1.1만 지정한다. 이 PoC는 [ClientTrafficPolicy](../config/resource/example-gateway.yml)에 `h2`와 `http/1.1`을 명시한다. 두 리스너가 인증서를 공유하므로 Gateway 상태에 `OverlappingCertificates`가 표시될 수 있다.
+
+앱과 IdP는 같은 인증서를 쓴다. 브라우저는 앱에 접속할 때 열어 둔 HTTP/2 연결로 IdP 로그인 페이지를 요청할 수 있다. 이때 두 호스트의 라우트가 서로 다른 리스너에 있으면 앱 쪽 리스너에서 IdP 라우트를 찾지 못할 수 있다.
+
+그래서 앱, IdP, HTTPbun의 라우트를 모두 `https` 리스너에 등록한다. 부하 테스트 클라이언트는 별도 연결을 사용하므로 `load.poc.localhost`의 HTTPS 라우트는 `load` 리스너에만 등록한다.
+
+## 컨테이너 메모리
+
+Compose의 `mem_reservation`은 메모리가 부족할 때 적용하는 소프트 한도이며 최소 메모리를 보장하지 않는다. `mem_limit`은 컨테이너의 상한이다. 두 설정을 적용하려면 컨테이너 런타임이 메모리 cgroup을 지원해야 한다.
+
+| 서비스 | 예약량(MiB) | 상한(MiB) |
+| --- | ---: | ---: |
+| `toolbox` | 96 | 384 |
+| `kcp` | 768 | 1536 |
+| `gateway` (Envoy 포함) | 320 | 640 |
+| `tests` | 192 | 384 |
+| `mock-idp` | 256 | 384 |
+| `httpbun` | 16 | 64 |
+| `valkey` | 16 | 64 |
+| `rls` | 48 | 128 |
+
+mock IdP는 `-Xms64m -Xmx96m -XX:+AlwaysPreTouch`로 시작한다. JVM이 시작할 때 초기 힙 페이지를 미리 할당한다. 컨테이너 한도에는 힙 외에도 메타스페이스, 스레드 스택과 직접 버퍼를 위한 여유를 뒀다.
+
+## Valkey 영속화
+
+[Valkey 설정](../valkey/valkey.conf)에 따라 `redis` 볼륨을 마운트한 `/data`에 AOF와 RDB를 저장한다. AOF는 매초 디스크에 동기화한다. 마지막 저장 후 60초가 지나고 키가 하나 이상 변경됐으면 RDB 스냅샷을 만든다. 컨테이너를 다시 만들어도 카운터의 기존 만료 시각은 유지된다.
+
+`forkless-infrastructure-enabled yes`와 `forkless-policy prefer-forkless`를 함께 사용한다. [Valkey 9.2의 forkless 모드](https://valkey.io/topics/forkless/)는 백그라운드 저장과 전체 복제 동기화에 우선 적용된다. 지원하지 않는 조건과 AOF 재작성에서는 `fork()`를 쓸 수 있다.
+
+`maxmemory 32mb`로 64MiB 상한 내에서 AOF 버퍼, 메모리 단편화 등에 쓸 여유를 둔다. `maxmemory`는 프로세스 전체 메모리를 제한하지 않는다. `maxmemory-policy noeviction`으로 만료 전 카운터가 밀려나는 것을 막는다. 메모리가 부족해 Valkey가 카운터 증가를 거절하면 이 구성의 공식 RLS는 오류를 반환하고 Envoy는 `failClosed: true`에 따라 500으로 응답한다. 정상적으로 요청 한도를 초과했을 때는 429를 반환한다.
+
+```sh
+docker compose exec valkey valkey-cli CONFIG GET 'forkless-*' save appendonly appendfsync dir log-format log-timestamp-format
+docker compose exec valkey valkey-cli CONFIG GET maxmemory maxmemory-policy
+docker compose exec valkey valkey-cli INFO persistence
+docker compose logs --no-log-prefix valkey | jq .
+```
+
+## HTTPbun 접속
+
+[HTTPbun 라우트](../config/resource/example-httpbun.yml)는 `httpbun.poc.localhost` 요청을 받는다. Gateway가 TLS를 종료하고 Compose 내부의 `httpbun.poc.svc.cluster.local:80`으로 요청을 전달한다. HTTPbun이 받은 `Host`는 `httpbun.poc.localhost`다.
+
+```sh
+mkdir -p local
+docker compose cp gateway:/resources/ca.pem local/ca.pem
+curl --noproxy '*' --cacert local/ca.pem https://httpbun.poc.localhost:8443/get
+```
+
+## 호스트 브라우저에서 OIDC 로그인
+
+```sh
+docker compose ps -a toolbox kcp gateway mock-idp rls
+mkdir -p local
+docker compose cp gateway:/resources/ca.pem local/ca.pem
+curl --retry 12 --retry-all-errors --retry-delay 1 --cacert local/ca.pem https://idp.poc.localhost:8443/poc/.well-known/openid-configuration
+```
+
+1. `local/ca.pem`의 공개 CA 인증서를 테스트용 브라우저 프로필에서만 신뢰하도록 설정한다.
+2. [앱의 /ingest](https://app.poc.localhost:8443/ingest)를 열고 mock IdP에서 `alice` 또는 `bob`을 입력한다. Claims는 비워 둔다.
+3. 로그인 후 앱으로 돌아오면 HTTPbun이 본문 없이 200으로 응답한다. 시계의 분이 바뀌기 전에 두 번 새로고침한다. 브라우저 개발자 도구의 네트워크 탭에서 첫 새로고침은 200, 두 번째는 429인지 확인한다.
+4. [앱의 /profile](https://app.poc.localhost:8443/profile)을 열면 HTTPbun이 받은 요청 헤더가 JSON으로 보인다. `alice`로 로그인한 경우 `headers.X-Poc-Sub`는 `alice`, `headers.X-Shed-Tenant`는 `tenant-alice`다. 이 경로는 별도 한도를 사용하므로 `/ingest`에서 429가 나와도 확인할 수 있다.
+
+`/profile`에는 `X-Poc-Id-Token`과 세션 `Cookie` 원문도 표시된다. 브라우저에서 일반 로그인을 하면 `Authorization`은 없다. 요청에 직접 넣은 `Authorization`과 `Proxy-Authorization`은 그대로 표시된다. 응답에는 `Cache-Control: no-store`를 설정했다. 로컬 테스트 계정만 사용하고 응답이나 화면 캡처를 공유하지 않는다.
+
+호스트에 공개하는 HTTPS 포트는 `127.0.0.1:8443`이다. `app.poc.localhost`와 `idp.poc.localhost`로 보낸 요청은 모두 Gateway의 TCP 443 포트로 전달된다. `idp.poc.localhost`의 [발급자 메타데이터](https://idp.poc.localhost:8443/poc/.well-known/openid-configuration)와 로그인 화면은 `/poc` 경로의 HTTPRoute를 통해 제공한다. 컨테이너의 HTTP 연결 관리자는 `strip_matching_host_port`로 리스너와 같은 포트만 제거해 로그인 복귀 주소에 `:8443`을 유지한다.
+
+## 호스트에서 관리 화면 보기
+
+제어면은 [Envoy Gateway 콘솔](http://127.0.0.1:19000/), 데이터면은 [Envoy admin](http://127.0.0.1:19001/)에서 확인한다. Compose는 두 포트를 호스트 루프백에 게시한다.
+
+Envoy 공식 예제처럼 `/config_dump?resource=...`로 적용된 리소스를 골라 조회한다. 다음 명령은 HTTP·HTTPS 라우트 구성에 각각 `*` 가상 호스트가 있으면 `true`와 종료 코드 0을 반환한다. 배포 전 Gateway API 매니페스트의 변환 결과는 EG의 `egctl x translate --from gateway-api --to xds`로 확인할 수 있다. [Envoy admin 예제](https://github.com/envoyproxy/envoy/blob/v1.40.2/docs/root/start/quick-start/admin.rst#L95-L112) · [EG 변환 예제](https://github.com/envoyproxy/gateway/blob/v1.10.1/site/content/en/v1.10/tasks/extensibility/envoy-patch-policy.md#L630-L637)
+
+```sh
+curl -fsS 'http://127.0.0.1:19001/config_dump?resource=dynamic_route_configs' |
+  jq -e '[.configs[].route_config | select(any(.virtual_hosts[].domains[]; . == "*")) | .name]
+         | contains(["http-80", "poc/example/https"])'
+```
+
+라우팅 규칙만 따로 테스트할 때는 Envoy의 `router_check_tool`에 `RouteConfiguration`과 테스트 YAML을 전달할 수 있다. 공식 예제는 `authority`, `path`, `method`를 입력해 선택된 클러스터 이름을 검증한다. 이 PoC에서는 실행 중인 Envoy에서 필터 순서와 BTP 값을 읽고 실제 요청으로 라우팅과 부하 차단을 검증한다. [공식 라우트 테스트 예제](https://github.com/envoyproxy/envoy/blob/v1.40.2/docs/root/configuration/operations/tools/router_check.rst#L33-L46)

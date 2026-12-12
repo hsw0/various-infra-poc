@@ -1,0 +1,54 @@
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: shedding-utilization
+  namespace: poc
+spec:
+  targetRefs:
+    - {group: gateway.networking.k8s.io, kind: HTTPRoute, name: ingest}
+    - {group: gateway.networking.k8s.io, kind: HTTPRoute, name: profile}
+  loadBalancer:
+    type: BackendUtilization
+    # Preserve the report through the router for the route's response filter.
+    backendUtilization:
+      keepResponseHeaders: true
+  rateLimit:
+    global:
+      rules:
+        - shared: false
+          clientSelectors:
+            - headers:
+                - name: x-shed-tenant
+                  type: Distinct
+          limit:
+            requests: 2
+            unit: Minute
+          # EG generates the completion rule. Use Envoy's byte counter for its cost.
+          cost:
+            response:
+              from: Metadata
+              metadata:
+                namespace: claim-shedding
+                key: received_bytes
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: EnvoyExtensionPolicy
+metadata:
+  name: shedding-feedback
+  namespace: poc
+spec:
+  targetRefs:
+    - {group: gateway.networking.k8s.io, kind: HTTPRoute, name: ingest}
+    - {group: gateway.networking.k8s.io, kind: HTTPRoute, name: profile}
+  lua:
+    - type: Inline
+      inline: |
+        function envoy_on_response(h)
+          local headers = h:headers()
+          local report = headers:get("endpoint-load-metrics")
+          if report then
+            h:streamInfo():dynamicMetadata():set("claim-shedding", "orca", report)
+          end
+          headers:remove("endpoint-load-metrics")
+          headers:remove("endpoint-load-metrics-bin")
+        end

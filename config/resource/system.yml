@@ -8,7 +8,7 @@ spec:
   controllerName: gateway.envoyproxy.io/gatewayclass-controller
   parametersRef:
     name: envoy-defaults
-    namespace: envoygateway-system
+    namespace: envoy-gateway-system
     kind: EnvoyProxy
     group: gateway.envoyproxy.io
 ---
@@ -16,7 +16,7 @@ spec:
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: EnvoyProxy
 metadata:
-  namespace: envoygateway-system
+  namespace: envoy-gateway-system
   name: envoy-defaults
 spec:
   mergeGateways: false # Use ListenerSet
@@ -33,6 +33,9 @@ spec:
       - op: replace
         path: /admin/address/socket_address/port_value
         value: 19001
+      - op: replace
+        path: /admin/address/socket_address/address
+        value: 0.0.0.0
       - op: add
         path: /layered_runtime/layers/0/static_layer/envoy.reloadable_features.max_request_headers_count
         value: 100

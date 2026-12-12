@@ -1,0 +1,247 @@
+services:
+  toolbox:
+    image: localhost/claim-shedding-toolbox:0.1.0
+    mem_reservation: 96m
+    mem_limit: 384m
+    pull_policy: never
+    build:
+      context: .
+      dockerfile: toolbox/Dockerfile
+    read_only: true
+    depends_on:
+      kcp:
+        condition: service_started
+    environment:
+      HOME: /tmp
+      KUBECONFIG: /run/toolbox/kubeconfig
+      NO_PROXY: &cluster_no_proxy "*.cluster.local"
+      no_proxy: *cluster_no_proxy
+    networks:
+      default:
+        aliases: [toolbox.poc.svc.cluster.local]
+    healthcheck:
+      test: [CMD, test, -s, /run/toolbox/kubeconfig]
+      interval: 1s
+      timeout: 2s
+      retries: 120
+    tmpfs:
+      - /tmp
+      - /run:exec,mode=755
+    volumes:
+      - ${POC_CONFIG_ROOT:-.}/bootstrap:/poc/bootstrap:ro,z
+      - gateway-keys:/resources
+      - idp-keys:/idp
+      - client-keys:/client
+      - kcp-state:/var/lib/kcp
+      - rls-keys:/run/secrets
+      - ${POC_CONFIG_ROOT:-.}/config/resource:/run/configmaps/resource:ro,z
+      - ${POC_CONFIG_ROOT:-.}/config/kcp:/run/configmaps/kcp:ro,z
+  kcp:
+    image: ghcr.io/kcp-dev/kcp:v0.34.1@sha256:88541ff096e3252350ea1a663d092ae09460a4a6f47c0dd15d19345835e3d1fe
+    user: "10001:10001"
+    # bootstrap fixes ownership of a fresh volume before kcp writes to it.
+    entrypoint:
+      - /busybox/sh
+      - -ec
+      - |
+        for i in $$(seq 1 60); do
+          if [ -w /var/lib/kcp ]; then exec /kcp "$$@"; fi
+          sleep 1
+        done
+        echo "Cannot write /var/lib/kcp. Check toolbox logs." >&2
+        exit 1
+      - kcp
+    command: [start, --bind-address=0.0.0.0, --secure-port=443, --shard-external-url=https://localhost:6443, --root-directory=/var/lib/kcp]
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: "443"
+    ports:
+      - "127.0.0.1:6443:443"
+    mem_reservation: 768m
+    mem_limit: 1536m
+    read_only: true
+    environment:
+      GOMAXPROCS: "2"
+      GOMEMLIMIT: 1GiB
+    networks:
+      default:
+        aliases: [kcp.poc.svc.cluster.local]
+      # kcp derives its advertised address from the default route.
+      admin:
+    volumes:
+      - kcp-state:/var/lib/kcp
+    tmpfs:
+      - /tmp
+      - /run
+  gateway:
+    image: localhost/claim-shedding-gateway:1.10.1
+    mem_reservation: 320m
+    mem_limit: 640m
+    pull_policy: never
+    build: ./gateway
+    depends_on:
+      toolbox:
+        condition: service_healthy
+    read_only: true
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: "80"
+    environment:
+      HOME: /run/eg
+      KUBECONFIG: /resources/eg.kubeconfig
+      NO_PROXY: &gateway_no_proxy "*.cluster.local,127.0.0.1,localhost"
+      no_proxy: *gateway_no_proxy
+    ports:
+      - "127.0.0.1:8443:443"
+      - "127.0.0.1:19000:19000"
+      - "127.0.0.1:19001:19001"
+    volumes:
+      - ${POC_CONFIG_ROOT:-.}/gateway/config.yaml:/run/configmaps/config.yaml:ro,z
+      - gateway-keys:/resources:ro
+    networks:
+      default:
+        aliases: [gateway.poc.svc.cluster.local, app.poc.localhost, httpbun.poc.localhost, idp.poc.localhost, load.poc.localhost]
+      admin:
+    healthcheck:
+      # Host starts Envoy only after EG acquires the leader Lease.
+      test: [CMD, curl, -fsS, -o, /dev/null, --noproxy, "*", http://127.0.0.1:19001/ready]
+      interval: 1s
+      timeout: 1s
+      retries: 60
+    tmpfs:
+      - /tmp:mode=1777
+      - /run:mode=1777
+      - /var/lib/eg:mode=1777
+  tests:
+    profiles:
+      - test
+    image: localhost/claim-shedding-tests:0.1.0
+    mem_reservation: 192m
+    mem_limit: 384m
+    pull_policy: never
+    build:
+      context: .
+      target: tests
+    read_only: true
+    init: true
+    network_mode: service:gateway
+    volumes:
+      - client-keys:/run/secrets:ro
+    tmpfs:
+      - /tmp
+      - /run
+    depends_on:
+      gateway:
+        condition: service_healthy
+      rls:
+        condition: service_started
+      httpbun:
+        condition: service_started
+      mock-idp:
+        condition: service_started
+  mock-idp:
+    mem_reservation: 256m
+    mem_limit: 384m
+    depends_on:
+      toolbox:
+        condition: service_healthy
+    group_add:
+      - '10001'
+    image: ghcr.io/navikt/mock-oauth2-server:7.0.2@sha256:95966a61e512c003daa3c884623665c2bbf04f46f85ce97d7ee659384d804202
+    networks:
+      default:
+        aliases: [mock-idp.poc.svc.cluster.local]
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /run
+    environment:
+      JSON_CONFIG_PATH: /run/configmaps/config.json
+      JAVA_TOOL_OPTIONS: -Xms64m -Xmx96m -XX:+AlwaysPreTouch -XX:ActiveProcessorCount=2
+    volumes:
+      - ${POC_CONFIG_ROOT:-.}/mockidp/config.json:/run/configmaps/config.json:ro,z
+      - idp-keys:/run/secrets:ro
+  httpbun:
+    mem_reservation: 16m
+    mem_limit: 64m
+    image: docker.io/sharat87/httpbun:e6260370f331ac1a5c150ff6aa516a9ca1ca34c8@sha256:f1e541351c10b51639595c92405ade3c77efba792578cb845c409f635be44695
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /run
+    networks:
+      default:
+        aliases: [httpbun.poc.svc.cluster.local]
+  valkey:
+    mem_reservation: 16m
+    mem_limit: 64m
+    image: docker.io/valkey/valkey:9.2.2-alpine@sha256:ae04a5023e8dcdcf6aee74542ca38e1e55769bad888e7b2fb99c232b6a63b21a
+    command: [valkey-server, /run/configmaps/valkey.conf]
+    volumes:
+      - ${POC_CONFIG_ROOT:-.}/valkey/valkey.conf:/run/configmaps/valkey.conf:ro,z
+      - redis:/data
+    networks:
+      default:
+        aliases: [valkey.poc.svc.cluster.local]
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /run
+    healthcheck:
+      test: [CMD, valkey-cli, ping]
+      interval: 1s
+      timeout: 1s
+      retries: 20
+  rls:
+    mem_reservation: 48m
+    mem_limit: 128m
+    image: docker.io/envoyproxy/ratelimit:a7a61514@sha256:0277b070ac7c1856d7bf430cecc413d84d7cb2023443e8560aaa12d30aba6e55
+    depends_on:
+      gateway:
+        condition: service_healthy
+        restart: true
+      valkey:
+        condition: service_healthy
+    read_only: true
+    group_add:
+      - '10001'
+    networks:
+      default:
+        aliases: [rls.poc.svc.cluster.local, envoy-ratelimit.envoy-gateway-system.svc.cluster.local]
+    tmpfs:
+      - /tmp
+      - /run
+    environment:
+      NO_PROXY: *cluster_no_proxy
+      no_proxy: *cluster_no_proxy
+      LOG_LEVEL: info
+      REDIS_SOCKET_TYPE: tcp
+      REDIS_URL: valkey.poc.svc.cluster.local:6379
+      USE_STATSD: "false"
+      CONFIG_TYPE: GRPC_XDS_SOTW
+      CONFIG_GRPC_XDS_SERVER_URL: gateway.poc.svc.cluster.local:18001
+      CONFIG_GRPC_XDS_SERVER_TLS_SAN: envoy-gateway
+      CONFIG_GRPC_XDS_NODE_ID: envoy-ratelimit
+      CONFIG_GRPC_XDS_SERVER_USE_TLS: "true"
+      CONFIG_GRPC_XDS_CLIENT_TLS_CERT: /run/secrets/rls/tls.crt
+      CONFIG_GRPC_XDS_CLIENT_TLS_KEY: /run/secrets/rls/tls.key
+      CONFIG_GRPC_XDS_SERVER_TLS_CACERT: /run/secrets/rls/ca.crt
+      GRPC_SERVER_USE_TLS: "true"
+      GRPC_SERVER_TLS_CERT: /run/secrets/rls/tls.crt
+      GRPC_SERVER_TLS_KEY: /run/secrets/rls/tls.key
+      GRPC_CLIENT_TLS_CACERT: /run/secrets/rls/ca.crt
+      GRPC_CLIENT_TLS_SAN: '*.envoy-gateway-system'
+    volumes:
+      - rls-keys:/run/secrets:ro
+
+networks:
+  default:
+    internal: true
+  admin:
+    driver: bridge
+
+volumes:
+  redis:
+  kcp-state:
+  rls-keys:
+  gateway-keys:
+  idp-keys:
+  client-keys:

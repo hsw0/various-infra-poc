@@ -4,3 +4,6 @@
 /local/
 /run/
 /tmp/
+
+/.venv/
+__pycache__/

@@ -1,0 +1,87 @@
+# Codex Cloud에서 채택하지 않은 실행 경로
+
+2026-12-12에 x86-64 Cloud에서 진행한 실험이다. 전체 스택을 비교한 세션의 CPU 할당량은 4개,
+메모리는 16 GiB였고 `/dev/kvm`은 없었다. 다른 세션에서 같은 제약이 있다고 가정하지 않는다.
+
+## 비교 조건
+
+Envoy Gateway PoC의 systemd 리비전에서 이미지 8개를 준비했다. 빌드와 다운로드는 측정에서 제외했다.
+게스트는 EROFS에 담은 아카이브를 읽고, 빈 tmpfs 위의 Podman overlay 저장소에 순차적으로 로드했다.
+서비스별 네트워크 네임스페이스와 DNS를 따로 구성하고 컨테이너별 cgroup 제한을 껐다.
+시작 시간은 호스트의 단조 시계로 기록했다. 아래 값은 배타 실행한 단일 표본이며 평균값이 아니다.
+
+| 환경 | 이미지 8개 로드 | 관측 결과 |
+| --- | ---: | --- |
+| runsc systrap, 전체 스택이 한 샌드박스 안에 있음 | 82.08초 | 이후 38.50초에 7개 서비스 기동. JWT·RLS·OIDC 테스트 통과 |
+| UML 7.3.4, 메모리 8 GiB, 단일 CPU | 171.17초 | kcp 종료 코드 139, bootstrap 실패 |
+| QEMU 10.0.13 TCG, Linux 7.3.4, 메모리 8 GiB, 4 vCPU | 400.18초 | CRD 적용 도중 외부 대기 루프 종료. E2E 미확인 |
+
+전체 gVisor 비교에서는 toolbox 권한과 네트워크, kcp TLS 이름, 테스트 init 설정을 실험용 사본에서 조정했다.
+[혼합 구성](mixed-runtime.md)은 별도의 검증이다. 이 표의 전체 E2E 결과를 혼합 구성에 적용하지 않는다.
+
+## User Mode Linux
+
+- Debian UML 6.12.113의 initramfs에서 crun의 `pivot_root`가 EINVAL을 반환했다.
+  tmpfs로 복사하고 `switch_root`를 호출하자 단일 컨테이너가 기동했다.
+- 7.3.4에서는 `VFS: Finished mounting rootfs on nullfs`를 확인했다. 별도 루트 전환 없이 컨테이너를 실행했다.
+  [Linux 7.0의 마운트 구현](https://github.com/torvalds/linux/blob/v7.0/fs/namespace.c)을 참고한다.
+- 두 커널 모두 전체 스택에서 UML의 호스트 메모리 매핑 오류가 발생했다. 기존 gVisor 인스턴스를 끈 후
+  7.3.4로 재측정해도 `syscall_stub_dump_error`와 ENOMEM이 재현됐다.
+  한 호스트 `uml-userspace` 프로세스에서 최대 62,275개 매핑을 관측했고 `vm.max_map_count`는 65,530이었다.
+  OOM kill 카운터는 증가하지 않았다. **매핑 수 한도가 유력한 원인이지만 한도 도달은 직접 관측하지 못했다.**
+- 게스트 sysctl로 호스트 프로세스의 한도를 바꿀 수 없다. 재검증할 때는 호스트에서 해당 프로세스별
+  `/proc/<pid>/maps` 행 수와 `memory.events`를 함께 기록한다. 이 환경에서는 한도 변경 권한이 없었다.
+
+## QEMU 시스템 에뮬레이션
+
+KVM 없이 `-machine pc,accel=tcg -cpu max -smp 4 -m 8192`를 사용했다.
+커널 부팅은 약 7초였고 이미지 로딩이 대부분의 시간을 차지했다. 준비 검사 60회가 끝날 때도
+kcp는 CRD를 적용 중이었다. QEMU가 이 앱을 실행할 수 없다는 결론은 내리지 않았다.
+
+- Gateway 이미지 한 개의 로딩은 기본 약 60.5초, 단일 스레드 TCG·1 vCPU·256 MiB TB 캐시 조합 94.5초,
+  `-cpu max,erms=off` 54.8초였다. 여러 옵션을 함께 바꾼 표본에서 단일 원인을 추정하지 않는다.
+- virtio-blk에 연결한 XFS 디스크에서 같은 이미지가 약 59.2초 걸렸다. 전체 비교는 비용 대비 이득이 작아
+  중단했다. XFS 전체 로드나 서비스 준비 시간은 측정하지 않았다. runsc 실험에서는 XFS와 루프 장치를 사용할 수 없었다.
+- KVM이 제공되거나 미리 채운 별도 Podman 디스크를 스냅샷으로 재사용할 수 있을 때 재검토한다.
+  [Podman 6.2.1 Linux amd64 공급자](https://github.com/containers/podman/blob/v6.2.1/pkg/machine/qemu/options_linux_amd64.go)는
+  `-accel kvm -cpu host`를 설정한다. 이 버전의 `podman machine`은 TCG 자동 전환을 제공하지 않았다.
+
+### QEMU 게스트의 Podman으로 toolbox만 검증하기
+
+별도 세션에서는 호스트의 cgroup이 읽기 전용이라 메모리 한도와 PID 1 동작을 VM에서 확인했다.
+kcp는 호스트의 Docker에 두고 Linux 6.12.117 게스트에서 Podman 6.2.1과 crun, conmon을
+root로 직접 실행했다.
+
+1. 호스트에서 `docker create`와 `docker export`로 toolbox의 루트 파일시스템을 tar로 준비했다.
+   `qemu-system-x86_64`에 `-machine pc,accel=tcg -cpu max -smp 3 -m 4608`과
+   `-drive file=toolbox.tar,if=virtio,format=raw,readonly=on`을 주고 커널과 initramfs를 부팅했다.
+2. initramfs에서 crun의 `pivot_root`가 `EINVAL`로 실패해 루트를 tmpfs로 복사한 뒤
+   BusyBox의 `switch_root`로 전환했다. cgroup v2를 `/sys/fs/cgroup`에 마운트하고
+   `tar -xf /dev/vda -C /tool`로 아카이브를 풀었다.
+3. 게스트에서 `kcp.poc.svc.cluster.local`을 `127.0.0.1`로 지정하고 socat으로
+   `127.0.0.1:443`을 QEMU 사용자 네트워크의 호스트 주소 `10.0.2.2:6443`에 연결했다.
+   실험용 kcp의 `admin.kubeconfig`만 게스트에 전달하고 실험 후 사본을 폐기한다.
+4. `podman --storage-driver vfs run`에 `--network=host`(게스트 네트워크), `--read-only`,
+   `--memory 384m --memory-reservation 96m`을 지정했다. tar에는 이미지 설정이 빠지므로
+   Dockerfile과 Compose를 보고 환경 변수, 시작 명령, tmpfs와 볼륨을 직접 지정했다.
+   s6 버전은 `S6_READ_ONLY_ROOT=1`, `--tmpfs /run:exec,mode=755`, `--rootfs /tool /init`을 사용했다.
+
+systemd 버전은 bootstrap 유닛이 `active (exited)`에 도달했다. s6 버전은 PID 1이 `s6-svscan`이었고
+`podman stop`으로 SIGTERM을 보낸 뒤 종료 코드는 0이었다. 두 버전 모두 `memory.max`가
+`402653184`(384 MiB)였고 `kubectl`로 HTTPRoute 8개를 조회했다. Podman Compose와 전체 스택의
+E2E는 이 실험에서 검증하지 않았다.
+
+## 호스트 런타임과 systemd 우회 실험
+
+- Docker Engine 29.9.2가 rootless, cgroup v2, 드라이버 `none`으로 실행됐다. `writable-cgroups=true`는 거부됐고
+  `/sys/fs/cgroup`은 읽기 전용이었다. 등록된 runsc는 20260413.0이었다. Docker의 `--runtime`은 임의 절대 경로를
+  거부했다. 별도 데몬은 설정 검증 후 RootlessKit에서 agent의 subuid 부재로 실패했다.
+- rootless Podman 6.2.1과 crun은 `--systemd=always`로 PID 1까지 실행했지만 `/init.scope` 생성에서 EACCES를 받았다.
+  `--cgroups=disabled`도 해결하지 못했다. `ignore_chown_errors`는 이미지 로드에만 도움이 됐다.
+- Tini 자식인 systemd 257 `--user`도 init.scope 쓰기가 필요했다. tmpfs에 빈 디렉터리와
+  `cgroup.procs`를 만들어도 커널 cgroup 계층으로 인식되지 않았다. `SYSTEMD_SUPPORT_SCOPE=0`과
+  `SYSTEMD_SUPPORT_SLICE=0`도 효과가 없었다. [v257 소스](https://github.com/systemd/systemd/blob/v257/src/core/cgroup.c#L4270-L4286)를 참고한다.
+- 전체 스택을 runsc 안에 넣어 테스트는 통과했지만 네트워크와 스토리지 운영 부담이 컸다.
+  호스트에서 미리 gzip을 풀면 게스트 로드가 45.22초까지 줄었다. 압축 해제 시간과 추가 디스크 사용량은 별도다.
+- `SIGRTMIN+3`(37)을 전달했지만 toolbox가 유예 시간 8초와 45초 안에 종료되지 않아 SIGKILL이 필요했다.
+  로그에서 runsc 호출은 확인했다. PID 1의 실제 수신과 종료 지연 원인은 미확인이다.

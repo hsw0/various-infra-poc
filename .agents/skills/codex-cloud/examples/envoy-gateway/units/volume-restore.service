@@ -1,0 +1,10 @@
+[Unit]
+Description=Toolbox volume restore
+PartOf=bootstrap.service
+
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+CapabilityBoundingSet=CAP_DAC_OVERRIDE CAP_CHOWN
+ExecStart=/poc/.venv/bin/python -I -B /run/systemd/system/bootstrap.service.d/exchange.py restore

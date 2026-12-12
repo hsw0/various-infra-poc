@@ -1,0 +1,159 @@
+# Load Shedding — 라우트와 테넌트별 부하 차단
+
+[Honeybadger의 사례](https://www.honeybadger.io/blog/load-shedding/)에서는 한 고객의 트래픽이 갑자기 늘면서 같은 서버를 쓰는 다른 고객의 요청까지 실패했다. 요청 건수가 거의 그대로여도 큰 요청 본문이 몰리면 CPU가 포화됐다. 서버를 추가하는 동안 누구의 요청을 먼저 거절해야 다른 고객이 계속 서비스를 쓸 수 있을까?
+
+이 실험에서는 평소 요청을 많이 보내는 `steady`와 요청이 갑자기 늘어난 `flash`가 같은 백엔드를 쓴다. 과부하 시 `flash`의 요청량이 `steady`보다 적어도 `flash`의 `/ingest`만 먼저 차단되는지 확인한다. `steady`의 `/ingest`와 `flash`의 `/profile`은 계속 통과해야 한다.
+
+## Honeybadger의 방식과 이번 실험의 범위
+
+Honeybadger에서는 [각 수집 서버가 독립적으로](https://www.honeybadger.io/blog/load-shedding/#under-the-hood) CPU 사용률을 보고 차단 시점을 정한다. 차단 단위는 앱이 데이터를 보낼 때 쓰는 키(ingestion key)다. 같은 고객의 다른 키나 여유가 있는 다른 서버에서는 요청을 계속 받을 수 있다.
+
+[최종 구성](https://www.honeybadger.io/blog/load-shedding/#bringing-it-all-together)에서는 서버마다 거절한 요청 수를 집계해 자동 증설에 사용한다. 요청을 곧바로 거절하면 지연 시간과 서버 오류율이 낮게 유지돼 과부하를 놓치기 쉽다. 차단 건수는 그동안 처리하지 못한 수요를 보여 준다.
+
+이 PoC에서는 백엔드 한 대가 부하를 보고하고 외부 요청 제한 서비스 하나가 차단 여부를 결정한다. 브라우저에서는 고정 한도를 확인하고 부하 테스트에서는 CPU 사용률에 따라 차단과 해제가 일어나는지 확인한다. 서버별로 판정을 분리하고 차단 건수에 따라 서버를 늘리는 단계는 아직 구현하지 않았다.
+
+## 요청을 구분하는 기준
+
+Envoy는 요청을 백엔드로 보내기 전에 외부 요청 제한 서비스(Rate Limit Service, RLS)에 요청을 허용할지 묻는다. 이때 라우트 식별자와 JWT에서 읽은 `tenant_id`를 한 묶음으로 보낸다. 이 묶음을 RLS에서는 descriptor라고 부른다. 이 실험에서 요청을 구분하는 키는 `(HTTPRoute, tenant_id)`다.
+
+사용자별로 요청을 제한하려면 JWT 매핑의 `claim: tenant_id`를 `claim: sub`로 바꾼다. 서로 다른 발급자가 같은 `sub`를 쓸 수 있으므로 여러 발급자의 토큰을 받는 서비스는 `iss`도 키에 포함해야 한다.
+
+[빠른 실행](../README.md#빠른-실행)으로 Gateway를 띄운 뒤 아래 명령을 실행한다. 단위 테스트와 로컬 부하 테스트, OIDC 로그인을 차례로 검증한다.
+
+```sh
+podman compose run --rm --build --no-deps tests
+```
+
+## Envoy에서 RLS로 보내는 키
+
+1. `SecurityPolicy.jwt`가 JWKS, 발급자, audience로 토큰을 검증한다. 클라이언트가 보낸 `x-shed-tenant` 헤더는 인증 필터가 지운다. `claimToHeaders`는 검증한 `tenant_id`를 이 헤더에 넣는다. 필수 값이 없으면 RBAC가 403을 반환한다.
+2. `BackendTrafficPolicy.rateLimit.global`에서 `shared: false`와 `x-shed-tenant` 헤더의 `type: Distinct`를 지정한다. Envoy Gateway(EG)가 라우트 식별자와 검증된 클레임을 **같은** descriptor에 넣는다. 컨테이너에서 `https://load.poc.localhost/ingest`를 요청하면 `ShouldRateLimit`은 다음 값을 받는다.
+
+   ```text
+   domain = poc/example/load
+   route_id = httproute/poc/ingest/rule/0/match/0/load_poc_localhost
+   descriptors[0].entries = [(route_id, route_id), (rule-0-match-0, flash)]
+   ```
+
+3. RLS가 `OK`를 반환하면 Envoy는 요청을 업스트림으로 보낸다. `OVER_LIMIT`이면 429로 응답한다. 적응형 RLS는 `Retry-After: 2`도 보낸다. Envoy가 적응형 RLS에 연결하지 못하면 503을 반환하고 기본 RLS에 연결하지 못하면 500을 반환한다.
+
+각 HTTPRoute에는 매칭 규칙이 하나씩 있다. 기본 RLS는 EG가 생성한 식별자 전체를 키로 사용한다. 적응형 RLS는 이 테스트의 `poc` 네임스페이스와 첫 번째 헤더 선택자를 확인한 뒤 같은 HTTPRoute의 규칙을 라우트 이름으로 묶는다. [JWT 및 라우트](../config/resource/routes.yaml) · [EG v1.10 변환 코드](https://github.com/envoyproxy/gateway/blob/v1.10.1/internal/xds/translator/ratelimit.go)
+
+## EG 기본 설정과 패치 범위
+
+고정 한도와 적응형 차단 모두 `EnvoyGateway.rateLimit`으로 전역 요청 제한 기능을 켠다. EG는 이 설정을 바탕으로 HTTP 필터와 라우트별 descriptor, RLS 설정을 생성한다.
+
+Host provider는 RLS 프로세스를 시작하지 않으므로 Compose에서 따로 실행한다. 시작 로그에 `create/update ratelimit infrastructure is not supported yet for host infrastructure`가 남아도 EG의 xDS 서버는 계속 동작한다. [Gateway 설정](../gateway/config.yaml) · [Host provider 구현](https://github.com/envoyproxy/gateway/blob/v1.10.1/internal/infrastructure/host/ratelimit_infra.go)
+
+[Gateway 설정](../gateway/config.yaml)의 `rateLimit.serviceSettings.dns`는 `dnsRefreshRate: 1s`, `respectDnsTtl: false`로 지정했다. Envoy가 `ratelimit_cluster`만 1초마다 조회한다. 다른 백엔드의 DNS 설정은 유지한다. [EG v1.10 서비스 설정](https://github.com/envoyproxy/gateway/blob/v1.10.1/api/v1alpha1/envoygateway_types.go#L782-L800)
+
+| 용도 | RLS용 패치 |
+| --- | --- |
+| 고정 한도 + OIDC | 0개. 공식 RLS가 EG의 xDS에서 고정 한도를 구독한다. Envoy도 EG가 생성한 `ratelimit_cluster`로 연결한다. |
+| 적응형 차단 | `EnvoyPatchPolicy` 1개. 리스너마다 RLS 주소와 장애 응답(503)을 설정한다. 라우트 구성마다 EG가 만든 완료 시점 규칙에 실제 수신 바이트와 ORCA 보고서를 연결한다. |
+
+`XDSNameSchemeV2`에서 같은 포트의 평문 HTTP 리스너는 기본 필터 체인을 공유한다. `tcp-80`의 RouteConfiguration 이름은 `http-80`이다. HTTPS는 Gateway 리스너마다 TLS 필터 체인이 생긴다. `tcp-443`과 HTTP/3의 `udp-443`은 `poc/example/https`와 `poc/example/load`를 모두 구독한다. [EG v1.10 이름 규칙](https://github.com/envoyproxy/gateway/blob/v1.10.1/internal/xds/translator/listener.go#L595-L617)
+
+`targetRef`는 Gateway를 지정한다. `jsonPatches[].name`에는 그 Gateway에 속한 xDS 리소스의 정확한 이름이 필요하다. [EG는 RouteConfiguration 이름이 정확히 일치하는지 확인한다](https://github.com/envoyproxy/gateway/blob/v1.10.1/internal/xds/translator/translator.go#L1441-L1454). `jsonPath`에서는 RLS 도메인의 `/http`·`/load` 접미사와 `load.poc.localhost` 가상 호스트를 선택한다. 총 10개 패치가 적용되며 브라우저용 `https` 체인은 EG가 만든 `ratelimit_cluster`를 그대로 사용한다.
+
+EG v1.10의 `cost.response`는 수치 또는 동적 메타데이터 하나를 지원한다. 실제 스트림의 `%BYTES_RECEIVED%`와 ORCA 원문을 함께 보내는 데에만 라우트 패치를 사용했다. 참조 RLS와 EG는 xDS 연결에 mTLS를 쓴다. [bootstrap](../bootstrap/kcp.sh)이 `envoy-gateway certgen`으로 RLS 인증서·개인 키·CA를 발급한다. RLS 컨테이너의 `/run/secrets/rls/`에는 이 파일들이 담긴 `rls-keys` 볼륨을 읽기 전용으로 마운트한다. [적응형 패치](../config/resource/rls-patch.yaml) · [Compose 구성](../compose.yaml) · [EG 비용 API](https://github.com/envoyproxy/gateway/blob/v1.10.1/api/v1alpha1/ratelimit_types.go)
+
+[RLS의 ExternalName Service](../config/resource/rls.yaml)는 `grpc` 포트를 선언한다. EG v1.10은 [이름이 `http`인 포트가 있을 때](https://github.com/envoyproxy/gateway/blob/v1.10.1/internal/gatewayapi/globalresources.go#L78-L104) RLS용 EndpointSlice를 조회해 정적 엔드포인트를 사용한다. 이 구성에서는 `ratelimit_cluster`가 `envoy-ratelimit.envoy-gateway-system.svc.cluster.local:8081`을 DNS로 조회하므로 Compose에서 해당 별칭을 RLS에 지정한다.
+
+## 고정 한도와 CPU 기반 차단
+
+**기본 RLS**는 `(HTTPRoute, tenant_id)` 조합마다 분당 2회까지 요청을 허용한다. 같은 테넌트의 사용자는 라우트별 한도를 공유한다. 예를 들어 `/ingest` 한도를 다 쓴 뒤 새 세션에서 같은 테넌트로 로그인해도 시계의 분이 바뀔 때까지 `/ingest`는 429를 반환한다.
+
+[mock IdP](../mockidp/config.json)는 `alice`와 `bob`에게 각각 `tenant-alice`와 `tenant-bob`을 발급한다. 로그인 테스트는 이전 실행의 요청 수가 누적되지 않도록 매번 두 로그인 이름에 고유한 접미사를 붙인다. 이 접미사는 `tenant_id`에도 포함된다.
+
+Envoy가 인증 코드를 교환하고 `forwardIDToken`으로 ID 토큰을 전달하면 JWT 필터가 IdP의 `/poc/jwks`에서 받은 공개 키로 서명을 검증한다. 발급자와 audience `shedding-client`도 확인한다. [OIDC 정책](../config/resource/oidc-local.yaml) · [고정 한도 정책](../config/resource/kubernetes-fixed-quota.yaml)
+
+[앱의 /profile](../config/resource/app.yaml)은 HTTPbun의 `/headers`로 연결된다. `SecurityPolicy.jwt`의 `claimToHeaders`가 검증된 `sub`와 `tenant_id`를 각각 `X-Poc-Sub`와 `X-Shed-Tenant`로 전달한다. 클라이언트가 이 헤더에 다른 값을 넣어 보내도 JWT 필터가 검증한 클레임 값으로 덮어쓴다. `sub`는 로그인 사용자를 확인하는 용도이며 고정 한도의 키는 계속 `(HTTPRoute, tenant_id)`다.
+
+[앱 라우트](../config/resource/app.yaml)는 `app-ingest`와 `app-profile`이다. 브라우저와 JWT 검증기가 사용하는 발급자는 `https://idp.poc.localhost:8443/poc`이다. 토큰 교환과 JWKS 조회는 `backendRefs`로 mock IdP에 직접 연결한다. `BackendTLSPolicy`가 bootstrap이 만든 CA로 `mock-idp.poc.svc.cluster.local`을 검증한다. [로그인 테스트](../tests/verify_login.py)
+
+### 백엔드 부하를 측정하는 방법
+
+부하 테스트를 실행할 때만 테스트용 백엔드와 적응형 RLS를 실행한다. 적응형 RLS는 `load.poc.localhost`의 `ingest`와 `profile` 요청을 처리할 때 백엔드 CPU 사용률과 키별 트래픽을 보고 차단 여부를 정한다.
+
+백엔드는 응답 헤더에 부하 정보를 담아 보낸다. 이때 쓰는 보고서 형식이 ORCA(Open Request Cost Aggregation)다. 테스트 백엔드는 측정 구간 동안 프로세스가 쓴 CPU 시간을 경과 시간으로 나눠 1코어 기준 사용률을 구한다. 같은 구간의 초당 요청 수도 보고한다. 아래 예시의 CPU 사용률은 92%다.
+
+```http
+endpoint-load-metrics: JSON {"cpu_utilization":0.92,"rps_fractional":12.0}
+```
+
+1. `BackendTrafficPolicy.loadBalancer.type: BackendUtilization`이 ORCA 보고서를 엔드포인트 가중치에 사용한다. EG는 기본적으로 ORCA 헤더를 제거하므로 `keepResponseHeaders: true`를 지정한다. 그러면 라우트의 Lua 응답 필터가 헤더를 동적 메타데이터에 복사한 뒤 클라이언트 응답에서 제거할 수 있다. [부하 분산 설정](../config/resource/orca.yaml) · [EG v1.10 BackendUtilization](https://github.com/envoyproxy/gateway/blob/v1.10.1/site/content/en/v1.10/tasks/traffic/backend-utilization.md)
+2. 스트림이 끝나면 Envoy는 RLS에 처리 결과를 알린다. 기존 descriptor에 `(orca, 보고서)` 항목을 추가하고 `hits_addend`에 수신한 바이트 수를 담는다.
+
+백엔드의 CPU 사용률은 응답을 받아야 알 수 있다. 그래서 RLS는 **이전 요청에서 수집한 부하 정보**로 새 요청을 허용할지 판단한다. 이 PoC는 응답 헤더의 JSON에서 0~1 사이의 CPU 값을 읽는다. 클라이언트가 보낸 요청 헤더, 누락된 값, 형식이 잘못된 값은 CPU 표본에서 제외한다.
+
+### 어떤 요청부터 차단하는가
+
+적응형 RLS는 CPU 사용률 표본을 1초에 최대 한 번 반영해 지수가중이동평균(EWMA, 가중치 0.35)을 갱신한다. 평균이 85%를 넘으면 차단할 `(HTTPRoute, tenant_id)` 조합을 고른다.
+
+이 실험에서는 적응형 RLS 한 대가 같은 백엔드로 향하는 **`/ingest`와 `/profile`의 후보를 한꺼번에 비교한다.** 브라우저 앱의 고정 한도 요청은 이 계산에서 제외한다.
+
+1. 아직 차단하지 않은 키별로 요청 수와 수신 바이트 수를 직전 구간과 비교한다. 한 구간은 기본 60초이며 통합 테스트에서는 10초다. 값이 줄거나 그대로면 해당 지표의 증가분은 0이다.
+2. 두 라우트의 후보 전체에서 요청 수 증가분과 수신 바이트 증가분을 각각 합산한다. 각 키의 증가분을 해당 합계로 나눠 비중을 구한다. 합계가 0이면 해당 지표의 비중도 0으로 본다.
+3. 두 비중 중 큰 값을 그 키의 점수로 삼는다. 점수가 높은 키부터 차단한다.
+
+예를 들어 `/ingest`에서 테넌트 A와 B의 트래픽만 늘었다고 하자. 다른 키의 증가분은 모두 0이다.
+
+| 키 | 요청 수 증가분 | 수신량 증가분 | 차단 점수 |
+| --- | ---: | ---: | ---: |
+| `(ingest, A)` | 80건 (80%) | 10MB (10%) | 80% |
+| `(ingest, B)` | 20건 (20%) | 90MB (90%) | 90% |
+
+수신량 증가분 100MB 중 B가 90MB를 차지하므로 `(ingest, B)`를 먼저 차단한다.
+
+같은 구간에 `(profile, C)`의 요청 수는 그대로이고 수신량만 100MB 늘었다면 어떻게 될까? 전체 수신량 증가분이 200MB가 되면서 B의 비중은 45%로 줄고 C의 비중은 50%가 된다. A는 여전히 요청 수 증가분의 80%를 차지하므로 이번에는 **`(ingest, A)`를 먼저 차단한다.** 이때도 A의 `/profile` 요청은 통과한다.
+
+두 구간을 비교할 이력이 부족하면 최근 구간의 요청 수와 수신량을 기준으로 순위를 매긴다. 트래픽이 늘어난 키만으로 차단 후보가 부족할 때도 같은 방식으로 나머지 후보를 고른다.
+
+### 차단 범위와 해제 조건
+
+처음에는 키 1개를 차단한다. 평균이 계속 85%를 넘으면 7초마다 1개, 2개, 4개 순으로 더 차단한다. 평균이 65~85%이면 기존 차단을 유지하고 새로 차단하지 않는다. 평균이 65% 미만으로 떨어지면 차단을 모두 해제한다. [Honeybadger 원문](https://www.honeybadger.io/blog/load-shedding/) · [PoC RLS](../loadshed/rls.py)
+
+요청이 백엔드에 도달해야 새 보고서를 받을 수 있다. 첫 표본을 받기 전에는 요청을 허용한다. 유효한 보고서가 5초간 끊기면 차단과 CPU 평균을 초기화해 트래픽을 다시 받는다. 운영 시에는 목표 복구 시간과 실제 보고 주기에 맞춰 이 값을 정해야 한다. 적응형 RLS가 응답할 수 없으면 Envoy는 503을 반환한다.
+
+업로드 중에 받은 바이트는 스트림이 끝날 때 순위에 반영한다. 완료 통지는 비동기이므로 RLS 장애 중 누락될 수 있다. [Envoy v1.40 API](https://github.com/envoyproxy/envoy/blob/v1.40.2/api/envoy/config/route/v3/route_components.proto)
+
+## 검증 항목
+
+[통합 테스트](../tests/verify.py)는 연속된 두 구간에 `steady`의 요청을 22건씩 보낸다. 두 번째 구간에만 `flash`의 요청을 추가하고 CPU 부하를 일으킨다. `flash` 테넌트의 다른 사용자가 요청해도 같은 테넌트의 같은 라우트라면 차단이 유지돼야 한다. CPU가 회복된 뒤에는 같은 요청이 다시 통과해야 한다.
+
+[정책 단위 테스트](../tests/test_policy.py)에서는 요청 수가 그대로인데 수신 바이트만 늘어난 경우도 확인한다.
+
+| 조건 | 기대 결과 |
+| --- | --- |
+| 평상시, 정상 JWT | 두 라우트 모두 200 |
+| CPU 과부하 상태에서 급증한 트래픽이 고정 트래픽보다 적을 때 | `(ingest, flash)`만 429. `(ingest, steady)`, `(profile, flash)`는 200 |
+| 서명된 토큰의 테넌트는 그대로 두고 `sub`와 클라이언트가 보낸 헤더만 변경 | 같은 라우트에서 해당 테넌트의 요청을 계속 차단 |
+| CPU 회복 | `(ingest, flash)`도 200 |
+| 토큰 누락·서명 오류·만료·발급자 불일치 | 401, RLS 호출 없음 |
+| audience 불일치 또는 클레임 누락 후 동명 헤더 제출 | 403, RLS 호출 없음 |
+| 같은 키로 HTTPS 8,192바이트, HTTP 31바이트 POST | 완료 통지로 8,192바이트, 이어서 누적 8,223바이트 기록 |
+| 백엔드가 보고서를 생략하고 클라이언트가 같은 이름의 헤더 제출 | 완료 descriptor에 수신 바이트만 기록 |
+| 적응형 RLS 중단 | 유효 토큰은 503, 토큰 누락은 401 |
+| Alice가 OIDC로 로그인해 시계의 분이 바뀌기 전에 `/ingest`에 세 번 요청 | 차례로 200, 200, 429. Alice의 `/profile`과 다른 테넌트에 속한 Bob의 `/ingest`는 모두 200 |
+| `/profile` 요청에 임의의 `X-Poc-Sub`와 `X-Shed-Tenant` 설정 | HTTPbun은 로그인한 사용자의 `sub`와 `tenant_id`를 받는다. ID 토큰과 세션 쿠키도 확인할 수 있다. |
+
+부하 실험에서는 두 라우트가 같은 백엔드 한 개로 요청을 보낸다. RLS 인스턴스 한 개가 두 라우트의 요청을 차단할지 결정한다. 테스트는 생성된 업스트림 클러스터의 부하 분산 정책과 ORCA 기반 차단·복구를 확인한다. 여러 엔드포인트에 가중치대로 트래픽이 분산되는지, 운영 환경에서 요청을 얼마나 처리할 수 있는지는 검증하지 않았다.
+
+## 다음 실험 — 서버별 판정과 자동 증설
+
+Honeybadger의 최종 구성을 검증하려면 다음 세 가지를 확인해야 한다.
+
+1. **서버별 차단** — 백엔드 한 대에만 부하를 걸었을 때 같은 키의 요청이 여유 있는 다른 서버에서는 통과하는가?
+2. **차단 건수에 따른 증설** — 응답 지연과 서버 오류율이 낮아도 과부하로 거절한 요청이 늘면 서버를 추가하는가? 이때 고정 한도를 초과해 발생한 429는 집계에서 제외한다.
+3. **증설 후 복구** — 유입량을 그대로 유지해도 새 서버가 트래픽을 분담하면 CPU 사용률과 차단 건수가 줄어드는가? 그동안 다른 테넌트의 요청은 얼마나 성공했는가?
+
+## 후속 설계 — Kubernetes Pod CPU
+
+아래는 백엔드 풀 전체의 부하를 바탕으로 라우트별로 판단하는 대안이다. 서버마다 독립적으로 차단하려면 요청을 보낼 서버와 그 서버의 부하를 연결하는 방법도 필요하다.
+
+Kubernetes에서는 RLS와 별도로 수집기를 두고 Metrics Server의 `metrics.k8s.io/v1beta1`에서 Pod별 CPU 사용량을 주기적으로 읽는 방안을 고려할 수 있다. 이 방식을 쓰면 RLS는 요청마다 Kubernetes API를 호출하지 않고 수집 시각과 관측 구간(`timestamp`, `window`)을 포함한 최근 값을 참조한다. 이번 PoC에는 이 수집기를 구현하지 않았다. [Kubernetes 리소스 메트릭 파이프라인](https://kubernetes.io/docs/tasks/debug/debug-cluster/resource-metrics-pipeline/)
+
+- **사용률의 분모.** 보호할 앱 컨테이너의 CPU 사용량을 코어 단위로 환산해 그 컨테이너의 CPU limit으로 나눈다. 예를 들어 500m 사용 / 1코어 limit은 50%다. CPU limit이 없으면 명시적인 코어 예산을 정한다. 예산이 없는 Pod는 집계에서 제외한다. 사이드카 CPU를 포함할지는 보호 대상에 맞춘다.
+- **판정 단위.** Envoy는 업스트림 엔드포인트를 선택하기 전에 RLS를 호출한다. Service의 EndpointSlice에서 준비된 엔드포인트의 `targetRef`를 Pod UID와 연결한다. 해당 백엔드 풀의 앱 CPU 사용량 합을 코어 예산 합으로 나눈 값을 라우트별 과부하 판단에 쓴다. Pod 재생성 시에는 UID를 기준으로 이전 값을 버린다. 풀 평균이 한 Pod의 과부하를 가릴 수 있으므로 개별 Pod로 보내는 트래픽 비중은 `BackendUtilization`에서 별도로 조절할 수 있다.
+- **갱신과 만료.** Metrics Server의 기본 수집 간격은 15초다. 같은 시각에 수집한 값은 한 번만 반영한다. 만료 시간과 해제 조건은 실제 수집 간격과 지연에 맞춰 정한다. 백엔드 풀에 최신 값이 부족할 때 새 차단을 유보하고 만료된 차단을 해제하는지 검증한다. 수집기에는 대상 네임스페이스의 Pod 메트릭, Pod, EndpointSlice 조회 권한이 필요하다. [Metrics Server](https://github.com/kubernetes-sigs/metrics-server)

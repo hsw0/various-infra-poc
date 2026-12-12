@@ -1,0 +1,73 @@
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: EnvoyPatchPolicy
+metadata:
+  name: shedding-rls
+  namespace: poc
+spec:
+  targetRef: {group: gateway.networking.k8s.io, kind: Gateway, name: example}
+  type: JSONPatch
+  jsonPatches:
+    - type: type.googleapis.com/envoy.config.listener.v3.Listener
+      name: tcp-443
+      operation: &rls_address
+        op: replace
+        # Keep the browser's HTTPS listener on the reference RLS.
+        jsonPath: &rls "$..http_filters[?(@.name=='envoy.filters.http.ratelimit' && match(@.typed_config.domain, '.*/(http|load)$'))].typed_config"
+        path: /rate_limit_service/grpc_service
+        value:
+          google_grpc:
+            target_uri: '127.0.0.1:19182'
+            stat_prefix: shedding_rls
+            # The test RLS stops between runs. Bound the wait for its next start.
+            channel_args:
+              args:
+                grpc.max_reconnect_backoff_ms:
+                  int_value: 1000
+    - type: type.googleapis.com/envoy.config.listener.v3.Listener
+      name: tcp-443
+      operation: &rls_error
+        op: add
+        jsonPath: *rls
+        path: /status_on_error
+        value:
+          code: ServiceUnavailable
+    - type: type.googleapis.com/envoy.config.listener.v3.Listener
+      name: udp-443
+      operation: *rls_address
+    - type: type.googleapis.com/envoy.config.listener.v3.Listener
+      name: udp-443
+      operation: *rls_error
+    - type: type.googleapis.com/envoy.config.listener.v3.Listener
+      name: tcp-80
+      operation: *rls_address
+    - type: type.googleapis.com/envoy.config.listener.v3.Listener
+      name: tcp-80
+      operation: *rls_error
+    - type: type.googleapis.com/envoy.config.route.v3.RouteConfiguration
+      name: &https poc/example/load
+      operation: &completion_bytes
+        op: replace
+        jsonPath: &done "$.virtual_hosts[?(@.domains[0]=='load.poc.localhost')].routes[*].typed_per_filter_config['envoy.filters.http.ratelimit'].rate_limits[?(@.apply_on_stream_done==true)]"
+        path: /hits_addend
+        value:
+          format: '%BYTES_RECEIVED%'
+    - type: type.googleapis.com/envoy.config.route.v3.RouteConfiguration
+      name: *https
+      operation: &completion_orca
+        op: add
+        jsonPath: *done
+        path: /actions/-
+        value:
+          metadata:
+            descriptor_key: orca
+            metadata_key:
+              key: claim-shedding
+              path:
+                - key: orca
+            skip_if_absent: true
+    - type: type.googleapis.com/envoy.config.route.v3.RouteConfiguration
+      name: http-80
+      operation: *completion_bytes
+    - type: type.googleapis.com/envoy.config.route.v3.RouteConfiguration
+      name: http-80
+      operation: *completion_orca
