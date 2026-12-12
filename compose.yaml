@@ -55,7 +55,13 @@ services:
         echo "Cannot write /var/lib/kcp. Check toolbox logs." >&2
         exit 1
       - kcp
-    command: [start, --bind-address=0.0.0.0, --secure-port=443, --shard-external-url=https://localhost:6443, --root-directory=/var/lib/kcp]
+    command:
+      - start
+      - --bind-address=0.0.0.0
+      - --secure-port=443
+      - --shard-external-url=https://localhost:6443
+      - --root-directory=/var/lib/kcp
+      - --feature-gates=CacheAPIs=true
     sysctls:
       net.ipv4.ip_unprivileged_port_start: "443"
     ports:
@@ -76,6 +82,19 @@ services:
     tmpfs:
       - /tmp
       - /run
+  mock-metrics:
+    image: localhost/mock-metrics:0.1.0
+    pull_policy: never
+    build: ./mock-metrics
+    network_mode: service:kcp
+    depends_on:
+      kcp:
+        condition: service_started
+        restart: true
+    read_only: true
+    mem_limit: 64m
+    volumes:
+      - metrics-data:/metrics:ro
   extension:
     image: localhost/gateway-errors:0.1.0
     pull_policy: never
@@ -160,6 +179,8 @@ services:
       - /tmp
       - /run
     depends_on:
+      mock-metrics:
+        condition: service_started
       gateway:
         condition: service_healthy
       rls:

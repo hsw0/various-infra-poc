@@ -1,0 +1,21 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: metricsendpointslices.extension.envoygateway.syscall.io
+spec:
+  group: extension.envoygateway.syscall.io
+  scope: Cluster
+  names:
+    kind: MetricsEndpointSlice
+    plural: metricsendpointslices
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      schema:
+        openAPIV3Schema:
+          type: object
+          properties:
+            status:
+              type: object
+              x-kubernetes-preserve-unknown-fields: true

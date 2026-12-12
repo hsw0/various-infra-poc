@@ -18,7 +18,7 @@ docker compose up -d --build
 
 ```sh
 export POC_CONFIG_ROOT="$(mktemp -d /private/tmp/envoygateway.XXXXXX)"
-tar -cf - bootstrap/__main__.py bootstrap/kcp.sh gateway/config.yaml gateway/errors.lua config/resource config/kcp mockidp/config.json valkey/valkey.conf | tar -xf - -C "$POC_CONFIG_ROOT"
+tar -cf - bootstrap/__main__.py bootstrap/*.sh gateway/config.yaml gateway/errors.lua config/resource config/kcp mockidp/config.json valkey/valkey.conf | tar -xf - -C "$POC_CONFIG_ROOT"
 podman compose up -d --build --force-recreate
 ```
 
@@ -47,7 +47,20 @@ toolbox의 kubectl은 `root:gateway` 워크스페이스의 `poc` 네임스페이
 
 [bootstrap](../bootstrap/kcp.sh)은 [Gateway API v1.6.3 Experimental](https://github.com/kubernetes-sigs/gateway-api/releases/tag/v1.6.3)과 [Envoy Gateway v1.10.1](https://github.com/envoyproxy/gateway/releases/tag/v1.10.1)의 CRD를 설치한다.
 
-kcp의 APIExport 엔드포인트는 Kubernetes 서비스 디스커버리와 용도가 다르다. [Service와 EndpointSlice](../config/kcp/crds/network.yaml)는 Kubernetes v1.37.3 OpenAPI v3에서 필드와 타입을 옮긴 CRD다. ClusterIP를 할당하거나 엔드포인트를 자동으로 생성하는 기능은 지원하지 않는다. [나머지 여섯 API](../config/kcp/crds/watch.yaml)는 EG의 캐시가 목록을 조회하고 변경을 감시하는 데만 쓴다. Pod나 Deployment를 만들지 않는다.
+kcp의 APIExport 엔드포인트는 Kubernetes 서비스 디스커버리와 용도가 다르다. [Service와 EndpointSlice](../config/kcp/crds/network.yaml)는 Kubernetes v1.37.3 OpenAPI v3에서 필드와 타입을 옮긴 CRD다. ClusterIP를 할당하거나 엔드포인트를 자동으로 생성하는 기능은 지원하지 않는다. EG는 [캐시용 API](../config/kcp/crds/watch.yaml)에서 목록을 조회하고 변경을 감시한다.
+
+### PodMetrics 가상 리소스
+
+kcp v0.34.1의 Alpha 기능인 `CacheAPIs`를 켠다. `root`의 [APIExport](../config/kcp/metrics-export.yaml)가 `pods.metrics.k8s.io`의 저장 방식을 `virtual`로 지정한다. `root:gateway`의 [APIBinding](../config/kcp/metrics.yaml)이 이 API를 가져온다. kcp가 요청을 인증하고 권한을 확인한 뒤 [mock-metrics](../mock-metrics/main.go)에 목록 조회를 위임한다.
+
+두 컨테이너는 `network_mode: service:kcp`로 네트워크 네임스페이스를 공유한다. kcp에서 mock-metrics로 가는 HTTP 요청에는 인증 헤더가 포함될 수 있다. 서버는 `127.0.0.1:19081`에서만 수신하며 요청 헤더를 기록하지 않는다. 클라이언트와 kcp 사이에는 HTTPS를 쓴다.
+
+[초기화 스크립트](../bootstrap/metrics.sh)가 `poc`에 모의 Pod 두 개와 EndpointSlice를 만들고 논리 클러스터 ID와 Pod UID를 `metrics-data` 볼륨에 저장한다. kcp는 Pod를 실행하지 않는다. mock-metrics는 이 볼륨을 읽기 전용으로 마운트한다. `client-keys`에는 kcp CA와 `cpu-reader` 토큰을 저장한다. 이 토큰으로는 Pod, EndpointSlice, PodMetrics 목록만 조회할 수 있다.
+
+```sh
+podman compose exec toolbox kubectl get apibinding mock-metrics
+podman compose exec toolbox kubectl get --raw /apis/metrics.k8s.io/v1beta1/namespaces/poc/pods
+```
 
 ### 호스트에서 kcp kubeconfig 꺼내기
 
@@ -133,6 +146,7 @@ cd loadshed && go test ./...
 | --- | --- |
 | `toolbox` | [초기화 스크립트](../bootstrap/__main__.py)가 Gateway TLS 인증서, IdP 키 저장소, OIDC 클라이언트 Secret, 테스트 JWT 서명 키와 JWKS를 준비한다. [kcp 초기화](../bootstrap/kcp.sh) 후에도 kubectl, jq, yq, rg, socat 등을 사용할 수 있다. |
 | `kcp` | [kcp v0.34.1](https://docs.kcp.io/kcp/main/)이 Kubernetes API를 제공한다. 데이터와 관리자 kubeconfig는 `kcp-state`에 보관한다. |
+| `mock-metrics` | kcp가 위임한 PodMetrics 목록 요청에 모의 CPU 사용량을 반환한다. |
 | `extension` | [Go Extension Server](gateway-errors.md#gatewayerrorpolicy와-extension-server)가 오류 응답 ConfigMap을 감시하고 EG의 리스너를 수정한다. |
 | `gateway` | [Envoy Gateway](../gateway/config.yaml)가 Kubernetes provider로 kcp의 변경을 감시한다. Host provider가 Envoy를 자식 프로세스로 실행한다. |
 | `tests` | `test` 프로필에 속하며 `compose run`으로 따로 실행한다. [테스트 코드](../tests/)는 Uvicorn 백엔드를 띄우고 Unix 소켓으로 적응형 정책을 제어한다. Gateway 설정은 변경하지 않는다. |
@@ -152,7 +166,7 @@ Compose는 `gateway/config.yaml`을 gateway에, `gateway/errors.lua`를 toolbox�
 
 Gateway의 HTTPS 리스너 두 개는 `*.poc.localhost` 인증서 하나를 공유한다. 이 인증서는 `app`, `idp`, `httpbun`, `load`처럼 `poc.localhost` 바로 아래에 있는 호스트 이름에 유효하다.
 
-bootstrap은 `gateway-keys`에 HTTPS 인증서와 공개 CA를 저장한다. CA 개인 키는 저장하지 않는다. 테스트는 `client-keys`에서 공개 CA를 읽는다. mock IdP에는 별도 CA로 발급한 인증서를 쓴다. PKCS#12는 `idp-keys`에 보관한다. `changeit`은 로컬 테스트용 암호다. RLS에는 `rls-keys`를 읽기 전용으로 마운트한다.
+bootstrap은 `gateway-keys`에 HTTPS 인증서와 공개 CA를 저장한다. CA 개인 키는 저장하지 않는다. 테스트는 `client-keys`에서 공개 CA를 읽는다. mock IdP에는 별도 CA로 발급한 인증서를 쓴다. PKCS#12는 `idp-keys`에 보관한다. `changeit`은 로컬 테스트용 암호다. RLS에는 `rls-keys`를 읽기 전용으로 마운트한다. 이 볼륨에는 mTLS 키와 Pod CPU 조회용 `cpu-reader` 토큰, kcp CA가 들어 있다.
 
 초기화 스크립트는 키 볼륨, `extension-socket`과 `kcp-state`의 최상위 디렉터리를 UID·GID 10001 소유로 맞춘다. 어느 컨테이너가 먼저 마운트했는지, 기존 볼륨의 소유자가 누구인지에 따라 쓰기에 실패할 수 있기 때문이다. s6-rc는 `setpriv`로 초기화 프로세스의 권한을 `CHOWN`, `SETGID`, `SETUID`로 제한한다. 인증서와 키를 읽거나 만들기 전에 보조 그룹을 비우고 UID·GID 10001로 전환한다. 디렉터리 권한은 `0750`, mock IdP가 그룹으로 읽는 `idp.p12`는 `0640`이다.
 
@@ -196,6 +210,7 @@ Compose의 `mem_reservation`은 메모리가 부족할 때 적용하는 소프�
 | --- | ---: | ---: |
 | `toolbox` | 96 | 384 |
 | `kcp` | 768 | 1536 |
+| `mock-metrics` | 미지정 | 64 |
 | `gateway` (Envoy 포함) | 320 | 640 |
 | `extension` | 미지정 | 128 |
 | `tests` | 192 | 384 |
