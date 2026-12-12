@@ -8,7 +8,7 @@ import time
 
 import httpx2
 
-from .base_routes import BROWSER_ACCEPT, HTTPBUN_CLUSTER, assert_html, assert_problem, verify_base_routes
+from .base_routes import BROWSER_ACCEPT, HTTPBUN_CLUSTER, assert_forwarded, assert_html, assert_problem, verify_base_routes
 from .verify import GATEWAY_CA, eventually
 
 APP = "https://app.poc.localhost:8443"
@@ -82,6 +82,7 @@ def verify_profile(subject, response, expected_cookies=()):
     assert response.status_code == 200, response.status_code
     assert response.headers["cache-control"] == "no-store"
     headers = {k.lower(): v for k, v in response.json()["headers"].items()}
+    assert_forwarded(headers, response.request.headers["host"])
     assert headers["proxy-identity-subject"] == subject
     assert headers["proxy-identity-tenant"] == "tenant-" + subject
     assert headers["proxy-identity-id-token"].count(".") == 2

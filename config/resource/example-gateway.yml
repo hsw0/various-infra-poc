@@ -339,6 +339,11 @@ spec:
             header:
               name: proxy-private-original-x-forwarded-for
               value: '%CEL(request.headers["x-forwarded-for"])%'
+      # Replace untrusted RFC 7239 hops before XFF processing and Host rewrites.
+      # Strip the source port, preserving the brackets in [IPv6]:port.
+      set:
+        - name: forwarded
+          value: 'for="%CEL(re.capture(source.address, "^(.+):[0-9]+$"))%";proto=%CEL(has(connection.tls_version) ? "https" : "http")%;host="%CEL(re.capture(request.host, r"^([A-Za-z0-9._:\[\]-]+)$"))%"'
       removeOnMatch:
         - type: Prefix
           value: proxy-identity-

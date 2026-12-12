@@ -1,10 +1,23 @@
 """Check the repository's original policies and routes alongside each PoC scenario."""
 from http import HTTPStatus
+from ipaddress import ip_address
 
 import httpx2
 
 BROWSER_ACCEPT = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
 HTTPBUN_CLUSTER = "service/poc/httpbun/80/http"
+
+
+def assert_forwarded(headers, authority):
+    assert headers["x-forwarded-for"]
+    node, proto, host = headers["forwarded"].split(";")
+    assert proto == "proto=https"
+    assert host == f'host="{authority}"'
+    assert node.startswith('for="') and node.endswith('"')
+    address = ip_address(node[5:-1].strip("[]"))
+    assert address not in (ip_address("192.0.2.1"), ip_address("203.0.113.42"))
+    expected = f"[{address}]" if address.version == 6 else str(address)
+    assert node == f'for="{expected}"'
 
 
 def assert_error_headers(response, status, internal):
@@ -160,6 +173,8 @@ def verify_base_routes(tls):
         # The gateway keeps its internal decision even when HTTPbun must not receive the header.
         httpbun = client.get(https + "/get", headers=[
             ("Host", "httpbun.poc.localhost:8443"),
+            ("Forwarded", 'for=192.0.2.1;proto=http;host="spoof.invalid"'),
+            ("forwarded", "for=203.0.113.42"),
             ("X-Envoy-Internal", "true"), ("Proxy-Envoy-Internal", "true"),
             ("X-Envoy-Extra", "one"), ("x-EnVoY-ExTrA", "two"),
             ("Proxy-Envoy-Extra", "one"), ("pRoXy-EnVoY-ExTrA", "two"),
@@ -172,6 +187,7 @@ def verify_base_routes(tls):
         received = httpbun.raise_for_status().json()["headers"]
         assert 'h3=":8443"' in httpbun.headers["alt-svc"]
         assert received["Host"] == "httpbun.poc.localhost"
+        assert_forwarded({k.lower(): v for k, v in received.items()}, "httpbun.poc.localhost:8443")
         names = {name.lower() for name in received}
         assert "proxy-envoy-internal" not in names and "proxy-envoy-extra" not in names
         assert not any(n.startswith(("x-envoy-", "proxy-identity-", "proxy-private-")) for n in names)

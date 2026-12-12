@@ -273,6 +273,10 @@ docker compose cp gateway:/resources/ca.pem local/ca.pem
 curl --noproxy '*' --cacert local/ca.pem https://httpbun.poc.localhost:8443/get
 ```
 
+Gateway는 기존 `X-Forwarded-For`와 함께 [RFC 7239 `Forwarded`](https://www.rfc-editor.org/rfc/rfc7239)를 보낸다. [ClientTrafficPolicy](../config/resource/example-gateway.yml)의 `earlyRequestHeaders.set`이 클라이언트가 보낸 `Forwarded`를 덮어쓴다. `for`는 Envoy에 직접 연결한 피어의 IP, `proto`는 TLS 연결 여부, `host`는 라우트에서 변경하기 전의 호스트와 포트다. 컨테이너 포트 포워딩을 거치면 `for`에 VM이나 프록시의 주소가 보일 수 있다.
+
+예를 들어 클라이언트 IP가 `192.0.2.10`이면 HTTPbun의 `/get` 응답에서 `Forwarded: for="192.0.2.10";proto=https;host="httpbun.poc.localhost:8443"`을 확인할 수 있다. IPv6 주소는 `for="[2001:db8::10]"`처럼 대괄호로 감싼다.
+
 ### HTTPbun 동시 요청 제한
 
 **설계 패턴 관점에서 HTTPbun의 동시 요청 제한은 [Bulkhead](https://system-pattern-atlas.turastory.com/patterns/bulkhead)에 해당한다.** Envoy Gateway는 [Envoy의 `circuit_breakers`](https://www.envoyproxy.io/docs/envoy/latest/intro/arch_overview/upstream/circuit_breaking)를 `BackendTrafficPolicy.spec.circuitBreaker`로 제공한다. 이 중 `maxParallelRequests`는 Envoy 인스턴스마다 업스트림 클러스터별로 처리 중인 요청 수를 제한한다.
