@@ -119,3 +119,45 @@ memory.high는 바이트 기준의 회수·지연 장치다. 매핑 수 상한�
   실제 커널 로그나 자원 격리가 보장되지 않는다. 컨트롤 플레인 4개와 /readyz는 정상이었다.
   임시 ptp CNI 설정 후 Ready였지만 경로 추가가 거부됐고 kindnet과 kube-proxy는 iptables와
   conntrack 문제로 실패했다. CoreDNS와 일반 파드 통신이 필요한 테스트에는 사용할 수 없다.
+
+### UML에서 s6 기반 전체 스택 기동 실패
+
+**판정 기준은 저장소의 기본 시간 제한이다.** UML 6.12.113에서 `bootstrap/kcp.sh`의
+Workspace API 조회가 기본 60초 안에 성공하지 못해 toolbox가 종료됐다. 이 시점에 실패로 판정한다.
+이미지 로드와 서비스 기동이 겹쳤으므로 이를 독립적인 기동 시간 측정으로 해석하지 않는다.
+Gateway와 RLS는 기동하지 못했고 JWT·부하 차단·복구·OIDC 통합 테스트는 실행하지 못했다.
+이 결과로는 전체 스택을 kind에 포팅하는 단계로 넘어가지 않는다.
+
+#### 실험 환경
+
+기준은 `2ad99c8`이다. 호스트 Docker에서 Compose의 고정 이미지 5개를 받고 gateway, toolbox, tests를
+빌드했다. AlmaLinux 저장소에서 인증서 검증이 실패하면 Dockerfile이 받는
+`--secret id=build_ca,src=/etc/ssl/certs/ca-certificates.crt`에 신뢰할 CA 번들을 지정한다.
+이미지를 서비스별 로컬 태그로 저장했다. 게스트에서 이 태그를 가리키는 Compose 덮어쓰기 파일을
+사용하고 `pull_policy: never`와 `--no-build`로 원격 다운로드를 막았다.
+
+- Debian UML 6.12.113, 1 CPU, RAM 6 GiB, UBD에 ext4 7 GiB와 스왑 2 GiB를 준비했다.
+  initramfs에서 Docker 27.5.1의 루트 파일시스템을 tmpfs에 풀고 switch_root로 전환했다.
+  전용 hostfs 디렉터리를 읽기 전용으로 연결해 이미지와 공개 설정만 전달했다.
+  UML 메모리 파일과 UBD 디스크를 같은 tmpfs에 놓으면 할당량을 공유하므로 여유 공간을 확인한다.
+- 게스트에서 cgroup v2를 마운트하고 스왑을 켰다. Docker는 overlay2와 cgroupfs를 사용했다.
+  nftables에서 NAT 테이블 생성이 거부되어 게스트의 iptables, ip6tables, save, restore 명령을
+  legacy 버전으로 선택한 후 데몬을 시작했다. Compose는 v2.33.0이다.
+- 게스트 cgroup 루트에서 memory 컨트롤러를 활성화하고 서비스별 상위 그룹을 만들어
+  Compose의 `cgroup_parent`에 연결했다. kcp에는 210 MiB로 시작해 246 MiB까지 올렸다가
+  호스트 매핑 수가 61,999개에 이르러 232 MiB로 낮췄다. mock-idp와 gateway에는 각각 210 MiB를 설정했다.
+  스왑 사용량은 `memory.swap.current`, 재접근 비용은 `memory.stat`의 `pgmajfault`로 확인한다.
+  배포판에 따라 호스트 프로세스 이름이 `linux.uml`일 수 있어 UML 부모 PID로 자식들을 구분한다.
+
+#### 실패 후 진단 기록
+
+- 게스트 사본에서만 대기를 300초, 요청 시간을 30초로 늘렸다. RBAC 초기화 중에는
+  kcp-admin의 조회가 일시적으로 403을 반환했다. 이후 조회에 성공했지만 workspace.yaml 적용 중
+  OpenAPI v2 다운로드가 32초를 넘겨 다시 실패했다.
+- 진단용으로 서버 측 적용과 `--validate=false`를 시도했다. kcp 상위 그룹에서 `pgmajfault`가
+  61만 회를 넘었고, 이후 게스트 콘솔과 mconsole이 응답하지 않았다. 매핑 한도 도달이나 OOM은
+  관측하지 못했다. 지연과 응답 중단의 원인은 확정하지 못했다.
+- Debian UML 7.3.4에서도 기존 디스크를 재사용해 별도로 진단했다. 게스트에서 NAT 테이블을
+  만들 수 없어 Docker의 iptables와 IP 마스커레이드를 끄고 고정 IP와 extra_hosts를 사용했다.
+  toolbox가 API를 기다리는 중에 종료했다. 이 실행은 기본 조건의 성공 여부를 판정하는 데 쓰지 않는다.
+- 저장소의 Compose, 부트스트랩, 테스트 코드는 변경하지 않았다.
