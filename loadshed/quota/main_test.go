@@ -1,6 +1,7 @@
 package quota
 
 import (
+	"net/netip"
 	"strconv"
 	"sync"
 	"testing"
@@ -84,6 +85,53 @@ func TestStoreFailure(t *testing.T) {
 	_, err := q.ShouldRateLimit(t.Context(), request("app-quota", "192.0.2.1", "", ""))
 	if status.Code(err) != codes.Unavailable {
 		t.Fatal(err)
+	}
+}
+
+func TestStatic(t *testing.T) {
+	db := miniredis.RunT(t)
+	q := instance(t, db.Addr())
+	check := func(charges []charge, want bool) {
+		t.Helper()
+		if ok, err := q.admit(t.Context(), charges); err != nil || ok != want {
+			t.Fatal(charges, ok, err)
+		}
+	}
+	for address, prefixes := range map[string][]string{
+		"192.0.2.129":        {"192.0.2.129/32", "192.0.2.128/25", "192.0.2.0/24"},
+		"2001:db8:1:abcd::1": {"2001:db8:1:abcd::1/128", "2001:db8:1:abcd::/64", "2001:db8:1:ab00::/56", "2001:db8:1::/48"},
+	} {
+		charges, err := chargesFor(request("app-static", address, "", ""))
+		if err != nil || len(charges) != len(prefixes) {
+			t.Fatal(charges, err)
+		}
+		for i, cidr := range prefixes {
+			db.FlushAll()
+			k := key{route: "app-static", network: netip.MustParsePrefix(cidr)}
+			limit := 1000 << i
+			db.Set(k.counter(), strconv.Itoa(limit-1))
+			check(charges, true)
+			if got, err := db.Get(k.counter()); err != nil || got != strconv.Itoa(limit) {
+				t.Fatal(cidr)
+			}
+			before := db.Dump()
+			check(charges, false)
+			if db.Dump() != before {
+				t.Fatal("partial charge", cidr)
+			}
+		}
+	}
+	db.FlushAll()
+	for _, addr := range []string{"192.0.2.1", "192.0.2.2"} {
+		charges, _ := chargesFor(request("app-static", addr, "", ""))
+		check(charges, true)
+		for _, c := range charges {
+			db.Incr(c.key.counter(), 999)
+		}
+	}
+	for addr, want := range map[string]bool{"::ffff:192.0.2.3": false, "192.0.2.128": true} {
+		charges, _ := chargesFor(request("app-static", addr, "", ""))
+		check(charges, want)
 	}
 }
 

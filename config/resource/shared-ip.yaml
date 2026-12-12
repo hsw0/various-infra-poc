@@ -48,6 +48,7 @@ metadata:
 spec:
   targetRefs:
     - {group: gateway.networking.k8s.io, kind: HTTPRoute, name: app-quota}
+    - {group: gateway.networking.k8s.io, kind: HTTPRoute, name: app-static}
   dns:
     dnsRefreshRate: 1s
     respectDnsTtl: false
@@ -84,3 +85,18 @@ spec:
                     header_name: proxy-identity-subject
                     descriptor_key: sub
                     skip_if_absent: true
+    - type: type.googleapis.com/envoy.config.route.v3.RouteConfiguration
+      name: poc/example/https
+      operation:
+        op: add
+        jsonPath: "$.virtual_hosts[*].routes[?(match(@.name, 'httproute/poc/app-static/.*'))].typed_per_filter_config"
+        path: /envoy.filters.http.ratelimit
+        value:
+          domain: app-quota
+          "@type": type.googleapis.com/envoy.extensions.filters.http.ratelimit.v3.RateLimitPerRoute
+          rate_limits:
+            - actions:
+                - generic_key:
+                    descriptor_key: route
+                    descriptor_value: app-static
+                - remote_address: {}

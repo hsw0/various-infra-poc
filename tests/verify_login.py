@@ -61,6 +61,24 @@ def verify_profile(subject, response, expected_cookies=()):
     return headers
 
 
+def verify_static(client, admin):
+    def accepted():
+        name = "cluster.httproute/poc/app-static/rule/0.ratelimit.ok"
+        stats = admin.get("http://127.0.0.1:19001/stats", params={"filter": name}).text
+        return int(stats.split(":")[-1]) if stats.strip() else 0
+
+    before = accepted()
+    invalid = {"Cookie": AUTH_PREFIX + "IdToken=bad.token.signature"}
+    for path, status in (("/robots.txt", 200), ("/favicon.ico", 404), ("/static/site.css", 404)):
+        response = client.get(path, headers=invalid, follow_redirects=False)
+        assert response.status_code == status, path
+        assert response.headers["content-type"].startswith("text/plain")
+    for path in ("/robots.txt/extra", "/favicon.ico/extra", "/static-other"):
+        response = client.get(path, follow_redirects=False)
+        assert_problem(response, 404)
+    assert accepted() == before + 3
+
+
 def verify_quota(stack, ctx, other):
     anonymous = stack.enter_context(browser(ctx))
     team = []
@@ -80,8 +98,6 @@ def verify_quota(stack, ctx, other):
     forged = {"proxy-identity-tenant": "other", "proxy-identity-subject": "other"}
     invalid = {"Cookie": AUTH_PREFIX + "IdToken=bad.token.signature"}
     time.sleep(1.05 - time.time() % 1)
-    for path in ("/robots.txt", "/favicon.ico"):
-        assert anonymous.get(path, headers=invalid, follow_redirects=False).status_code == 404
     check(anonymous, 302, invalid)
     for _ in range(3):
         check(team[0], 200)
@@ -120,6 +136,7 @@ def verify_login():
         assert metadata["issuer"] == ISSUER and metadata["authorization_endpoint"] == ISSUER + "/authorize"
         assert metadata["token_endpoint"] == ISSUER + "/token" and metadata["jwks_uri"] == ISSUER + "/jwks"
         verify_base_routes(ctx)
+        verify_static(a, rls_admin)
         alice, _ = login(a, "alice", "/ingest")
         b = stack.enter_context(browser(ctx))
         bob, profile = login(b, "bob", "/profile")

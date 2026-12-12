@@ -34,7 +34,7 @@ func TestDispatch(t *testing.T) {
 		{"poc/example/http", "ingest-extra", base},
 		{"poc/example/load", "other", base},
 		{"other", "profile", base},
-		{"app-quota", "app-quota", quota},
+		{"app-quota", "app-static", quota},
 	} {
 		id := "httproute/poc/" + tc.route + "/rule/0"
 		r := &rls.RateLimitRequest{Domain: tc.domain, HitsAddend: 7, Descriptors: []*descriptor.RateLimitDescriptor{{Entries: []*descriptor.RateLimitDescriptor_Entry{{Key: id, Value: id}}}}}

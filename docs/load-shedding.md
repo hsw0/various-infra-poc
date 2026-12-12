@@ -45,7 +45,7 @@ podman compose run --rm --build --no-deps tests
 
 고정 한도와 적응형 차단 모두 `EnvoyGateway.rateLimit`으로 전역 요청 제한 기능을 켠다. EG는 이 설정을 바탕으로 HTTP 필터와 라우트별 descriptor, RLS 설정을 생성한다.
 
-Compose의 `rls`는 [공식 RLS의 Go 패키지](https://github.com/envoyproxy/ratelimit/tree/a7a61514108a/src)와 PoC 정책을 [한 프로세스](../loadshed/server.go)에서 실행한다. Envoy는 모든 요청에 `ratelimit_cluster`를 사용한다. [정책 선택 코드](../loadshed/dispatch.go)가 `app-quota` 도메인은 공유 IP 정책으로, 부하 실험의 `ingest`와 `profile`은 적응형 정책으로 보낸다. 나머지는 원본 요청을 공식 `ShouldRateLimit`에 전달한다. 공식 정책은 xDS와 Valkey를 사용한다. `/quota`는 같은 Valkey에서 `poc:quota:`로 시작하는 별도 키를 공유한다. ORCA와 Pod CPU 실험의 관측값과 차단 상태는 각 프로세스에서 관리한다.
+Compose의 `rls`는 [공식 RLS의 Go 패키지](https://github.com/envoyproxy/ratelimit/tree/a7a61514108a/src)와 PoC 정책을 [한 프로세스](../loadshed/server.go)에서 실행한다. Envoy는 모든 요청에 `ratelimit_cluster`를 사용한다. [정책 선택 코드](../loadshed/dispatch.go)가 `app-quota` 도메인은 공유 IP 정책으로, 부하 실험의 `ingest`와 `profile`은 적응형 정책으로 보낸다. 나머지는 원본 요청을 공식 `ShouldRateLimit`에 전달한다. 공식 정책은 xDS와 Valkey를 사용한다. `/quota`와 정적 경로는 같은 Valkey에서 `poc:quota:`로 시작하는 별도 키를 공유한다. ORCA와 Pod CPU 실험의 관측값과 차단 상태는 각 프로세스에서 관리한다.
 
 Host provider는 RLS 프로세스를 시작하지 않으므로 Compose에서 따로 실행한다. 시작 로그에 `create/update ratelimit infrastructure is not supported yet for host infrastructure`가 남아도 EG의 xDS 서버는 계속 동작한다. [Gateway 설정](../gateway/config.yaml) · [Host provider 구현](https://github.com/envoyproxy/gateway/blob/v1.10.1/internal/infrastructure/host/ratelimit_infra.go)
 
@@ -58,7 +58,7 @@ OIDC 토큰 요청과 JWT 공개 키 조회는 별도 클러스터를 사용하�
 | 용도 | RLS용 패치 |
 | --- | --- |
 | `/ingest`와 `/profile`의 고정 한도 + OIDC | 0개. 공식 RLS가 EG의 xDS에서 고정 한도를 구독한다. Envoy도 EG가 생성한 `ratelimit_cluster`로 연결한다. |
-| [공유 IP 한도](oidc.md#공유-ip-한도) | [라우트 패치](../config/resource/shared-ip.yaml)로 기존 필터의 도메인과 descriptor만 지정한다. |
+| [공유 IP 한도](oidc.md#공유-ip-한도)와 [정적 경로](oidc.md#공개-정적-경로) | [라우트 패치](../config/resource/shared-ip.yaml)로 기존 필터의 도메인과 descriptor만 지정한다. |
 | 적응형 차단 | [완료 시점 패치](../config/resource/rls-patch.yaml)로 수신 바이트와 ORCA 보고서를 전달한다. 같은 정책에서 모든 리스너의 RLS 오류 코드를 503으로 설정한다. |
 
 `XDSNameSchemeV2`에서 같은 포트의 평문 HTTP 리스너는 기본 필터 체인을 공유한다. `tcp-80`의 RouteConfiguration 이름은 `http-80`이다. HTTPS는 Gateway 리스너마다 TLS 필터 체인이 생긴다. `tcp-443`과 HTTP/3의 `udp-443`은 `poc/example/https`와 `poc/example/load`를 모두 구독한다. [EG v1.10 이름 규칙](https://github.com/envoyproxy/gateway/blob/v1.10.1/internal/xds/translator/listener.go#L595-L617)

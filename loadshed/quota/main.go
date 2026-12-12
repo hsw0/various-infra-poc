@@ -82,6 +82,18 @@ func chargesFor(r *rls.RateLimitRequest) ([]charge, error) {
 		return nil, invalid
 	}
 	addr = addr.Unmap()
+	if route == "app-static" && len(fields) == 2 {
+		prefixes := []int{32, 25, 24}
+		if addr.Is6() {
+			prefixes = []int{128, 64, 56, 48}
+		}
+		charges := make([]charge, 0, len(prefixes))
+		for i, bits := range prefixes {
+			network := netip.PrefixFrom(addr, bits).Masked()
+			charges = append(charges, charge{key{route: route, network: network}, 1000 << i})
+		}
+		return charges, nil
+	}
 	if route != "app-quota" {
 		return nil, invalid
 	}

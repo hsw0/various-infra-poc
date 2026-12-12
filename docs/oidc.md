@@ -54,7 +54,7 @@ curl --retry 12 --retry-all-errors --retry-delay 1 --cacert local/ca.pem https:/
 
 ## 세션 쿠키
 
-[`app-oidc-cookies` 정책](../config/resource/oidc-local.yaml)은 `/ingest`, `/profile`, `/quota`에서
+[`app-oidc-cookies` 정책](../config/resource/oidc-local.yaml)은 `/ingest`, `/profile`, `/quota`와 공개 정적 경로에 적용된다.
 HTTPbun으로 요청을 전달하기 전에 이름이 `__Host-GatewayAuth-`로 시작하는 쿠키만 제거한다.
 세션 쿠키는 `Secure`와 `Path=/`를 설정하고 `Domain`은 생략한다. 다른 앱 쿠키와 브라우저로 보내는 `Set-Cookie`는 유지한다.
 Envoy가 콜백에서 사용하는 nonce와 PKCE 쿠키는 `Path=/ingest/callback`으로 제한하므로
@@ -89,6 +89,19 @@ Compose는 공식 RLS의 `REDIS_URL`과 공유 IP 정책의 `QUOTA_VALKEY_ADDR`�
 예를 들어 같은 초에 같은 IP에서 `team-a`가 3건을 보내면 익명 요청은 2건 더 통과한다. 그 뒤 익명 요청은 429를 받지만 `team-b`는 계속 요청할 수 있다. [공유 IP 정책](../loadshed/quota/main.go)은 [Valkey 스크립트](../loadshed/quota/admit.lua) 한 번으로 모든 한도를 검사하고 허용한 요청만 집계한다. 인증 단계에서 거절되거나 RLS에서 429를 받은 요청은 어느 카운터도 올리지 않는다. 허용 후 발생한 백엔드 오류는 집계에 남는다. 여러 RLS 인스턴스가 같은 Valkey를 사용한다. 카운터는 Valkey의 시각을 기준으로 다음 초가 시작될 때 만료되며 RLS를 재시작해도 유지된다.
 
 [`app-quota` 라우트](../config/resource/shared-ip.yaml)의 `session` 규칙은 ID 토큰 쿠키가 있는 요청을 기존 OIDC 정책으로 보낸다. Envoy가 세션을 검증하고 암호화된 쿠키에서 ID 토큰을 꺼내 JWT를 검증한다. 세션이 유효하지 않으면 로그인 화면으로 리다이렉트한다. 쿠키가 없으면 `guest` 규칙이 적용된다. 두 규칙은 동일한 라우트 키를 보낸다.
+
+## 공개 정적 경로
+
+[`app-static` 라우트](../config/resource/app.yaml)는 `/robots.txt`와 `/favicon.ico`를 `Exact`로, `/static/`을 `PathPrefix`로 매칭한다. 로그인 여부와 관계없이 OIDC를 건너뛰고 세 경로를 합산해 IP당 초당 1,000건까지 허용한다. `/quota`와는 별도로 집계한다. HTTPbun의 `/robots.txt`는 200을 반환하고 존재하지 않는 파일은 404를 반환한다.
+
+공유 IP 정책은 Envoy의 `remote_address`에서 아래 대역을 계산한다. IPv4 매핑 IPv6 주소는 IPv4로 처리한다. 하나라도 한도에 도달하면 429와 `Retry-After: 1`을 반환하고 어느 카운터도 올리지 않는다.
+
+| 주소 체계 | 1,000건/초 | 2,000건/초 | 4,000건/초 | 8,000건/초 |
+| --- | --- | --- | --- | --- |
+| IPv4 | `/32` | `/25` | `/24` | — |
+| IPv6 | `/128` | `/64` | `/56` | `/48` |
+
+예를 들어 같은 초에 `192.0.2.1`과 `192.0.2.2`가 각각 1,000건을 쓰면 같은 `/25`의 `192.0.2.3`도 차단된다. `192.0.2.128`은 다른 `/25`에 속하므로 남은 `/24` 한도 안에서 요청할 수 있다.
 
 ## 자동 검증
 

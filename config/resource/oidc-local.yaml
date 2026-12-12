@@ -124,6 +124,7 @@ spec:
     - {group: gateway.networking.k8s.io, kind: HTTPRoute, name: app-ingest}
     - {group: gateway.networking.k8s.io, kind: HTTPRoute, name: app-profile}
     - {group: gateway.networking.k8s.io, kind: HTTPRoute, name: app-quota}
+    - {group: gateway.networking.k8s.io, kind: HTTPRoute, name: app-static}
   lua:
     - type: Inline
       inline: |
