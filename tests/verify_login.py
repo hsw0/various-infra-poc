@@ -14,7 +14,8 @@ from .verify import GATEWAY_CA, eventually
 APP = "https://app.poc.localhost:8443"
 CALLBACK = "/.proxy/oauth2/callback"
 ASPIRE = "https://aspire.poc.localhost:8443"
-ISSUER = "https://idp.poc.localhost:8443/poc"
+ISSUER = "https://idp.poc.localhost/poc"
+PUBLIC_IDP = "https://idp.poc.localhost:8443/poc"
 AUTH_PREFIX = "__Host-GatewayAuth-"
 
 
@@ -205,11 +206,11 @@ def verify_login():
                 return None
             config = rls_admin.get("/rlconfig").text
             if "poc/example/https.httproute/poc/app-ingest/" in config:
-                discovery = a.get(ISSUER + "/.well-known/openid-configuration")
+                discovery = a.get(PUBLIC_IDP + "/.well-known/openid-configuration")
                 if discovery.status_code == 200:
                     return discovery.json()
         metadata = eventually(ready, 35)
-        assert metadata["issuer"] == ISSUER and metadata["authorization_endpoint"] == ISSUER + "/authorize"
+        assert metadata["issuer"] == ISSUER and metadata["authorization_endpoint"] == PUBLIC_IDP + "/authorize"
         assert metadata["token_endpoint"] == ISSUER + "/token" and metadata["jwks_uri"] == ISSUER + "/jwks"
         verify_base_routes(ctx)
         verify_callback(ctx)

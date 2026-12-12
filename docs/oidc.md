@@ -53,7 +53,7 @@ curl --retry 12 --retry-all-errors --retry-delay 1 --cacert local/ca.pem https:/
    토큰을 교환하거나 공개 키를 조회할 때는 `backendRefs`로 mock IdP에 직접 연결한다.
    `BackendTLSPolicy`가 bootstrap에서 만든 CA로 `mock-idp.poc.svc.cluster.local`의 인증서를 검증한다.
 3. `forwardIDToken`이 ID 토큰을 `Proxy-Identity-Id-Token`에 넣는다. JWT 필터는 `/poc/jwks`의 공개 키로 서명을 검증하고
-   발급자 `https://idp.poc.localhost:8443/poc`와 audience `shedding-client`를 확인한다.
+   발급자 `https://idp.poc.localhost/poc`와 audience `shedding-client`를 확인한다.
 4. `claimToHeaders`가 사용자와 테넌트 헤더를 생성한다. 정책에서 허용한 형식의 테넌트 값이 없으면 403을 반환한다.
 
 ## 세션 쿠키

@@ -169,7 +169,7 @@ Compose는 `gateway/config.yaml`을 gateway에, `gateway/errors.lua`를 toolbox�
 
 ## 인증서와 키 갱신
 
-Gateway의 `https`, `load`, `backchannel` 리스너는 `*.poc.localhost` 인증서 하나를 공유한다. 이 인증서는 `app`, `idp`, `httpbun`, `load`, `aspire`처럼 `poc.localhost` 바로 아래에 있는 호스트 이름에 유효하다.
+Gateway의 `https`, `load` 리스너는 `*.poc.localhost` 인증서 하나를 공유한다. 이 인증서는 `app`, `idp`, `httpbun`, `load`, `aspire`처럼 `poc.localhost` 바로 아래에 있는 호스트 이름에 유효하다.
 
 bootstrap은 `gateway-keys`에 HTTPS 인증서와 공개 CA를 저장한다. CA 개인 키는 저장하지 않는다. Aspire와 테스트는 `volume.subpath`로 이 볼륨의 `public` 디렉터리만 `/run/gateway-ca`에 읽기 전용으로 마운트한다. Compose 제공자가 `volume.subpath`를 지원해야 한다. mock IdP에는 별도 CA로 발급한 인증서를 쓴다. PKCS#12는 `idp-keys`에 보관한다. `changeit`은 로컬 테스트용 암호다. RLS에는 `rls-keys`를 읽기 전용으로 마운트한다. 이 볼륨에는 mTLS 키와 Pod CPU 조회용 `cpu-reader` 토큰, kcp CA가 들어 있다.
 
@@ -207,7 +207,7 @@ bootstrap이 [config/resource](../config/resource/)의 Gateway, HTTPRoute, 정�
 
 그래서 앱, IdP, HTTPbun, Aspire의 라우트를 모두 `https` 리스너에 등록한다. 부하 테스트 클라이언트는 별도 연결을 사용하므로 `load.poc.localhost`의 HTTPS 라우트는 `load` 리스너에만 등록한다.
 
-브라우저와 Aspire는 같은 발급자 주소 `https://idp.poc.localhost:8443/poc`를 쓴다. 내부에서 Aspire가 보내는 Discovery, JWKS 조회, 토큰 교환 요청은 TCP 8443의 `backchannel` 리스너가 받는다. [IdP 전용 ClientTrafficPolicy](../config/resource/oidc-local.yaml)는 여기에 HTTP/2와 HTTP/1.1만 설정한다.
+Aspire는 `https://idp.poc.localhost/poc`에서 발급자 정보를 조회한다. Compose 내부의 Discovery, JWKS 조회와 토큰 교환은 HTTPS 기본 포트(443)를 쓴다. [IdP 라우트](../config/resource/oidc-local.yaml)는 Discovery 응답에서 브라우저가 여는 로그인·로그아웃 주소에만 호스트 포트 8443을 붙인다. 기존 볼륨을 유지하며 이전 버전에서 바꿀 때는 `docker compose exec toolbox kubectl -n poc delete clienttrafficpolicy backchannel --ignore-not-found`로 이전 정책을 지운다.
 
 ## HTTP/3와 QUIC
 

@@ -143,7 +143,7 @@ services:
       Dashboard__Frontend__AuthMode: OpenIdConnect
       Dashboard__Frontend__OpenIdConnect__NameClaimType: name,sub
       Dashboard__Frontend__OpenIdConnect__UsernameClaimType: preferred_username,sub
-      Authentication__Schemes__OpenIdConnect__Authority: https://idp.poc.localhost:8443/poc
+      Authentication__Schemes__OpenIdConnect__Authority: https://idp.poc.localhost/poc
       Authentication__Schemes__OpenIdConnect__ClientId: aspire-dashboard
       Authentication__Schemes__OpenIdConnect__MapInboundClaims: "false"
       ASPNETCORE_URLS: http://+:8080

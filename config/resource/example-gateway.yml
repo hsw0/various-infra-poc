@@ -29,14 +29,6 @@ spec:
       tls:
         certificateRefs:
           - name: cert-1
-    # Compose clients use the same issuer URL as the browser.
-    - name: backchannel
-      hostname: idp.poc.localhost
-      protocol: HTTPS
-      port: 8443
-      tls:
-        certificateRefs:
-          - name: cert-1
     - name: load
       hostname: load.poc.localhost
       protocol: HTTPS
@@ -103,9 +95,6 @@ spec:
     - type: type.googleapis.com/envoy.config.listener.v3.Listener
       name: udp-443
       operation: *original_forwarding_headers
-    - type: type.googleapis.com/envoy.config.listener.v3.Listener
-      name: tcp-8443
-      operation: *original_forwarding_headers
 
     # Batch OTLP/gRPC logs up to 64 KiB per worker, keeping the 1s flush timer.
     - type: type.googleapis.com/envoy.config.listener.v3.Listener
@@ -120,9 +109,6 @@ spec:
       operation: *log_buffer
     - type: type.googleapis.com/envoy.config.listener.v3.Listener
       name: udp-443
-      operation: *log_buffer
-    - type: type.googleapis.com/envoy.config.listener.v3.Listener
-      name: tcp-8443
       operation: *log_buffer
 
     # Unlike OTLP attributes, custom_tags omit empty formatter results.
@@ -204,9 +190,6 @@ spec:
       operation: *optional_log_attributes
     - type: type.googleapis.com/envoy.config.listener.v3.Listener
       name: udp-443
-      operation: *optional_log_attributes
-    - type: type.googleapis.com/envoy.config.listener.v3.Listener
-      name: tcp-8443
       operation: *optional_log_attributes
 
     - type: "type.googleapis.com/envoy.config.route.v3.RouteConfiguration"

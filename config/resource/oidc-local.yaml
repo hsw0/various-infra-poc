@@ -9,37 +9,6 @@ spec:
         hostname: mock-idp.poc.svc.cluster.local
         port: 8080
 ---
-apiVersion: gateway.envoyproxy.io/v1alpha1
-kind: ClientTrafficPolicy
-metadata:
-  name: backchannel
-  namespace: poc
-spec:
-  targetRefs: [{group: gateway.networking.k8s.io, kind: Gateway, name: example, sectionName: backchannel}]
-  # The dashboard's OIDC backchannel only needs HTTPS over TCP.
-  headers:
-    earlyRequestHeaders:
-      # Keep client values before HCM appends XFF or the gateway replaces Forwarded.
-      # Clear the private namespace before writing the two log-only copies.
-      mutations:
-        - removeOnMatch:
-            type: Prefix
-            value: proxy-private-
-        - write:
-            action: Set
-            header:
-              name: proxy-private-original-forwarded
-              value: '%CEL(request.headers["forwarded"])%'
-        - write:
-            action: Set
-            header:
-              name: proxy-private-original-x-forwarded-for
-              value: '%CEL(request.headers["x-forwarded-for"])%'
-  tls:
-    alpnProtocols:
-      - h2
-      - http/1.1
----
 apiVersion: gateway.networking.k8s.io/v1
 kind: BackendTLSPolicy
 metadata:
@@ -59,7 +28,6 @@ metadata:
 spec:
   parentRefs:
     - {name: example, sectionName: https}
-    - {name: example, sectionName: backchannel}
   hostnames:
     - idp.poc.localhost
   rules:
@@ -72,8 +40,38 @@ spec:
           requestHeaderModifier:
             set:
               - name: X-Forwarded-Port
-                value: "8443"
+                value: "443"
       backendRefs: [{group: gateway.envoyproxy.io, kind: Backend, name: local-idp}]
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: EnvoyExtensionPolicy
+metadata:
+  # Aspire workaround: Aspire redirects browsers to the URLs advertised by the mock IdP.
+  # Only browser endpoints need the published port 8443. Discovery, tokens and JWKS use 443.
+  name: idp-discovery
+  namespace: poc
+spec:
+  targetRefs: [{group: gateway.networking.k8s.io, kind: HTTPRoute, name: local-idp}]
+  lua:
+    - type: Inline
+      inline: |
+        function envoy_on_request(h)
+          if h:headers():get(":path") == "/poc/.well-known/openid-configuration" then
+            h:headers():remove("accept-encoding")
+            h:streamInfo():dynamicMetadata():set("poc.idp", "discovery", true)
+          end
+        end
+        function envoy_on_response(h)
+          local meta = h:streamInfo():dynamicMetadata():get("poc.idp")
+          if not meta or not meta.discovery or h:headers():get(":status") ~= "200" then return end
+          local body = h:body()
+          local doc = body:getBytes(0, body:length())
+          local origin = "https://idp%.poc%.localhost/poc/"
+          local public = "https://idp.poc.localhost:8443/poc/"
+          doc = doc:gsub(origin .. 'authorize"', public .. 'authorize"')
+          doc = doc:gsub(origin .. 'endsession"', public .. 'endsession"')
+          body:setBytes(doc)
+        end
 ---
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: BackendTrafficPolicy
@@ -129,9 +127,10 @@ spec:
     forwardIDToken:
       header: proxy-identity-id-token
     provider:
-      issuer: https://idp.poc.localhost:8443/poc
+      issuer: https://idp.poc.localhost/poc
       authorizationEndpoint: https://idp.poc.localhost:8443/poc/authorize
-      tokenEndpoint: https://idp.poc.localhost:8443/poc/token
+      # Envoy exchanges the code directly with the mock on 8080. Give it the issuer's HTTPS port.
+      tokenEndpoint: https://idp.poc.localhost:443/poc/token
       backendRefs: [{group: gateway.envoyproxy.io, kind: Backend, name: local-idp}]
       backendSettings: &localIdpSettings
         dns:
@@ -140,14 +139,14 @@ spec:
   jwt:
     providers:
       - name: poc
-        issuer: https://idp.poc.localhost:8443/poc
+        issuer: https://idp.poc.localhost/poc
         audiences:
           - shedding-client
         extractFrom:
           headers:
             - name: proxy-identity-id-token
         remoteJWKS:
-          uri: https://idp.poc.localhost:8443/poc/jwks
+          uri: https://idp.poc.localhost/poc/jwks
           backendRefs: [{group: gateway.envoyproxy.io, kind: Backend, name: local-idp}]
           backendSettings: *localIdpSettings
         claimToHeaders:
