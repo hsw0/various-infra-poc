@@ -1,4 +1,4 @@
-"""Exercise the OIDC code flow and the reference RLS with two local sessions."""
+"""Exercise the OIDC code flow, reference RLS and shared-IP quota."""
 from contextlib import ExitStack
 import secrets
 import ssl
@@ -61,6 +61,47 @@ def verify_profile(subject, response, expected_cookies=()):
     return headers
 
 
+def verify_quota(stack, ctx, other):
+    anonymous = stack.enter_context(browser(ctx))
+    team = []
+    for member in "abcd":
+        session = stack.enter_context(browser(ctx))
+        # Split callbacks across both routes to stay below their existing 3/s tenant quotas.
+        login(session, "team-" + member, "/profile" if member in "ab" else "/ingest")
+        team.append(session)
+
+    def check(session, expected, headers=None):
+        response = session.get("/quota", headers=headers, follow_redirects=False)
+        assert response.status_code == expected, (expected, response.status_code)
+        if expected == 429:
+            assert_problem(response, 429)
+            assert response.headers["retry-after"] == "1"
+
+    forged = {"proxy-identity-tenant": "other", "proxy-identity-subject": "other"}
+    invalid = {"Cookie": AUTH_PREFIX + "IdToken=bad.token.signature"}
+    time.sleep(1.05 - time.time() % 1)
+    for path in ("/robots.txt", "/favicon.ico"):
+        assert anonymous.get(path, headers=invalid, follow_redirects=False).status_code == 404
+    check(anonymous, 302, invalid)
+    for _ in range(3):
+        check(team[0], 200)
+    check(team[0], 429, forged)
+    # Only accepted requests consumed IP slots. The remaining two go to guests.
+    check(anonymous, 200)
+    check(anonymous, 200)
+    check(anonymous, 429, forged)
+    for session in team[1:3]:
+        for _ in range(3):
+            check(session, 200)
+    check(team[3], 200)
+    check(team[3], 429)  # The team has used ten slots, this member only one.
+    check(other, 200)
+    time.sleep(1.05 - time.time() % 1)
+    check(anonymous, 200)
+    check(team[0], 200)
+    print("Shared IP: guest 5/s, tenant 10/s, subject 3/s, no charge on rejection", flush=True)
+
+
 def verify_login():
     ctx = ssl.create_default_context(cafile=str(KEYS / "ca.pem"))
     with ExitStack() as stack:
@@ -113,6 +154,7 @@ def verify_login():
         time.sleep(1.05 - time.time() % 1)
         assert a.get("/ingest", follow_redirects=False).status_code == 200
         print("OIDC: A /ingest 200,200,200,429 then 200 next second; B /ingest and both /profile 200", flush=True)
+        verify_quota(stack, ctx, a)
 
 
 if __name__ == "__main__":

@@ -38,6 +38,7 @@ curl --retry 30 --retry-all-errors --retry-delay 1 --noproxy '*' --cacert local/
 | URL | 확인할 내용 |
 | --- | --- |
 | [앱 /ingest](https://app.poc.localhost:8443/ingest) | 같은 초에 네 번 요청하면 처음 세 번은 200, 네 번째는 429. 다음 초에 다시 허용 |
+| [앱 /quota](https://app.poc.localhost:8443/quota) | [공유 IP 한도](docs/oidc.md#공유-ip-한도) 실험. 익명 요청은 IP당 초당 5회, 로그인 요청은 사용자당 3회와 테넌트당 10회 |
 | [앱 /profile](https://app.poc.localhost:8443/profile) | HTTPbun이 받은 전체 요청 헤더에서 `Proxy-Identity-Subject`와 `Proxy-Identity-Tenant` 확인. **ID 토큰과 쿠키가 포함되므로 응답 공유 금지** |
 | [HTTPbun /get](https://httpbun.poc.localhost:8443/get) | 로그인 없이 요청 헤더 확인. [회로 차단기 실험](docs/poc-infra.md#httpbun-회로-차단기)에서는 동시 요청이 몰릴 때 503과 복구 확인 |
 | [mock IdP](https://idp.poc.localhost:8443/poc/.well-known/openid-configuration) | OIDC 발급자와 엔드포인트 확인 |

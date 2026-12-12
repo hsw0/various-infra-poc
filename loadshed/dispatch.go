@@ -18,6 +18,7 @@ import (
 
 type dispatcher struct {
 	rls.RateLimitServiceServer
+	quota      rls.RateLimitServiceServer
 	mu         sync.RWMutex
 	experiment *limiter
 	stop       context.CancelFunc
@@ -25,6 +26,8 @@ type dispatcher struct {
 
 func (d *dispatcher) ShouldRateLimit(ctx context.Context, r *rls.RateLimitRequest) (*rls.RateLimitResponse, error) {
 	switch {
+	case r.Domain == "app-quota":
+		return d.quota.ShouldRateLimit(ctx, r)
 	case isExperiment(r):
 		d.mu.RLock()
 		l := d.experiment

@@ -63,6 +63,7 @@ spec:
   targetRefs:
     - {group: gateway.networking.k8s.io, kind: HTTPRoute, name: app-ingest}
     - {group: gateway.networking.k8s.io, kind: HTTPRoute, name: app-profile}
+    - {group: gateway.networking.k8s.io, kind: HTTPRoute, name: app-quota, sectionName: session}
   oidc:
     clientID: shedding-client
     clientSecret: {name: local-oidc-client}
@@ -122,6 +123,7 @@ spec:
   targetRefs:
     - {group: gateway.networking.k8s.io, kind: HTTPRoute, name: app-ingest}
     - {group: gateway.networking.k8s.io, kind: HTTPRoute, name: app-profile}
+    - {group: gateway.networking.k8s.io, kind: HTTPRoute, name: app-quota}
   lua:
     - type: Inline
       inline: |

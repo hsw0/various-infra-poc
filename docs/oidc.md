@@ -54,7 +54,7 @@ curl --retry 12 --retry-all-errors --retry-delay 1 --cacert local/ca.pem https:/
 
 ## 세션 쿠키
 
-[`app-oidc-cookies` 정책](../config/resource/oidc-local.yaml)은 `/ingest`와 `/profile`에서 OAuth2와 JWT 검증이 끝난 뒤
+[`app-oidc-cookies` 정책](../config/resource/oidc-local.yaml)은 `/ingest`, `/profile`, `/quota`에서
 HTTPbun으로 요청을 전달하기 전에 이름이 `__Host-GatewayAuth-`로 시작하는 쿠키만 제거한다.
 세션 쿠키는 `Secure`와 `Path=/`를 설정하고 `Domain`은 생략한다. 다른 앱 쿠키와 브라우저로 보내는 `Set-Cookie`는 유지한다.
 Envoy가 콜백에서 사용하는 nonce와 PKCE 쿠키는 `Path=/ingest/callback`으로 제한하므로
@@ -74,11 +74,27 @@ await Promise.all(Array.from({length: 4}, () => fetch('/ingest', {cache: 'no-sto
 네 요청이 같은 초에 도착하면 200 세 개와 429 한 개를 받는다. 다음 초에는 다시 허용한다.
 `/profile`은 별도의 한도를 사용한다. 자세한 기준은 [부하 차단 실험](load-shedding.md#고정-한도와-cpu-기반-차단)을 참고한다.
 
+## 공유 IP 한도
+
+Compose는 공식 RLS의 `REDIS_URL`과 공유 IP 정책의 `QUOTA_VALKEY_ADDR`에 같은 Valkey 주소를 지정한다. 모든 RLS 인스턴스에서 이 주소를 동일하게 설정한다. 집계에 실패하면 RLS는 `UNAVAILABLE`을 반환한다. 각 인스턴스의 로컬 카운터로 대체하지 않는다.
+
+브라우저에서 [앱의 /quota](https://app.poc.localhost:8443/quota)를 연다. 로그인하지 않아도 200을 받는다. `/ingest`에서 로그인한 뒤 같은 URL을 열면 기존 세션을 사용한다. `team-a`, `team-b`, `team-c`, `team-d`는 모두 `tenant-team`에 속한다. 서로 다른 브라우저 프로필로 로그인하면 같은 테넌트의 여러 사용자를 실험할 수 있다.
+
+| 라우트별 카운터 | 초당 한도 | 익명 요청 | 로그인 요청 |
+| --- | ---: | --- | --- |
+| Envoy가 판별한 클라이언트 IP | 5 | 검사 후 증가 | 검사 없이 증가 |
+| `tenant_id` | 10 | 사용하지 않음 | 검사 후 증가 |
+| `tenant_id`와 `sub` 조합 | 3 | 사용하지 않음 | 검사 후 증가 |
+
+예를 들어 같은 초에 같은 IP에서 `team-a`가 3건을 보내면 익명 요청은 2건 더 통과한다. 그 뒤 익명 요청은 429를 받지만 `team-b`는 계속 요청할 수 있다. [공유 IP 정책](../loadshed/quota/main.go)은 [Valkey 스크립트](../loadshed/quota/admit.lua) 한 번으로 모든 한도를 검사하고 허용한 요청만 집계한다. 인증 단계에서 거절되거나 RLS에서 429를 받은 요청은 어느 카운터도 올리지 않는다. 허용 후 발생한 백엔드 오류는 집계에 남는다. 여러 RLS 인스턴스가 같은 Valkey를 사용한다. 카운터는 Valkey의 시각을 기준으로 다음 초가 시작될 때 만료되며 RLS를 재시작해도 유지된다.
+
+[`app-quota` 라우트](../config/resource/shared-ip.yaml)의 `session` 규칙은 ID 토큰 쿠키가 있는 요청을 기존 OIDC 정책으로 보낸다. Envoy가 세션을 검증하고 암호화된 쿠키에서 ID 토큰을 꺼내 JWT를 검증한다. 세션이 유효하지 않으면 로그인 화면으로 리다이렉트한다. 쿠키가 없으면 `guest` 규칙이 적용된다. 두 규칙은 동일한 라우트 키를 보낸다.
+
 ## 자동 검증
 
 ```sh
 podman compose run --rm --build --no-deps tests python -m tests.verify_login
 ```
 
-[로그인 테스트](../tests/verify_login.py)는 두 계정의 이름에 매번 고유한 접미사를 붙여 이전 실행의 카운터와 구분한다.
+[로그인 테스트](../tests/verify_login.py)는 같은 IP에서 익명 요청과 여러 로그인 사용자의 요청을 섞어 세 한도를 검증한다.
 위조한 헤더를 보내도 검증된 클레임만 전달되는지, 인증 쿠키는 제거되고 일반 쿠키는 유지되는지 확인한다.

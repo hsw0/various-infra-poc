@@ -6,6 +6,7 @@ import (
 	"log"
 	"math/rand"
 	"net/http"
+	"os"
 	"os/signal"
 	"syscall"
 	"time"
@@ -23,6 +24,8 @@ import (
 	"github.com/envoyproxy/ratelimit/src/stats"
 	"github.com/envoyproxy/ratelimit/src/trace"
 	"github.com/envoyproxy/ratelimit/src/utils"
+	"github.com/hsw0/envoygateway-standalone-poc/loadshed/quota"
+	"github.com/mediocregopher/radix/v4"
 )
 
 // Use the same components as envoyproxy/ratelimit's runner. Its Run method
@@ -68,7 +71,16 @@ func main() {
 			io.WriteString(w, config.Dump())
 		}
 	})
-	handler := &dispatcher{RateLimitServiceServer: base}
+	var counters radix.Client
+	if addr := os.Getenv("QUOTA_VALKEY_ADDR"); addr != "" {
+		client, err := (radix.PoolConfig{}).New(ctx, "tcp", addr)
+		if err != nil {
+			log.Fatalf("connect quota store: %v", err)
+		}
+		defer client.Close()
+		counters = client
+	}
+	handler := &dispatcher{RateLimitServiceServer: base, quota: quota.New(counters)}
 	if err := handler.serveExperiments(ctx); err != nil {
 		log.Fatal(err)
 	}

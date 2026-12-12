@@ -11,6 +11,8 @@ toolbox/**
 !loadshed/*.go
 !loadshed/build.sh
 !loadshed/noaws/credentials_aws.go.in
+!loadshed/quota/*.go
+!loadshed/quota/*.lua
 !loadshed/go.mod
 !loadshed/go.sum
 !tests/*.py

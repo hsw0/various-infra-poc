@@ -271,7 +271,8 @@ services:
       LOG_LEVEL: info
       SHEDDING_CONTROL_SOCKET: /metrics/rls.sock
       REDIS_SOCKET_TYPE: tcp
-      REDIS_URL: valkey.poc.svc.cluster.local:6379
+      REDIS_URL: &valkey_address valkey.poc.svc.cluster.local:6379
+      QUOTA_VALKEY_ADDR: *valkey_address
       USE_STATSD: "false"
       CONFIG_TYPE: GRPC_XDS_SOTW
       CONFIG_GRPC_XDS_SERVER_URL: gateway.poc.svc.cluster.local:18001

@@ -24,7 +24,8 @@ func (s *recordingService) ShouldRateLimit(_ context.Context, r *rls.RateLimitRe
 
 func TestDispatch(t *testing.T) {
 	base := &recordingService{reply: &rls.RateLimitResponse{OverallCode: rls.RateLimitResponse_OVER_LIMIT}}
-	d := &dispatcher{RateLimitServiceServer: base}
+	quota := &recordingService{reply: &rls.RateLimitResponse{OverallCode: rls.RateLimitResponse_OK}}
+	d := &dispatcher{RateLimitServiceServer: base, quota: quota}
 	for _, tc := range []struct {
 		domain, route string
 		want          *recordingService
@@ -33,6 +34,7 @@ func TestDispatch(t *testing.T) {
 		{"poc/example/http", "ingest-extra", base},
 		{"poc/example/load", "other", base},
 		{"other", "profile", base},
+		{"app-quota", "app-quota", quota},
 	} {
 		id := "httproute/poc/" + tc.route + "/rule/0"
 		r := &rls.RateLimitRequest{Domain: tc.domain, HitsAddend: 7, Descriptors: []*descriptor.RateLimitDescriptor{{Entries: []*descriptor.RateLimitDescriptor_Entry{{Key: id, Value: id}}}}}

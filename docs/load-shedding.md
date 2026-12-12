@@ -39,13 +39,13 @@ podman compose run --rm --build --no-deps tests
 
 3. RLS가 `OK`를 반환하면 Envoy는 요청을 업스트림으로 보낸다. `OVER_LIMIT`이면 429로 응답한다. 적응형 정책은 `Retry-After: 2`도 보낸다. RLS 호출에 실패하면 Envoy가 503을 반환한다.
 
-각 HTTPRoute에는 매칭 규칙이 하나씩 있다. 기본 RLS는 EG가 생성한 식별자 전체를 키로 사용한다. 적응형 RLS는 이 테스트의 `poc` 네임스페이스와 첫 번째 헤더 선택자를 확인한 뒤 같은 HTTPRoute의 규칙을 라우트 이름으로 묶는다. [JWT 및 라우트](../config/resource/routes.yaml) · [EG v1.10 변환 코드](https://github.com/envoyproxy/gateway/blob/v1.10.1/internal/xds/translator/ratelimit.go)
+부하 실험의 각 HTTPRoute에는 매칭 규칙이 하나씩 있다. 기본 RLS는 EG가 생성한 식별자 전체를 키로 사용한다. 적응형 RLS는 이 테스트의 `poc` 네임스페이스와 첫 번째 헤더 선택자를 확인한 뒤 같은 HTTPRoute의 규칙을 라우트 이름으로 묶는다. [JWT 및 라우트](../config/resource/routes.yaml) · [EG v1.10 변환 코드](https://github.com/envoyproxy/gateway/blob/v1.10.1/internal/xds/translator/ratelimit.go)
 
 ## EG 기본 설정과 패치 범위
 
 고정 한도와 적응형 차단 모두 `EnvoyGateway.rateLimit`으로 전역 요청 제한 기능을 켠다. EG는 이 설정을 바탕으로 HTTP 필터와 라우트별 descriptor, RLS 설정을 생성한다.
 
-Compose의 `rls`는 [공식 RLS의 Go 패키지](https://github.com/envoyproxy/ratelimit/tree/a7a61514108a/src)와 적응형 정책을 [한 프로세스](../loadshed/server.go)에서 실행한다. Envoy는 모든 요청에 `ratelimit_cluster`를 사용한다. [정책 선택 코드](../loadshed/dispatch.go)는 부하 실험의 `ingest`와 `profile`만 적응형 정책으로 보내고 나머지는 공식 `ShouldRateLimit`에 전달한다.
+Compose의 `rls`는 [공식 RLS의 Go 패키지](https://github.com/envoyproxy/ratelimit/tree/a7a61514108a/src)와 PoC 정책을 [한 프로세스](../loadshed/server.go)에서 실행한다. Envoy는 모든 요청에 `ratelimit_cluster`를 사용한다. [정책 선택 코드](../loadshed/dispatch.go)가 `app-quota` 도메인은 공유 IP 정책으로, 부하 실험의 `ingest`와 `profile`은 적응형 정책으로 보낸다. 나머지는 원본 요청을 공식 `ShouldRateLimit`에 전달한다. 공식 정책은 xDS와 Valkey를 사용한다. `/quota`는 같은 Valkey에서 `poc:quota:`로 시작하는 별도 키를 공유한다. ORCA와 Pod CPU 실험의 관측값과 차단 상태는 각 프로세스에서 관리한다.
 
 Host provider는 RLS 프로세스를 시작하지 않으므로 Compose에서 따로 실행한다. 시작 로그에 `create/update ratelimit infrastructure is not supported yet for host infrastructure`가 남아도 EG의 xDS 서버는 계속 동작한다. [Gateway 설정](../gateway/config.yaml) · [Host provider 구현](https://github.com/envoyproxy/gateway/blob/v1.10.1/internal/infrastructure/host/ratelimit_infra.go)
 
@@ -57,7 +57,8 @@ OIDC 토큰 요청과 JWT 공개 키 조회는 별도 클러스터를 사용하�
 
 | 용도 | RLS용 패치 |
 | --- | --- |
-| 고정 한도 + OIDC | 0개. 공식 RLS가 EG의 xDS에서 고정 한도를 구독한다. Envoy도 EG가 생성한 `ratelimit_cluster`로 연결한다. |
+| `/ingest`와 `/profile`의 고정 한도 + OIDC | 0개. 공식 RLS가 EG의 xDS에서 고정 한도를 구독한다. Envoy도 EG가 생성한 `ratelimit_cluster`로 연결한다. |
+| [공유 IP 한도](oidc.md#공유-ip-한도) | [라우트 패치](../config/resource/shared-ip.yaml)로 기존 필터의 도메인과 descriptor만 지정한다. |
 | 적응형 차단 | [완료 시점 패치](../config/resource/rls-patch.yaml)로 수신 바이트와 ORCA 보고서를 전달한다. 같은 정책에서 모든 리스너의 RLS 오류 코드를 503으로 설정한다. |
 
 `XDSNameSchemeV2`에서 같은 포트의 평문 HTTP 리스너는 기본 필터 체인을 공유한다. `tcp-80`의 RouteConfiguration 이름은 `http-80`이다. HTTPS는 Gateway 리스너마다 TLS 필터 체인이 생긴다. `tcp-443`과 HTTP/3의 `udp-443`은 `poc/example/https`와 `poc/example/load`를 모두 구독한다. [EG v1.10 이름 규칙](https://github.com/envoyproxy/gateway/blob/v1.10.1/internal/xds/translator/listener.go#L595-L617)
@@ -72,11 +73,11 @@ EG v1.10의 `cost.response`는 수치 또는 동적 메타데이터 하나를 �
 
 **기본 RLS**는 `(HTTPRoute, tenant_id)` 조합마다 초당 3회까지 요청을 허용한다. 같은 테넌트의 사용자는 라우트별 한도를 공유한다. 매초 카운터가 초기화되므로 같은 초의 네 번째 요청부터 429를 반환하고 다음 초에는 다시 허용한다.
 
-[고정 한도 정책](../config/resource/kubernetes-fixed-quota.yaml)은 앱의 두 라우트에 적용된다. [브라우저에서 한도 확인하기](oidc.md#라우트별-한도-확인하기)
+[고정 한도 정책](../config/resource/kubernetes-fixed-quota.yaml)은 `/ingest`와 `/profile`에 테넌트별 한도를 적용한다. [브라우저에서 한도 확인하기](oidc.md#라우트별-한도-확인하기)
 
 ### 백엔드 부하를 측정하는 방법
 
-테스트가 `/metrics/rls.sock` Unix 소켓에서 ORCA 또는 Pod CPU 모드를 켜고 종료 시 해제한다. 이 소켓으로 적응형 정책의 상태도 조회한다. 실험이 꺼져 있으면 부하 실험용 인증 요청은 503을 받는다. 앱의 일반 정책은 계속 동작한다.
+테스트가 `/metrics/rls.sock` Unix 소켓에서 ORCA 또는 Pod CPU 모드를 켜고 종료 시 해제한다. 이 소켓으로 적응형 정책의 상태도 조회한다. 실험이 꺼져 있으면 부하 실험용 인증 요청은 503을 받는다. 앱의 일반 정책과 공유 IP 정책은 계속 동작한다.
 
 백엔드는 응답 헤더에 부하 정보를 담아 보낸다. 이때 쓰는 보고서 형식이 ORCA(Open Request Cost Aggregation)다. 테스트 백엔드는 측정 구간 동안 프로세스가 쓴 CPU 시간을 경과 시간으로 나눠 1코어 기준 사용률을 구한다. 같은 구간의 초당 요청 수도 보고한다. 아래 예시의 CPU 사용률은 92%다.
 

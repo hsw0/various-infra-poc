@@ -1,0 +1,86 @@
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  namespace: poc
+  name: app-quota
+spec:
+  parentRefs:
+    - {name: example, sectionName: https}
+  hostnames:
+    - app.poc.localhost
+  rules:
+    # The cookie only selects the OIDC policy. Envoy verifies the session and JWT.
+    - name: session
+      matches:
+        - path:
+            type: Exact
+            value: /quota
+          headers:
+            - name: cookie
+              type: RegularExpression
+              value: '(^|.*;)[ \t]*__Host-GatewayAuth-IdToken=.*'
+      filters: &filters
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplaceFullPath
+              replaceFullPath: /status/200
+        - type: ResponseHeaderModifier
+          responseHeaderModifier:
+            set:
+              - name: Cache-Control
+                value: no-store
+      backendRefs: &origin
+        - {name: httpbun, port: 80}
+    - name: guest
+      matches:
+        - path:
+            type: Exact
+            value: /quota
+      filters: *filters
+      backendRefs: *origin
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  namespace: poc
+  name: app-quota
+spec:
+  targetRefs:
+    - {group: gateway.networking.k8s.io, kind: HTTPRoute, name: app-quota}
+  dns:
+    dnsRefreshRate: 1s
+    respectDnsTtl: false
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: EnvoyPatchPolicy
+metadata:
+  namespace: poc
+  name: app-quota
+spec:
+  targetRef: {group: gateway.networking.k8s.io, kind: Gateway, name: example}
+  type: JSONPatch
+  jsonPatches:
+    - type: type.googleapis.com/envoy.config.route.v3.RouteConfiguration
+      name: poc/example/https
+      operation:
+        op: add
+        jsonPath: "$.virtual_hosts[*].routes[?(match(@.name, 'httproute/poc/app-quota/.*'))].typed_per_filter_config"
+        path: /envoy.filters.http.ratelimit
+        value:
+          domain: app-quota
+          "@type": type.googleapis.com/envoy.extensions.filters.http.ratelimit.v3.RateLimitPerRoute
+          rate_limits:
+            - actions:
+                - generic_key:
+                    descriptor_key: route
+                    descriptor_value: app-quota
+                - remote_address: {}
+                - request_headers:
+                    header_name: proxy-identity-tenant
+                    descriptor_key: tenant_id
+                    skip_if_absent: true
+                - request_headers:
+                    header_name: proxy-identity-subject
+                    descriptor_key: sub
+                    skip_if_absent: true
