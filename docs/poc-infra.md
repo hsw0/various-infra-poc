@@ -252,6 +252,8 @@ curl --noproxy '*' --cacert local/ca.pem https://httpbun.poc.localhost:8443/get
 
 ### HTTPbun 회로 차단기
 
+[k6로 /robots.txt 부하 측정하기](robots.md)에서 동시 요청 수에 따른 성공 처리량과 503 비율을 확인할 수 있다.
+
 `httpbun.poc.localhost`의 [BackendTrafficPolicy](../config/resource/example-httpbun.yml)는 Envoy가 HTTPbun으로 보내는 동시 요청을 8개, 연결을 기다리는 요청을 4개, 동시 재시도를 2개로 제한한다. 이 [회로 차단기](https://system-pattern-atlas.turastory.com/patterns/circuit-breaker)는 실패율을 집계해 회로를 여는 대신 동시 처리 한도에 도달하면 추가 요청을 거절한다. 같은 HTTPbun을 쓰는 앱의 `/ingest`와 `/profile`은 별도 라우트라 이 제한을 공유하지 않는다.
 
 아래 명령은 1초가 걸리는 요청 16개를 동시에 보낸다. 처리 한도를 넘은 요청은 503(`UO`)을 받는다. 진행 중인 요청이 끝나면 `/get`이 다시 200을 반환한다. 작업자별 처리 시점에 따라 차단 건수는 달라질 수 있다.
