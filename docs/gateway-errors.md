@@ -107,7 +107,7 @@ X-Content-Type-Options: nosniff
 | 미등록 호스트 `nxdomain.example.invalid/ingest` | `*` 가상 호스트의 catch-all 라우트 | 기존 텍스트 404 |
 | 등록된 호스트 `app.poc.localhost/missing` | 일치하는 라우트 없음 (`NR`) | 게이트웨이 404 |
 | 요청 한도 초과 (`RL`) | Rate Limit 필터가 요청 차단 | [`Retry-After`](https://system-pattern-atlas.turastory.com/concepts/retry-after)를 유지한 429 |
-| [HTTPbun 회로 차단기](poc-infra.md#httpbun-회로-차단기) 한도 초과 (`UO`) | 업스트림에 보낼 요청 차단 | 503 |
+| [HTTPbun 동시 요청 한도](poc-infra.md#httpbun-동시-요청-제한) 초과 (`UO`) | 업스트림에 보낼 요청 차단 | 503 |
 | 부하 테스트 중 RLS 호출 실패 (`RLSE`) | 유효한 JWT를 보낸 요청 차단 | 503 |
 | 백엔드가 직접 반환한 404·429·503 | `via_upstream` | 백엔드 응답 유지 |
 

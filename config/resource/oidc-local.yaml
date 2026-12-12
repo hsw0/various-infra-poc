@@ -9,6 +9,37 @@ spec:
         hostname: mock-idp.poc.svc.cluster.local
         port: 8080
 ---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: ClientTrafficPolicy
+metadata:
+  name: backchannel
+  namespace: poc
+spec:
+  targetRefs: [{group: gateway.networking.k8s.io, kind: Gateway, name: example, sectionName: backchannel}]
+  # The dashboard's OIDC backchannel only needs HTTPS over TCP.
+  headers:
+    earlyRequestHeaders:
+      # Keep client values before HCM appends XFF or the gateway replaces Forwarded.
+      # Clear the private namespace before writing the two log-only copies.
+      mutations:
+        - removeOnMatch:
+            type: Prefix
+            value: proxy-private-
+        - write:
+            action: Set
+            header:
+              name: proxy-private-original-forwarded
+              value: '%CEL(request.headers["forwarded"])%'
+        - write:
+            action: Set
+            header:
+              name: proxy-private-original-x-forwarded-for
+              value: '%CEL(request.headers["x-forwarded-for"])%'
+  tls:
+    alpnProtocols:
+      - h2
+      - http/1.1
+---
 apiVersion: gateway.networking.k8s.io/v1
 kind: BackendTLSPolicy
 metadata:
@@ -26,7 +57,9 @@ metadata:
   name: local-idp
   namespace: poc
 spec:
-  parentRefs: [{name: example, sectionName: https}]
+  parentRefs:
+    - {name: example, sectionName: https}
+    - {name: example, sectionName: backchannel}
   hostnames:
     - idp.poc.localhost
   rules:
@@ -54,6 +87,22 @@ spec:
     dnsRefreshRate: 1s
     respectDnsTtl: false
 ---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: app-oidc-callback
+  namespace: poc
+spec:
+  parentRefs: [{name: example, sectionName: https}]
+  hostnames:
+    - app.poc.localhost
+  rules:
+    - matches:
+        - path:
+            type: Exact
+            value: /.proxy/oauth2/callback
+      # No backendRefs. Envoy's OAuth2 filter consumes the authorization code.
+---
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: SecurityPolicy
 metadata:
@@ -61,6 +110,7 @@ metadata:
   namespace: poc
 spec:
   targetRefs:
+    - {group: gateway.networking.k8s.io, kind: HTTPRoute, name: app-oidc-callback}
     - {group: gateway.networking.k8s.io, kind: HTTPRoute, name: app-ingest}
     - {group: gateway.networking.k8s.io, kind: HTTPRoute, name: app-profile}
     - {group: gateway.networking.k8s.io, kind: HTTPRoute, name: app-quota, sectionName: session}
@@ -74,7 +124,7 @@ spec:
       refreshToken: __Host-GatewayAuth-RefreshToken
       oauthHmac: __Host-GatewayAuth-HMAC
       oauthExpires: __Host-GatewayAuth-Expires
-    redirectURL: https://app.poc.localhost:8443/ingest/callback
+    redirectURL: "%REQ(x-forwarded-proto)%://%REQ(:authority)%/.proxy/oauth2/callback"
     passThroughAuthHeader: false
     forwardIDToken:
       header: proxy-identity-id-token

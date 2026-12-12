@@ -1,9 +1,23 @@
 """Check the repository's original policies and routes alongside each PoC scenario."""
 from http import HTTPStatus
+from ipaddress import ip_address
 
 import httpx2
 
 BROWSER_ACCEPT = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+HTTPBUN_CLUSTER = "service/poc/httpbun/80/http"
+
+
+def assert_forwarded(headers, authority):
+    assert headers["x-forwarded-for"]
+    node, proto, host = headers["forwarded"].split(";")
+    assert proto == "proto=https"
+    assert host == f'host="{authority}"'
+    assert node.startswith('for="') and node.endswith('"')
+    address = ip_address(node[5:-1].strip("[]"))
+    assert address not in (ip_address("192.0.2.1"), ip_address("203.0.113.42"))
+    expected = f"[{address}]" if address.version == 6 else str(address)
+    assert node == f'for="{expected}"'
 
 
 def assert_error_headers(response, status, internal):
@@ -159,18 +173,24 @@ def verify_base_routes(tls):
         # The gateway keeps its internal decision even when HTTPbun must not receive the header.
         httpbun = client.get(https + "/get", headers=[
             ("Host", "httpbun.poc.localhost:8443"),
+            ("Forwarded", 'for=192.0.2.1;proto=http;host="spoof.invalid"'),
+            ("forwarded", "for=203.0.113.42"),
             ("X-Envoy-Internal", "true"), ("Proxy-Envoy-Internal", "true"),
             ("X-Envoy-Extra", "one"), ("x-EnVoY-ExTrA", "two"),
             ("Proxy-Envoy-Extra", "one"), ("pRoXy-EnVoY-ExTrA", "two"),
             ("Proxy-Identity-Tenant", "forged"),
+            ("Proxy-Private-Original-Forwarded", "forged"), ("Proxy-Private-Original-X-Forwarded-For", "forged"),
+            ("Proxy-Private-Extra", "one"), ("pRoXy-PrIvAtE-Extra", "two"),
             ("Proxy-Identity-Extra", "one"), ("pRoXy-IdEnTiTy-ExTrA", "two"),
             ("Sec-Fetch-Mode", "navigate"), ("Proxy-Identity", "keep"),
         ])
         received = httpbun.raise_for_status().json()["headers"]
+        assert 'h3=":8443"' in httpbun.headers["alt-svc"]
         assert received["Host"] == "httpbun.poc.localhost"
+        assert_forwarded({k.lower(): v for k, v in received.items()}, "httpbun.poc.localhost:8443")
         names = {name.lower() for name in received}
         assert "proxy-envoy-internal" not in names and "proxy-envoy-extra" not in names
-        assert not any(n.startswith(("x-envoy-", "proxy-identity-")) for n in names)
+        assert not any(n.startswith(("x-envoy-", "proxy-identity-", "proxy-private-")) for n in names)
         assert {"sec-fetch-mode", "proxy-identity"} <= names
 
         configs = active_config(client, "dynamic_route_configs")
@@ -188,28 +208,44 @@ def verify_base_routes(tls):
         hosts = routes["poc/example/https"]["virtual_hosts"]
         # HTTP/2 may reuse the app connection for IdP redirects and HTTPbun.
         domains = {domain for v in hosts for domain in v["domains"]}
-        assert {"app.poc.localhost", "idp.poc.localhost", "httpbun.poc.localhost"} <= domains
+        assert {"app.poc.localhost", "idp.poc.localhost", "httpbun.poc.localhost", "aspire.poc.localhost"} <= domains
         assert "load.poc.localhost" not in domains
-        host = next(v for v in hosts if "httpbun.poc.localhost" in v["domains"])
-        route = next(r["route"] for r in host["routes"] if r["name"].startswith("httproute/poc/httpbun/"))
-        assert route["retry_policy"]["retriable_status_codes"] == [408, 500, 502, 503, 504]
+        dashboard = next(v for v in hosts if "aspire.poc.localhost" in v["domains"])
+        for rule in dashboard["routes"]:
+            assert "overall_sampling" not in rule.get("tracing", {})
+            assert "random_sampling" not in rule.get("tracing", {})
+        for name in ("httpbun", "app-ingest", "app-profile", "app-quota", "app-static"):
+            rules = [r["route"] for v in hosts for r in v["routes"]
+                     if r["name"].startswith(f"httproute/poc/{name}/")]
+            assert rules, name
+            for rule in rules:
+                assert rule["cluster"] == HTTPBUN_CLUSTER, name
+                if name == "httpbun":
+                    assert rule["retry_policy"]["retriable_status_codes"] == [408, 500, 502, 503, 504]
+                else:
+                    assert "retry_policy" not in rule, name
         configs = active_config(client, "dynamic_active_clusters")
         clusters = {c["cluster"]["name"]: c["cluster"] for c in configs}
         for name in (
-            "httproute/poc/httpbun/rule/0",
-            "httproute/poc/app-ingest/rule/0",
-            "httproute/poc/app-profile/rule/0",
+            HTTPBUN_CLUSTER,
             "httproute/poc/local-idp/rule/0",
+            "httproute/observability/aspire-ui/rule/0",
             "securitypolicy/poc/app-identity/oidc/0",
             "securitypolicy/poc/app-identity/jwt/0",
             "ratelimit_cluster",
         ):
             dns = clusters[name]["cluster_type"]["typed_config"]
             assert dns["dns_refresh_rate"] == "1s" and not dns.get("respect_dns_ttl", False), name
-        cluster = clusters["httproute/poc/httpbun/rule/0"]
+        origins = [name for name, c in clusters.items()
+                   if any(lb["endpoint"]["address"].get("socket_address", {}).get("address")
+                          == "httpbun.poc.svc.cluster.local"
+                          for group in c.get("load_assignment", {}).get("endpoints", [])
+                          for lb in group.get("lb_endpoints", []))]
+        assert origins == [HTTPBUN_CLUSTER], origins
+        cluster = clusters[HTTPBUN_CLUSTER]
         limits = cluster["circuit_breakers"]["thresholds"][0]
-        assert limits["max_requests"] == 8
-        assert limits["max_pending_requests"] == 4
+        assert limits["max_requests"] == 64
+        assert limits["max_pending_requests"] == 64
         assert limits["max_retries"] == 2
         endpoint = cluster["load_assignment"]["endpoints"][0]["lb_endpoints"][0]["endpoint"]
         address = endpoint["address"]["socket_address"]

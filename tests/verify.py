@@ -26,6 +26,7 @@ from starlette.routing import Route
 from .base_routes import BROWSER_ACCEPT, active_config, assert_html, assert_problem, verify_base_routes
 
 KEYS = Path("/run/secrets")
+GATEWAY_CA = "/run/gateway-ca/ca.pem"
 ISSUER = "https://id.example.test"
 AUDIENCE = "shedding-api"
 
@@ -129,26 +130,56 @@ def start_experiment(stack, mode):
     return cleanup.close, snapshot
 
 
-def verify_httpbun_breaker(client):
-    base = "https://httpbun.poc.localhost"
-    # Saturate the upstream without relying on exact scheduling across Envoy workers.
-    with ThreadPoolExecutor(max_workers=16) as pool:
-        responses = list(pool.map(client.get, [base + "/delay/1"] * 16))
-    rejected = [r for r in responses if r.status_code == 503]
-    assert rejected and any(r.status_code == 200 for r in responses), [r.status_code for r in responses]
-    assert all(r.status_code in (200, 503) for r in responses)
-    for response in rejected:
-        assert_problem(response, 503)
-        assert "UO" in response.json()["envoy"]["response_flags"]
-    assert client.get(base + "/get").status_code == 200
-    print(f"HTTPbun: {len(rejected)}/16 rejected with 503 UO, then /get 200", flush=True)
+def verify_access_logs(scope):
+    logs = scope["access_log"]
+    assert [log["name"] for log in logs] == ["envoy.access_loggers.open_telemetry"]
+    config = logs[0]["typed_config"]
+    assert config["common_config"]["buffer_size_bytes"] == 65536
+    assert "%REQ_WITHOUT_QUERY(:PATH)%" in config["body"]["string_value"]
+    tags = {t["tag"]: t["value"] for t in config["custom_tags"]}
+    assert len(tags) == len(config["custom_tags"]) == 33
+    assert tags["envoy.request.id"] == "%REQ(X-REQUEST-ID)%"
+    for header in ("x-client-request-id", "content-type", "accept", "accept-language",
+                   "sec-fetch-mode", "sec-fetch-user", "sec-fetch-site", "origin"):
+        assert tags[f"http.request.header.{header}"] == f"%REQ({header.upper()})%"
+    for header in ("x-request-id", "content-type"):
+        assert tags[f"http.response.header.{header}"] == f"%RESP({header.upper()})%"
+    for header in ("idempotency-key", "cache-control", "via", "range", "repr-digest", "content-digest",
+                   "if-match", "if-none-match", "if-modified-since", "if-unmodified-since"):
+        assert tags[f"http.request.header.{header}"] == f'%CEL(request.headers["{header}"])%'
+    for header in ("forwarded", "x-forwarded-for"):
+        assert tags[f"http.request.header.{header}"] == f"%DYNAMIC_METADATA(access-log:{header})%"
+    for header in ("cache-control", "etag", "via", "www-authenticate", "content-disposition",
+                   "content-range", "server-timing"):
+        assert tags[f"http.response.header.{header}"] == f'%CEL(response.headers["{header}"])%'
+    for header in ("location", "content-location"):
+        assert f're.capture(response.headers["{header}"], "^([^?#]*)' in tags[f"http.response.header.{header}"]
+    if "http_filters" in scope:
+        capture = next(f for f in scope["http_filters"] if f["name"] == "original-forwarding-headers")
+        rules = capture["typed_config"]["request_rules"]
+        assert rules == [
+            {"header": f"proxy-private-original-{header}", "remove": True,
+             "on_header_present": {"metadata_namespace": "access-log", "key": header}}
+            for header in ("forwarded", "x-forwarded-for")
+        ]
+    assert tags["error.type"] == '%CEL(response.code >= 400 && response.code < 600 ? response.code_details : "")%'
+
+    attrs = {a["key"]: a["value"]["string_value"] for a in config["attributes"]["values"]}
+    assert tags.keys().isdisjoint(attrs)
+    assert attrs["http.response.status_code"] == "%TYPED_CEL(response.code)%"
+    assert attrs["url.path"] == "%CEL(request.url_path)%"
+    assert {"http.request.method", "client.address", "server.address", "server.port",
+            "network.peer.address", "network.local.port", "network.protocol.version",
+            "network.transport", "network.type"} <= attrs.keys()
+    assert not {"url.query", "url.full", "http.request.header.authorization",
+                "http.request.header.cookie"} & attrs.keys()
 
 
 def verify():
     key = serialization.load_pem_private_key((KEYS / "jwt.pem").read_bytes(), password=None)
     steady, flash = token(key, "steady"), token(key, "flash")
     with ExitStack() as stack:
-        tls = ssl.create_default_context(cafile=str(KEYS / "ca.pem"))
+        tls = ssl.create_default_context(cafile=GATEWAY_CA)
         client = stack.enter_context(httpx2.Client(base_url="https://load.poc.localhost",
                                                   verify=tls, trust_env=False, timeout=14))
         http_ingest = "http://load.poc.localhost/ingest"
@@ -168,7 +199,12 @@ def verify():
             return client.get("http://127.0.0.1:19001/ready").status_code == 200 and request("/ingest", steady)[0] == 200
         eventually(ready, 40)
         verify_base_routes(tls)
-        verify_httpbun_breaker(client)
+        dump = client.get("http://127.0.0.1:19001/config_dump", params={"mask": "bootstrap.stats_sinks"})
+        bootstrap = dump.raise_for_status().json()["configs"][0]["bootstrap"]
+        assert any(s["name"] == "envoy.stat_sinks.open_telemetry" for s in bootstrap["stats_sinks"])
+        runtime = client.get("http://127.0.0.1:19001/runtime").raise_for_status().json()["entries"]
+        assert runtime["tracing.opentelemetry.min_flush_spans"]["final_value"] == "64"
+        assert runtime["tracing.opentelemetry.flush_interval_ms"]["final_value"] == "1000"
         upstream = client.get("/ingest/upstream-429", headers={"Authorization": "Bearer " + steady,
                                                                "Accept": BROWSER_ACCEPT})
         assert upstream.status_code == 429 and upstream.text == "Origin limit"
@@ -183,8 +219,10 @@ def verify():
         assert "GET" in method_error.headers["allow"]
         listeners = {item["name"]: item["active_state"]["listener"]
                      for item in active_config(client, "dynamic_listeners") if "active_state" in item}
-        for protocol, port in (("TCP", 80), ("TCP", 443), ("UDP", 443)):
+        assert "udp-8443" not in listeners
+        for protocol, port in (("TCP", 80), ("TCP", 443), ("UDP", 443), ("TCP", 8443)):
             name = f"{protocol.lower()}-{port}"
+            verify_access_logs(listeners[name])
             address = listeners[name]["address"]["socket_address"]
             assert address["port_value"] == port and address.get("protocol", "TCP") == protocol, name
         for name in ("tcp-443", "udp-443"):
@@ -196,6 +234,10 @@ def verify():
                     assert "h2" in tls_config["alpn_protocols"], section
                 manager = next(f["typed_config"] for f in chain["filters"]
                                if f["name"] == "envoy.filters.network.http_connection_manager")
+                verify_access_logs(manager)
+                assert manager["tracing"]["provider"]["name"] == "envoy.tracers.opentelemetry"
+                assert manager["tracing"]["overall_sampling"]["value"] == 100
+                assert manager["tracing"]["random_sampling"]["value"] == 100
                 assert manager["rds"]["route_config_name"] == chain["name"], name
                 filters = manager["http_filters"]
                 names = [f["name"] for f in filters]

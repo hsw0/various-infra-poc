@@ -40,8 +40,9 @@ curl --retry 30 --retry-all-errors --retry-delay 1 --noproxy '*' --cacert local/
 | [앱 /ingest](https://app.poc.localhost:8443/ingest) | 같은 초에 네 번 요청하면 처음 세 번은 200, 네 번째는 429. 다음 초에 다시 허용 |
 | [앱 /quota](https://app.poc.localhost:8443/quota) | [공유 IP 한도](docs/oidc.md#공유-ip-한도) 실험. 익명 요청은 IP당 초당 5회, 로그인 요청은 사용자당 3회와 테넌트당 10회 |
 | [앱 /profile](https://app.poc.localhost:8443/profile) | HTTPbun이 받은 전체 요청 헤더에서 `Proxy-Identity-Subject`와 `Proxy-Identity-Tenant` 확인. **ID 토큰과 쿠키가 포함되므로 응답 공유 금지** |
-| [HTTPbun /get](https://httpbun.poc.localhost:8443/get) | 로그인 없이 요청 헤더 확인. [회로 차단기 실험](docs/poc-infra.md#httpbun-회로-차단기)에서는 동시 요청이 몰릴 때 503과 복구 확인 |
+| [HTTPbun /get](https://httpbun.poc.localhost:8443/get) | 로그인 없이 요청 헤더 확인. [Bulkhead 실험](docs/poc-infra.md#httpbun-동시-요청-제한)에서 동시 요청 한도 초과 시 503과 복구 확인 |
 | [mock IdP](https://idp.poc.localhost:8443/poc/.well-known/openid-configuration) | OIDC 발급자와 엔드포인트 확인 |
+| [Aspire](https://aspire.poc.localhost:8443/) | [대시보드 로그인](docs/poc-infra.md#aspire-대시보드) 후 Envoy의 접근 로그, 트레이스, 메트릭 확인 |
 | [Envoy Gateway](http://127.0.0.1:19000/) · [Envoy](http://127.0.0.1:19001/) | 관리 콘솔과 적용된 설정 확인 |
 
 ```sh

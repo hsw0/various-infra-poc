@@ -122,7 +122,11 @@ Envoy가 요청을 받을 준비를 마쳤는지는 다음 두 단계로 확인�
 docker compose exec toolbox kubectl apply --server-side -f /run/configmaps/resource/
 ```
 
-파일에서 삭제한 리소스는 kcp에 남는다. 필요하면 해당 객체를 `kubectl delete`로 직접 지운다.
+파일에서 삭제한 리소스는 kcp에 남는다. HTTPbun 클러스터를 통합하기 전부터 쓰던 환경이라면 위 명령으로 적용한 뒤 기존 라우트별 DNS 정책을 한 번 삭제한다. 이 정책이 남아 있으면 `/quota`와 정적 경로는 별도 클러스터를 사용한다. 같은 이름의 `HTTPRoute`와 `EnvoyPatchPolicy`는 유지한다.
+
+```sh
+docker compose exec toolbox kubectl -n poc delete backendtrafficpolicy.gateway.envoyproxy.io app-quota --ignore-not-found
+```
 
 ## Python 워크스페이스
 
@@ -148,6 +152,7 @@ cd loadshed && go test ./...
 | `kcp` | [kcp v0.34.1](https://docs.kcp.io/kcp/main/)이 Kubernetes API를 제공한다. 데이터와 관리자 kubeconfig는 `kcp-state`에 보관한다. |
 | `mock-metrics` | kcp가 위임한 PodMetrics 목록 요청에 모의 CPU 사용량을 반환한다. |
 | `extension` | [Go Extension Server](gateway-errors.md#gatewayerrorpolicy와-extension-server)가 오류 응답 ConfigMap을 감시하고 EG의 리스너를 수정한다. |
+| `aspire` | [Aspire 대시보드](#aspire-대시보드)가 Envoy의 OTLP 데이터를 수신한다. |
 | `gateway` | [Envoy Gateway](../gateway/config.yaml)가 Kubernetes provider로 kcp의 변경을 감시한다. Host provider가 Envoy를 자식 프로세스로 실행한다. |
 | `tests` | `test` 프로필에 속하며 `compose run`으로 따로 실행한다. [테스트 코드](../tests/)는 Uvicorn 백엔드를 띄우고 Unix 소켓으로 적응형 정책을 제어한다. Gateway 설정은 변경하지 않는다. |
 | `mock-idp` | `ghcr.io/navikt/mock-oauth2-server:7.0.2`. Compose 내부망의 `mock-idp.poc.svc.cluster.local:8080`에서 HTTPS로 로그인, 토큰 교환, JWKS 조회를 처리한다. [IdP 설정](../mockidp/config.json) |
@@ -164,9 +169,9 @@ Compose는 `gateway/config.yaml`을 gateway에, `gateway/errors.lua`를 toolbox�
 
 ## 인증서와 키 갱신
 
-Gateway의 HTTPS 리스너 두 개는 `*.poc.localhost` 인증서 하나를 공유한다. 이 인증서는 `app`, `idp`, `httpbun`, `load`처럼 `poc.localhost` 바로 아래에 있는 호스트 이름에 유효하다.
+Gateway의 `https`, `load`, `backchannel` 리스너는 `*.poc.localhost` 인증서 하나를 공유한다. 이 인증서는 `app`, `idp`, `httpbun`, `load`, `aspire`처럼 `poc.localhost` 바로 아래에 있는 호스트 이름에 유효하다.
 
-bootstrap은 `gateway-keys`에 HTTPS 인증서와 공개 CA를 저장한다. CA 개인 키는 저장하지 않는다. 테스트는 `client-keys`에서 공개 CA를 읽는다. mock IdP에는 별도 CA로 발급한 인증서를 쓴다. PKCS#12는 `idp-keys`에 보관한다. `changeit`은 로컬 테스트용 암호다. RLS에는 `rls-keys`를 읽기 전용으로 마운트한다. 이 볼륨에는 mTLS 키와 Pod CPU 조회용 `cpu-reader` 토큰, kcp CA가 들어 있다.
+bootstrap은 `gateway-keys`에 HTTPS 인증서와 공개 CA를 저장한다. CA 개인 키는 저장하지 않는다. Aspire와 테스트는 `volume.subpath`로 이 볼륨의 `public` 디렉터리만 `/run/gateway-ca`에 읽기 전용으로 마운트한다. Compose 제공자가 `volume.subpath`를 지원해야 한다. mock IdP에는 별도 CA로 발급한 인증서를 쓴다. PKCS#12는 `idp-keys`에 보관한다. `changeit`은 로컬 테스트용 암호다. RLS에는 `rls-keys`를 읽기 전용으로 마운트한다. 이 볼륨에는 mTLS 키와 Pod CPU 조회용 `cpu-reader` 토큰, kcp CA가 들어 있다.
 
 초기화 스크립트는 키 볼륨, `extension-socket`과 `kcp-state`의 최상위 디렉터리를 UID·GID 10001 소유로 맞춘다. 어느 컨테이너가 먼저 마운트했는지, 기존 볼륨의 소유자가 누구인지에 따라 쓰기에 실패할 수 있기 때문이다. s6-rc는 `setpriv`로 초기화 프로세스의 권한을 `CHOWN`, `SETGID`, `SETUID`로 제한한다. 인증서와 키를 읽거나 만들기 전에 보조 그룹을 비우고 UID·GID 10001로 전환한다. 디렉터리 권한은 `0750`, mock IdP가 그룹으로 읽는 `idp.p12`는 `0640`이다.
 
@@ -200,7 +205,28 @@ bootstrap이 [config/resource](../config/resource/)의 Gateway, HTTPRoute, 정�
 
 앱과 IdP는 같은 인증서를 쓴다. 브라우저는 앱에 접속할 때 열어 둔 HTTP/2 연결로 IdP 로그인 페이지를 요청할 수 있다. 이때 두 호스트의 라우트가 서로 다른 리스너에 있으면 앱 쪽 리스너에서 IdP 라우트를 찾지 못할 수 있다.
 
-그래서 앱, IdP, HTTPbun의 라우트를 모두 `https` 리스너에 등록한다. 부하 테스트 클라이언트는 별도 연결을 사용하므로 `load.poc.localhost`의 HTTPS 라우트는 `load` 리스너에만 등록한다.
+그래서 앱, IdP, HTTPbun, Aspire의 라우트를 모두 `https` 리스너에 등록한다. 부하 테스트 클라이언트는 별도 연결을 사용하므로 `load.poc.localhost`의 HTTPS 라우트는 `load` 리스너에만 등록한다.
+
+브라우저와 Aspire는 같은 발급자 주소 `https://idp.poc.localhost:8443/poc`를 쓴다. 내부에서 Aspire가 보내는 Discovery, JWKS 조회, 토큰 교환 요청은 TCP 8443의 `backchannel` 리스너가 받는다. [IdP 전용 ClientTrafficPolicy](../config/resource/oidc-local.yaml)는 여기에 HTTP/2와 HTTP/1.1만 설정한다.
+
+## HTTP/3와 QUIC
+
+Docker와 Podman 모두 호스트의 `127.0.0.1:8443`을 컨테이너의 443으로 TCP와 UDP 각각 전달한다. 브라우저가 HTTP/2 응답을 받은 뒤 QUIC으로 연결할 수 있도록 [ClientTrafficPolicy](../config/resource/example-gateway.yml)의 `http3.advertisedPort`를 8443으로 지정한다. 응답에는 `Alt-Svc: h3=":8443"; ma=86400`이 포함된다.
+
+이미 실행 중이면 [설정 파일을 갱신](#리소스-변경)한 뒤 Gateway 컨테이너를 다시 만들어 UDP 포트를 공개한다. 이미지 재빌드는 필요 없다.
+
+```sh
+podman compose exec toolbox kubectl apply --server-side -f /run/configmaps/resource/example-gateway.yml
+podman compose up -d --no-deps --force-recreate gateway
+podman compose port --protocol udp gateway 443
+```
+
+호스트에서 `curl -V`의 Features에 `HTTP3`가 있는지 확인한다. 다음 명령은 TCP로 전환하지 않고 QUIC 연결을 검증한다. 정상 응답의 첫 줄은 `HTTP/3 200`이다.
+
+```sh
+curl --http3-only --noproxy '*' --cacert local/ca.pem -i \
+  --resolve httpbun.poc.localhost:8443:127.0.0.1 https://httpbun.poc.localhost:8443/robots.txt
+```
 
 ## 컨테이너 메모리
 
@@ -213,6 +239,7 @@ Compose의 `mem_reservation`은 메모리가 부족할 때 적용하는 소프�
 | `mock-metrics` | 미지정 | 64 |
 | `gateway` (Envoy 포함) | 320 | 640 |
 | `extension` | 미지정 | 128 |
+| `aspire` | 미지정 | 1024 |
 | `tests` | 192 | 384 |
 | `mock-idp` | 256 | 384 |
 | `httpbun` | 16 | 64 |
@@ -246,20 +273,75 @@ docker compose cp gateway:/resources/ca.pem local/ca.pem
 curl --noproxy '*' --cacert local/ca.pem https://httpbun.poc.localhost:8443/get
 ```
 
-### HTTPbun 회로 차단기
+Gateway는 기존 `X-Forwarded-For`와 함께 [RFC 7239 `Forwarded`](https://www.rfc-editor.org/rfc/rfc7239)를 보낸다. [ClientTrafficPolicy](../config/resource/example-gateway.yml)의 `earlyRequestHeaders.set`이 클라이언트가 보낸 `Forwarded`를 덮어쓴다. `for`는 Envoy에 직접 연결한 피어의 IP, `proto`는 TLS 연결 여부, `host`는 라우트에서 변경하기 전의 호스트와 포트다. 컨테이너 포트 포워딩을 거치면 `for`에 VM이나 프록시의 주소가 보일 수 있다.
 
-`httpbun.poc.localhost`의 [BackendTrafficPolicy](../config/resource/example-httpbun.yml)는 Envoy가 HTTPbun으로 보내는 동시 요청을 8개, 연결을 기다리는 요청을 4개, 동시 재시도를 2개로 제한한다. 이 [회로 차단기](https://system-pattern-atlas.turastory.com/patterns/circuit-breaker)는 실패율을 집계해 회로를 여는 대신 동시 처리 한도에 도달하면 추가 요청을 거절한다. 같은 HTTPbun을 쓰는 앱의 `/ingest`와 `/profile`은 별도 라우트라 이 제한을 공유하지 않는다.
+예를 들어 클라이언트 IP가 `192.0.2.10`이면 HTTPbun의 `/get` 응답에서 `Forwarded: for="192.0.2.10";proto=https;host="httpbun.poc.localhost:8443"`을 확인할 수 있다. IPv6 주소는 `for="[2001:db8::10]"`처럼 대괄호로 감싼다.
 
-아래 명령은 1초가 걸리는 요청 16개를 동시에 보낸다. 처리 한도를 넘은 요청은 503(`UO`)을 받는다. 진행 중인 요청이 끝나면 `/get`이 다시 200을 반환한다. 작업자별 처리 시점에 따라 차단 건수는 달라질 수 있다.
+### HTTPbun 동시 요청 제한
+
+**설계 패턴 관점에서 HTTPbun의 동시 요청 제한은 [Bulkhead](https://system-pattern-atlas.turastory.com/patterns/bulkhead)에 해당한다.** Envoy Gateway는 [Envoy의 `circuit_breakers`](https://www.envoyproxy.io/docs/envoy/latest/intro/arch_overview/upstream/circuit_breaking)를 `BackendTrafficPolicy.spec.circuitBreaker`로 제공한다. 이 중 `maxParallelRequests`는 Envoy 인스턴스마다 업스트림 클러스터별로 처리 중인 요청 수를 제한한다.
+
+[`mergeBackends: {}`](../config/resource/system.yml)를 사용하면 `httpbun.poc.localhost`와 앱의 `/ingest`, `/profile`, `/quota`, 정적 경로가 `service/poc/httpbun/80/http` 클러스터 하나를 사용한다. **모든 경로를 합쳐 동시 요청 64개**까지 처리한다. 따라서 직접 호출로 한도를 채우면 인증에 성공한 앱 요청도 503을 받는다.
+
+EG 1.10.1은 [HTTPRoute에 DNS나 연결 설정을 지정하면 병합 대상에서 제외한다](https://github.com/envoyproxy/gateway/blob/v1.10.1/internal/gatewayapi/backendtrafficpolicy.go#L88-L144). DNS, 연결 설정과 Bulkhead는 `Service/httpbun`에 적용한다. 라우트별 정책에는 `mergeType: StrategicMerge`를 지정하고, 직접 호출의 [재시도](../config/resource/example-httpbun.yml)와 앱의 [테넌트별 요청 제한](../config/resource/kubernetes-fixed-quota.yaml)을 분리한다.
+
+| 패턴 | 언제 요청을 거절하나? | 언제 다시 허용하나? |
+| --- | --- | --- |
+| Bulkhead | 처리 중인 요청이 한도에 도달했을 때 | 진행 중인 요청이 끝나 자리가 생기는 즉시 |
+| [Circuit Breaker](https://system-pattern-atlas.turastory.com/patterns/circuit-breaker) | 연속 실패 횟수나 실패율이 임계값을 넘어 회로가 열렸을 때 | 대기 후 일부 요청으로 복구를 확인하고 정상 호출을 재개 |
+
+[HTTPbun 설정](../config/resource/example-httpbun.yml)에서 동시 요청은 64개, 동시 재시도는 2개까지 허용한다. `maxPendingRequests`의 64개는 업스트림 연결을 기다리는 요청에만 적용된다. 동시 요청 한도가 차면 HTTPbun이 정상이어도 Envoy가 초과 요청을 거절할 수 있다. [k6 부하 테스트 결과](robots.md)에서 동시 요청 수에 따른 성공 처리량과 503 비율을 확인할 수 있다.
+
+[로그인 통합 테스트](../tests/verify_login.py)는 직접 호출로 클러스터의 `upstream_rq_active`가 64에 도달하면 로그인한 세션으로 `/ingest`와 `/profile`을 호출한다. 두 경로에서 모두 503(`UO`)을 확인하고 지연 요청이 끝난 뒤 같은 세션으로 다시 200을 확인한다.
+
+아래 명령은 직접 호출만으로 차단과 복구를 확인한다. 작업자별 처리 시점에 따라 차단 건수는 달라질 수 있다.
 
 ```sh
-seq 16 | xargs -P 16 -n 1 sh -c 'curl -sS --noproxy "*" --cacert local/ca.pem -o /dev/null -w "%{http_code}\n" https://httpbun.poc.localhost:8443/delay/1' | sort | uniq -c
+seq 96 | xargs -P 96 -n 1 sh -c 'curl -sS --noproxy "*" --cacert local/ca.pem -o /dev/null -w "%{http_code}\n" https://httpbun.poc.localhost:8443/delay/1' | sort | uniq -c
 curl -sS --noproxy '*' --cacert local/ca.pem -o /dev/null -w '%{http_code}\n' https://httpbun.poc.localhost:8443/get
 ```
 
 ## 브라우저 로그인
 
 [OIDC 인증 데모](oidc.md)에서 로그인 절차와 HTTPbun에 전달되는 헤더, 세션 쿠키, 라우트별 한도를 확인한다.
+
+## Aspire 대시보드
+
+[Aspire Dashboard](https://aspire.dev/dashboard/standalone/)는 [게이트웨이의 HTTPS 주소](https://aspire.poc.localhost:8443/)로 연다. mock IdP에서 `alice` 같은 사용자 이름을 입력하면 대시보드로 돌아온다. Aspire가 OIDC 클라이언트 `aspire-dashboard`로 인증 코드를 교환하고 자체 세션 쿠키를 발급한다. [앱 로그인](oidc.md)과 세션을 공유하지 않는다. mock IdP는 임의의 사용자 이름을 허용하므로 로컬 실험에만 사용한다.
+
+1. [HTTPbun](https://httpbun.poc.localhost:8443/robots.txt)을 호출한다.
+2. 대시보드에서 `envoy`를 선택한다. Structured logs에서 `GET /robots.txt`, Traces에서 요청과 업스트림 호출, Metrics에서 다음 전송 주기 이후의 카운터를 확인한다.
+
+`ASPIRE_DASHBOARD_TELEMETRY_OPTOUT=true`로 [Aspire 자체 사용 통계와 오류 보고](https://github.com/microsoft/aspire/blob/v17.0.1/src/Aspire.Dashboard/Telemetry/DashboardTelemetryConfiguration.cs)를 껐다. Envoy가 보내는 OTLP 로그, 트레이스, 메트릭은 계속 수신한다.
+
+Envoy는 작업자별로 [접근 로그](../config/resource/example-gateway.yml)를 64 KiB까지, [트레이스](../config/resource/system.yml)를 64개 스팬까지 모아 OTLP/gRPC로 전송한다. 두 버퍼 모두 1초마다 남은 데이터를 전송한다. 트레이스 샘플링은 100%다. 전송이 밀리면 [부하 테스트](robots.md)에서처럼 일부 데이터가 누락될 수 있다.
+
+Structured logs에서 접근 로그 한 건을 열면 본문과 함께 [HTTP](https://opentelemetry.io/docs/specs/semconv/http/http-spans/)와 [네트워크](https://opentelemetry.io/docs/specs/semconv/general/attributes/) 속성을 볼 수 있다. 예를 들어 `https://httpbun.poc.localhost:8443/robots.txt` 요청의 `server.port`는 요청 주소의 8443이고 `network.local.port`는 Envoy가 연결을 받은 443이다. `url.path`에는 쿼리 문자열을 넣지 않는다.
+
+로그 본문 끝의 요청 ID는 `envoy.request.id`로도 검색할 수 있다. 이 사용자 정의 속성에는 Envoy가 요청에 사용한 `X-Request-ID`가 들어간다. 응답에 같은 이름의 헤더가 없어도 기록된다.
+
+[공통 EnvoyPatchPolicy](../config/resource/example-gateway.yml)의 OTLP `custom_tags`는 값이 없거나 빈 문자열인 속성을 생략한다. 다음 헤더를 별도 속성으로 기록한다.
+
+| 속성 접두사 | 헤더 이름 |
+| --- | --- |
+| `http.request.header.` | `x-client-request-id`, `content-type`, `accept`, `accept-language`, `sec-fetch-mode`, `sec-fetch-user`, `sec-fetch-site`, `origin` |
+| `http.request.header.` | `idempotency-key`, `cache-control`, `via`, `range`, `repr-digest`, `content-digest`, `forwarded`, `x-forwarded-for` |
+| `http.request.header.` | `if-match`, `if-none-match`, `if-modified-since`, `if-unmodified-since` |
+| `http.response.header.` | `x-request-id`, `content-type`, `location`, `content-location`, `cache-control`, `etag`, `via`, `www-authenticate`, `content-disposition`, `content-range`, `server-timing` |
+
+`Forwarded`와 `X-Forwarded-For`는 Envoy가 헤더를 변경하기 전에 클라이언트가 보낸 값을 기록한다. 클라이언트가 임의로 지정할 수 있으므로 인증이나 IP 판정에 사용하지 않는다. 공개 리스너와 OIDC 백채널 모두 `earlyRequestHeaders`에서 클라이언트의 `Proxy-Private-*` 헤더를 먼저 제거한다. 이후 `Proxy-Private-Original-Forwarded`와 `Proxy-Private-Original-X-Forwarded-For`에 원본을 복사하고, `header_to_metadata`가 값을 요청 메타데이터에 저장한 뒤 임시 헤더를 제거한다. Envoy 1.40.2에서 각 값이 8 KiB 이상이면 해당 속성은 생략된다.
+
+`Location`과 `Content-Location` 값에서 첫 번째 `?` 또는 `#`부터 끝까지 제거한다. 예를 들어 `/callback?code=abc#section`은 `/callback`으로 기록한다. 남는 값이 없으면 속성도 생략한다. 이 처리는 로그에만 적용하며 클라이언트에 보내는 응답 헤더는 유지한다.
+
+HTTP 4xx·5xx 접근 로그에만 `error.type`을 추가한다. 값은 Envoy의 [응답 코드 상세 사유](https://www.envoyproxy.io/docs/envoy/latest/configuration/http/http_conn_man/response_code_details)다. 라우트 미매칭은 `route_not_found`, 요청 제한은 `request_rate_limited`로 표시된다. 업스트림이 반환한 오류는 `via_upstream`으로 표시되므로 `http.response.status_code`를 함께 확인한다.
+
+문자열 속성에는 `%CEL(...)%`을 사용한다. EG의 `format.type`을 생략하면 `text`는 OTLP 본문, `json`은 개별 로그 속성으로 전달된다. `%TYPED_CEL(...)%`로 계산한 상태 코드, 본문 크기, 포트도 [Envoy 1.40.2의 OTLP 접근 로그 포매터](https://github.com/envoyproxy/envoy/blob/v1.40.2/source/extensions/access_loggers/open_telemetry/substitution_formatter.cc#L85-L99)가 문자열로 전송한다. 수치 집계 시 해당 속성을 정수로 변환해야 한다.
+
+[Aspire 리소스](../config/resource/aspire.yaml)는 `observability` 네임스페이스에 둔다. `poc/example`의 HTTPS 리스너가 UI 요청을 내부 8080 포트로 전달한다. [EnvoyProxy](../config/resource/system.yml)는 `ReferenceGrant`로 허용한 `observability/aspire`에 OTLP/gRPC로 세 신호를 보낸다. UI와 OTLP 포트(4317, 4318)는 호스트에 직접 공개하지 않는다.
+
+접근 로그는 쿼리 문자열을 제외하고 Aspire에만 보낸다. EG와 Envoy의 실행 로그는 그대로 남는다. Aspire UI를 포함한 모든 라우트의 트레이스 샘플링 비율은 100%다. 트레이스의 요청 URL에는 Blazor 연결 토큰 등 민감한 쿼리 값이 포함될 수 있다.
+
+기존 환경에 처음 반영할 때는 `docker compose up -d --build --force-recreate toolbox mock-idp aspire gateway`로 공개 CA와 매니페스트를 다시 적용하고 Envoy를 재시작한다. 메트릭 전송 설정은 Envoy가 시작할 때 읽는다. Aspire 데이터는 메모리에만 저장되며 컨테이너가 재시작되면 사라진다.
 
 ## 호스트에서 관리 화면 보기
 

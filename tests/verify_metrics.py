@@ -8,7 +8,7 @@ import sys
 from cryptography.hazmat.primitives import serialization
 import httpx2
 
-from .verify import KEYS, eventually, start_process, start_experiment, token
+from .verify import GATEWAY_CA, KEYS, eventually, start_process, start_experiment, token
 
 METRICS = "/apis/metrics.k8s.io/v1beta1/namespaces/poc/pods"
 
@@ -43,7 +43,7 @@ def verify():
         key = serialization.load_pem_private_key((KEYS / "jwt.pem").read_bytes(), password=None)
         client = stack.enter_context(httpx2.Client(
             base_url="https://load.poc.localhost", trust_env=False,
-            verify=ssl.create_default_context(cafile=str(KEYS / "ca.pem")),
+            verify=ssl.create_default_context(cafile=GATEWAY_CA),
             headers={"Authorization": "Bearer " + token(key, "flash")}))
 
         def status():

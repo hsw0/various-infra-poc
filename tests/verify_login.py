@@ -1,15 +1,19 @@
 """Exercise the OIDC code flow, reference RLS and shared-IP quota."""
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
+from html.parser import HTMLParser
 import secrets
 import ssl
 import time
 
 import httpx2
 
-from .base_routes import BROWSER_ACCEPT, assert_html, assert_problem, verify_base_routes
-from .verify import KEYS, eventually
+from .base_routes import BROWSER_ACCEPT, HTTPBUN_CLUSTER, assert_forwarded, assert_html, assert_problem, verify_base_routes
+from .verify import GATEWAY_CA, eventually
 
 APP = "https://app.poc.localhost:8443"
+CALLBACK = "/.proxy/oauth2/callback"
+ASPIRE = "https://aspire.poc.localhost:8443"
 ISSUER = "https://idp.poc.localhost:8443/poc"
 AUTH_PREFIX = "__Host-GatewayAuth-"
 
@@ -17,7 +21,8 @@ AUTH_PREFIX = "__Host-GatewayAuth-"
 def browser(ctx):
     def local_only(request):
         url = request.url
-        if url.scheme != "https" or url.host not in {"app.poc.localhost", "idp.poc.localhost"} or url.port != 8443:
+        hosts = {"app.poc.localhost", "idp.poc.localhost", "aspire.poc.localhost"}
+        if url.scheme != "https" or url.host not in hosts or url.port != 8443:
             raise AssertionError(f"unexpected OIDC destination: {url.host}:{url.port}")
         # Inside the gateway namespace, the host's published port maps to 443.
         request.url = url.copy_with(port=443)
@@ -25,17 +30,57 @@ def browser(ctx):
                          event_hooks={"request": [local_only]}, timeout=5)
 
 
+class OIDCForm(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.fields = {}
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if tag == "form":
+            assert attrs["action"] == ASPIRE + "/" and attrs["method"].lower() == "post"
+        if tag == "input" and attrs.get("type") == "hidden":
+            self.fields[attrs["name"]] = attrs["value"]
+
+
+def verify_dashboard(ctx):
+    with browser(ctx) as client:
+        page = client.get(ASPIRE + "/structuredlogs")
+        assert page.url.host == "idp.poc.localhost" and page.url.path == "/poc/authorize"
+        assert page.url.params["client_id"] == "aspire-dashboard"
+        assert page.url.params["redirect_uri"] == ASPIRE + "/"
+        assert page.url.params["response_mode"] == "form_post"
+        # Submit the IdP's auto-post form as a browser would.
+        form = OIDCForm()
+        form.feed(client.post(page.url.copy_with(port=8443), data={"username": "alice"}).raise_for_status().text)
+        assert form.fields["code"] and form.fields["state"] == page.url.params["state"]
+        result = client.post(ASPIRE + "/", data=form.fields, follow_redirects=False)
+        assert result.status_code == 302 and result.headers["location"] == "/structuredlogs"
+        assert any(c.secure and c.name.startswith(".Aspire.Dashboard.Auth.") for c in client.cookies.jar)
+        assert client.get(ASPIRE + "/traces", follow_redirects=False).status_code == 200
+
+
+def verify_callback(ctx):
+    with httpx2.Client(base_url="https://app.poc.localhost", verify=ctx, trust_env=False) as client:
+        # A direct HTTPS request has no published port in its authority.
+        start = client.get("/profile", headers={"X-Forwarded-Proto": "http"})
+        assert start.status_code == 302
+        assert httpx2.URL(start.headers["location"]).params["redirect_uri"] == "https://app.poc.localhost" + CALLBACK
+        assert client.get(CALLBACK).status_code == 401
+        assert client.get(CALLBACK + "/extra").status_code == 404
+
+
 def login(client, user, path):
     page = client.get(path)
     assert page.status_code == 200 and page.url.host == "idp.poc.localhost" and page.url.path == "/poc/authorize", page.status_code
-    assert page.url.params["redirect_uri"] == APP + "/ingest/callback"
+    assert page.url.params["redirect_uri"] == APP + CALLBACK
     assert page.url.params["client_id"] == "shedding-client"
     for base in ("OauthNonce-app", "CodeVerifier-app"):
-        assert any(c.name.startswith(base) and c.path == "/ingest/callback" for c in client.cookies.jar), base
+        assert any(c.name.startswith(base) and c.path == CALLBACK for c in client.cookies.jar), base
     # A fresh subject keeps repeated runs independent of earlier Valkey counters.
     subject = user + "-" + secrets.token_hex(6)
     response = client.post(page.url.copy_with(port=8443), data={"username": subject})
-    assert any(r.url.path == "/ingest/callback" and "code" in r.url.params for r in response.history)
+    assert any(r.url.path == CALLBACK and "code" in r.url.params for r in response.history)
     assert response.status_code == 200 and response.url.path == path, response.status_code
     session = {c.name.removeprefix(AUTH_PREFIX): c for c in client.cookies.jar if c.name.startswith(AUTH_PREFIX)}
     assert {"AccessToken", "IdToken", "HMAC", "Expires"} <= session.keys()
@@ -48,6 +93,7 @@ def verify_profile(subject, response, expected_cookies=()):
     assert response.status_code == 200, response.status_code
     assert response.headers["cache-control"] == "no-store"
     headers = {k.lower(): v for k, v in response.json()["headers"].items()}
+    assert_forwarded(headers, response.request.headers["host"])
     assert headers["proxy-identity-subject"] == subject
     assert headers["proxy-identity-tenant"] == "tenant-" + subject
     assert headers["proxy-identity-id-token"].count(".") == 2
@@ -61,9 +107,39 @@ def verify_profile(subject, response, expected_cookies=()):
     return headers
 
 
+def verify_shared_bulkhead(ctx, app):
+    paths = ("/ingest", "/profile")
+    with httpx2.Client(base_url="https://httpbun.poc.localhost", verify=ctx, trust_env=False) as origin:
+        def saturated():
+            name = f"cluster.{HTTPBUN_CLUSTER}.upstream_rq_active"
+            stats = origin.get("http://127.0.0.1:19001/stats", params={"filter": f"^{name}$"})
+            return stats.text.strip() == f"{name}: 64"
+
+        # Stagger TLS handshakes. Only the direct HTTPbun host fills the shared pool.
+        with ThreadPoolExecutor(max_workers=96) as pool:
+            requests = []
+            for group in range(6):
+                if group:
+                    time.sleep(0.05)
+                requests.extend(pool.submit(origin.get, "/delay/2") for _ in range(16))
+            eventually(saturated, 2, interval=0.02)
+            probes = [app.get(path, follow_redirects=False) for path in paths]
+            responses = [request.result() for request in requests]
+        rejected = [r for r in responses if r.status_code == 503]
+        assert rejected and any(r.status_code == 200 for r in responses)
+        assert all(r.status_code in (200, 503) for r in responses)
+        for response in rejected + probes:
+            assert_problem(response, 503)
+            assert "UO" in response.json()["envoy"]["response_flags"]
+        assert origin.get("/get").status_code == 200
+        for path in paths:
+            assert app.get(path, follow_redirects=False).status_code == 200
+        print(f"HTTPbun: {len(rejected)}/96 rejected, authenticated /ingest and /profile 503 UO then 200", flush=True)
+
+
 def verify_static(client, admin):
     def accepted():
-        name = "cluster.httproute/poc/app-static/rule/0.ratelimit.ok"
+        name = f"cluster.{HTTPBUN_CLUSTER}.ratelimit.ok"
         stats = admin.get("http://127.0.0.1:19001/stats", params={"filter": name}).text
         return int(stats.split(":")[-1]) if stats.strip() else 0
 
@@ -119,7 +195,7 @@ def verify_quota(stack, ctx, other):
 
 
 def verify_login():
-    ctx = ssl.create_default_context(cafile=str(KEYS / "ca.pem"))
+    ctx = ssl.create_default_context(cafile=GATEWAY_CA)
     with ExitStack() as stack:
         a = stack.enter_context(browser(ctx))
         rls_admin = stack.enter_context(httpx2.Client(base_url="http://rls.poc.svc.cluster.local:6070", trust_env=False, timeout=2))
@@ -136,11 +212,14 @@ def verify_login():
         assert metadata["issuer"] == ISSUER and metadata["authorization_endpoint"] == ISSUER + "/authorize"
         assert metadata["token_endpoint"] == ISSUER + "/token" and metadata["jwks_uri"] == ISSUER + "/jwks"
         verify_base_routes(ctx)
+        verify_callback(ctx)
+        verify_dashboard(ctx)
         verify_static(a, rls_admin)
         alice, _ = login(a, "alice", "/ingest")
         b = stack.enter_context(browser(ctx))
         bob, profile = login(b, "bob", "/profile")
         verify_profile(bob, profile)
+        verify_shared_bulkhead(ctx, a)
 
         # Start a fresh wall-clock second after both OIDC flows have finished.
         time.sleep(1.05 - time.time() % 1)
