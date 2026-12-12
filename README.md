@@ -5,6 +5,7 @@
 ## 실험 목록
 
 - **HTTPS 라우팅** — Gateway를 거쳐 로컬 HTTPbun에 요청을 보내고 HTTPbun이 받은 헤더를 확인한다.
+- **트래픽 정책** — HTTP/2 설정과 등록하지 않은 호스트로 요청했을 때의 응답을 확인한다.
 
 ## 빠른 실행
 
@@ -27,6 +28,7 @@ curl --retry 10 --retry-all-errors --retry-delay 1 --noproxy '*' --cacert local/
 | [Envoy Gateway](http://127.0.0.1:19000/) · [Envoy](http://127.0.0.1:19001/) | 관리 콘솔과 적용된 설정 확인 |
 
 ```sh
+podman compose run --rm --build --no-deps tests  # 기본 라우팅과 트래픽 정책 검증
 podman compose down
 ```
 

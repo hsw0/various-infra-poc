@@ -33,3 +33,14 @@ COPY --parents --chmod=a=rX pyproject.toml */pyproject.toml ./
 RUN --network=none uv sync --package bootstrap --locked --no-cache
 COPY --chmod=0444 bootstrap/*.py ./bootstrap/
 CMD ["python", "-m", "bootstrap"]
+
+FROM runtime AS tests
+RUN --mount=type=cache,id=claim-shedding-uv-${TARGETARCH},target=/var/cache/uv,sharing=locked \
+    --mount=type=secret,id=build_ca,target=/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem \
+    uv sync --package tests --frozen --no-install-workspace --compile-bytecode \
+        --preview-features frozen-lockfile --system-certs
+COPY --parents --chmod=a=rX pyproject.toml */pyproject.toml ./
+RUN --network=none uv sync --package tests --locked --no-cache
+COPY --chmod=0444 tests/*.py ./tests/
+USER 10001:10001
+CMD ["python", "-m", "tests.verify"]

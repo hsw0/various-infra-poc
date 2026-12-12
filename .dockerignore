@@ -1,8 +1,12 @@
 **
 !bootstrap/
+!tests/
 bootstrap/**
+tests/**
 !bootstrap/*.py
+!tests/*.py
 !bootstrap/pyproject.toml
+!tests/pyproject.toml
 !pyproject.toml
 !uv.lock
 

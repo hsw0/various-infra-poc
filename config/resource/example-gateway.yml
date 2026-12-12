@@ -88,19 +88,19 @@ spec:
 
     - type: "type.googleapis.com/envoy.config.listener.v3.Listener"
       name: tcp-80
-      operation: &strip_any_host_port
+      operation: &strip_matching_host_port
         op: add
         jsonPath: "$..filters[?(@.name=='envoy.filters.network.http_connection_manager')].typed_config"
-        path: "/strip_any_host_port"
+        path: "/strip_matching_host_port"
         value: true
 
     - type: "type.googleapis.com/envoy.config.listener.v3.Listener"
       name: tcp-443
-      operation: *strip_any_host_port
+      operation: *strip_matching_host_port
 
     - type: "type.googleapis.com/envoy.config.listener.v3.Listener"
       name: udp-443
-      operation: *strip_any_host_port
+      operation: *strip_matching_host_port
 
     # Workaround for "Didn't find a registered implementation for 'envoy.filters.listener.tls_inspector' with type URL: 'envoy.extensions.filters.listener.tls_inspector.v3.TlsInspector'"
     - type: "type.googleapis.com/envoy.config.listener.v3.Listener"
@@ -145,6 +145,10 @@ spec:
   healthCheck: # for upstream LB
     path: /.internal/proxy/health
   tls:
+    # Browser origins share the https listener even when HTTP/2 reuses a connection.
+    alpnProtocols:
+      - h2
+      - http/1.1
     ecdhCurves: [X25519MLKEM768, P-384]
     signatureAlgorithms: [ecdsa_secp384r1_sha384, rsa_pss_rsae_sha384, rsa_pkcs1_sha384, rsa_pss_rsae_sha512, rsa_pkcs1_sha512]
     fingerprints: [JA3, JA4]

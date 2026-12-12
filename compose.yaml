@@ -20,6 +20,7 @@ services:
       - /run
     volumes:
       - gateway-keys:/resources
+      - client-keys:/client
   gateway:
     image: localhost/claim-shedding-gateway:1.10.1
     mem_reservation: 320m
@@ -54,6 +55,29 @@ services:
     tmpfs:
       - /tmp:mode=1777
       - /run:mode=1777
+  tests:
+    profiles:
+      - test
+    image: localhost/claim-shedding-tests:0.1.0
+    mem_reservation: 192m
+    mem_limit: 384m
+    pull_policy: never
+    build:
+      context: .
+      target: tests
+    read_only: true
+    init: true
+    network_mode: service:gateway
+    volumes:
+      - client-keys:/run/secrets:ro
+    tmpfs:
+      - /tmp
+      - /run
+    depends_on:
+      gateway:
+        condition: service_healthy
+      httpbun:
+        condition: service_started
   httpbun:
     mem_reservation: 16m
     mem_limit: 64m
@@ -74,3 +98,4 @@ networks:
 
 volumes:
   gateway-keys:
+  client-keys:

@@ -11,13 +11,14 @@ from cryptography.x509.oid import NameOID
 import yaml
 
 GATEWAY = Path("/resources")
+CLIENT = Path("/client")
 MANIFESTS = GATEWAY / "credentials"
 PEM = serialization.Encoding.PEM
 
 
 def prepare_volumes():
     # A read-only consumer may have mounted an empty volume first.
-    volumes = (GATEWAY,)
+    volumes = (GATEWAY, CLIENT)
     for path in volumes:
         os.chown(path, 10001, 10001)
     os.setgroups([])
@@ -79,6 +80,7 @@ def initialize():
         (GATEWAY / "ca.pem").write_bytes(ca.public_bytes(PEM))
         pair = {"tls.crt": cert.public_bytes(PEM), "tls.key": private_pem(key)}
         save(gateway, {**secret("cert-1", **pair), "type": "kubernetes.io/tls"})
+    (CLIENT / "ca.pem").write_bytes((GATEWAY / "ca.pem").read_bytes())
 
 
 if __name__ == "__main__":

@@ -2,7 +2,7 @@
 
 이 문서는 로컬에서 Envoy Gateway와 Envoy를 실행하고 설정을 바꾸는 방법을 다룬다. 처음 실행할 때는 [빠른 실행](../README.md#빠른-실행)부터 따라 한다.
 
-저장소 루트에서 Docker Compose v2로 실행한다. 이 PoC는 Envoy Gateway v1.10.1과 Envoy v1.40.2를 사용한다. Gateway와 bootstrap 이미지는 AlmaLinux 10.3을 사용한다. Podman을 쓸 때는 아래의 `docker compose`를 `podman compose`로 바꾼다.
+저장소 루트에서 Docker Compose v2로 실행한다. 이 PoC는 Envoy Gateway v1.10.1과 Envoy v1.40.2를 사용한다. Gateway, bootstrap, tests 이미지는 AlmaLinux 10.3을 사용한다. Podman을 쓸 때는 아래의 `docker compose`를 `podman compose`로 바꾼다.
 
 ## macOS에서 Podman Machine을 쓰는 경우
 
@@ -18,7 +18,7 @@ podman compose up -d --build --force-recreate
 
 ## Python 워크스페이스
 
-[루트 pyproject.toml](../pyproject.toml)의 `tool.uv.constraint-dependencies`에 버전 범위를 지정한다. 각 멤버는 필요한 패키지 이름만 선언하고 하나의 `uv.lock`을 공유한다.
+[루트 pyproject.toml](../pyproject.toml)의 `tool.uv.constraint-dependencies`에 버전 범위를 지정한다. 각 멤버는 필요한 패키지 이름만 선언하고 하나의 `uv.lock`을 공유한다. [Python Dockerfile](../Dockerfile)은 `bootstrap`과 `tests`에 필요한 의존성을 따로 설치한다.
 
 ## 컨테이너와 시작 순서
 
@@ -26,6 +26,7 @@ podman compose up -d --build --force-recreate
 | --- | --- |
 | `bootstrap` | [초기화 스크립트](../bootstrap/__main__.py)가 Gateway TLS 인증서를 준비한다. 네트워크를 사용하지 않는다. |
 | `gateway` | `localhost/claim-shedding-gateway:1.10.1`. [Gateway 전용 이미지](../gateway/Dockerfile)에서 File/Host provider가 Envoy를 자식 프로세스로 실행한다. 시작할 때 `envoy-gateway certgen --local --config-home /run/eg/config`로 xDS용 인증서를 생성한다. |
+| `tests` | `test` 프로필에 속하며 `compose run`으로 따로 실행한다. [테스트 코드](../tests/)는 기존 라우트와 트래픽 정책을 검증한다. |
 | `httpbun` | [HTTPbun의 /get](https://httpbun.poc.localhost:8443/get)은 로그인 없이 요청 헤더를 보여 준다.
 
 모든 컨테이너의 루트 파일시스템은 읽기 전용이다. `/tmp`와 `/run`에는 tmpfs를 쓴다. Gateway의 UID 10001이 `/run/eg`를 권한 `0700`으로 만든다.
@@ -38,7 +39,7 @@ Compose는 `gateway/config.yaml`을 `/run/configmaps/config.yaml`에 읽기 전�
 
 Gateway의 `*.poc.localhost` 인증서는 `poc.localhost` 바로 아래에 있는 호스트 이름에 유효하다.
 
-bootstrap은 `gateway-keys`에 HTTPS 인증서와 공개 CA를 저장한다. CA 개인 키는 저장하지 않는다.
+bootstrap은 `gateway-keys`에 HTTPS 인증서와 공개 CA를 저장한다. CA 개인 키는 저장하지 않는다. 테스트는 `client-keys`에서 공개 CA를 읽는다.
 
 초기화 컨테이너는 키 볼륨의 최상위 디렉터리만 UID·GID 10001 소유로 맞춘다. 어느 컨테이너가 먼저 마운트했는지, 기존 볼륨의 소유자가 누구인지에 따라 쓰기에 실패할 수 있기 때문이다. 이때만 컨테이너 안에서 root로 실행하며 권한은 `CHOWN`, `SETGID`, `SETUID`로 제한한다. 인증서와 키를 읽거나 만들기 전에 보조 그룹을 비우고 UID·GID 10001로 전환한다. 디렉터리 권한은 `0750`이다.
 
@@ -72,6 +73,7 @@ Compose의 `mem_reservation`은 메모리가 부족할 때 적용하는 소프�
 | --- | ---: | ---: |
 | `bootstrap` | 32 | 96 |
 | `gateway` (Envoy 포함) | 320 | 640 |
+| `tests` | 192 | 384 |
 | `httpbun` | 16 | 64 |
 
 ## HTTPbun 접속
@@ -87,3 +89,13 @@ curl --noproxy '*' --cacert local/ca.pem https://httpbun.poc.localhost:8443/get
 ## 호스트에서 관리 화면 보기
 
 제어면은 [Envoy Gateway 콘솔](http://127.0.0.1:19000/), 데이터면은 [Envoy admin](http://127.0.0.1:19001/)에서 확인한다. Compose는 두 포트를 호스트 루프백에 게시한다. Envoy의 컨테이너용 bootstrap에는 admin 바인딩 주소만 추가한다.
+
+Envoy 공식 예제처럼 `/config_dump?resource=...`로 적용된 리소스를 골라 조회한다. 다음 명령은 HTTP·HTTPS 라우트 구성에 각각 `*` 가상 호스트가 있으면 `true`와 종료 코드 0을 반환한다. 배포 전 Gateway API 매니페스트의 변환 결과는 EG의 `egctl x translate --from gateway-api --to xds`로 확인할 수 있다. [Envoy admin 예제](https://github.com/envoyproxy/envoy/blob/v1.40.2/docs/root/start/quick-start/admin.rst#L95-L112) · [EG 변환 예제](https://github.com/envoyproxy/gateway/blob/v1.10.1/site/content/en/v1.10/tasks/extensibility/envoy-patch-policy.md#L630-L637)
+
+```sh
+curl -fsS 'http://127.0.0.1:19001/config_dump?resource=dynamic_route_configs' |
+  jq -e '[.configs[].route_config | select(any(.virtual_hosts[].domains[]; . == "*")) | .name]
+         | contains(["http-80", "poc/example/https"])'
+```
+
+라우팅 규칙만 따로 테스트할 때는 Envoy의 `router_check_tool`에 `RouteConfiguration`과 테스트 YAML을 전달할 수 있다. 공식 예제는 `authority`, `path`, `method`를 입력해 선택된 클러스터 이름을 검증한다. 이 PoC에서는 Envoy에서 설정을 읽고 실제 요청으로 라우팅을 검증한다.
