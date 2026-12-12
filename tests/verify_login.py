@@ -12,6 +12,7 @@ from .base_routes import BROWSER_ACCEPT, HTTPBUN_CLUSTER, assert_forwarded, asse
 from .verify import GATEWAY_CA, eventually
 
 APP = "https://app.poc.localhost:8443"
+CALLBACK = "/.proxy/oauth2/callback"
 ASPIRE = "https://aspire.poc.localhost:8443"
 ISSUER = "https://idp.poc.localhost:8443/poc"
 AUTH_PREFIX = "__Host-GatewayAuth-"
@@ -59,17 +60,27 @@ def verify_dashboard(ctx):
         assert client.get(ASPIRE + "/traces", follow_redirects=False).status_code == 200
 
 
+def verify_callback(ctx):
+    with httpx2.Client(base_url="https://app.poc.localhost", verify=ctx, trust_env=False) as client:
+        # A direct HTTPS request has no published port in its authority.
+        start = client.get("/profile", headers={"X-Forwarded-Proto": "http"})
+        assert start.status_code == 302
+        assert httpx2.URL(start.headers["location"]).params["redirect_uri"] == "https://app.poc.localhost" + CALLBACK
+        assert client.get(CALLBACK).status_code == 401
+        assert client.get(CALLBACK + "/extra").status_code == 404
+
+
 def login(client, user, path):
     page = client.get(path)
     assert page.status_code == 200 and page.url.host == "idp.poc.localhost" and page.url.path == "/poc/authorize", page.status_code
-    assert page.url.params["redirect_uri"] == APP + "/ingest/callback"
+    assert page.url.params["redirect_uri"] == APP + CALLBACK
     assert page.url.params["client_id"] == "shedding-client"
     for base in ("OauthNonce-app", "CodeVerifier-app"):
-        assert any(c.name.startswith(base) and c.path == "/ingest/callback" for c in client.cookies.jar), base
+        assert any(c.name.startswith(base) and c.path == CALLBACK for c in client.cookies.jar), base
     # A fresh subject keeps repeated runs independent of earlier Valkey counters.
     subject = user + "-" + secrets.token_hex(6)
     response = client.post(page.url.copy_with(port=8443), data={"username": subject})
-    assert any(r.url.path == "/ingest/callback" and "code" in r.url.params for r in response.history)
+    assert any(r.url.path == CALLBACK and "code" in r.url.params for r in response.history)
     assert response.status_code == 200 and response.url.path == path, response.status_code
     session = {c.name.removeprefix(AUTH_PREFIX): c for c in client.cookies.jar if c.name.startswith(AUTH_PREFIX)}
     assert {"AccessToken", "IdToken", "HMAC", "Expires"} <= session.keys()
@@ -201,6 +212,7 @@ def verify_login():
         assert metadata["issuer"] == ISSUER and metadata["authorization_endpoint"] == ISSUER + "/authorize"
         assert metadata["token_endpoint"] == ISSUER + "/token" and metadata["jwks_uri"] == ISSUER + "/jwks"
         verify_base_routes(ctx)
+        verify_callback(ctx)
         verify_dashboard(ctx)
         verify_static(a, rls_admin)
         alice, _ = login(a, "alice", "/ingest")

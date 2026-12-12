@@ -44,8 +44,12 @@ curl --retry 12 --retry-all-errors --retry-delay 1 --cacert local/ca.pem https:/
 
 1. Envoy가 브라우저를 [발급자](https://idp.poc.localhost:8443/poc/.well-known/openid-configuration)의 로그인 화면으로 보낸다.
    호스트의 `127.0.0.1:8443`은 Gateway의 443 포트에 연결된다. `strip_matching_host_port`는 리스너와 같은 포트만 제거하므로
-   콜백 주소 `https://app.poc.localhost:8443/ingest/callback`에는 `:8443`이 유지된다.
+   `redirectURL`의 `%REQ(x-forwarded-proto)%://%REQ(:authority)%/.proxy/oauth2/callback`은
+   `https://app.poc.localhost:8443/.proxy/oauth2/callback`으로 확장된다.
+   IdP에 콜백 주소를 등록할 때는 확장된 주소를 사용한다.
 2. [OIDC 정책](../config/resource/oidc-local.yaml)에 따라 Envoy가 인증 코드를 토큰으로 교환한다.
+   `app-oidc-callback`은 앱 호스트에서 콜백 경로만 정확히 일치시키며 HTTPbun으로 인증 코드를 전달하지 않는다.
+   로그인에 성공하면 브라우저가 처음 요청한 경로로 돌아간다.
    토큰을 교환하거나 공개 키를 조회할 때는 `backendRefs`로 mock IdP에 직접 연결한다.
    `BackendTLSPolicy`가 bootstrap에서 만든 CA로 `mock-idp.poc.svc.cluster.local`의 인증서를 검증한다.
 3. `forwardIDToken`이 ID 토큰을 `Proxy-Identity-Id-Token`에 넣는다. JWT 필터는 `/poc/jwks`의 공개 키로 서명을 검증하고
@@ -57,7 +61,7 @@ curl --retry 12 --retry-all-errors --retry-delay 1 --cacert local/ca.pem https:/
 [`app-oidc-cookies` 정책](../config/resource/oidc-local.yaml)은 `/ingest`, `/profile`, `/quota`와 공개 정적 경로에 적용된다.
 HTTPbun으로 요청을 전달하기 전에 이름이 `__Host-GatewayAuth-`로 시작하는 쿠키만 제거한다.
 세션 쿠키는 `Secure`와 `Path=/`를 설정하고 `Domain`은 생략한다. 다른 앱 쿠키와 브라우저로 보내는 `Set-Cookie`는 유지한다.
-Envoy가 콜백에서 사용하는 nonce와 PKCE 쿠키는 `Path=/ingest/callback`으로 제한하므로
+Envoy가 콜백에서 사용하는 nonce와 PKCE 쿠키는 `Path=/.proxy/oauth2/callback`으로 제한하므로
 `__Host-`를 붙이지 않고 `suffix: app`으로 이름을 지정한다.
 
 이전 설정으로 로그인한 브라우저에서는 `app.poc.localhost`의 쿠키를 지우고 다시 로그인한다.
