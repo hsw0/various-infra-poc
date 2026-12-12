@@ -11,6 +11,7 @@ provider:
         paths:
           - /run/configmaps/resource
           - /resources/credentials
+          - /run/eg/control/envoy.yaml
     infrastructure:
       type: Host
       host:
@@ -26,6 +27,17 @@ extensionApis:
   enableEnvoyPatchPolicy: true
   enableBackend: true
   enableLua: true
+rateLimit:
+  serviceSettings:
+    dns:
+      dnsRefreshRate: 1s
+      respectDnsTtl: false
+  backend:
+    type: Redis
+    redis:
+      url: 'valkey.poc.svc.cluster.local:6379'
+  timeout: 100ms
+  failClosed: true
 admin:
   address:
     host: 0.0.0.0

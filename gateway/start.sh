@@ -13,6 +13,21 @@ for file in /run/configmaps/config.yaml "$base/system.yml" "$base/oidc-local.yam
 done
 envoy-gateway version
 envoy --version
-mkdir -m 0700 -p /run/eg
+mkdir -m 0700 -p /run/eg /run/eg/control
+mkdir -m 0750 -p /run/secrets/rls
 envoy-gateway certgen --local --config-home /run/eg/config
+# The offline controller seeds its own CA. Use the certgen identity for Envoy -> RLS too.
+(
+    umask 077
+    printf '%s\n' 'apiVersion: v1' 'kind: Secret' 'type: kubernetes.io/tls' \
+        'metadata:' '  name: envoy' '  namespace: envoy-gateway-system' 'data:'
+    for cert_file in ca.crt tls.crt tls.key; do
+        printf '  %s: ' "$cert_file"
+        base64 -w 0 "/run/eg/config/certs/envoy/$cert_file"
+        printf '\n'
+    done
+) > /run/eg/control/envoy.yaml
+for cert_file in ca.crt tls.crt tls.key; do
+    install -m 0640 "/run/eg/config/certs/envoy-rate-limit/$cert_file" /run/secrets/rls/
+done
 exec envoy-gateway server --config-path /run/configmaps/config.yaml

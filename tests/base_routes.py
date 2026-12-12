@@ -39,6 +39,9 @@ def verify_base_routes(tls):
         route = next(r["route"] for r in host["routes"] if r["name"].startswith("httproute/poc/httpbun/"))
         assert route["retry_policy"]["retriable_status_codes"] == [408, 500, 502, 503, 504]
         configs = active_config(client, "dynamic_active_clusters")
+        rls = next(c["cluster"] for c in configs if c["cluster"]["name"] == "ratelimit_cluster")
+        dns = rls["cluster_type"]["typed_config"]
+        assert dns["dns_refresh_rate"] == "1s" and not dns.get("respect_dns_ttl", False)
         cluster = next(c["cluster"] for c in configs if c["cluster"]["name"] == "httproute/poc/httpbun/rule/0")
         assert cluster["connect_timeout"] == "2s"
         assert cluster["upstream_connection_options"]["tcp_keepalive"] == {

@@ -22,6 +22,7 @@ services:
       - gateway-keys:/resources
       - idp-keys:/idp
       - client-keys:/client
+      - rls-keys:/run/secrets
   gateway:
     image: localhost/claim-shedding-gateway:1.10.1
     mem_reservation: 320m
@@ -44,11 +45,13 @@ services:
       - ${POC_CONFIG_ROOT:-.}/gateway/config.yaml:/run/configmaps/config.yaml:ro,z
       - ${POC_CONFIG_ROOT:-.}/config/resource:/run/configmaps/resource:ro,z
       - gateway-keys:/resources:ro
+      - rls-keys:/run/secrets
     networks:
       default:
         aliases: [gateway.poc.svc.cluster.local, app.poc.localhost, httpbun.poc.localhost, idp.poc.localhost]
       admin:
     healthcheck:
+      # RLS needs EG and its certificates before Envoy's first DNS lookup.
       test: [CMD, curl, -fsS, -o, /dev/null, --noproxy, "*", http://127.0.0.1:19000/]
       interval: 1s
       timeout: 1s
@@ -77,6 +80,8 @@ services:
     depends_on:
       gateway:
         condition: service_healthy
+      rls:
+        condition: service_started
       httpbun:
         condition: service_started
       mock-idp:
@@ -114,6 +119,67 @@ services:
     networks:
       default:
         aliases: [httpbun.poc.svc.cluster.local]
+  valkey:
+    mem_reservation: 16m
+    mem_limit: 64m
+    image: docker.io/valkey/valkey:9.2.2-alpine@sha256:ae04a5023e8dcdcf6aee74542ca38e1e55769bad888e7b2fb99c232b6a63b21a
+    command: [valkey-server, /run/configmaps/valkey.conf]
+    volumes:
+      - ${POC_CONFIG_ROOT:-.}/valkey/valkey.conf:/run/configmaps/valkey.conf:ro,z
+      - redis:/data
+    networks:
+      default:
+        aliases: [valkey.poc.svc.cluster.local]
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /run
+    healthcheck:
+      test: [CMD, valkey-cli, ping]
+      interval: 1s
+      timeout: 1s
+      retries: 20
+  rls:
+    mem_reservation: 48m
+    mem_limit: 128m
+    image: docker.io/envoyproxy/ratelimit:a7a61514@sha256:0277b070ac7c1856d7bf430cecc413d84d7cb2023443e8560aaa12d30aba6e55
+    depends_on:
+      gateway:
+        condition: service_healthy
+        restart: true
+      valkey:
+        condition: service_healthy
+    read_only: true
+    group_add:
+      - '10001'
+    networks:
+      default:
+        aliases: [rls.poc.svc.cluster.local, envoy-ratelimit.envoy-gateway-system.svc.cluster.local]
+    tmpfs:
+      - /tmp
+      - /run
+    environment:
+      NO_PROXY: &rls_no_proxy "*.cluster.local"
+      no_proxy: *rls_no_proxy
+      LOG_LEVEL: info
+      REDIS_SOCKET_TYPE: tcp
+      REDIS_URL: valkey.poc.svc.cluster.local:6379
+      USE_STATSD: "false"
+      CONFIG_TYPE: GRPC_XDS_SOTW
+      CONFIG_GRPC_XDS_SERVER_URL: gateway.poc.svc.cluster.local:18001
+      CONFIG_GRPC_XDS_SERVER_TLS_SAN: envoy-gateway
+      CONFIG_GRPC_XDS_NODE_ID: envoy-ratelimit
+      CONFIG_GRPC_XDS_SERVER_USE_TLS: "true"
+      CONFIG_GRPC_XDS_CLIENT_TLS_CERT: /run/secrets/rls/tls.crt
+      CONFIG_GRPC_XDS_CLIENT_TLS_KEY: /run/secrets/rls/tls.key
+      CONFIG_GRPC_XDS_SERVER_TLS_CACERT: /run/secrets/rls/ca.crt
+      GRPC_SERVER_USE_TLS: "true"
+      GRPC_SERVER_TLS_CERT: /run/secrets/rls/tls.crt
+      GRPC_SERVER_TLS_KEY: /run/secrets/rls/tls.key
+      GRPC_CLIENT_TLS_CACERT: /run/secrets/rls/ca.crt
+      GRPC_CLIENT_TLS_SAN: '*.envoy-gateway-system'
+    volumes:
+      - rls-keys:/run/secrets:ro
 
 networks:
   default:
@@ -122,6 +188,8 @@ networks:
     driver: bridge
 
 volumes:
+  redis:
+  rls-keys:
   gateway-keys:
   idp-keys:
   client-keys:

@@ -10,7 +10,7 @@
 
 ```sh
 export POC_CONFIG_ROOT="$(mktemp -d /private/tmp/envoygateway.XXXXXX)"
-tar -cf - gateway/config.yaml config/resource mockidp/config.json | tar -xf - -C "$POC_CONFIG_ROOT"
+tar -cf - gateway/config.yaml config/resource mockidp/config.json valkey/valkey.conf | tar -xf - -C "$POC_CONFIG_ROOT"
 podman compose up -d --build --force-recreate
 ```
 
@@ -26,13 +26,14 @@ podman compose up -d --build --force-recreate
 | --- | --- |
 | `bootstrap` | [초기화 스크립트](../bootstrap/__main__.py)가 Gateway TLS 인증서, IdP 키 저장소, OIDC 클라이언트 Secret을 준비한다. 네트워크를 사용하지 않는다. |
 | `gateway` | `localhost/claim-shedding-gateway:1.10.1`. [Gateway 전용 이미지](../gateway/Dockerfile)에서 File/Host provider가 Envoy를 자식 프로세스로 실행한다. 시작할 때 `envoy-gateway certgen --local --config-home /run/eg/config`로 xDS용 인증서를 생성한다. |
-| `tests` | `test` 프로필에 속하며 `compose run`으로 따로 실행한다. [테스트 코드](../tests/)는 기존 라우트와 트래픽 정책, OIDC 로그인을 검증한다. |
+| `tests` | `test` 프로필에 속하며 `compose run`으로 따로 실행한다. [테스트 코드](../tests/)는 기존 라우트와 OIDC 로그인, 라우트·테넌트별 한도를 검증한다.
 | `mock-idp` | `ghcr.io/navikt/mock-oauth2-server:7.0.2`. Compose 내부망의 `mock-idp.poc.svc.cluster.local:8080`에서 HTTPS로 로그인, 토큰 교환, JWKS 조회를 처리한다. [IdP 설정](../mockidp/config.json) |
+| `rls`, `valkey` | Gateway v1.10.1이 지정한 참조 RLS `a7a61514`와 Valkey 9.2.2. 고정 한도 테스트에서 카운터를 공유한다. `REDIS_URL`은 참조 RLS의 환경변수 이름이다. |
 | `httpbun` | [HTTPbun의 /get](https://httpbun.poc.localhost:8443/get)은 로그인 없이 요청 헤더를 보여 준다. 앱의 `/ingest`와 `/profile`은 각각 같은 컨테이너의 `/status/200`과 `/headers`로 연결된다. |
 
 모든 컨테이너의 루트 파일시스템은 읽기 전용이다. `/tmp`와 `/run`에는 tmpfs를 쓴다. Gateway의 UID 10001이 `/run/eg`를 권한 `0700`으로 만든다.
 
-Gateway와 mock IdP는 `bootstrap`이 성공한 뒤 시작한다. HTTPbun은 독립적으로 시작한다.
+Gateway와 mock IdP는 `bootstrap`이 성공한 뒤 시작한다. HTTPbun과 Valkey는 각각 독립적으로 실행된다. EG 관리 서버가 응답하고 Valkey가 준비되면 RLS가 시작된다. Envoy가 RLS 주소를 처음 조회할 때 컨테이너가 아직 없으면 1초마다 다시 조회한다.
 
 Compose는 `gateway/config.yaml`을 `/run/configmaps/config.yaml`에 읽기 전용으로 마운트한다. Gateway 이미지의 PID 1은 Tini v0.19.0이다. Host provider는 `dataHome`인 `/usr/local/share/envoy-gateway` 아래에서 `envoyVersion`에 맞는 `envoy-versions/1.40.2/bin/envoy`를 실행한다. 이미지 빌드 시 이 경로에 바이너리를 설치한다.
 
@@ -40,11 +41,11 @@ Compose는 `gateway/config.yaml`을 `/run/configmaps/config.yaml`에 읽기 전�
 
 Gateway의 `*.poc.localhost` 인증서는 `poc.localhost` 바로 아래에 있는 호스트 이름에 유효하다.
 
-bootstrap은 `gateway-keys`에 HTTPS 인증서와 공개 CA를 저장한다. CA 개인 키는 저장하지 않는다. 테스트는 `client-keys`에서 공개 CA를 읽는다. mock IdP에는 별도 CA로 발급한 인증서를 쓴다. PKCS#12는 `idp-keys`에 보관한다. `changeit`은 로컬 테스트용 암호다.
+bootstrap은 `gateway-keys`에 HTTPS 인증서와 공개 CA를 저장한다. CA 개인 키는 저장하지 않는다. 테스트는 `client-keys`에서 공개 CA를 읽는다. mock IdP에는 별도 CA로 발급한 인증서를 쓴다. PKCS#12는 `idp-keys`에 보관한다. `changeit`은 로컬 테스트용 암호다. RLS에는 `rls-keys`를 읽기 전용으로 마운트한다.
 
 초기화 컨테이너는 키 볼륨의 최상위 디렉터리만 UID·GID 10001 소유로 맞춘다. 어느 컨테이너가 먼저 마운트했는지, 기존 볼륨의 소유자가 누구인지에 따라 쓰기에 실패할 수 있기 때문이다. 이때만 컨테이너 안에서 root로 실행하며 권한은 `CHOWN`, `SETGID`, `SETUID`로 제한한다. 인증서와 키를 읽거나 만들기 전에 보조 그룹을 비우고 UID·GID 10001로 전환한다. 디렉터리 권한은 `0750`, mock IdP가 그룹으로 읽는 `idp.p12`는 `0640`이다.
 
-`docker compose down` 후에도 키가 남는다. 인증서 유효기간은 30일이다. `docker compose down -v`는 **인증서와 키를 모두 삭제**한다. 초기화한 뒤에는 브라우저의 테스트용 CA도 새로 가져온다.
+`docker compose down` 후에도 키와 Valkey 데이터가 남는다. 인증서 유효기간은 30일이다. `docker compose --profile test down -v`는 **인증서와 Valkey 데이터를 모두 삭제**한다. 초기화한 뒤에는 브라우저의 테스트용 CA도 새로 가져온다.
 
 인증서를 갱신하려면 아래 명령으로 테스트용 키와 인증서를 다시 만들고 브라우저에서 새 CA를 신뢰하도록 설정한다. 기존 로그인 세션은 만료된다.
 
@@ -58,13 +59,13 @@ docker compose cp gateway:/resources/ca.pem local/ca.pem
 
 ## 네트워크와 설정 파일
 
-Gateway와 앱, IdP의 라우트·정책·인증서 리소스는 `poc` 네임스페이스에 둔다. Compose 내부에서 서비스끼리 연결할 때는 `<서비스명>.poc.svc.cluster.local` 별칭을 쓴다.
+Gateway와 앱, IdP의 라우트·정책·인증서 리소스는 `poc` 네임스페이스에 둔다. Compose 내부에서 서비스끼리 연결할 때는 `<서비스명>.poc.svc.cluster.local` 별칭을 쓴다. RLS는 `gateway.poc.svc.cluster.local:18001`에 연결하고 인증서의 서버 이름은 `envoy-gateway`로 검증한다. EG가 생성한 RLS 클러스터도 그대로 쓸 수 있도록 RLS에 `envoy-ratelimit.envoy-gateway-system.svc.cluster.local` 별칭을 추가했다. RLS의 `NO_PROXY`와 `no_proxy`는 모두 `*.cluster.local`이다.
 
 컨테이너 안에서 Envoy가 요청을 받는 포트는 HTTP가 TCP 80, HTTPS가 TCP 443, HTTP/3가 UDP 443이다. Compose가 Gateway의 네트워크 네임스페이스에 `net.ipv4.ip_unprivileged_port_start=80`을 설정하므로 UID 10001로 실행하는 Envoy가 추가 권한 없이 바인딩한다. [EG의 Host provider](https://github.com/envoyproxy/gateway/blob/v1.10.1/internal/gatewayapi/listener.go#L1463-L1469)는 리스너 포트를 그대로 사용한다. [Gateway와 EnvoyPatchPolicy](../config/resource/example-gateway.yml)에서 `http-80`, `tcp-80`, `tcp-443`, `udp-443`을 직접 지정한다. HTTPS RouteConfiguration은 `poc/example/https`처럼 리스너 이름을 사용한다.
 
-Compose는 `gateway/config.yaml`, `config/resource/`, `mockidp/config.json`을 읽기 전용으로 마운트하고 SELinux 공유 레이블(`z`)을 적용한다. 컨테이너의 UID 10001이 `config/resource/`를 읽고 탐색할 수 있어야 한다. `system.yml`을 포함한 설정 파일도 읽을 수 있어야 한다.
+Compose는 `gateway/config.yaml`, `config/resource/`, `mockidp/config.json`, `valkey/valkey.conf`를 읽기 전용으로 마운트하고 SELinux 공유 레이블(`z`)을 적용한다. 컨테이너의 UID 10001이 `config/resource/`를 읽고 탐색할 수 있어야 한다. `system.yml`을 포함한 설정 파일도 읽을 수 있어야 한다.
 
-Gateway는 [config/resource](../config/resource/)의 매니페스트를 읽는다. HTTPS 리스너의 `cert-1` Secret은 bootstrap이 생성한다. Compose 없이 호스트에서 직접 실행할 때는 `poc` 네임스페이스에 같은 이름의 TLS Secret을 별도로 제공해야 한다. Gateway의 `example` ClientTrafficPolicy, 기존 HTTPbun·Naver BackendTrafficPolicy와 두 리스너의 `*` 가상 호스트는 모든 경로에서 그대로 동작한다. 미등록 Host의 `/robots.txt`는 200, 그 밖의 경로는 원본 404 응답을 반환한다.
+Gateway는 [config/resource](../config/resource/)의 매니페스트를 읽는다. HTTPS 리스너의 `cert-1` Secret은 bootstrap이 생성한다. Compose 없이 호스트에서 직접 실행할 때는 `poc` 네임스페이스에 같은 이름의 TLS Secret을 별도로 제공해야 한다. Gateway의 `example` ClientTrafficPolicy, 기존 HTTPbun·Naver BackendTrafficPolicy와 두 리스너의 `*` 가상 호스트는 모든 경로에서 그대로 동작한다. 미등록 Host의 `/robots.txt`는 200, 그 밖의 경로는 원본 404 응답을 반환한다. 기존 HTTPbun 라우트의 재시도와 TCP keepalive는 Envoy 설정 덤프로 검증한다.
 
 ## 컨테이너 메모리
 
@@ -77,8 +78,25 @@ Compose의 `mem_reservation`은 메모리가 부족할 때 적용하는 소프�
 | `tests` | 192 | 384 |
 | `mock-idp` | 256 | 384 |
 | `httpbun` | 16 | 64 |
+| `valkey` | 16 | 64 |
+| `rls` | 48 | 128 |
 
 mock IdP는 `-Xms64m -Xmx96m -XX:+AlwaysPreTouch`로 시작한다. JVM이 시작할 때 초기 힙 페이지를 미리 할당한다. 컨테이너 한도에는 힙 외에도 메타스페이스, 스레드 스택과 직접 버퍼를 위한 여유를 뒀다.
+
+## Valkey 영속화
+
+[Valkey 설정](../valkey/valkey.conf)에 따라 `redis` 볼륨을 마운트한 `/data`에 AOF와 RDB를 저장한다. AOF는 매초 디스크에 동기화한다. 마지막 저장 후 60초가 지나고 키가 하나 이상 변경됐으면 RDB 스냅샷을 만든다. 컨테이너를 다시 만들어도 카운터의 기존 만료 시각은 유지된다.
+
+`forkless-infrastructure-enabled yes`와 `forkless-policy prefer-forkless`를 함께 사용한다. [Valkey 9.2의 forkless 모드](https://valkey.io/topics/forkless/)는 백그라운드 저장과 전체 복제 동기화에 우선 적용된다. 지원하지 않는 조건과 AOF 재작성에서는 `fork()`를 쓸 수 있다.
+
+`maxmemory 32mb`로 64MiB 상한 내에서 AOF 버퍼, 메모리 단편화 등에 쓸 여유를 둔다. `maxmemory`는 프로세스 전체 메모리를 제한하지 않는다. `maxmemory-policy noeviction`으로 만료 전 카운터가 밀려나는 것을 막는다. 메모리가 부족해 Valkey가 카운터 증가를 거절하면 이 구성의 공식 RLS는 오류를 반환하고 Envoy는 `failClosed: true`에 따라 500으로 응답한다. 정상적으로 요청 한도를 초과했을 때는 429를 반환한다.
+
+```sh
+docker compose exec valkey valkey-cli CONFIG GET 'forkless-*' save appendonly appendfsync dir log-format log-timestamp-format
+docker compose exec valkey valkey-cli CONFIG GET maxmemory maxmemory-policy
+docker compose exec valkey valkey-cli INFO persistence
+docker compose logs --no-log-prefix valkey | jq .
+```
 
 ## HTTPbun 접속
 
@@ -93,7 +111,7 @@ curl --noproxy '*' --cacert local/ca.pem https://httpbun.poc.localhost:8443/get
 ## 호스트 브라우저에서 OIDC 로그인
 
 ```sh
-docker compose ps -a bootstrap gateway mock-idp
+docker compose ps -a bootstrap gateway mock-idp rls
 mkdir -p local
 docker compose cp gateway:/resources/ca.pem local/ca.pem
 curl --retry 12 --retry-all-errors --retry-delay 1 --cacert local/ca.pem https://idp.poc.localhost:8443/poc/.well-known/openid-configuration
@@ -101,8 +119,8 @@ curl --retry 12 --retry-all-errors --retry-delay 1 --cacert local/ca.pem https:/
 
 1. `local/ca.pem`의 공개 CA 인증서를 테스트용 브라우저 프로필에서만 신뢰하도록 설정한다.
 2. [앱의 /ingest](https://app.poc.localhost:8443/ingest)를 열고 mock IdP에서 `alice` 또는 `bob`을 입력한다. Claims는 비워 둔다.
-3. 로그인 후 앱으로 돌아오면 HTTPbun이 본문 없이 200으로 응답한다.
-4. [앱의 /profile](https://app.poc.localhost:8443/profile)을 열면 HTTPbun이 받은 요청 헤더가 JSON으로 보인다. `alice`로 로그인한 경우 `headers.X-Poc-Sub`는 `alice`, `headers.X-Shed-Tenant`는 `tenant-alice`다.
+3. 로그인 후 앱으로 돌아오면 HTTPbun이 본문 없이 200으로 응답한다. 시계의 분이 바뀌기 전에 두 번 새로고침한다. 브라우저 개발자 도구의 네트워크 탭에서 첫 새로고침은 200, 두 번째는 429인지 확인한다.
+4. [앱의 /profile](https://app.poc.localhost:8443/profile)을 열면 HTTPbun이 받은 요청 헤더가 JSON으로 보인다. `alice`로 로그인한 경우 `headers.X-Poc-Sub`는 `alice`, `headers.X-Shed-Tenant`는 `tenant-alice`다. 이 경로는 별도 한도를 사용하므로 `/ingest`에서 429가 나와도 확인할 수 있다.
 
 `/profile`에는 `X-Poc-Id-Token`과 세션 `Cookie` 원문도 표시된다. 브라우저에서 일반 로그인을 하면 `Authorization`은 없다. 요청에 직접 넣은 `Authorization`과 `Proxy-Authorization`은 그대로 표시된다. 응답에는 `Cache-Control: no-store`를 설정했다. 로컬 테스트 계정만 사용하고 응답이나 화면 캡처를 공유하지 않는다.
 
@@ -120,4 +138,4 @@ curl -fsS 'http://127.0.0.1:19001/config_dump?resource=dynamic_route_configs' |
          | contains(["http-80", "poc/example/https"])'
 ```
 
-라우팅 규칙만 따로 테스트할 때는 Envoy의 `router_check_tool`에 `RouteConfiguration`과 테스트 YAML을 전달할 수 있다. 공식 예제는 `authority`, `path`, `method`를 입력해 선택된 클러스터 이름을 검증한다. 이 PoC에서는 Envoy에서 설정을 읽고 실제 요청으로 라우팅을 검증한다.
+라우팅 규칙만 따로 테스트할 때는 Envoy의 `router_check_tool`에 `RouteConfiguration`과 테스트 YAML을 전달할 수 있다. 공식 예제는 `authority`, `path`, `method`를 입력해 선택된 클러스터 이름을 검증한다. 이 PoC에서는 실행 중인 Envoy에서 필터 순서와 BTP 값을 읽고 실제 요청으로 라우팅과 요청 한도를 검증한다. [공식 라우트 테스트 예제](https://github.com/envoyproxy/envoy/blob/v1.40.2/docs/root/configuration/operations/tools/router_check.rst#L33-L46)

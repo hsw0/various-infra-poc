@@ -21,7 +21,7 @@ PEM = serialization.Encoding.PEM
 
 def prepare_volumes():
     # A read-only consumer may have mounted an empty volume first.
-    volumes = (GATEWAY, IDP, CLIENT)
+    volumes = (GATEWAY, IDP, CLIENT, Path("/run/secrets"))
     for path in volumes:
         os.chown(path, 10001, 10001)
     os.setgroups([])
