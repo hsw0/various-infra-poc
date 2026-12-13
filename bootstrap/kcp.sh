@@ -56,6 +56,18 @@ kubectl -n poc create token gateway-errors --duration=720h > /extension-keys/tok
 kubectl config view --raw --minify --flatten -o jsonpath='{.clusters[0].cluster.certificate-authority-data}' \
     | base64 -d > /extension-keys/ca.crt
 test -s /extension-keys/ca.crt
+# Headlamp gets the workspace endpoint and CA only. Envoy supplies each user's ID token.
+mkdir -p -m 0750 /resources/headlamp
+(
+    export KUBECONFIG=/resources/headlamp/kubeconfig.tmp
+    kubectl config set-cluster gateway --server="$api:gateway" --tls-server-name=localhost \
+        --certificate-authority=/extension-keys/ca.crt --embed-certs
+    kubectl config set-credentials viewer
+    kubectl config set-context gateway --cluster=gateway --user=viewer --namespace=poc
+    kubectl config use-context gateway
+    chmod 0640 "$KUBECONFIG"
+    mv "$KUBECONFIG" /resources/headlamp/kubeconfig
+)
 sh /poc/bootstrap/metrics.sh "$cluster"
 kubectl -n poc create configmap gateway-errors --from-file=errors.lua=/run/configmaps/errors.lua \
     --dry-run=client -o yaml > /run/toolbox/errors.yaml

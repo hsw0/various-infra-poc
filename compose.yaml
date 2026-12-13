@@ -84,6 +84,8 @@ services:
         aliases: [kcp.poc.svc.cluster.local]
       # kcp derives its advertised address from the default route.
       admin:
+      dashboard:
+        aliases: [kcp.poc.svc.cluster.local]
     volumes:
       - kcp-state:/var/lib/kcp
     tmpfs:
@@ -125,6 +127,37 @@ services:
       interval: 2s
       timeout: 2s
       retries: 30
+  headlamp:
+    image: ghcr.io/headlamp-k8s/headlamp:v0.46.0@sha256:8a0ef97527544baa2b35825940ddf4db6e2d09c30cd5aa31fd269ff604cc8b75
+    depends_on:
+      toolbox:
+        condition: service_healthy
+    command:
+      - -kubeconfig=/run/headlamp/kubeconfig
+      - -proxy-auth=true
+      - -proxy-auth-username-header=proxy-identity-subject
+      - -proxy-auth-group-header=proxy-identity-groups
+      - -proxy-auth-email-header=proxy-identity-email
+    read_only: true
+    mem_limit: 384m
+    environment:
+      HOME: /tmp
+      NO_PROXY: *cluster_no_proxy
+      no_proxy: *cluster_no_proxy
+    tmpfs:
+      - /tmp
+    group_add:
+      - '10001'
+    volumes:
+      - type: volume
+        source: gateway-keys
+        target: /run/headlamp
+        read_only: true
+        volume:
+          subpath: headlamp
+    networks:
+      dashboard:
+        aliases: [headlamp.poc.svc.cluster.local]
   aspire:
     image: mcr.microsoft.com/aspire/dashboard:17.0.1@sha256:1a5bf5f466464c4e69e4a9c9de1051fd2e21f37376a66abde2625dc3d1170a6b
     mem_limit: 1024m
@@ -200,7 +233,9 @@ services:
           - idp.poc.localhost
           - load.poc.localhost
           - aspire.poc.localhost
+          - headlamp.poc.localhost
       admin:
+      dashboard:
     healthcheck:
       # Host starts Envoy only after EG acquires the leader Lease.
       test: [CMD, curl, -fsS, -o, /dev/null, --noproxy, "*", http://127.0.0.1:19001/ready]
@@ -235,6 +270,8 @@ services:
       - /run
     depends_on:
       aspire:
+        condition: service_started
+      headlamp:
         condition: service_started
       mock-metrics:
         condition: service_started
@@ -347,6 +384,8 @@ services:
       - metrics-data:/metrics
 
 networks:
+  dashboard:
+    internal: true
   default:
     internal: true
   admin:

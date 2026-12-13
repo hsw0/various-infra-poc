@@ -14,6 +14,7 @@ from .verify import GATEWAY_CA, eventually
 APP = "https://app.poc.localhost:8443"
 CALLBACK = "/.proxy/oauth2/callback"
 ASPIRE = "https://aspire.poc.localhost:8443"
+HEADLAMP = "https://headlamp.poc.localhost:8443"
 ISSUER = "https://idp.poc.localhost/poc"
 PUBLIC_IDP = "https://idp.poc.localhost:8443/poc"
 AUTH_PREFIX = "__Host-GatewayAuth-"
@@ -22,7 +23,7 @@ AUTH_PREFIX = "__Host-GatewayAuth-"
 def browser(ctx):
     def local_only(request):
         url = request.url
-        hosts = {"app.poc.localhost", "idp.poc.localhost", "aspire.poc.localhost"}
+        hosts = {"app.poc.localhost", "idp.poc.localhost", "aspire.poc.localhost", "headlamp.poc.localhost"}
         if url.scheme != "https" or url.host not in hosts or url.port != 8443:
             raise AssertionError(f"unexpected OIDC destination: {url.host}:{url.port}")
         # Inside the gateway namespace, the host's published port maps to 443.
@@ -59,6 +60,34 @@ def verify_dashboard(ctx):
         assert result.status_code == 302 and result.headers["location"] == "/structuredlogs"
         assert any(c.secure and c.name.startswith(".Aspire.Dashboard.Auth.") for c in client.cookies.jar)
         assert client.get(ASPIRE + "/traces", follow_redirects=False).status_code == 200
+
+
+def verify_headlamp(ctx):
+    cluster = HEADLAMP + "/clusters/gateway"
+    forged = {"proxy-identity-subject": "admin", "proxy-identity-id-token": "forged",
+              "X-Forwarded-User": "admin", "X-Forwarded-Id-Token": "forged",
+              "Authorization": "Bearer forged"}
+    for user, expected in (("alice", 200), ("bob", 403)):
+        with browser(ctx) as client:
+            page = client.get(HEADLAMP + "/", headers=forged)
+            assert page.url.host == "idp.poc.localhost" and page.url.path == "/poc/authorize"
+            assert page.url.params["client_id"] == "kubernetes"
+            assert page.url.params["redirect_uri"] == HEADLAMP + CALLBACK
+            ui = client.post(page.url.copy_with(port=8443), data={"username": user})
+            assert ui.url.host == "headlamp.poc.localhost" and ui.status_code == 200, ui.status_code
+            assert client.get(cluster + "/me", headers=forged).json()["username"] == user
+            routes = client.get(cluster + "/apis/gateway.networking.k8s.io/v1/namespaces/poc/httproutes",
+                                headers=forged)
+            assert routes.status_code == expected, routes.status_code
+            if expected == 200:
+                assert any(r["metadata"]["name"] == "headlamp" for r in routes.json()["items"])
+            quotas = client.get(cluster + "/api/v1/namespaces/kube-system/resourcequotas")
+            assert quotas.status_code == expected, quotas.status_code
+            if user == "alice":
+                assert quotas.json()["kind"] == "ResourceQuotaList"
+            else:
+                assert "mock:bob" in quotas.json()["message"]
+    print("Headlamp: Alice can list HTTPRoutes and kube-system ResourceQuotas, Bob cannot", flush=True)
 
 
 def verify_callback(ctx):
@@ -215,6 +244,7 @@ def verify_login():
         verify_base_routes(ctx)
         verify_callback(ctx)
         verify_dashboard(ctx)
+        verify_headlamp(ctx)
         verify_static(a, rls_admin)
         alice, _ = login(a, "alice", "/ingest")
         b = stack.enter_context(browser(ctx))

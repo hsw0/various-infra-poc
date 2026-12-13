@@ -117,6 +117,10 @@ def initialize():
     if renew or not client.exists():
         save(client, secret("local-oidc-client", **{"client-secret": secrets.token_urlsafe(24).encode()}))
 
+    headlamp = MANIFESTS / "headlamp.yaml"
+    if renew or not headlamp.exists():
+        save(headlamp, secret("headlamp-oidc-client", **{"client-secret": secrets.token_urlsafe(24).encode()}))
+
     jwks = MANIFESTS / "jwks.yaml"
     if renew or not jwks.exists() or not (CLIENT / "jwt.pem").exists():
         key = rsa.generate_private_key(public_exponent=65537, key_size=2048)

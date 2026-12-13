@@ -1,0 +1,97 @@
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: Backend
+metadata:
+  name: headlamp
+  namespace: poc
+spec:
+  endpoints:
+    - fqdn:
+        hostname: headlamp.poc.svc.cluster.local
+        port: 4466
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: headlamp
+  namespace: poc
+spec:
+  parentRefs: [{name: example, sectionName: https}]
+  hostnames:
+    - headlamp.poc.localhost
+  rules:
+    - matches:
+        - path:
+            type: Exact
+            value: /.proxy/oauth2/callback
+    - filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            remove:
+              - Proxy-Authorization
+              - X-Forwarded-User
+              - X-Forwarded-Group
+              - X-Forwarded-Email
+              - X-Forwarded-Id-Token
+              - X-Forwarded-Host
+              - Cookie
+      backendRefs: [{group: gateway.envoyproxy.io, kind: Backend, name: headlamp}]
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: headlamp
+  namespace: poc
+spec:
+  mergeType: StrategicMerge
+  targetRefs: [{group: gateway.networking.k8s.io, kind: HTTPRoute, name: headlamp}]
+  dns:
+    dnsRefreshRate: 1s
+    respectDnsTtl: false
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: SecurityPolicy
+metadata:
+  name: headlamp
+  namespace: poc
+spec:
+  targetRefs: [{group: gateway.networking.k8s.io, kind: HTTPRoute, name: headlamp}]
+  oidc:
+    clientID: kubernetes
+    clientSecret: {name: headlamp-oidc-client}
+    cookieNames:
+      suffix: headlamp
+      accessToken: __Host-Headlamp-AccessToken
+      idToken: __Host-Headlamp-IdToken
+      refreshToken: __Host-Headlamp-RefreshToken
+      oauthHmac: __Host-Headlamp-HMAC
+      oauthExpires: __Host-Headlamp-Expires
+    redirectURL: "%REQ(x-forwarded-proto)%://%REQ(:authority)%/.proxy/oauth2/callback"
+    passThroughAuthHeader: false
+    forwardIDToken:
+      header: Authorization
+    provider:
+      issuer: https://idp.poc.localhost/poc
+      authorizationEndpoint: https://idp.poc.localhost:8443/poc/authorize
+      tokenEndpoint: https://idp.poc.localhost:443/poc/token
+      backendRefs: [{group: gateway.envoyproxy.io, kind: Backend, name: local-idp}]
+      backendSettings: &idpSettings
+        dns:
+          dnsRefreshRate: 1s
+          respectDnsTtl: false
+  jwt:
+    providers:
+      - name: headlamp
+        issuer: https://idp.poc.localhost/poc
+        audiences:
+          - kubernetes
+        extractFrom:
+          headers:
+            - name: Authorization
+              valuePrefix: "Bearer "
+        remoteJWKS:
+          uri: https://idp.poc.localhost/poc/jwks
+          backendRefs: [{group: gateway.envoyproxy.io, kind: Backend, name: local-idp}]
+          backendSettings: *idpSettings
+        claimToHeaders:
+          - claim: sub
+            header: proxy-identity-subject

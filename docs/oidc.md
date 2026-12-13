@@ -28,6 +28,25 @@ kcp는 bootstrap에서 복사한 Gateway 공개 CA로 HTTPS를 검증한다.
 Gateway와 IdP가 준비되면 kcp가 자동으로 재시도한다.
 CA를 갱신한 뒤에는 kcp도 재시작해 새 CA를 읽게 한다.
 
+## Headlamp에서 kcp 보기
+
+[Headlamp](https://headlamp.poc.localhost:8443/)를 열고 mock IdP에 `alice`로 로그인한다.
+`gateway` 컨텍스트는 kcp의 `root:gateway` 워크스페이스를 가리킨다.
+다른 브라우저 프로필에서 `bob`으로 로그인하면 같은 리소스를 조회할 수 없다.
+[HTTPRoutes](https://headlamp.poc.localhost:8443/c/gateway/httproutes)에서 `headlamp` 라우트를 확인할 수 있다.
+이 PoC의 mock-metrics는 Pod 메트릭만 제공하므로 개요 화면의 노드 메트릭 요청은 404를 반환한다.
+
+[Headlamp 전용 정책](../config/resource/headlamp.yaml)과 kcp는 클라이언트 ID `kubernetes`를 공유한다.
+Gateway는 클라이언트가 보낸 Authorization 헤더를 세션의 `Authorization: Bearer <ID 토큰>`으로
+덮어쓴다. JWT의 발급자와 audience를 검증하고 `sub`를 `proxy-identity-subject`에 담는다.
+Headlamp로 전달할 때는 쿠키와 기본 프록시 토큰 헤더 `X-Forwarded-Id-Token`을 제거한다.
+Headlamp가 이미 완성된 Authorization 헤더를 그대로 전달하도록 `-proxy-auth-token-header`는 지정하지 않는다.
+
+Headlamp의 [프록시 인증](https://github.com/kubernetes-sigs/headlamp/blob/v0.46.0/docs/installation/in-cluster/identity-aware-proxy.md)은
+요청마다 ID 토큰을 kcp로 전달한다. [bootstrap](../bootstrap/kcp.sh)이 만든 전용 kubeconfig에는
+서버 주소와 CA, 컨텍스트만 있고 관리자나 서비스 계정의 자격 증명은 없다.
+Headlamp 포트는 호스트에 공개하지 않는다. 전용 내부망에는 Gateway, Headlamp, kcp만 연결한다.
+
 ## 브라우저에서 로그인하기
 
 [빠른 실행](../README.md#빠른-실행)으로 서비스를 시작한다. Docker에서는 아래 명령의 `podman compose`를 `docker compose`로 바꾼다.
