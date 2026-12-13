@@ -226,40 +226,36 @@ def verify():
             address = listeners[name]["address"]["socket_address"]
             assert address["port_value"] == port and address.get("protocol", "TCP") == protocol, name
         for name in ("tcp-443", "udp-443"):
-            chains = {c["name"]: c for c in listeners[name]["filter_chains"]}
-            for section in ("https", "load"):
-                chain = chains[f"poc/example/{section}"]
-                if name == "tcp-443":
-                    tls_config = chain["transport_socket"]["typed_config"]["common_tls_context"]
-                    assert "h2" in tls_config["alpn_protocols"], section
-                manager = next(f["typed_config"] for f in chain["filters"]
-                               if f["name"] == "envoy.filters.network.http_connection_manager")
-                verify_access_logs(manager)
-                assert manager["tracing"]["provider"]["name"] == "envoy.tracers.opentelemetry"
-                assert manager["tracing"]["overall_sampling"]["value"] == 100
-                assert manager["tracing"]["random_sampling"]["value"] == 100
-                assert manager["rds"]["route_config_name"] == chain["name"], name
-                filters = manager["http_filters"]
-                names = [f["name"] for f in filters]
-                assert names[:2] == ["envoy.filters.http.header_to_metadata", "gateway-errors"]
-                assert names.count("gateway-errors") == 1
-                renderer = filters[1]["typed_config"]
-                assert renderer["@type"].endswith(".ExtensionWithMatcher")
-                lua = renderer["extension_config"]["typed_config"]
-                assert "function envoy_on_response" in lua["default_source_code"]["inline_string"]
-                assert lua["shared_vm_id"] == "gateway-errors"
-                assert "HttpResponseLocalReplyMatchInput" in json.dumps(renderer["xds_matcher"])
-                rls_name = "envoy.filters.http.ratelimit"
-                assert names.count(rls_name) == 1 and names.index("envoy.filters.http.jwt_authn") < names.index(rls_name)
-                config = filters[names.index(rls_name)]["typed_config"]
-                grpc_service = config["rate_limit_service"]["grpc_service"]
-                assert grpc_service["envoy_grpc"]["cluster_name"] == "ratelimit_cluster"
-                assert config["status_on_error"]["code"] == "ServiceUnavailable"
-                if section == "https":
-                    continue
-                orca = filters[names.index("envoy.filters.http.lua/0")]["typed_config"]
-                assert orca["@type"].endswith(".Lua")
-            print(f"{name}: one RLS cluster for load and https", flush=True)
+            chain, = listeners[name]["filter_chains"]
+            assert chain["name"] == "poc/example/https", name
+            if name == "tcp-443":
+                tls_config = chain["transport_socket"]["typed_config"]["common_tls_context"]
+                assert "h2" in tls_config["alpn_protocols"], name
+            manager = next(f["typed_config"] for f in chain["filters"]
+                           if f["name"] == "envoy.filters.network.http_connection_manager")
+            verify_access_logs(manager)
+            assert manager["tracing"]["provider"]["name"] == "envoy.tracers.opentelemetry"
+            assert manager["tracing"]["overall_sampling"]["value"] == 100
+            assert manager["tracing"]["random_sampling"]["value"] == 100
+            assert manager["rds"]["route_config_name"] == chain["name"], name
+            filters = manager["http_filters"]
+            names = [f["name"] for f in filters]
+            assert names[:2] == ["envoy.filters.http.header_to_metadata", "gateway-errors"]
+            assert names.count("gateway-errors") == 1
+            renderer = filters[1]["typed_config"]
+            assert renderer["@type"].endswith(".ExtensionWithMatcher")
+            lua = renderer["extension_config"]["typed_config"]
+            assert "function envoy_on_response" in lua["default_source_code"]["inline_string"]
+            assert lua["shared_vm_id"] == "gateway-errors"
+            assert "HttpResponseLocalReplyMatchInput" in json.dumps(renderer["xds_matcher"])
+            rls_name = "envoy.filters.http.ratelimit"
+            assert names.count(rls_name) == 1 and names.index("envoy.filters.http.jwt_authn") < names.index(rls_name)
+            config = filters[names.index(rls_name)]["typed_config"]
+            grpc_service = config["rate_limit_service"]["grpc_service"]
+            assert grpc_service["envoy_grpc"]["cluster_name"] == "ratelimit_cluster"
+            assert config["status_on_error"]["code"] == "ServiceUnavailable"
+            assert config["domain"] == "poc/example/https"
+            print(f"{name}: shared HTTPS filter chain and RLS domain", flush=True)
         clusters = [item["cluster"] for item in active_config(client, "dynamic_active_clusters")]
         for route in ("ingest", "profile"):
             assert any(route in c["name"] and "client_side_weighted_round_robin" in

@@ -32,7 +32,7 @@ func TestDispatch(t *testing.T) {
 	}{
 		{"poc/example/https", "app-ingest", base},
 		{"poc/example/http", "ingest-extra", base},
-		{"poc/example/load", "other", base},
+		{"poc/example/https", "app-profile", base},
 		{"other", "profile", base},
 		{"app-quota", "app-static", quota},
 	} {
@@ -44,7 +44,7 @@ func TestDispatch(t *testing.T) {
 		}
 	}
 	id := "httproute/poc/ingest/rule/0"
-	r := &rls.RateLimitRequest{Domain: "poc/example/load", Descriptors: []*descriptor.RateLimitDescriptor{{Entries: []*descriptor.RateLimitDescriptor_Entry{{Key: id, Value: id}, {Key: "rule-0-match-0", Value: "flash"}}}}}
+	r := &rls.RateLimitRequest{Domain: "poc/example/https", Descriptors: []*descriptor.RateLimitDescriptor{{Entries: []*descriptor.RateLimitDescriptor_Entry{{Key: id, Value: id}, {Key: "rule-0-match-0", Value: "flash"}}}}}
 	if _, err := d.ShouldRateLimit(t.Context(), r); status.Code(err) != codes.Unavailable {
 		t.Fatal(err)
 	}

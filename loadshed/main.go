@@ -25,7 +25,7 @@ type limiter struct {
 }
 
 func (l *limiter) ShouldRateLimit(_ context.Context, r *rls.RateLimitRequest) (*rls.RateLimitResponse, error) {
-	if (r.Domain != "poc/example/load" && r.Domain != "poc/example/http") || len(r.Descriptors) != 1 {
+	if !isGatewayDomain(r.Domain) || len(r.Descriptors) != 1 {
 		return nil, status.Error(codes.InvalidArgument, "unexpected domain or descriptors")
 	}
 	d := r.Descriptors[0]

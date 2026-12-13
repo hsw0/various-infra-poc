@@ -41,9 +41,13 @@ func (d *dispatcher) ShouldRateLimit(ctx context.Context, r *rls.RateLimitReques
 	}
 }
 
-// A listener domain can also contain ordinary routes managed by EG.
+func isGatewayDomain(domain string) bool {
+	return domain == "poc/example/http" || domain == "poc/example/https"
+}
+
+// Both listener domains also contain ordinary routes managed by EG.
 func isExperiment(r *rls.RateLimitRequest) bool {
-	if r.Domain != "poc/example/http" && r.Domain != "poc/example/load" {
+	if !isGatewayDomain(r.Domain) {
 		return false
 	}
 	for _, desc := range r.Descriptors {

@@ -169,7 +169,7 @@ Compose는 `gateway/config.yaml`을 gateway에, `gateway/errors.lua`를 toolbox�
 
 ## 인증서와 키 갱신
 
-Gateway의 `https`, `load` 리스너는 `*.poc.localhost` 인증서 하나를 공유한다. 이 인증서는 `app`, `idp`, `httpbun`, `load`, `aspire`처럼 `poc.localhost` 바로 아래에 있는 호스트 이름에 유효하다.
+Gateway의 `https` 리스너는 `*.poc.localhost` 인증서를 사용한다. 이 인증서는 `app`, `idp`, `httpbun`, `load`, `aspire`처럼 `poc.localhost` 바로 아래에 있는 호스트 이름에 유효하다.
 
 bootstrap은 `gateway-keys`에 HTTPS 인증서와 공개 CA를 저장한다. CA 개인 키는 저장하지 않는다. Aspire와 테스트는 `volume.subpath`로 이 볼륨의 `public` 디렉터리만 `/run/gateway-ca`에 읽기 전용으로 마운트한다. Compose 제공자가 `volume.subpath`를 지원해야 한다. mock IdP에는 별도 CA로 발급한 인증서를 쓴다. PKCS#12는 `idp-keys`에 보관한다. `changeit`은 로컬 테스트용 암호다. RLS에는 `rls-keys`를 읽기 전용으로 마운트한다. 이 볼륨에는 mTLS 키와 Pod CPU 조회용 `cpu-reader` 토큰, kcp CA가 들어 있다.
 
@@ -201,11 +201,7 @@ bootstrap이 [config/resource](../config/resource/)의 Gateway, HTTPRoute, 정�
 
 ## HTTPS 리스너와 HTTP/2
 
-[Envoy Gateway v1.10](https://github.com/envoyproxy/gateway/blob/v1.10.1/internal/xds/translator/listener.go#L551-L559)은 인증서의 SAN이 겹치면 기본적으로 ALPN에 HTTP/1.1만 지정한다. 이 PoC는 [ClientTrafficPolicy](../config/resource/example-gateway.yml)에 `h2`와 `http/1.1`을 명시한다. 두 리스너가 인증서를 공유하므로 Gateway 상태에 `OverlappingCertificates`가 표시될 수 있다.
-
-앱과 IdP는 같은 인증서를 쓴다. 브라우저는 앱에 접속할 때 열어 둔 HTTP/2 연결로 IdP 로그인 페이지를 요청할 수 있다. 이때 두 호스트의 라우트가 서로 다른 리스너에 있으면 앱 쪽 리스너에서 IdP 라우트를 찾지 못할 수 있다.
-
-그래서 앱, IdP, HTTPbun, Aspire의 라우트를 모두 `https` 리스너에 등록한다. 부하 테스트 클라이언트는 별도 연결을 사용하므로 `load.poc.localhost`의 HTTPS 라우트는 `load` 리스너에만 등록한다.
+앱, IdP, HTTPbun, Aspire와 부하 테스트 호스트(`load.poc.localhost`)의 HTTPS 라우트를 모두 `https` 리스너에 등록한다. [ClientTrafficPolicy](../config/resource/example-gateway.yml)의 ALPN에는 `h2`와 `http/1.1`을 지정한다. 브라우저가 앱에 접속할 때 열어 둔 HTTP/2 연결로 IdP 로그인 페이지를 요청해도 같은 라우팅 테이블에서 호스트에 맞는 라우트를 찾는다.
 
 Aspire는 `https://idp.poc.localhost/poc`에서 발급자 정보를 조회한다. Compose 내부의 Discovery, JWKS 조회와 토큰 교환은 HTTPS 기본 포트(443)를 쓴다. [IdP 라우트](../config/resource/oidc-local.yaml)는 Discovery 응답에서 브라우저가 여는 로그인·로그아웃 주소에만 호스트 포트 8443을 붙인다. 기존 볼륨을 유지하며 이전 버전에서 바꿀 때는 `docker compose exec toolbox kubectl -n poc delete clienttrafficpolicy backchannel --ignore-not-found`로 이전 정책을 지운다.
 

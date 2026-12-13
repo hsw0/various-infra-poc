@@ -17,7 +17,7 @@ metadata:
 spec:
   parentRefs:
     - {name: example, sectionName: http}
-    - {name: example, sectionName: load}
+    - {name: example, sectionName: https}
   hostnames:
     - load.poc.localhost
   rules:
@@ -35,7 +35,7 @@ metadata:
 spec:
   parentRefs:
     - {name: example, sectionName: http}
-    - {name: example, sectionName: load}
+    - {name: example, sectionName: https}
   hostnames:
     - load.poc.localhost
   rules:

@@ -29,13 +29,6 @@ spec:
       tls:
         certificateRefs:
           - name: cert-1
-    - name: load
-      hostname: load.poc.localhost
-      protocol: HTTPS
-      port: 443
-      tls:
-        certificateRefs:
-          - name: cert-1
 # ---
 # apiVersion: gateway.networking.k8s.io/v1
 # kind: ListenerSet

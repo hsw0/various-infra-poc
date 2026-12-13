@@ -32,7 +32,7 @@ podman compose run --rm --build --no-deps tests
 2. `BackendTrafficPolicy.rateLimit.global`에서 `shared: false`와 `proxy-identity-tenant` 헤더의 `type: Distinct`를 지정한다. Envoy Gateway(EG)가 라우트 식별자와 검증된 클레임을 **같은** descriptor에 넣는다. 컨테이너에서 `https://load.poc.localhost/ingest`를 요청하면 `ShouldRateLimit`은 다음 값을 받는다.
 
    ```text
-   domain = poc/example/load
+   domain = poc/example/https
    route_id = httproute/poc/ingest/rule/0/match/0/load_poc_localhost
    descriptors[0].entries = [(route_id, route_id), (rule-0-match-0, flash)]
    ```
@@ -61,7 +61,7 @@ OIDC 토큰 요청과 JWT 공개 키 조회는 별도 클러스터를 사용하�
 | [공유 IP 한도](oidc.md#공유-ip-한도)와 [정적 경로](oidc.md#공개-정적-경로) | [라우트 패치](../config/resource/shared-ip.yaml)로 기존 필터의 도메인과 descriptor만 지정한다. |
 | 적응형 차단 | [완료 시점 패치](../config/resource/rls-patch.yaml)로 수신 바이트와 ORCA 보고서를 전달한다. 같은 정책에서 모든 리스너의 RLS 오류 코드를 503으로 설정한다. |
 
-`XDSNameSchemeV2`에서 같은 포트의 평문 HTTP 리스너는 기본 필터 체인을 공유한다. `tcp-80`의 RouteConfiguration 이름은 `http-80`이다. HTTPS는 Gateway 리스너마다 TLS 필터 체인이 생긴다. `tcp-443`과 HTTP/3의 `udp-443`은 `poc/example/https`와 `poc/example/load`를 모두 구독한다. [EG v1.10 이름 규칙](https://github.com/envoyproxy/gateway/blob/v1.10.1/internal/xds/translator/listener.go#L595-L617)
+`XDSNameSchemeV2`에서 `tcp-80`의 RouteConfiguration 이름은 `http-80`이다. `tcp-443`과 HTTP/3의 `udp-443`은 모두 `poc/example/https`를 구독한다. 두 RouteConfiguration에서 완료 시점 패치는 `load.poc.localhost` 가상 호스트에만 적용한다. [EG v1.10 이름 규칙](https://github.com/envoyproxy/gateway/blob/v1.10.1/internal/xds/translator/listener.go#L595-L617)
 
 `targetRef`는 Gateway를 지정한다. `jsonPatches[].name`에는 그 Gateway에 속한 xDS 리소스의 정확한 이름이 필요하다. [EG는 RouteConfiguration 이름이 정확히 일치하는지 확인한다](https://github.com/envoyproxy/gateway/blob/v1.10.1/internal/xds/translator/translator.go#L1441-L1454).
 

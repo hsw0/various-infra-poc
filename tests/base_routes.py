@@ -200,16 +200,20 @@ def verify_base_routes(tls):
                 for route in host["routes"]:
                     per_filter = route.get("typed_per_filter_config", {})
                     assert "gateway-errors" not in per_filter
-                    for name, config_entry in per_filter.items():
-                        if name.startswith("envoy.filters.http.lua/"):
-                            assert "application/problem+json" not in config_entry["source_code"]["inline_string"]
+                    scripts = [v["source_code"]["inline_string"] for k, v in per_filter.items()
+                               if k.startswith("envoy.filters.http.lua/")]
+                    assert all("application/problem+json" not in script for script in scripts)
+                    is_load = "load.poc.localhost" in host["domains"]
+                    assert any("endpoint-load-metrics" in script for script in scripts) == is_load, route["name"]
+                    limits = per_filter.get("envoy.filters.http.ratelimit", {}).get("rate_limits", [])
+                    assert any(rule.get("apply_on_stream_done") for rule in limits) == is_load, route["name"]
         for name in ("http-80", "poc/example/https"):
             assert routes[name]["ignore_path_parameters_in_path_matching"], name
         hosts = routes["poc/example/https"]["virtual_hosts"]
         # HTTP/2 may reuse the app connection for IdP redirects and HTTPbun.
         domains = {domain for v in hosts for domain in v["domains"]}
-        assert {"app.poc.localhost", "idp.poc.localhost", "httpbun.poc.localhost", "aspire.poc.localhost"} <= domains
-        assert "load.poc.localhost" not in domains
+        assert {"app.poc.localhost", "idp.poc.localhost", "httpbun.poc.localhost",
+                "aspire.poc.localhost", "load.poc.localhost"} <= domains
         dashboard = next(v for v in hosts if "aspire.poc.localhost" in v["domains"])
         for rule in dashboard["routes"]:
             assert "overall_sampling" not in rule.get("tracing", {})
