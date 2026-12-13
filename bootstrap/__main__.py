@@ -98,6 +98,11 @@ def initialize():
     public.chmod(0o750)
     (public / "ca.pem").write_bytes((GATEWAY / "ca.pem").read_bytes())
     (public / "ca.pem").chmod(0o640)
+    # kcp only needs the public trust anchor, never the gateway's private keys.
+    anchor = Path("/var/lib/kcp/gateway-ca.pem")
+    pending = anchor.with_suffix(".tmp")
+    pending.write_bytes((public / "ca.pem").read_bytes())
+    pending.replace(anchor)
 
     idp = MANIFESTS / "idp.yaml"
     keystore = IDP / "idp.p12"
@@ -111,6 +116,10 @@ def initialize():
     client = MANIFESTS / "client.yaml"
     if renew or not client.exists():
         save(client, secret("local-oidc-client", **{"client-secret": secrets.token_urlsafe(24).encode()}))
+
+    headlamp = MANIFESTS / "headlamp.yaml"
+    if renew or not headlamp.exists():
+        save(headlamp, secret("headlamp-oidc-client", **{"client-secret": secrets.token_urlsafe(24).encode()}))
 
     jwks = MANIFESTS / "jwks.yaml"
     if renew or not jwks.exists() or not (CLIENT / "jwt.pem").exists():
