@@ -50,14 +50,12 @@ RUN --mount=type=bind,from=uv,source=/uv,target=/usr/local/bin/uv \
     --mount=type=bind,source=uv.lock,target=/poc/uv.lock \
     --mount=type=cache,id=envoygateway-poc-uv-${TARGETARCH},target=/var/cache/uv,sharing=locked \
     --mount=type=secret,id=build_ca,target=/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem \
-    uv sync --package bootstrap --frozen --no-install-workspace --compile-bytecode \
+    uv sync --all-packages --frozen --no-install-workspace --compile-bytecode \
         --preview-features frozen-lockfile --system-certs
 RUN --network=none --mount=type=bind,target=/tmp/build \
-    --mount=type=bind,from=uv,source=/uv,target=/usr/local/bin/uv \
     --mount=type=bind,from=tools,source=/tmp,target=/tmp/tools \
     --mount=type=bind,from=crds,source=/poc/crds,target=/tmp/crds <<'RUNEOF'
 set -eu
-UV_PROJECT_ENVIRONMENT=/poc/.venv uv sync --project /tmp/build --package bootstrap --locked --no-cache
 tar -xzf /tmp/tools/egctl.tar.gz --no-same-owner --strip-components=3 -C /usr/local/bin "bin/linux/${TARGETARCH}/egctl"
 chmod 0555 /usr/local/bin/egctl
 install -d -m 0755 /poc/crds

@@ -1,9 +1,11 @@
 """Exercise the adaptive RLS with mock PodMetrics served by kcp."""
 from contextlib import ExitStack
 import logging
+import os
 from pathlib import Path
 import ssl
 import sys
+import time
 
 from cryptography.hazmat.primitives import serialization
 import httpx2
@@ -34,6 +36,11 @@ def verify():
         def scenario(mode):
             pending = load.with_suffix(".tmp")
             pending.write_text(mode)
+            if mode == "frozen":
+                # PodMetrics timestamps have second precision. Use a later stamp
+                # than the last idle sample so the collector can accept this one.
+                next_second = (time.time_ns() // 1_000_000_000 + 1) * 1_000_000_000
+                os.utime(pending, ns=(next_second, next_second))
             pending.replace(load)
 
         assert reader.patch(METRICS + "/origin-a", extensions=sni, json={},

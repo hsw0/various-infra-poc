@@ -1,15 +1,7 @@
 **
-!bootstrap/
-!tests/
-bootstrap/**
-tests/**
 !toolbox/
 toolbox/**
 !toolbox/bootstrap.up
-!tests/*.py
-!bootstrap/pyproject.toml
-!tests/pyproject.toml
-!pyproject.toml
 !uv.lock
 
 /bin/

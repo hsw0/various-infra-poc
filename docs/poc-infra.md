@@ -12,13 +12,26 @@ Docker와 Podman 모두 [compose.yaml](../compose.yaml)을 사용한다. 빠른 
 docker compose up -d --build
 ```
 
+## Codex Cloud
+
+관리형 Docker의 `vfs` 위에 별도 rootless Docker를 띄우고 그 안에서 `fuse-overlayfs`를 사용한다. 저장소 루트에서 실행한다.
+
+```sh
+bash scripts/codex-cloud.sh up
+bash scripts/codex-cloud.sh test
+bash scripts/codex-cloud.sh compose ps
+bash scripts/codex-cloud.sh down
+```
+
+`up`은 Cloud CA 번들을 `build_ca` 시크릿으로 주입하고, 설정과 테스트 파일을 `local/codex-cloud/`에 준비한다. 다른 CA 번들을 지정하려면 `CODEX_BUILD_CA`에 파일 경로를 설정한다. 앱과 관리 포트는 Cloud PC의 루프백에만 공개한다. `test`는 Cloud 셸에서 HTTP/2와 HTTP/3를 요청하고, 통합 테스트와 오류 정책 갱신·원복을 실행한다. `down` 후에도 전용 Docker 데이터 볼륨이 남는다. [Cloud 실행 스킬](../.agents/skills/codex-cloud/SKILL.md)
+
 ## macOS에서 Podman Machine을 쓰는 경우
 
 바인드 마운트를 쓰면 Podman Machine의 VM이 호스트에 있는 원본 파일을 읽는다. macOS용 Podman 6.2.1의 [기본 공유 경로](https://github.com/containers/podman/blob/v6.2.1/vendor/go.podman.io/common/pkg/config/default_darwin.go#L15-L22)에 없는 디렉터리에서 실행하면 호스트에 파일이 있어도 VM에는 빈 디렉터리가 생길 수 있다. 저장소는 그대로 두고 설정만 공유 경로에 복사하려면 저장소 루트에서 다음과 같이 실행한다.
 
 ```sh
 export POC_CONFIG_ROOT="$(mktemp -d /private/tmp/envoygateway.XXXXXX)"
-tar -cf - bootstrap/__main__.py bootstrap/*.sh gateway/config.yaml gateway/errors.lua config/resource config/kcp mockidp/config.json valkey/valkey.conf | tar -xf - -C "$POC_CONFIG_ROOT"
+tar -cf - bootstrap/__main__.py bootstrap/*.sh gateway/config.yaml gateway/errors.lua config/resource config/kcp mockidp/config.json valkey/valkey.conf tests/*.py | tar -xf - -C "$POC_CONFIG_ROOT"
 podman compose up -d --build --force-recreate
 ```
 
@@ -130,7 +143,7 @@ docker compose exec toolbox kubectl -n poc delete backendtrafficpolicy.gateway.e
 
 ## Python 워크스페이스
 
-[루트 pyproject.toml](../pyproject.toml)의 `tool.uv.constraint-dependencies`에 버전 범위를 지정한다. 각 멤버는 필요한 패키지 이름만 선언하고 하나의 `uv.lock`을 공유한다. [toolbox](../toolbox/Dockerfile)와 [tests](../Dockerfile)는 EL 10.3의 Python 3.14를 쓴다. `uv.lock`으로 각 멤버의 의존성을 먼저 설치하고 워크스페이스 설정을 확인한다. toolbox에는 `bootstrap/` 코드를 복사하지 않는다. [Go RLS](../loadshed/server.go)는 [전용 Dockerfile](../loadshed/Dockerfile)에서 단위 테스트를 실행한 뒤 `rls` 이미지로 빌드한다.
+[루트 pyproject.toml](../pyproject.toml)의 `tool.uv.constraint-dependencies`에 버전 범위를 지정한다. 각 멤버는 필요한 패키지 이름만 선언하고 하나의 `uv.lock`을 공유한다. [Toolbox 이미지](../toolbox/Dockerfile)는 EL 10.3의 Python 3.14에 `uv.lock`의 의존성만 설치한다. `bootstrap/`과 `tests/` 코드는 실행 시 해당 서비스에 읽기 전용으로 마운트한다. [Go RLS](../loadshed/server.go)는 [전용 Dockerfile](../loadshed/Dockerfile)에서 단위 테스트를 실행한 뒤 `rls` 이미지로 빌드한다.
 
 컨테이너 없이 부하 차단 정책만 테스트하려면 저장소 루트에서 다음 명령을 실행한다.
 
@@ -154,7 +167,7 @@ cd loadshed && go test ./...
 | `extension` | [Go Extension Server](gateway-errors.md#gatewayerrorpolicy와-extension-server)가 오류 응답 ConfigMap을 감시하고 EG의 리스너를 수정한다. |
 | `aspire` | [Aspire 대시보드](#aspire-대시보드)가 Envoy의 OTLP 데이터를 수신한다. |
 | `gateway` | [Envoy Gateway](../gateway/config.yaml)가 Kubernetes provider로 kcp의 변경을 감시한다. Host provider가 Envoy를 자식 프로세스로 실행한다. |
-| `tests` | `test` 프로필에 속하며 `compose run`으로 따로 실행한다. [테스트 코드](../tests/)는 Uvicorn 백엔드를 띄우고 Unix 소켓으로 적응형 정책을 제어한다. Gateway 설정은 변경하지 않는다. |
+| `tests` | `test` 프로필에 속하며 `compose run`으로 따로 실행한다. Toolbox 이미지를 재사용하고 [테스트 코드](../tests/)를 읽기 전용으로 마운트한다. Uvicorn 백엔드를 띄우고 Unix 소켓으로 적응형 정책을 제어한다. |
 | `mock-idp` | `ghcr.io/navikt/mock-oauth2-server:7.0.2`. Compose 내부망의 `mock-idp.poc.svc.cluster.local:8080`에서 HTTPS로 로그인, 토큰 교환, JWKS 조회를 처리한다. [IdP 설정](../mockidp/config.json) |
 | `rls`, `valkey` | 공식 RLS `a7a61514`와 [공유 IP 정책](oidc.md#공유-ip-한도), [정적 경로의 대역별 한도](oidc.md#공개-정적-경로), 적응형 정책을 한 Go 프로세스에서 처리한다. 공식 RLS와 공유 IP 정책은 같은 Valkey 9.2.2를 사용한다. |
 | `httpbun` | [HTTPbun의 /get](https://httpbun.poc.localhost:8443/get)은 로그인 없이 요청 헤더를 보여 준다. 앱의 `/ingest`와 `/profile`은 각각 같은 컨테이너의 `/status/200`과 `/headers`로 연결된다. |

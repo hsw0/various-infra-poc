@@ -1,0 +1,27 @@
+# Use with scripts/codex-cloud.sh. The enclosing Docker publishes only to loopback.
+services:
+  toolbox:
+    build:
+      secrets: [build_ca]
+  extension:
+    build:
+      secrets: [build_ca]
+  mock-metrics:
+    build:
+      secrets: [build_ca]
+  rls:
+    build:
+      secrets: [build_ca]
+  kcp:
+    ports: !override
+      - "6443:443"
+  gateway:
+    ports: !override
+      - "8443:443/tcp"
+      - "8443:443/udp"
+      - "19000:19000"
+      - "19001:19001"
+
+secrets:
+  build_ca:
+    file: ${CODEX_BUILD_CA:-/etc/ssl/certs/ca-certificates.crt}

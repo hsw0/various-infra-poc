@@ -1,6 +1,6 @@
 services:
   toolbox:
-    image: localhost/envoygateway-poc-toolbox:0.1.0
+    image: &toolbox_image localhost/envoygateway-poc-toolbox:0.1.0
     mem_reservation: 96m
     mem_limit: 384m
     pull_policy: never
@@ -207,17 +207,19 @@ services:
   tests:
     profiles:
       - test
-    image: localhost/envoygateway-poc-tests:0.1.0
+    image: *toolbox_image
     mem_reservation: 192m
     mem_limit: 384m
     pull_policy: never
-    build:
-      context: .
-      target: tests
+    user: "10001:10001"
+    command: [sh, -ec, "python -m tests.verify && python -m tests.verify_metrics && exec python -m tests.verify_login"]
+    environment:
+      HOME: /tmp
     read_only: true
     init: true
     network_mode: service:gateway
     volumes:
+      - ${POC_CONFIG_ROOT:-.}/tests:/poc/tests:ro,z
       - client-keys:/run/secrets:ro
       - *gateway_ca
       - metrics-data:/metrics

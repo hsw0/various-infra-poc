@@ -21,7 +21,7 @@ Envoy는 요청을 백엔드로 보내기 전에 외부 요청 제한 서비스(
 [빠른 실행](../README.md#빠른-실행)으로 Gateway를 띄운 뒤 아래 명령을 실행해 로컬 부하 테스트와 OIDC 로그인을 검증한다. RLS 이미지를 빌드할 때는 Go 단위 테스트도 실행한다.
 
 ```sh
-podman compose run --rm --build --no-deps tests
+podman compose run --rm --no-deps tests
 ```
 
 ## Envoy에서 RLS로 보내는 키
@@ -158,7 +158,7 @@ Honeybadger의 최종 구성을 검증하려면 다음 세 가지를 확인해�
 
 ```sh
 podman compose exec toolbox kubectl get --raw /apis/metrics.k8s.io/v1beta1/namespaces/poc/pods
-podman compose run --rm --build --no-deps tests python -m tests.verify_metrics
+podman compose run --rm --no-deps tests python -m tests.verify_metrics
 ```
 
 toolbox 초기화가 끝나면 조회 결과에 `origin-a`와 `origin-b`가 보인다. 다른 부하 실험과는 적응형 정책의 상태를 공유하므로 한 번에 하나만 실행한다.

@@ -23,6 +23,8 @@
 
 저장소 루트에서 실행한다. [macOS의 Podman Machine](docs/poc-infra.md#macos에서-podman-machine을-쓰는-경우) · [Docker Compose](docs/poc-infra.md#docker-compose)
 
+Codex Cloud에서는 [전용 실행 절차](docs/poc-infra.md#codex-cloud)를 사용한다.
+
 ```sh
 podman compose up -d --build
 podman compose exec toolbox kubectl get gateway,httproute
@@ -46,7 +48,7 @@ curl --retry 30 --retry-all-errors --retry-delay 1 --noproxy '*' --cacert local/
 | [Envoy Gateway](http://127.0.0.1:19000/) · [Envoy](http://127.0.0.1:19001/) | 관리 콘솔과 적용된 설정 확인 |
 
 ```sh
-podman compose run --rm --build --no-deps tests  # 부하 차단·복구와 OIDC 한도 검증
+podman compose run --rm --no-deps tests  # 부하 차단·복구와 OIDC 한도 검증
 podman compose down
 ```
 

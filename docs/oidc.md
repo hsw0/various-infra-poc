@@ -110,7 +110,7 @@ Compose는 공식 RLS의 `REDIS_URL`과 공유 IP 정책의 `QUOTA_VALKEY_ADDR`�
 ## 자동 검증
 
 ```sh
-podman compose run --rm --build --no-deps tests python -m tests.verify_login
+podman compose run --rm --no-deps tests python -m tests.verify_login
 ```
 
 [로그인 테스트](../tests/verify_login.py)는 같은 IP에서 익명 요청과 여러 로그인 사용자의 요청을 섞어 세 한도를 검증한다.
