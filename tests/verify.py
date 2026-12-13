@@ -137,19 +137,19 @@ def verify_access_logs(scope):
     assert config["common_config"]["buffer_size_bytes"] == 65536
     assert "%REQ_WITHOUT_QUERY(:PATH)%" in config["body"]["string_value"]
     tags = {t["tag"]: t["value"] for t in config["custom_tags"]}
-    assert len(tags) == len(config["custom_tags"]) == 33
+    assert len(tags) == len(config["custom_tags"]) == 35
     assert tags["envoy.request.id"] == "%REQ(X-REQUEST-ID)%"
     for header in ("x-client-request-id", "content-type", "accept", "accept-language",
                    "sec-fetch-mode", "sec-fetch-user", "sec-fetch-site", "origin"):
         assert tags[f"http.request.header.{header}"] == f"%REQ({header.upper()})%"
     for header in ("x-request-id", "content-type"):
         assert tags[f"http.response.header.{header}"] == f"%RESP({header.upper()})%"
-    for header in ("idempotency-key", "cache-control", "via", "range", "repr-digest", "content-digest",
+    for header in ("idempotency-key", "cache-control", "via", "upgrade", "range", "repr-digest", "content-digest",
                    "if-match", "if-none-match", "if-modified-since", "if-unmodified-since"):
         assert tags[f"http.request.header.{header}"] == f'%CEL(request.headers["{header}"])%'
     for header in ("forwarded", "x-forwarded-for"):
         assert tags[f"http.request.header.{header}"] == f"%DYNAMIC_METADATA(access-log:{header})%"
-    for header in ("cache-control", "etag", "via", "www-authenticate", "content-disposition",
+    for header in ("cache-control", "etag", "via", "upgrade", "www-authenticate", "content-disposition",
                    "content-range", "server-timing"):
         assert tags[f"http.response.header.{header}"] == f'%CEL(response.headers["{header}"])%'
     for header in ("location", "content-location"):

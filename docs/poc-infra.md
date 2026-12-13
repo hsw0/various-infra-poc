@@ -321,9 +321,9 @@ Structured logs에서 접근 로그 한 건을 열면 본문과 함께 [HTTP](ht
 | 속성 접두사 | 헤더 이름 |
 | --- | --- |
 | `http.request.header.` | `x-client-request-id`, `content-type`, `accept`, `accept-language`, `sec-fetch-mode`, `sec-fetch-user`, `sec-fetch-site`, `origin` |
-| `http.request.header.` | `idempotency-key`, `cache-control`, `via`, `range`, `repr-digest`, `content-digest`, `forwarded`, `x-forwarded-for` |
+| `http.request.header.` | `idempotency-key`, `cache-control`, `via`, `upgrade`, `range`, `repr-digest`, `content-digest`, `forwarded`, `x-forwarded-for` |
 | `http.request.header.` | `if-match`, `if-none-match`, `if-modified-since`, `if-unmodified-since` |
-| `http.response.header.` | `x-request-id`, `content-type`, `location`, `content-location`, `cache-control`, `etag`, `via`, `www-authenticate`, `content-disposition`, `content-range`, `server-timing` |
+| `http.response.header.` | `x-request-id`, `content-type`, `location`, `content-location`, `cache-control`, `etag`, `via`, `upgrade`, `www-authenticate`, `content-disposition`, `content-range`, `server-timing` |
 
 `Forwarded`와 `X-Forwarded-For`는 Envoy가 헤더를 변경하기 전에 클라이언트가 보낸 값을 기록한다. 클라이언트가 임의로 지정할 수 있으므로 인증이나 IP 판정에 사용하지 않는다. 공개 리스너와 OIDC 백채널 모두 `earlyRequestHeaders`에서 클라이언트의 `Proxy-Private-*` 헤더를 먼저 제거한다. 이후 `Proxy-Private-Original-Forwarded`와 `Proxy-Private-Original-X-Forwarded-For`에 원본을 복사하고, `header_to_metadata`가 값을 요청 메타데이터에 저장한 뒤 임시 헤더를 제거한다. Envoy 1.40.2에서 각 값이 8 KiB 이상이면 해당 속성은 생략된다.
 

@@ -136,6 +136,8 @@ spec:
             value: '%CEL(request.headers["cache-control"])%'
           - tag: http.request.header.via
             value: '%CEL(request.headers["via"])%'
+          - tag: http.request.header.upgrade
+            value: '%CEL(request.headers["upgrade"])%'
           - tag: http.request.header.range
             value: '%CEL(request.headers["range"])%'
           - tag: http.request.header.repr-digest
@@ -168,6 +170,8 @@ spec:
             value: '%CEL(response.headers["etag"])%'
           - tag: http.response.header.via
             value: '%CEL(response.headers["via"])%'
+          - tag: http.response.header.upgrade
+            value: '%CEL(response.headers["upgrade"])%'
           - tag: http.response.header.www-authenticate
             value: '%CEL(response.headers["www-authenticate"])%'
           - tag: http.response.header.content-disposition
