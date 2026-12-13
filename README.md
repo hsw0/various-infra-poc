@@ -49,6 +49,7 @@ curl --retry 30 --retry-all-errors --retry-delay 1 --noproxy '*' --cacert local/
 
 ```sh
 podman compose run --rm --no-deps tests  # 부하 차단·복구와 OIDC 한도 검증
+podman compose exec -T toolbox /poc/.venv/bin/python < tests/verify_kcp_oidc.py  # kcp 인증과 워크스페이스 권한 검증
 podman compose down
 ```
 

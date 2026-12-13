@@ -6,6 +6,28 @@
 **로컬 테스트 계정만 사용한다.** `/profile` 응답에는 ID 토큰 원문과 일반 앱 쿠키가 포함될 수 있다.
 응답이나 화면 캡처를 공유하지 않는다.
 
+## kcp에서 로그인 확인
+
+Compose를 시작하고 Gateway와 mock IdP가 준비되면 저장소 루트에서 실행한다.
+
+```sh
+docker compose exec -T toolbox /poc/.venv/bin/python < tests/verify_kcp_oidc.py
+```
+
+kcp는 `kubernetes` 클라이언트의 ID 토큰을 검증하고 `sub` 앞에 `mock:`을 붙인다.
+[mock-alice-admin](../config/kcp/access.yaml)은 `mock:alice`에게 `root:gateway` 워크스페이스의
+`cluster-admin` 권한을 부여한다. 모든 네임스페이스에서 Secret 조회와 리소스 변경·삭제가 가능하다.
+**mock IdP에 누구나 `alice`를 입력할 수 있으므로 로컬 테스트에만 사용한다.**
+
+테스트는 Alice의 HTTPRoute, 네임스페이스, `kube-system` ResourceQuota 목록 조회(200),
+Bob의 HTTPRoute 목록 조회 거부(403), 앱용 `shedding-client` 토큰 거부(401)를 확인한다.
+
+발급자 주소는 토큰의 `iss`와 같은 `https://idp.poc.localhost/poc`이다.
+kcp는 bootstrap에서 복사한 Gateway 공개 CA로 HTTPS를 검증한다.
+처음에는 kcp가 Gateway보다 먼저 뜨므로 Discovery 연결 오류가 날 수 있다.
+Gateway와 IdP가 준비되면 kcp가 자동으로 재시도한다.
+CA를 갱신한 뒤에는 kcp도 재시작해 새 CA를 읽게 한다.
+
 ## 브라우저에서 로그인하기
 
 [빠른 실행](../README.md#빠른-실행)으로 서비스를 시작한다. Docker에서는 아래 명령의 `podman compose`를 `docker compose`로 바꾼다.

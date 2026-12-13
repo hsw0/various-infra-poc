@@ -98,6 +98,11 @@ def initialize():
     public.chmod(0o750)
     (public / "ca.pem").write_bytes((GATEWAY / "ca.pem").read_bytes())
     (public / "ca.pem").chmod(0o640)
+    # kcp only needs the public trust anchor, never the gateway's private keys.
+    anchor = Path("/var/lib/kcp/gateway-ca.pem")
+    pending = anchor.with_suffix(".tmp")
+    pending.write_bytes((public / "ca.pem").read_bytes())
+    pending.replace(anchor)
 
     idp = MANIFESTS / "idp.yaml"
     keystore = IDP / "idp.p12"

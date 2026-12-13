@@ -49,10 +49,12 @@ services:
       - -ec
       - |
         for i in $$(seq 1 60); do
-          if [ -w /var/lib/kcp ]; then exec /kcp "$$@"; fi
+          if [ -w /var/lib/kcp ] && [ -s /var/lib/kcp/gateway-ca.pem ]; then
+            exec /kcp "$$@"
+          fi
           sleep 1
         done
-        echo "Cannot write /var/lib/kcp. Check toolbox logs." >&2
+        echo "Waiting for kcp volume or OIDC CA timed out. Check toolbox logs." >&2
         exit 1
       - kcp
     command:
@@ -62,6 +64,11 @@ services:
       - --shard-external-url=https://localhost:6443
       - --root-directory=/var/lib/kcp
       - --feature-gates=CacheAPIs=true
+      - --oidc-issuer-url=https://idp.poc.localhost/poc
+      - --oidc-client-id=kubernetes
+      - --oidc-username-claim=sub
+      - "--oidc-username-prefix=mock:"
+      - --oidc-ca-file=/var/lib/kcp/gateway-ca.pem
     sysctls:
       net.ipv4.ip_unprivileged_port_start: "443"
     ports:
