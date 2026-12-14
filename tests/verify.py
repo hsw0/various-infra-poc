@@ -3,6 +3,7 @@ import argparse
 import base64
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
+import hashlib
 import json
 import logging
 import os
@@ -54,10 +55,19 @@ async def echo(request):
 
 
 def cpu_work(request):
-    # A synchronous endpoint runs off the event loop so cheap requests still complete.
+    # Hashing a large buffer releases the GIL. Two threads can saturate the
+    # one-core budget even when other services share the test host.
     end = time.monotonic() + 9
-    while time.monotonic() < end:
-        sum(range(2000))
+    data = bytes(256 * 1024)
+
+    def work():
+        while time.monotonic() < end:
+            hashlib.sha256(data).digest()
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        other = pool.submit(work)
+        work()
+        other.result()
     return PlainTextResponse("OK")
 
 
@@ -99,8 +109,8 @@ def eventually(check, seconds, interval=0.15):
     raise AssertionError(f"timed out after {seconds}s: {check.__name__}")
 
 
-def start_process(stack, command, **kwargs):
-    p = subprocess.Popen(command, start_new_session=True, **kwargs)
+def start_origin(stack):
+    p = subprocess.Popen([sys.executable, "-m", "tests.verify", "--origin"], start_new_session=True)
     def stop():
         if p.poll() is None:
             os.killpg(p.pid, signal.SIGTERM)
@@ -110,24 +120,25 @@ def start_process(stack, command, **kwargs):
                 os.killpg(p.pid, signal.SIGKILL)
                 p.wait()
     stack.callback(stop)
-    return p
 
 
 def start_experiment(stack, mode):
     transport = httpx2.HTTPTransport(uds="/metrics/rls.sock")
     admin = stack.enter_context(httpx2.Client(transport=transport, base_url="http://rls", timeout=2))
     eventually(lambda: admin.put("/" + mode).raise_for_status(), 20)
+    active = True
 
     def stop():
-        admin.delete("/").raise_for_status()
+        nonlocal active
+        if active:
+            admin.delete("/").raise_for_status()
+            active = False
 
     def snapshot():
         return admin.get("/").raise_for_status().json()
 
-    cleanup = ExitStack()
-    cleanup.callback(stop)
-    stack.enter_context(cleanup)
-    return cleanup.close, snapshot
+    stack.callback(stop)
+    return stop, snapshot
 
 
 def verify_access_logs(scope):
@@ -193,7 +204,7 @@ def verify():
                 assert_problem(response, response.status_code)
             return response.status_code, response.headers
 
-        start_process(stack, [sys.executable, "-m", "tests.verify", "--origin"])
+        start_origin(stack)
         stop, snapshot = start_experiment(stack, "orca")
         def ready():
             return client.get("http://127.0.0.1:19001/ready").status_code == 200 and request("/ingest", steady)[0] == 200
@@ -312,8 +323,10 @@ def verify():
             busy = pool.submit(request, "/ingest/work", flash)
             def shedding():
                 assert request("/profile", steady)[0] == 200
+                state = snapshot()
+                logging.info("Load probe CPU: %s", state["cpu"])
                 return any(t["Blocked"] and (t["Route"], t["Tenant"]) == ("ingest", "flash")
-                           for t in snapshot()["traffic"])
+                           for t in state["traffic"])
             eventually(shedding, 8.8, interval=1.05)
             # Same tenant via a different end user, with an untrusted header.
             code, headers = request("/ingest", token(key, "flash", sub="second-user"),
