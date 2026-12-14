@@ -100,7 +100,7 @@ chmod 600 local/kcp-admin.kubeconfig
 
 ### Gateway 서비스 계정으로 조회하기
 
-Gateway에는 `envoy-gateway-system/gateway` 서비스 계정의 kubeconfig만 전달한다. 관리자 파일 없이도 다음 명령으로 `root:gateway`의 라우트와 리더를 확인할 수 있다. 이 계정은 Secret을 읽고 정책과 Lease를 갱신할 수 있으므로 복사본도 비공개로 보관한다.
+Gateway에는 `envoy-gateway-system/gateway` 서비스 계정의 kubeconfig만 전달한다. 이 파일로 `root:gateway` 워크스페이스의 Gateway, HTTPRoute, Service, EndpointSlice를 조회할 수 있다. 이 계정은 Secret을 읽고 정책을 갱신할 수 있으므로 kubeconfig 복사본도 비공개로 보관한다.
 
 ```sh
 umask 077
@@ -111,14 +111,13 @@ chmod 600 local/kcp.kubeconfig
   export KUBECONFIG="$PWD/local/kcp.kubeconfig"
   kubectl config set-cluster root --server=https://localhost:6443/clusters/root:gateway
   kubectl -n poc get gateway,httproute,service,endpointslice
-  kubectl -n envoy-gateway-system get lease 5b9825d2.gateway.envoyproxy.io
 )
 curl --noproxy '*' -fsS http://127.0.0.1:19001/ready
 ```
 
 토큰은 30일간 유효하다. `docker compose down` 후 `docker compose up -d`로 다시 시작하면 bootstrap이 새 토큰을 발급한다. 새 토큰이 든 kubeconfig를 호스트에 다시 복사한다.
 
-이 구성에서는 Gateway 한 대를 실행한다. Envoy Gateway(EG)는 기본 설정에 따라 리더를 선출하고 Lease를 획득한 인스턴스가 Envoy를 시작한다.
+이 구성에서는 Gateway 한 대만 실행하므로 리더 선출을 끈다. kcp 연결이 끊겨 Lease 갱신에 실패하면 기존 Envoy는 계속 응답해도 설정 감시가 끝나고 이를 대신할 인스턴스가 없기 때문이다. 여러 컨트롤러가 같은 리소스를 관리하도록 바꿀 때는 리더 선출과 Lease 권한을 함께 복원한다.
 
 **여기서는 `Accepted=True`와 함께 `Programmed=False (AddressNotAssigned)`가 표시돼도 정상이다.** Host provider가 Envoy를 직접 실행하므로 프록시용 Kubernetes Service와 Deployment를 만들지 않는다. 따라서 Gateway 상태에 표시할 Service 주소가 없다.
 

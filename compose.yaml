@@ -237,7 +237,6 @@ services:
       admin:
       dashboard:
     healthcheck:
-      # Host starts Envoy only after EG acquires the leader Lease.
       test: [CMD, curl, -fsS, -o, /dev/null, --noproxy, "*", http://127.0.0.1:19001/ready]
       interval: 1s
       timeout: 1s

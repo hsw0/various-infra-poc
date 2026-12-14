@@ -7,6 +7,12 @@ provider:
   custom:
     resource:
       type: Kubernetes
+      kubernetes:
+        leaderElection:
+          # kcp를 17초간 중지하자 Gateway가 Lease를 갱신하지 못해 설정 감시를 멈췄다.
+          # Envoy는 계속 응답했지만 kcp가 복구된 뒤에도 오류 페이지 변경은 반영되지 않았다.
+          # Gateway가 한 대일 때만 리더 선출을 끈다. 여러 대로 운영할 때는 리더 선출과 Lease 권한을 함께 복원한다.
+          disable: true
     infrastructure:
       type: Host
       host:
