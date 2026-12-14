@@ -56,6 +56,7 @@ services:
       - metrics-data:/metrics
       - kcp-state:/var/lib/kcp
       - rls-keys:/run/secrets
+      - valkey-keys:/valkey
   kcp:
     image: ghcr.io/kcp-dev/kcp:v0.34.1@sha256:88541ff096e3252350ea1a663d092ae09460a4a6f47c0dd15d19345835e3d1fe
     user: "10001:10001"
@@ -331,13 +332,14 @@ services:
     volumes:
       - ${POC_CONFIG_ROOT:-.}/valkey/valkey.conf:/run/configmaps/valkey.conf:ro,z
       - redis:/data
+      - valkey-keys:/run/secrets:ro
     networks:
       default:
         aliases: [valkey.poc.svc.cluster.local]
     read_only: true
     tmpfs: [/tmp, /run]
     healthcheck:
-      test: [CMD, valkey-cli, ping]
+      test: [CMD, valkey-cli, -e, ping]
       interval: 1s
       timeout: 1s
       retries: 20
@@ -366,7 +368,10 @@ services:
       SHEDDING_CONTROL_SOCKET: /metrics/rls.sock
       REDIS_SOCKET_TYPE: tcp
       REDIS_URL: &valkey_address valkey.poc.svc.cluster.local:6379
+      REDIS_AUTH_FILE: /run/secrets/redis-auth
+      CACHE_KEY_PREFIX: "poc:rls:"
       QUOTA_VALKEY_ADDR: *valkey_address
+      QUOTA_VALKEY_PASSWORD_FILE: /run/secrets/quota
       USE_STATSD: "false"
       CONFIG_TYPE: GRPC_XDS_SOTW
       CONFIG_GRPC_XDS_SERVER_URL: gateway.poc.svc.cluster.local:18001
@@ -694,6 +699,7 @@ volumes:
   redis:
   kcp-state:
   rls-keys:
+  valkey-keys:
   gateway-keys:
   client-keys:
   poc_state:

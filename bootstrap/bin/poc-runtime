@@ -47,6 +47,12 @@ case "$1" in
     cat "$root/$1"
     ;;
   gateway-ca) cat "$trust/gateway.pem" ;;
+  valkey-admin)
+    shift
+    VALKEYCLI_AUTH=$(</var/lib/poc/kube/valkey-admin)
+    export VALKEYCLI_AUTH
+    exec valkey-cli -h valkey.poc.svc.cluster.local --user admin "$@"
+    ;;
   mail-ca) cat "$trust/mail.pem" ;;
   gateway-cert) yq -r '.data."tls.crt"' /resources/credentials/gateway.yaml | base64 -d ;;
   store-ad-ca) store_trust ad-ca.pem openssl x509 -noout ;;

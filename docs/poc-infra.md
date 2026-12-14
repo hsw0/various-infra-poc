@@ -277,16 +277,25 @@ mock IdP는 `-Xms64m -Xmx96m -XX:+AlwaysPreTouch`로 시작한다. JVM이 시작
 
 ## Valkey 영속화
 
+공유 네트워크에서는 비밀번호 없이 `PING`으로 Valkey의 응답을 확인할 수 있다. 기본 계정에는 `PING`만 허용한다. 상태 검사는 카운터를 읽거나 쓰지 않는다.
+
+bootstrap은 처음 실행할 때 계정마다 비밀번호를 만들고 이후에는 같은 볼륨에서 다시 읽는다. 공식 RLS는 `rls-keys` 볼륨의 `redis-auth` 파일로 인증하고 `poc:rls:*` 키를 사용한다. 공유 IP 한도는 같은 볼륨의 `quota` 파일로 인증하고 `poc:quota:*` 키만 읽고 쓴다. 두 계정은 같은 RLS 프로세스에서 사용한다. `valkey-keys` 볼륨에는 비밀번호 해시를 담은 ACL 파일과 장애 실험용 `fault` 계정의 비밀번호를 둔다. 이 계정에는 `CLIENT PAUSE`만 허용한다.
+
 [Valkey 설정](../valkey/valkey.conf)에 따라 `redis` 볼륨을 마운트한 `/data`에 AOF와 RDB를 저장한다. AOF는 매초 디스크에 동기화한다. 마지막 저장 후 60초가 지나고 키가 하나 이상 변경됐으면 RDB 스냅샷을 만든다. 컨테이너를 다시 만들어도 카운터의 기존 만료 시각은 유지된다.
 
 `forkless-infrastructure-enabled yes`와 `forkless-policy prefer-forkless`를 함께 사용한다. 백그라운드 저장과 전체 복제 동기화에서는 [Valkey 9.2의 forkless 모드](https://valkey.io/topics/forkless/)를 우선 쓴다. 이 모드를 지원하지 않는 조건이나 AOF 재작성에서는 `fork()`를 쓸 수 있다.
 
 `maxmemory 32mb`로 64MiB 상한 내에서 AOF 버퍼, 메모리 단편화 등에 쓸 여유를 둔다. `maxmemory`는 프로세스 전체 메모리를 제한하지 않는다. `maxmemory-policy noeviction`으로 만료 전 카운터가 밀려나는 것을 막는다. 메모리가 부족해 Valkey가 카운터 증가를 거절하면 이 구성의 공식 RLS는 오류를 반환한다. 이때 Envoy는 `failClosed: true`와 `status_on_error` 설정에 따라 503으로 응답한다. 정상적으로 요청 한도를 초과했을 때는 429를 반환한다.
 
+수동 점검에는 Toolbox의 `poc-runtime valkey-admin`을 쓴다. 인수를 생략하면 대화형 셸이 열린다. `admin`은 모든 키와 명령에 접근할 수 있다. 비밀번호는 Toolbox 전용 볼륨의 `/var/lib/poc/kube/valkey-admin`에만 저장한다.
+
 ```sh
-docker compose exec valkey valkey-cli CONFIG GET 'forkless-*' save appendonly appendfsync dir log-format log-timestamp-format
-docker compose exec valkey valkey-cli CONFIG GET maxmemory maxmemory-policy
-docker compose exec valkey valkey-cli INFO persistence
+docker compose exec valkey valkey-cli PING
+docker compose exec toolbox poc-runtime valkey-admin
+docker compose exec toolbox poc-runtime valkey-admin CONFIG GET 'forkless-*' save appendonly appendfsync dir log-format log-timestamp-format
+docker compose exec toolbox poc-runtime valkey-admin CONFIG GET maxmemory maxmemory-policy
+docker compose exec toolbox poc-runtime valkey-admin INFO persistence
+sh test/valkey-acl.sh
 docker compose logs --no-log-prefix valkey | jq .
 ```
 

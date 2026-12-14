@@ -13,6 +13,8 @@ docker compose exec --user tester --workdir /home/tester toolbox bash
 
 Toolbox에는 PostgreSQL 17 클라이언트(`psql`, `pg_dump` 등)와 `kubectl`이 있다. PostgreSQL 서버는 별도 컨테이너에서 실행한다. 이미지 빌드 시 시스템 패키지를 먼저 설치하고, PGDG와 Kubernetes 공식 DNF 저장소는 각 패키지를 설치하는 단계에서만 사용한다.
 
+`./start.sh limits`로 Valkey를 시작한 뒤 호스트에서 `docker compose exec toolbox poc-runtime valkey-admin`을 실행하면 관리자 셸이 열린다. 일반 계정 `tester`에는 관리자 비밀번호를 읽을 권한이 없다. [Valkey 설정과 점검 명령](poc-infra.md#valkey-영속화)
+
 AD 초기화가 끝나면 저장소 루트에서 도메인에 가입하고 사용자로 로그인한다.
 
 ```sh
