@@ -45,18 +45,33 @@ prepare_smtp() (
   chmod 0444 "$dir"/{grouper,keycloak,users}
   mv "$dir" "$root/"
 )
+publish() {
+  local mode=$1 source=$2 dest=/poc-volumes/$3
+  install -m "$mode" "$source" "$dest.new"
+  mv "$dest.new" "$dest"
+}
 prepare_scim() (
   root=$1
-  tmp=$(mktemp -d "$root/.scim-workos.XXXXXXXX")
+  tmp=$(mktemp -d "$root/.scim.XXXXXXXX")
   trap 'rm -rf "$tmp"' EXIT
   if [ ! -s "$root/scim-workos-token" ]; then
     openssl rand -hex 24 | tr -d '\n' >"$tmp/token"
     chmod 0444 "$tmp/token"
-    ln "$tmp/token" "$root/scim-workos-token" 2>/dev/null || test -s "$root/scim-workos-token"
+    mv "$tmp/token" "$root/scim-workos-token"
   fi
   hash=$(openssl dgst -sha256 -r <"$root/scim-workos-token" | cut -d' ' -f1)
   printf 'SCIM_WORKOS_TOKEN_HASH=%s\n' "$hash" >"$tmp/postgres.env"
   mv "$tmp/postgres.env" "$root/scim-workos-postgres.env"
+  {
+    cat grouper/scim-targets.properties
+    for target in awsIamIdC workOs; do
+      printf '\n'
+      awk -v prefix="provisioner.$target." '/^[[:alpha:]]/ { $0 = prefix $0 } { print }' \
+        grouper/scim-provisioner.properties
+    done
+  } >"$tmp/provisioning.properties"
+  publish 0444 "$root/scim-workos-token" grouper/scim-workos-token
+  publish 0444 "$tmp/provisioning.properties" grouper/provisioning.properties
 )
 generate_credentials() (
   secret() { openssl rand -hex 24; }
@@ -109,11 +124,6 @@ prepare_scim "$root"
 cert=/resources/ca.pem
 install -o 10001 -g 10001 -m 0400 "$root/demo-accounts" /client/demo-accounts
 
-publish() {
-  local mode=$1 source=$2 dest=/poc-volumes/$3
-  install -m "$mode" "$source" "$dest.new"
-  mv "$dest.new" "$dest"
-}
 # The Gateway's OIDC filters and Keycloak vault must use the same generated secrets.
 for client in client headlamp; do
   yq -r '.data."client-secret"' "/resources/credentials/$client.yaml" | base64 -d >"$root/$client-oidc"
@@ -133,4 +143,7 @@ for file in users mail.key mail.crt; do
   publish 0444 "$root/smtp/$file" "mail/$file"
 done
 publish 0444 "$root/keycloak-ldap" keycloak/world_keycloak-ldap
+publish 0444 "$root/grouper-oidc" keycloak/world_grouper-oidc
 publish 0444 "$root/smtp/keycloak" keycloak/world_keycloak-smtp
+publish 0444 "$root/grouper-oidc" grouper/grouper-oidc
+publish 0444 "$root/smtp/grouper" grouper/grouper-smtp

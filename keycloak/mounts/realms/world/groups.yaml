@@ -4,6 +4,7 @@ groups:
     subGroups:
       - name: Employee
         clientRoles:
+          grouper: [restricted-access]
           shedding-client: [restricted-access]
           kubernetes: [restricted-access]
           aspire-dashboard: [restricted-access]

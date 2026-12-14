@@ -29,6 +29,15 @@ const accounts = readAccounts();
           page.waitForResponse(deniedByKeycloak),
           page.locator('[type=submit]:visible').first().click(),
         ]);
+        await page.goto('https://grouper.poc.localhost:8443/');
+        if (new URL(page.url()).origin === auth.origin) {
+          await page.locator('[name=username]').fill(email);
+          await page.locator('[type=submit]:visible').first().click();
+          await page.locator('[type=password]').fill(accounts[email]);
+          await page.locator('[type=submit]:visible').first().click();
+        }
+        await page.locator('#leftMenuMyGroupsLink').waitFor();
+        await Promise.all([page.waitForResponse(deniedByKeycloak), page.goto(home)]);
         await page.close();
         continue;
       }
@@ -38,13 +47,23 @@ const accounts = readAccounts();
       const available = await page.evaluate(async () => (await fetch('/api/workspaces')).json());
       assert(available.some((ws) => ws.id === workspace));
       assert(available.some((ws) => ws.id === workosWorkspace));
+      await page.goto(home + '/workspaces/' + workspace);
+      const list = page.locator('#groupList');
+      if (!(await list.isVisible())) await page.locator('[data-card-id=groupsCard]').click();
+      await list.getByText('access:VPN', { exact: true }).first().waitFor();
+      const search = page.locator('#userSearch');
+      if (!(await search.isVisible())) await page.locator('[data-card-id=usersCard]').click();
+      await search.fill('minji.kim');
+      const user = page.locator('#userList li').filter({ hasText: 'minji.kim' });
+      await user.getByRole('button', { name: 'Details' }).click();
+      assert.equal(JSON.parse(await page.locator('#detailsContent').innerText()).displayName, '김민지');
       assert.equal(await status('/api/workspaces/' + workspace + '/logs'), 200);
       assert.equal(await status('/ws/' + workspace + '/scim/v2/Groups'), 401);
       assert.equal(await status('/api/workspaces/' + workosWorkspace + '/logs'), 200);
       assert.equal(await status('/ws/' + workosWorkspace + '/scim/v2/Groups'), 401);
       await page.close();
     }
-    console.log('SCIM UI admin login, PKCE and denial for non-members verified');
+    console.log('SCIM UI admin login, PKCE and denial for non-members with and without Grouper SSO verified');
   } finally {
     await browser.close();
   }

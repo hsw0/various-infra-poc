@@ -1,10 +1,10 @@
 # Infra PoC
 
-Samba AD의 사용자와 조직 정보를 바탕으로 Keycloak 로그인과 사용자별 권한을 로컬에서 실험한다.
+Samba AD의 사용자와 조직 정보를 바탕으로 Keycloak 로그인부터 Grouper 권한 신청·결재, SCIM 동기화까지 로컬에서 실험한다.
 
 모든 웹 요청은 Envoy Gateway의 HTTPRoute를 거친다. Kubernetes 클러스터 없이 kcp에 라우트와 정책을 등록하고 로그인한 사용자의 테넌트별 요청 한도와 과부하 차단을 시험한다.
 
-[게이트웨이 실험](docs/gateway.md) · [실행 환경](docs/setup.md) · [통합 테스트](docs/testing.md)
+[권한 관리 실험](docs/grouper.md) · [게이트웨이 실험](docs/gateway.md) · [실행 환경](docs/setup.md) · [통합 테스트](docs/testing.md)
 
 ## 빠른 실행
 
@@ -24,6 +24,7 @@ docker compose exec -T toolbox poc-runtime gateway-ca > .local/ca.pem
 
 | 서비스 | 확인할 내용 |
 | --- | --- |
+| [Grouper](https://grouper.poc.localhost:8443/) | [권한 신청과 결재](docs/workflows.md) |
 | [Keycloak 계정](https://sso.poc.localhost:8443/) · [관리 콘솔](https://sso-admin.poc.localhost:8443/) | `world` 계정 관리와 `master` 관리자 로그인 |
 | [SCIM 관리 UI](https://scim.poc.localhost:8443/) · [Mailpit](https://mail.poc.localhost:8443/) | [SCIM 동기화](docs/scim.md) 결과와 결재 메일 |
 | [앱 /ingest](https://app.poc.localhost:8443/ingest) · [/quota](https://app.poc.localhost:8443/quota) | [테넌트별 요청 한도](docs/load-shedding.md)와 [공유 IP 한도](docs/oidc.md#공유-ip-한도) |

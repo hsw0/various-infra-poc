@@ -4,7 +4,7 @@
 다음 주소를 추가한다.
 
 ```text
-127.0.0.1 sso.poc.localhost sso-admin.poc.localhost mail.poc.localhost
+127.0.0.1 grouper.poc.localhost sso.poc.localhost sso-admin.poc.localhost mail.poc.localhost
 127.0.0.1 scim.poc.localhost headlamp.poc.localhost aspire.poc.localhost
 127.0.0.1 httpbun.poc.localhost load.poc.localhost app.poc.localhost
 ```
@@ -28,9 +28,10 @@ macOS에서 처음에는 `podman machine init`으로 Podman 머신을 만들고 
 | `./start.sh sso` | AD, PostgreSQL, Mailpit을 먼저 준비한 뒤 Keycloak과 로그인 전용 mock IdP 시작 |
 | `./start.sh dashboards` | SSO와 Headlamp, Aspire |
 | `./start.sh gateway-tests` | `dashboards`와 `limits`를 함께 실행해 게이트웨이 테스트 준비 |
+| `./start.sh grouper` | SSO와 Grouper UI·API, Grouper 데몬, SCIM 서버와 UI, relay |
 | `./start.sh all` | 모든 데모. 별도 테스트 컨테이너는 테스트할 때만 실행 |
 
-`./stop.sh limits`는 Valkey, RLS, mock-metrics만 종료한다. 요청 한도를 적용하는 앱과 부하 테스트 경로는 RLS가 없으면 503을 반환한다. HTTPbun과 SSO에는 RLS가 필요 없다.
+`./stop.sh limits`는 Valkey, RLS, mock-metrics만 종료한다. 요청 한도를 적용하는 앱과 부하 테스트 경로는 RLS가 없으면 503을 반환한다. HTTPbun과 SSO, Grouper에는 RLS가 필요 없다.
 `./stop.sh sso`는 SSO를 쓰는 서비스와 DB를 함께 내리고 AD를 남긴다. `./stop.sh ad`는 AD도 내린다. `./stop.sh`는 기본 서비스만 남기고 `docker compose down`은 전체를 종료한다.
 
 ## 초기화와 재실행
@@ -42,13 +43,15 @@ macOS에서 처음에는 `podman machine init`으로 Podman 머신을 만들고 
 
 Toolbox는 명단에 따라 등록한 조직 그룹 멤버십을 `poc_state` 볼륨에 기록한다. 직원이 팀을 옮기면 기록에 있는 이전 멤버십을 회수한다. 마지막 직원이 옮겨도 그룹을 보존하고 수동으로 등록한 멤버십도 유지한다. 기존 설치를 처음 갱신할 때는 현재 명단과 일치하는 멤버십부터 관리한다. 그 전에 명단에서 빠진 멤버십은 관리자가 확인해 정리한다.
 
-Toolbox의 [Wait4X 검사](../bootstrap/bin/poc-runtime)는 Gateway 공개 CA로 TLS를 검증한다. Keycloak 발급자 주소를 확인한다.
+Toolbox의 [Wait4X 검사](../bootstrap/bin/poc-runtime)는 Gateway 공개 CA로 TLS를 검증한다. Keycloak 발급자 주소와 Grouper·SCIM UI의 로그인 리다이렉트를 확인한다.
+
+Keycloak의 `world` 설정을 적용하면 Grouper와 SCIM UI를 시작한다. Grouper가 로그인 요청을 받을 수 있으면 디렉터리와 데모 데이터를 차례로 등록한다.
 
 ## 이미지를 다시 빌드해야 하는 경우
 
-실행 바이너리, Python 의존성과 s6 서비스 정의는 이미지에 넣는다.
+변경 빈도를 기준으로 파일을 나눈다. 바이너리, Python 의존성, s6 서비스 정의, Tomcat 설정과 API 명세는 이미지에 넣는다. 이 파일들은 실행 환경이나 서비스 버전이 달라질 때만 바뀐다.
 
-초기화 코드와 HTTPRoute는 실행할 때 읽기 전용으로 마운트한다.
+명단, AD·Grouper 초기화 코드와 신청서, Keycloak realm, HTTPRoute는 실행할 때 읽기 전용으로 마운트한다.
 변경 후 필요한 묶음을 다시 시작하면 기존 이미지를 재사용한다. 테스트 코드는 마운트하거나 호스트에서 컨테이너에 전달한다.
 Codex Cloud에서는 [전용 실행 스크립트](poc-infra.md#codex-cloud)가 이 파일들을 새 디렉터리에 복사한다.
 
@@ -90,8 +93,8 @@ Envoy Gateway가 웹 서비스의 `127.0.0.1:8443`을 담당한다. [kcp와 관�
 
 ## Keycloak과 PostgreSQL
 
-PostgreSQL이 준비되면 [초기화 SQL](../postgres/mounts/init-db.sql)이 서비스별 역할과 DB, 스키마를 만든다. Keycloak과 SCIM UI는 JDBC의 `currentSchema`로, SCIM 서버는 pgx의 `search_path`로 스키마를 선택한다.
-`./start.sh all`에서 [SCIM 초기화](../postgres/mounts/scim/init.sql)가 새 스키마의 마이그레이션을 한 트랜잭션으로 적용하고 두 워크스페이스를 확인한다.
+PostgreSQL이 준비되면 [초기화 SQL](../postgres/mounts/init-db.sql)이 서비스별 역할과 DB, 스키마를 만든다. Keycloak과 Grouper, SCIM UI는 JDBC의 `currentSchema`로, SCIM 서버는 pgx의 `search_path`로 스키마를 선택한다.
+Grouper를 시작할 때는 [SCIM 초기화](../postgres/mounts/scim/init.sql)가 새 스키마의 마이그레이션을 한 트랜잭션으로 적용하고 두 워크스페이스를 확인한다.
 기존 DB가 있어도 같은 명령으로 다시 실행할 수 있다.
 
 `[database]` 단계에서 `/opt/poc/init-db.sql: No such file or directory`가 나오면 저장소 루트에서 호스트와 컨테이너의 파일을 비교한다.
@@ -112,6 +115,7 @@ Keycloak의 기본 호스트는 `sso-admin.poc.localhost`다. `world` realm의 F
 
 **데모 계정으로 로그인**을 선택하면 `sso.poc.localhost:8443/mockidp/authorize`에서 Alice, Bob 또는 윤서진을 고를 수 있다.
 누구든 Alice의 신청 권한이나 Bob의 승인 권한을 사용할 수 있으므로 게이트웨이는 루프백에 바인드한다.
+윤서진은 외주 계정으로 `world` 계정 콘솔에는 접근할 수 있고 Grouper에서는 403을 받는다.
 첫 로그인에서는 Keycloak이 `trusted-idp-first-login` 흐름에서 AD 계정을 연결한다. 이후에는 같은 공급자의 `sub`로 연결된 계정을 찾는다.
 공개 포트에서는 계정 선택 화면과 세 계정의 선택 경로만 제공한다. Keycloak은 Compose 내부 전용 TLS 리스너 8443에서 코드를 교환하고 서명 키를 조회한다.
 
@@ -122,11 +126,14 @@ Keycloak의 기본 호스트는 `sso-admin.poc.localhost`다. `world` realm의 F
 docker compose exec -T keycloak bash /run/configmaps/keycloak/reconcile.sh
 ```
 
-Keycloak은 `/run/configmaps/keycloak/realms`에서 설정을 읽는다. Keycloak, SCIM UI는
+Keycloak은 `/run/configmaps/keycloak/realms`에서 설정을 읽는다. Keycloak, Grouper, SCIM UI는
 `/run/configmaps/trust`에서 신뢰할 CA 인증서를 읽는다.
 [master 설정](../keycloak/mounts/realms/master/realm.yaml) · [world 설정](../keycloak/mounts/realms/world/realm.yaml) ·
 [데모 IdP](../keycloak/mounts/realms/world/idp-demo.yaml) · [클라이언트별 설정](../keycloak/mounts/realms/world/clients) · [그룹과 역할 매핑](../keycloak/mounts/realms/world/groups.yaml)
 
+Grouper OIDC 클라이언트의 secret은 Toolbox가 생성한다. Keycloak은 파일 Vault의
+`${vault.grouper-oidc}` 참조를 `/run/secrets/vault/world_grouper-oidc`에서 해석한다. Grouper는 같은 값을
+`/run/secrets/grouper-oidc`에서 읽는다. 호스트의 `.local` 디렉터리는 소유자만 접근할 수 있다.
 Toolbox는 LDAPS로 `svc_keycloak` 계정을 생성한다.
 Keycloak은 `${vault.keycloak-ldap}` 참조로 같은 값을 읽는다.
 
@@ -137,6 +144,7 @@ Kerberos realm `DIRECTORY.POC.TEST`는 다르다. 첫 단계에서 `world`와 AD
 그룹 역할을 적용한다. 마지막에 같은 AD 설정을 다시 적용해 이 속성을 비우면 Keycloak이 `sAMAccountName@DIRECTORY.POC.TEST`로
 비밀번호를 검증한다. [AD federation과 Kerberos 설정](../keycloak/mounts/realms/world/federation.yaml)
 
+Keycloak과 Grouper는 같은 PostgreSQL 인스턴스에서 각자의 데이터베이스를 사용하며 각각 `svc_keycloak`, `svc_grouper` 역할로 연결한다.
 디렉터리·DB 서비스의 로캘은 `LANG=C`, `LC_CTYPE=C.UTF8`, `LC_COLLATE=C`로 설정하고 시간대는 `TZ=:/etc/localtime`을 따른다. PostgreSQL은 새
 데이터 볼륨을 초기화할 때 UTF-8 인코딩과 이 문자 분류·정렬 기준을 적용한다. 기존 데이터베이스는 생성 당시의 로캘을 유지한다.
 
@@ -148,6 +156,10 @@ v2(`identity-brokering-api:v2`), `stateless`를 활성화한다. Keycloak은 인
 
 프로필·그룹 조회와 권한 신청을 재현하는 방법은 [통합 테스트](testing.md)에 있다.
 
+- Grouper UI의 내장 pac4j 플러그인은 `grouper` 클라이언트 ID로 인증한다. 브라우저를 Keycloak의 `world` realm으로 보낸 뒤 콜백과 토큰 교환을 직접
+  처리한다. 클라이언트는 Authorization Code 흐름, S256 PKCE, state, nonce를 사용한다. Keycloak이 S256을 강제한다. Grouper는 이메일 클레임을
+  AD의 `mail`과 매칭한다. Keycloak은 `/ldap/Employee`에만 `grouper`의 `restricted-access` 역할을 부여한다.
+  외주 계정은 `world` 계정 콘솔에 로그인할 수 있고, Grouper에 접근하면 Keycloak이 403을 반환한다.
 - `world`의 Samba AD 연동은 읽기 전용이다. 사용자 조회에는 서버 인증서를 검증하는 LDAPS를 쓴다. 로그인 폼에서 받은 비밀번호는 Samba
   KDC(`DIRECTORY.POC.TEST`)에서 Kerberos로 검증한다. Keycloak은 `/run/configmaps/keycloak/krb5.conf`에서 KDC 주소를 읽고
   AD가 발급한 `/run/secrets/keytabs/keycloak.keytab`을 사용한다.
@@ -164,9 +176,40 @@ v2(`identity-brokering-api:v2`), `stateless`를 활성화한다. Keycloak은 인
   `manager`는 직속 상사의 DN을 가리킨다. 상사의 `directReports`에서 직속 보고자를 조회할 수 있다. 조직 최상위인 Bob은 상사가 없다.
   Alice, Bob, 직원 20명과 외주 인력은 `.local/demo-accounts`에 기록된 데모 암호를 공유한다.
   Toolbox가 초기화할 때 사용자 OU에서 UPN이 정확히 `@example.org`로 끝나는 계정을 찾아 `Employee` 그룹의 멤버십을 갱신한다.
+- `access:directoryLoader`는 30초마다 AD 그룹 OU에서 `division-*`, `department-*`, `team-*`, `Grouper Admin`을 조회한다.
+  `LDAP_GROUP_LIST`가 `access:org`에 그룹을 만들고 AD의 `member`로 멤버십을 갱신한다. 이름에 Grouper 경로 구분자 `:`가 있는 그룹은 제외한다.
+- Grouper 로컬 그룹 `etc:sysadmingroup`에는 `access:org:Grouper-Admin`을 멤버로 둔다. AD 관리자는 이 중첩 멤버십을 통해 wheel 권한을 받는다.
+  VPN과 Reporting 신청 그룹은 Grouper에서 관리한다.
 - `sso.poc.localhost`는 `/realms/world`, `sso-admin.poc.localhost`는 `/admin` 및 `/realms/master`를 제공한다. 두 호스트에서 로그인 화면의
   정적 리소스도 읽을 수 있다. 관리자는 `master`에서 로그인해 `world`를 관리한다. 두 호스트 모두 같은 로컬 포트를 사용한다.
 - `master`와 `world` 모두 사용자 이벤트와 관리자 이벤트를 PostgreSQL에 30일간 보관한다. 관리자 이벤트에는 변경 내용(Include representation)도 기록한다.
   관리 콘솔에서 **Events → Admin events**를 열어 확인한다.
 - `world`에서 User-managed access와 Admin Permissions를 활성화한다. 프로필에 정의하지 않은 속성은 관리자만 쓸 수 있다. 계정 메일은
   `keycloak@example.org`에서 내부 SMTP 서버 `mail:1025`로 보낸다. Mailpit은 연결 시점부터 TLS와 발신자 인증을 요구한다.
+  Keycloak은 `svc_keycloak`으로 `${vault.keycloak-smtp}`를 사용한다. Grouper는 `svc_grouper`로 자체 암호 파일을 읽는다.
+  두 발신자는 설치 시 만든 Mailpit 인증서를 신뢰한다. SMTP 인증은 Mailpit 웹 UI와 별도로 적용된다.
+  로컬 SMTP 인증서는 1,825일 동안 유효하다. 초기화할 때 남은 기간이 90일 이하면 계정과 암호를 유지하고 인증서와 키만 교체한다.
+  기존 90일 인증서도 첫 초기화 때 교체된다. 이미 실행 중이던 환경은 `docker compose down` 후 `./start.sh all`로 새 인증서를 읽게 한다.
+- Envoy Gateway의 [Grouper](../config/resource/grouper.yaml)와 [Keycloak](../config/resource/keycloak.yaml) HTTPRoute는 호스트와 경로에 따라 `grouper-web:8080`과 `keycloak:8080`으로 요청을 전달한다.
+  Keycloak은 `gateway`에서 받은 전달 헤더만 신뢰한다. 내부 OIDC 클라이언트는 브라우저와 같은 HTTPS issuer를 사용한다.
+  DB·Grouper ESB 웹훅과 프록시의 백엔드 연결은 Docker 내부에서 평문으로 통신한다.
+- Grouper와 디렉터리 서비스는 읽기 전용 루트 파일시스템과 `/tmp`, `/run` tmpfs를 사용한다. Samba 디렉터리, keytab과 PostgreSQL 데이터는 이름 있는 볼륨에 보관한다.
+  Grouper의 Tomcat 설정과 Keycloak의 서버 빌드는 이미지를 만들 때 준비한다.
+- `docker compose build grouper-web`으로 공통 이미지를 한 번 빌드한다. `grouper-web`은 `ui-ws`로 UI와 REST API를, `grouper-worker`는 `daemon`으로 예약 작업을 실행한다.
+  워커는 웹의 초기 DB 구성이 끝난 뒤 시작한다. 워커의 `/grouper/status?diagnosticType=trivial`은 서블릿 기동을 확인한다. 작업별 성공 여부는 Grouper의 **All daemon jobs**에서 확인한다.
+- 두 서비스는 AlmaLinux 10의 `java-21-openjdk-headless`를 사용한다. SCIM과 DB 로더 패치도 같은 배포판의 JDK 21로 컴파일한다.
+- Hibernate가 Java 21 클래스 파일을 읽을 수 있도록 Grouper 7.10.1에 포함된 Byte Buddy 1.12.18을 1.14.15로 교체한다.
+- UI 조직명은 [Grouper 문구 설정](../grouper/src/rootfs/opt/grouper/grouperWebapp/WEB-INF/classes/grouperText/grouper.text.en.us.properties)의 `institutionName`으로 지정한다. 변경 후 공통 이미지를 다시 빌드한다.
+- [이미지 설정](../grouper/src/rootfs/opt/grouper/grouperWebapp/WEB-INF/classes)은 OIDC·LDAP 기능과 기본 옵션을 정의한다. 웹과 워커는 [접속 설정](../grouper/mounts/connections)을 `/run/configmaps/grouper`에 읽기 전용으로 마운트한다. 같은 키는 이미지, 접속 설정, Grouper DB 순서로 뒤의 값이 우선한다. 비밀번호와 토큰은 기존 환경 변수와 secret 파일로 전달한다.
+- `OIDC_CLIENT_ID`는 UI 로그인과 API 인증에 쓰는 Grouper 클라이언트 ID다. API는 이 값을 토큰의 audience로 검사한다. 호출을 허용하는 클라이언트는 외부 `grouper.properties`의 `wsAccessTokenAllowedClientIds`로 관리한다.
+- `compose.yaml`에서 `GROUPER_UI_URL`과 `OIDC_ISSUER`를 끝 슬래시 없이 지정한다. 이미지에는 두 주소의 기본값이 없다. `GROUPER_UI_URL`은 OIDC 로그인과 Grouper가 생성하는 링크에 함께 사용되므로 변경할 때 Keycloak의 리다이렉트 URI와 Gateway 설정도 맞춘다.
+- UI의 discovery·로그아웃 주소와 API의 토큰·인증·사용자 정보·JWKS 주소는 `OIDC_ISSUER`를 기준으로 만든다. 다른 공급자의 경로는 외부 `grouper-ui.properties`와 `grouper.properties`에서 각각 덮어쓸 수 있다. 예를 들어 UI의 scope는 `external.authentication.oidc.scope`로 변경한다.
+- Grouper의 `AD_DOMAIN`은 Compose에서 Samba의 `REALM` 값을 공유한다. LDAP 소스 ID는 `ad`로 유지하고 표시명은 도메인을 대문자로 표시한다. `DIRECTORY.POC.TEST`라면 검색 DN의 도메인 부분은 `DC=directory,DC=poc,DC=test`가 된다.
+- Compose는 `POC_GROUPER_LDAP_URL`을 두 컨테이너의 `LDAP_URL`로 전달한다. 기본값은 `ldaps://dc.directory.poc.test:636`이다. `AD_DOMAIN`과 독립적으로 호스트명과 포트를 바꿀 수 있다. LDAPS 인증서에 포함된 호스트명을 사용한다. 외부 `grouper-loader.properties`의 `ldap.ad.*`가 AD 연결을 정의하고 `ldap.ad.isActiveDirectory = true`로 AD 검색 동작을 활성화한다.
+- Compose의 `POC_GROUPER_LDAP_BIND_USER`에 바인드 계정의 전체 UPN 또는 DN을 지정한다. 두 컨테이너는 `LDAP_BIND_USER`를 그대로 사용한다. 비밀번호는 별도 `GROUPER_LDAP_PASSWORD`로 전달한다.
+- `subject.properties`의 `subjectApi.source.ldap.*`는 사용자 검색과 속성 매핑을 정의한다. `ldapServerId`가 `ad`이므로 조직 그룹 로더와 같은 연결을 쓴다. 사용자 검색 OU는 외부 `subject.properties`에, 그룹 검색 OU는 외부 `grouper-loader.properties`에 둔다. 배포별 설정을 참조하는 키는 `deployment.*`로 구분한다. 두 검색 DN은 `$$deployment.ad.baseDn$$`을 공유한다. 접속 설정만 수정하면 이미지 재빌드 없이 두 서비스를 재생성할 수 있다. 그룹 검색 DN을 바꿨다면 `./start.sh grouper`로 로더 설정도 다시 등록한다.
+- `grouper/mounts/scripts/*.gsh`는 호스트에서 읽기 전용으로 마운트한다. Tomcat 사용자가 읽을 수 있도록 체크아웃한 GSH 파일의 권한은 `0644`로 둔다. `./start.sh grouper`를 다시
+  실행하면 수정한 부트스트랩과 샘플이 적용된다.
+- 외부 이미지는 레지스트리, 태그와 전체 SHA-256 digest로 고정한다. Samba는 `smblds/smblds`의 4.23.14 빌드다. 중계기는 AlmaLinux 10
+  Minimal 기반이다. [Compose](../compose.yaml) · [Grouper](../grouper/Dockerfile) ·
+  [Keycloak](../keycloak/Dockerfile) · [중계기](../relay/Dockerfile)

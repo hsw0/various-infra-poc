@@ -86,3 +86,13 @@ print(json.dumps([accounts["alice@example.org"], env["DOMAIN_ADMIN_PASSWORD"],
 PY
   "$engine" compose exec -T ad python3 -c "$(<test/machine-account.py)"
 python3 test/keycloak-directory.py
+"$engine" compose exec -T grouper-web sh -c 'cat > /tmp/staff.psv' <ad/mounts/staff.psv
+"$engine" compose exec -T grouper-web sh -c 'cat > /tmp/verify-directory.gsh' <test/grouper-directory.gsh
+log=$(mktemp)
+trap 'rm -f "$log"' EXIT
+gsh=/opt/grouper/grouperWebapp/WEB-INF/bin/gsh.sh
+"$engine" compose exec -T grouper-web "$gsh" /tmp/verify-directory.gsh >"$log" 2>&1 || {
+  tail -40 "$log" >&2
+  exit 1
+}
+grep -Fx 'Verified Grouper directory profiles, organization memberships and wheel privileges' "$log"

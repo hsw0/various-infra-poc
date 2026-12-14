@@ -43,7 +43,7 @@ case "$1" in
   env)
     cat "$root/"*.env
     ;;
-  keycloak-admin|samba-admin|demo-accounts|scim-token|scim-workos-token)
+  keycloak-admin|samba-admin|demo-accounts|grouper-oidc|scim-token|scim-workos-token)
     cat "$root/$1"
     ;;
   gateway-ca) cat "$trust/gateway.pem" ;;
@@ -55,6 +55,7 @@ case "$1" in
     wait_issuer sso-admin.poc.localhost master 30s
     wait_issuer sso.poc.localhost world 30s
     ;;
+  wait-grouper) wait_login 302 https://grouper.poc.localhost/grouper/ ;;
   wait-scim-ui) wait_login 303 https://scim.poc.localhost/oauth2/authorization/auth0 ;;
   *) printf 'Unknown Toolbox command: %s\n' "$1" >&2; exit 2 ;;
 esac

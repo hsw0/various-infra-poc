@@ -14,7 +14,7 @@ report_exit() {
 }
 
 # Groups are additive. Only start dependencies needed by the selected demos.
-ad=false sso=false limits=false dashboards=false scim=false
+ad=false sso=false limits=false dashboards=false grouper=false
 if [[ $# == 1 && $1 == toolbox ]]; then
   exec "$engine" compose up -d --build --wait --wait-timeout 240 toolbox
 fi
@@ -26,11 +26,12 @@ for group in "$@"; do
     sso) sso=true ;;
     dashboards) dashboards=true ;;
     gateway-tests) dashboards=true limits=true ;;
-    all) dashboards=true limits=true scim=true ;;
-    *) echo "Usage: $0 [toolbox | core ad limits sso dashboards gateway-tests all]" >&2; exit 2 ;;
+    grouper) grouper=true ;;
+    all) dashboards=true limits=true grouper=true ;;
+    *) echo "Usage: $0 [toolbox | core ad limits sso dashboards gateway-tests grouper all]" >&2; exit 2 ;;
   esac
 done
-if $dashboards; then sso=true; fi
+if $grouper || $dashboards; then sso=true; fi
 if $sso; then ad=true; fi
 
 trap report_exit EXIT
@@ -74,10 +75,18 @@ if $dashboards; then
   progress dashboards 'Start Headlamp and Aspire'
   dc up -d --wait headlamp aspire
 fi
-if $scim; then
-  progress scim 'Start SCIM and its management UI'
+if $grouper; then
+  progress grouper 'Start Grouper, SCIM and relay'
   dc exec -T postgres psql -X -U postgres -v ON_ERROR_STOP=1 -f /opt/poc/scim/init.sql
-  dc up -d --wait --wait-timeout 300 scim scim-ui
+  dc build grouper-web relay
+  dc up -d scim relay grouper-web grouper-worker scim-ui
+  progress seed 'Load directory groups, permissions and approval workflows'
+  gsh=/opt/grouper/grouperWebapp/WEB-INF/bin/gsh.sh
+  toolbox wait-grouper
+  dc exec -T grouper-web "$gsh" /run/grouper/scripts/bootstrap.gsh
+  dc exec -T grouper-web "$gsh" /run/grouper/scripts/seed.gsh
+  dc exec -T postgres psql -X -U postgres -v ON_ERROR_STOP=1 -f /opt/poc/workflow-notifications.sql
+  dc up -d --wait --wait-timeout 300 grouper-worker scim-ui
   toolbox wait-scim-ui
 fi
 printf '\nReady: %s\n' "${*:-core}" >&2

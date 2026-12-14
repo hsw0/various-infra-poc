@@ -9,6 +9,7 @@ Codex Cloud에서는 Compose가 컨테이너를 실행하고 kcp는 Kubernetes A
 | [Gateway](../gateway/Dockerfile) | 로컬에서는 Host infrastructure provider가 Envoy를 직접 실행하도록 한 이미지에 묶었다. 클러스터에서는 Envoy Gateway의 Kubernetes infrastructure provider와 공식 Envoy 이미지를 사용한다. 로컬 Gateway 이미지는 배포하지 않는다. |
 | kcp | Kubernetes API 서버가 있으므로 kcp와 워크스페이스 준비 단계는 제외한다. |
 | [Keycloak](../keycloak/Dockerfile) | 확장 설치와 `kc.sh build` 최적화가 필요하면 커스텀 이미지를 유지한다. realm과 클라이언트 설정은 별도로 적용한다. |
+| [Grouper](../grouper/Dockerfile) | UI와 WS용 최적화 이미지를 빌드한다. 조직·권한·워크플로 초기화 코드는 이미지 릴리스와 독립적으로 바꿀 수 있게 Job에 마운트한다. |
 | Valkey | 표준 이미지를 쓰고 Operator 또는 Helm 차트로 관리한다. RLS의 주소와 연결 설정은 배포 환경에 맞춘다. |
 | PostgreSQL | 표준 이미지를 사용한다. 서비스별 역할·DB 준비 SQL은 별도 작업으로 실행한다. |
 
@@ -30,6 +31,7 @@ Compose에서는 모든 서비스가 하나의 내부망에서 서비스 이름�
 | [kcp 초기화](../bootstrap/kcp.sh) | 클러스터에 설치된 CRD와 컨트롤러를 먼저 확인하고 매니페스트를 적용한다. kcp 생성, 로컬 관리자 kubeconfig 복사, 고정 토큰 발급은 클러스터의 ServiceAccount와 RBAC로 교체한다. |
 | [디렉터리 초기화](../bootstrap/directory.py) | Toolbox 이미지에 코드와 명단을 읽기 전용으로 마운트한 Job에서 `python -m bootstrap.directory`를 실행한다. DC가 LDAPS로 응답하고 CA가 준비된 뒤 실행한다. DC 내부 키 자료가 필요한 [keytab 내보내기](../ad/mounts/service-access.sh)는 DC 쪽에 남긴다. |
 | [Keycloak](../keycloak/mounts/reconcile.sh) | DB와 AD, 메일 서비스가 준비되면 Keycloak을 시작한다. 관리 API가 준비된 뒤 별도 Job에서 realm 설정을 적용한다. |
+| [Grouper](../grouper/mounts/scripts/bootstrap.gsh)와 [예제 데이터](../grouper/mounts/scripts/seed.gsh) | DB와 디렉터리가 준비된 뒤 같은 버전의 Grouper 이미지로 GSH를 순서대로 실행한다. 동시 실행을 막고 실패한 Job을 다시 실행한다. |
 | [RLS](../loadshed/)와 Valkey | 요청 제한이 필요한 구성에서만 시작한다. 실제 Pod의 메트릭과 EndpointSlice를 사용하면 테스트용 mock-metrics와 고정 Pod 정보는 제거한다. |
 
 [시작 스크립트](../start.sh)는 로컬에서 이 순서를 조정한다. 클러스터에서는 각 Job이 필요한 서비스의 준비 상태를 확인한다. Pod가 재시작될 때마다 사용자나 결재 데이터를 다시 등록하지 않는다.

@@ -1,6 +1,103 @@
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: Backend
 metadata:
+  name: grouper
+  namespace: poc
+spec:
+  endpoints:
+    - fqdn:
+        hostname: grouper-web.poc.svc.cluster.local
+        port: 8080
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: grouper
+  namespace: poc
+spec:
+  parentRefs:
+    - {name: example, sectionName: https}
+  hostnames: [grouper.poc.localhost]
+  rules:
+    - matches:
+        - path: {type: Exact, value: /}
+      filters:
+        - type: RequestRedirect
+          requestRedirect:
+            path:
+              type: ReplaceFullPath
+              replaceFullPath: /grouper/
+            port: 8443
+            statusCode: 302
+    # Backstage calls WS directly on the Compose network.
+    - matches:
+        - path: {type: PathPrefix, value: /grouper/servicesRest}
+        - path: {type: PathPrefix, value: /grouper/services}
+        - path: {type: PathPrefix, value: /grouper/scim}
+        - path: {type: PathPrefix, value: /grouper/status}
+      filters:
+        - type: ExtensionRef
+          extensionRef: {group: gateway.envoyproxy.io, kind: HTTPRouteFilter, name: catch-all-response}
+    - matches:
+        - path: {type: PathPrefix, value: /grouper}
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            set:
+              - name: X-Forwarded-Host
+                value: "grouper.poc.localhost:8443"
+              - name: X-Forwarded-Port
+                value: "8443"
+              - name: X-Forwarded-Proto
+                value: https
+              - name: X-Forwarded-For
+                value: "%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%"
+            remove:
+              - Forwarded
+              - X-Forwarded-Prefix
+              - X-Forwarded-User
+              - X-Forwarded-Email
+              - Authorization
+        - type: ResponseHeaderModifier
+          responseHeaderModifier:
+            set:
+              - name: X-Content-Type-Options
+                value: nosniff
+              - name: X-Frame-Options
+                value: SAMEORIGIN
+              - name: Referrer-Policy
+                value: same-origin
+      backendRefs: [{group: gateway.envoyproxy.io, kind: Backend, name: grouper}]
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: EnvoyExtensionPolicy
+metadata:
+  name: grouper-session
+  namespace: poc
+spec:
+  targetRefs: [{group: gateway.networking.k8s.io, kind: HTTPRoute, name: grouper}]
+  lua:
+    - type: Inline
+      inline: |
+        function envoy_on_response(h)
+          local headers = h:headers()
+          local cookies = {}
+          for i = 0, headers:getNumValues("set-cookie") - 1 do
+            local cookie = headers:getAtIndex("set-cookie", i)
+            if cookie:match("^JSESSIONID=") then
+              if not cookie:lower():find("; secure") then cookie = cookie .. "; Secure" end
+              if not cookie:lower():find("; httponly") then cookie = cookie .. "; HttpOnly" end
+              if not cookie:lower():find("; samesite=") then cookie = cookie .. "; SameSite=Lax" end
+            end
+            table.insert(cookies, cookie)
+          end
+          headers:remove("set-cookie")
+          for _, cookie in ipairs(cookies) do headers:add("set-cookie", cookie) end
+        end
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: Backend
+metadata:
   name: mail
   namespace: poc
 spec:
@@ -177,3 +274,20 @@ spec:
           local html = body:getBytes(0, body:length()):gsub("</head>", css .. "</head>", 1)
           body:setBytes(html)
         end
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: grouper
+  namespace: poc
+spec:
+  mergeType: StrategicMerge
+  targetRefs:
+    - {group: gateway.networking.k8s.io, kind: HTTPRoute, name: grouper}
+    - {group: gateway.networking.k8s.io, kind: HTTPRoute, name: scim}
+    - {group: gateway.networking.k8s.io, kind: HTTPRoute, name: scim-ui}
+    - {group: gateway.networking.k8s.io, kind: HTTPRoute, name: mail}
+    - {group: gateway.networking.k8s.io, kind: HTTPRoute, name: backstage}
+  dns:
+    dnsRefreshRate: 1s
+    respectDnsTtl: false

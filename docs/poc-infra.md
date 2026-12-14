@@ -32,7 +32,7 @@ bash scripts/codex-cloud.sh down
 
 ```sh
 export POC_CONFIG_ROOT="$(mktemp -d /private/tmp/envoygateway.XXXXXX)"
-tar -cf - bootstrap/*.py bootstrap/*.sh gateway/config.yaml config mock-idp valkey/valkey.conf tests/*.py bootstrap/bin/poc-init bootstrap/bin/poc-runtime ad mail keycloak/mounts postgres | tar -xf - -C "$POC_CONFIG_ROOT"
+tar -cf - bootstrap/*.py bootstrap/*.sh gateway/config.yaml config mock-idp valkey/valkey.conf tests/*.py bootstrap/bin/poc-init bootstrap/bin/poc-runtime ad grouper/mounts grouper/templates mail keycloak/mounts postgres | tar -xf - -C "$POC_CONFIG_ROOT"
 CONTAINER_ENGINE=podman ./start.sh
 ```
 
@@ -168,8 +168,9 @@ cd loadshed && go test ./...
 | `aspire` | [Aspire 대시보드](#aspire-대시보드)가 Envoy의 OTLP 데이터를 수신한다. |
 | `gateway` | [Envoy Gateway](../gateway/config.yaml)가 Kubernetes provider로 kcp의 변경을 감시한다. Host provider가 Envoy를 자식 프로세스로 실행한다. |
 | `tests` | `test` 프로필에 속하며 `compose run`으로 따로 실행한다. Toolbox 이미지를 재사용하고 [테스트 코드](../tests/)를 읽기 전용으로 마운트한다. Uvicorn 백엔드를 띄우고 Unix 소켓으로 적응형 정책을 제어한다. |
-| `keycloak` | [world realm](../keycloak/mounts/realms/world/realm.yaml)에서 사용자 인증과 클라이언트 접근을 관리한다. [AD·PostgreSQL 구동 순서](setup.md) |
+| `keycloak` | [world realm](../keycloak/mounts/realms/world/realm.yaml)에서 사용자 인증과 클라이언트 접근을 관리한다. [AD·PostgreSQL·Grouper 구동 순서](setup.md) |
 | `ad`, `postgres` | Samba AD가 계정과 조직을 관리하고 PostgreSQL은 서비스별 데이터베이스를 제공한다. |
+| `grouper-web`, `grouper-worker` | 각각 UI·Backstage용 API와 LDAP 로더·SCIM 등 예약 작업을 실행한다. |
 | `scim`, `scim-ui` | [SCIM 워크스페이스](scim.md) 두 곳으로 동기화된 사용자와 그룹을 보여 준다. |
 | `headlamp` | [로그인한 사용자 권한](oidc.md#headlamp에서-kcp-보기)으로 kcp 리소스를 표시한다. |
 | `mock-idp` | [계정 선택 화면](../mock-idp/mounts/accounts.html)과 데모 로그인 전용 [설정](../mock-idp/mounts/config.json)을 사용한다. Keycloak만 이 공급자와 인증 코드를 교환한다. |
@@ -186,11 +187,13 @@ kcp의 로컬 관리자 인증 정보는 재시작 때 바뀐다. 초기화에�
 
 기본 서비스의 extension은 전용 서비스 계정으로 kcp의 ConfigMap을 동기화한 뒤 Unix 소켓을 연다. 소켓이 준비되면 Gateway가 시작된다. HTTPbun은 독립적으로 실행된다. `limits`를 선택하면 Envoy의 `/ready`와 Valkey의 `PING`이 모두 성공한 뒤 RLS가 시작된다. Envoy는 RLS 주소를 1초마다 다시 조회한다. mock IdP는 `sso` 묶음에서 Keycloak과 함께 시작한다.
 
+Grouper와 SCIM UI는 시작할 때 Keycloak의 OIDC 설정을 읽는다. Keycloak 컨테이너는 Gateway를 통해 `world`의 발급자 URL을 확인한 뒤 준비 상태가 된다. Compose는 Keycloak이 이 검사를 통과하면 두 서비스를 시작한다. 처음 실행할 때는 `start.sh`가 `master` 응답을 기다려 `world`를 구성한다. 초기화한 컨테이너를 모두 껐다 켤 때는 [전체 재기동 검사](testing.md#재시작-후-복구)로 순서를 확인할 수 있다.
+
 Compose는 `gateway/config.yaml`을 gateway에, `config/`를 Toolbox에 읽기 전용으로 마운트한다. Gateway 이미지의 PID 1은 Tini v0.19.0이다. Host provider는 `dataHome`인 `/usr/local/share/envoy-gateway` 아래에서 `envoyVersion`에 맞는 `envoy-versions/1.40.2/bin/envoy`를 실행한다. 이미지 빌드 시 이 경로에 바이너리를 설치한다.
 
 ## 인증서와 키 갱신
 
-Gateway의 `https` 리스너는 `*.poc.localhost` 인증서를 사용한다. 이 인증서는 `app`, `sso`, `httpbun`, `load`, `aspire`처럼 `poc.localhost` 바로 아래에 있는 호스트 이름에 유효하다.
+Gateway의 `https` 리스너는 `*.poc.localhost` 인증서를 사용한다. 이 인증서는 `app`, `sso`, `grouper`, `httpbun`, `load`, `aspire`처럼 `poc.localhost` 바로 아래에 있는 호스트 이름에 유효하다.
 
 bootstrap은 `gateway-keys`에 HTTPS 인증서와 공개 CA를 저장한다. CA 개인 키는 저장하지 않는다. Aspire와 테스트는 `volume.subpath`로 이 볼륨의 `public` 디렉터리만 `/run/gateway-ca`에 읽기 전용으로 마운트한다. Compose 제공자가 `volume.subpath`를 지원해야 한다. Toolbox는 서비스별 볼륨에 Gateway 공개 CA와 필요한 클라이언트 자격 증명을 배포한다. RLS에는 `rls-keys`를 읽기 전용으로 마운트한다. 이 볼륨에는 mTLS 키와 Pod CPU 조회용 `cpu-reader` 토큰, kcp CA가 들어 있다.
 
@@ -216,7 +219,7 @@ docker compose cp gateway:/resources/ca.pem local/ca.pem
 
 ## 네트워크와 설정 파일
 
-모든 서비스가 내부망 `default` 하나를 공유한다. 호스트 포트 공개와 기본 경로가 필요한 Gateway와 kcp에는 `admin` 브리지를 추가로 연결한다.
+모든 서비스가 내부망 `default` 하나를 공유한다. 같은 프로젝트의 컨테이너는 서로의 포트에 직접 접근할 수 있으므로 신뢰할 수 있는 로컬 실험 환경에서만 사용한다. Gateway와 kcp에는 호스트 포트를 공개하고 기본 경로를 쓰도록 `admin` 브리지를 추가한다. relay에는 Slack으로 알림을 보낼 수 있도록 `notifications` 브리지를 연결한다.
 
 Gateway와 앱, IdP의 라우트·정책·인증서 리소스는 `poc` 네임스페이스에 둔다. Compose 내부에서 서비스끼리 연결할 때는 `<서비스명>.poc.svc.cluster.local` 별칭을 쓴다. RLS는 `gateway.poc.svc.cluster.local:18001`에 연결하고 인증서의 서버 이름은 `envoy-gateway`로 검증한다. EG가 생성한 RLS 클러스터도 그대로 쓸 수 있도록 RLS에 `envoy-ratelimit.envoy-gateway-system.svc.cluster.local` 별칭을 추가했다. RLS의 `NO_PROXY`와 `no_proxy`는 모두 `*.cluster.local`, `.poc.localhost` 등 내부 주소를 포함한다.
 

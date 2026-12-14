@@ -33,6 +33,9 @@ case "$*" in
     grep -q 'exec -T ad sh -eu$' "$calls" || exit 45
     exit "${kc_status:-0}"
     ;;
+  'compose exec -T toolbox poc-runtime wait-scim-ui')
+    grep -q '/run/grouper/scripts/seed.gsh$' "$calls"
+    ;;
 esac
 ENGINE
 chmod +x "$fixture/bin/engine"
@@ -80,6 +83,9 @@ if grep -Ev 'poc-runtime' "$calls" | grep -Eq 'valkey|rls|keycloak|postgres|back
 run_group limits
 grep -q 'mock-metrics rls$' "$calls"
 if grep -Eq 'postgres|mock-idp|backstage' "$calls"; then exit 1; fi
+run_group grouper
+grep -q '/run/grouper/scripts/seed.gsh$' "$calls"
+if grep -Eq 'valkey|rls|backstage' "$calls"; then exit 1; fi
 run_group gateway-tests
 grep -q 'headlamp aspire$' "$calls"
 grep -q 'mock-metrics rls$' "$calls"

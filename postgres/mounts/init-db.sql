@@ -1,3 +1,9 @@
+\getenv app_password GROUPER_DATABASE_PASSWORD
+SELECT format('CREATE ROLE svc_grouper LOGIN PASSWORD %L', :'app_password')
+WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'svc_grouper') \gexec
+SELECT 'CREATE DATABASE grouper OWNER svc_grouper TEMPLATE template0
+  ENCODING ''UTF8'' LC_CTYPE ''C.UTF-8'' LC_COLLATE ''C'''
+WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'grouper') \gexec
 \getenv keycloak_password KC_DB_PASSWORD
 SELECT format('CREATE ROLE svc_keycloak LOGIN PASSWORD %L', :'keycloak_password')
 WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'svc_keycloak') \gexec
@@ -19,3 +25,6 @@ CREATE SCHEMA IF NOT EXISTS keycloak AUTHORIZATION svc_keycloak;
 
 \connect scim
 CREATE SCHEMA IF NOT EXISTS scim AUTHORIZATION svc_scim;
+
+\connect grouper
+CREATE SCHEMA IF NOT EXISTS grouper AUTHORIZATION svc_grouper;

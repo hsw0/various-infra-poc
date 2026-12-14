@@ -28,7 +28,7 @@ WorkOS"
 IAM Identity Center"
   test "$(psql -XAt -d scim -c "SELECT token_hash FROM scim.workspace_tokens WHERE revoked ORDER BY name")" = "$SCIM_TOKEN_HASH
 $SCIM_WORKOS_TOKEN_HASH"
-  for db in keycloak scim; do
+  for db in keycloak scim grouper; do
     row=$(psql -XqAt -v ON_ERROR_STOP=1 -d "$db" -c "
       SET ROLE svc_$db;
       SELECT pg_get_userbyid(datdba), pg_encoding_to_char(encoding), datctype, datcollate,

@@ -42,7 +42,9 @@ services:
       - poc_trust:/poc-volumes/trust
       - poc_mail:/poc-volumes/mail
       - poc_keycloak:/poc-volumes/keycloak
+      - poc_grouper:/poc-volumes/grouper
       - ${POC_CONFIG_ROOT:-.}/ad/mounts:/opt/poc/ad:ro,z
+      - ${POC_CONFIG_ROOT:-.}/grouper/templates:/opt/poc/grouper:ro,z
       - ${POC_CONFIG_ROOT:-.}/mail/mounts:/opt/poc/mail:ro,z
       - ${POC_CONFIG_ROOT:-.}/bootstrap:/poc/bootstrap:ro,z
       - ${POC_CONFIG_ROOT:-.}/config:/run/configmaps:ro,z
@@ -235,6 +237,7 @@ services:
           - httpbun.poc.localhost
           - sso.poc.localhost
           - sso-admin.poc.localhost
+          - grouper.poc.localhost
           - mail.poc.localhost
           - scim.poc.localhost
           - load.poc.localhost
@@ -397,7 +400,7 @@ services:
       ADMINPASS: ${POC_ADMINPASS:-}
       SERVER_SERVICES: s3fs rpc ldap cldap kdc drepl winbindd kcc dnsupdate dns
       DOMAIN: POC
-      REALM: DIRECTORY.POC.TEST
+      REALM: &ad_domain DIRECTORY.POC.TEST
     volumes:
       - ${POC_CONFIG_ROOT:-.}/ad/mounts/ad.sh:/entrypoint.d/10-domain-policy:ro,z
       - ${POC_CONFIG_ROOT:-.}/ad/mounts/dc-policy.conf:/opt/poc/dc-policy.conf:ro,z
@@ -563,8 +566,97 @@ services:
       MP_SMTP_TLS_CERT: /run/secrets/mail.crt
       MP_SMTP_TLS_KEY: /run/secrets/mail.key
     volumes: [poc_mail:/run/secrets:ro]
+  relay:
+    networks: [default, notifications]
+    <<: *rootfs
+    build: ./relay
+    environment:
+      <<: *locale
+      SLACK_BOT_TOKEN: ${SLACK_BOT_TOKEN:-}
+      SLACK_CHANNEL_ID: ${SLACK_CHANNEL_ID:-}
+  grouper-web:
+    <<: *rootfs
+    image: &grouper_image localhost/envoygateway-poc-grouper:7.10.1
+    pull_policy: never
+    command: [ui-ws]
+    networks:
+      default:
+        aliases: [grouper-web.poc.svc.cluster.local]
+    build: ./grouper
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          curl -fsS -o /dev/null http://localhost:8080/grouper/ &&
+          test "$$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/grouper/servicesRest/v7_10_001/subjects)" = 401
+      interval: 10s
+      timeout: 5s
+      retries: 30
+    depends_on:
+      postgres:
+        condition: service_healthy
+      ad:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
+      mail:
+        condition: service_started
+      relay:
+        condition: service_started
+      scim:
+        condition: service_healthy
+    environment: &grouper_env
+      <<: *locale
+      GROUPER_DATABASE_PASSWORD: ${POC_GROUPER_DATABASE_PASSWORD:-}
+      GROUPER_LDAP_PASSWORD: ${POC_GROUPER_LDAP_PASSWORD:-}
+      AD_DOMAIN: *ad_domain
+      LDAP_URL: ${POC_GROUPER_LDAP_URL:-ldaps://dc.directory.poc.test:636}
+      LDAP_BIND_USER: ${POC_GROUPER_LDAP_BIND_USER:-svc_grouper@directory.poc.test}
+      GROUPER_MORPHSTRING_ENCRYPT_KEY: ${POC_GROUPER_MORPHSTRING_ENCRYPT_KEY:-}
+      SCIM_TOKEN: ${POC_SCIM_TOKEN:-}
+      GROUPER_AUTO_DDL_UPTOVERSION: "v7.*.*"
+      SCIM_WORKOS_TOKEN_FILE: /run/secrets/scim-workos-token
+      OIDC_CLIENT_SECRET_FILE: /run/secrets/grouper-oidc
+      SMTP_PASSWORD_FILE: /run/secrets/grouper-smtp
+      JAVA_TOOL_OPTIONS: -Djavax.net.ssl.trustStore=/tmp/grouper-runtime/cacerts -Duser.home=/tmp
+      GROUPER_DATABASE_USERNAME: svc_grouper
+      GROUPER_DATABASE_CONNECTION_POOL_SIZE: "32"
+      GROUPER_DATABASE_URL: jdbc:postgresql://postgres:5432/grouper?currentSchema=grouper&connectTimeout=2
+      OIDC_ISSUER: https://sso.poc.localhost:8443/realms/world
+      OIDC_CLIENT_ID: grouper
+      GROUPER_UI_URL: https://grouper.poc.localhost:8443/grouper
+    volumes:
+      - poc_grouper:/run/secrets:ro
+      - poc_trust:/run/configmaps/trust:ro
+      - ${POC_CONFIG_ROOT:-.}/grouper/mounts/connections:/run/configmaps/grouper:ro,z
+      - ${POC_CONFIG_ROOT:-.}/grouper/mounts/scripts:/run/grouper/scripts:ro,z
+  grouper-worker:
+    <<: *rootfs
+    image: *grouper_image
+    pull_policy: never
+    command: [daemon]
+    environment: *grouper_env
+    depends_on:
+      grouper-web:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - curl
+        - -fsS
+        - -o
+        - /dev/null
+        - http://127.0.0.1:8080/grouper/status?diagnosticType=trivial
+      interval: 10s
+      timeout: 5s
+      retries: 30
+    volumes:
+      - poc_grouper:/run/secrets:ro
+      - poc_trust:/run/configmaps/trust:ro
+      - ${POC_CONFIG_ROOT:-.}/grouper/mounts/connections:/run/configmaps/grouper:ro,z
 
 networks:
+  notifications:
   default:
     internal: true
   admin:
@@ -583,6 +675,7 @@ volumes:
   poc_trust:
   poc_mail:
   poc_keycloak:
+  poc_grouper:
   toolbox_home:
   ad_config:
   ad_data:
