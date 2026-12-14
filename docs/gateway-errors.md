@@ -17,7 +17,7 @@ HTML의 **Request details**에는 같은 ID와 요청 메서드, URL, 클라이�
 포트를 제외한 값이다. 로컬 컨테이너 환경에서는 포트 포워딩을 거쳐 프록시 주소가 보일 수 있다.
 
 URL은 Envoy가 보존한 원래 호스트와 경로를 우선 사용한다. 쿼리에 `code`, `state`, `access_token`,
-`signature` 등 [민감한 파라미터](../gateway/errors.lua)가 있으면 경로까지만 표시한다.
+`signature` 등 [민감한 파라미터](../config/errors.lua)가 있으면 경로까지만 표시한다.
 다른 쿼리와 경로에도 개인 정보가 있을 수 있으므로 화면을 공유하기 전에 확인한다.
 두 요청 ID 모두 영문자, 숫자, 마침표, 밑줄, 하이픈으로 구성된 128자 이하의 값만 표시한다.
 
@@ -124,7 +124,7 @@ curl --cacert local/ca.pem --noproxy '*' https://app.poc.localhost:8443/missing
 이 PoC의 [Go Extension Server](../extension/)는 `poc/gateway-errors` 정책과 같은 이름의 ConfigMap 하나를 처리한다.
 `spec.lua.configMapRef.key`가 Lua 원문이 들어 있는 키를 지정한다.
 
-1. toolbox가 [CRD](../config/kcp/crds/gatewayerrorpolicy.yaml)를 설치하고 [errors.lua](../gateway/errors.lua)를
+1. toolbox가 [CRD](../config/kcp/crds/gatewayerrorpolicy.yaml)를 설치하고 [errors.lua](../config/errors.lua)를
    `poc/gateway-errors` ConfigMap의 `data["errors.lua"]`에 등록한다.
 2. 서버가 client-go로 ConfigMap을 감시한다. 변경을 감지하면 정책의 `spec.configMapVersion`에
    ConfigMap의 `resourceVersion`을 기록한다. 이 필드는 서버가 관리하며 EG의 재변환을 유도한다.
@@ -153,7 +153,7 @@ Problem Details 본문은 [rxi/json.lua v0.1.2](https://github.com/rxi/json.lua/
 
 ```sh
 docker compose exec -T toolbox kubectl -n poc create configmap gateway-errors \
-  --from-file=errors.lua=/dev/stdin --dry-run=client -o yaml < gateway/errors.lua | \
+  --from-file=errors.lua=/dev/stdin --dry-run=client -o yaml < config/errors.lua | \
   docker compose exec -T toolbox kubectl apply --server-side -f -
 docker compose exec toolbox kubectl -n poc get gatewayerrorpolicy gateway-errors -o yaml
 ```

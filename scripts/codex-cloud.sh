@@ -19,7 +19,7 @@ prepare_config() {
     local archive key
     archive=$(mktemp "$state/configs/.archive.XXXXXXXX")
     tar -cf "$archive" bootstrap/__main__.py bootstrap/*.sh config/kcp config/resource \
-        gateway/config.yaml gateway/errors.lua mockidp/config.json tests/*.py valkey/valkey.conf
+        gateway/config.yaml config/errors.lua mockidp/config.json tests/*.py valkey/valkey.conf
     key=$(sha256sum "$archive" | cut -c1-24)
     POC_CONFIG_ROOT="$state/configs/$key"
     if [[ ! -d $POC_CONFIG_ROOT ]]; then

@@ -29,7 +29,7 @@ services:
       - /run:exec,mode=755
     volumes:
       - ${POC_CONFIG_ROOT:-.}/bootstrap:/poc/bootstrap:ro,z
-      - ${POC_CONFIG_ROOT:-.}/gateway/errors.lua:/run/configmaps/errors.lua:ro,z
+      - ${POC_CONFIG_ROOT:-.}/config:/run/configmaps:ro,z
       - extension-keys:/extension-keys
       - extension-socket:/extension
       - gateway-keys:/resources
@@ -38,8 +38,6 @@ services:
       - metrics-data:/metrics
       - kcp-state:/var/lib/kcp
       - rls-keys:/run/secrets
-      - ${POC_CONFIG_ROOT:-.}/config/resource:/run/configmaps/resource:ro,z
-      - ${POC_CONFIG_ROOT:-.}/config/kcp:/run/configmaps/kcp:ro,z
   kcp:
     image: ghcr.io/kcp-dev/kcp:v0.34.1@sha256:88541ff096e3252350ea1a663d092ae09460a4a6f47c0dd15d19345835e3d1fe
     user: "10001:10001"
