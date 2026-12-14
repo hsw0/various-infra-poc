@@ -7,6 +7,7 @@ from pathlib import Path
 import secrets
 
 from cryptography import x509
+from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec, rsa
 from cryptography.hazmat.primitives.serialization import pkcs12
@@ -83,15 +84,33 @@ def save(path, resource):
     pending.replace(path)
 
 
+def gateway_tls(renew):
+    gateway = MANIFESTS / "gateway.yaml"
+    ca_file = GATEWAY / "ca.pem"
+    if not renew:
+        try:
+            data = yaml.safe_load(gateway.read_bytes())["data"]
+            cert = x509.load_pem_x509_certificate(base64.b64decode(data["tls.crt"]))
+            key = serialization.load_pem_private_key(base64.b64decode(data["tls.key"]), password=None)
+            ca = x509.load_pem_x509_certificate(ca_file.read_bytes())
+            cert.verify_directly_issued_by(ca)
+            if cert.public_key() == key.public_key():
+                return
+        except (FileNotFoundError, InvalidSignature, KeyError, TypeError, ValueError, yaml.YAMLError):
+            # An interrupted renewal can leave the new CA next to the old Secret.
+            pass
+    ca, key, cert = issue_tls("*.poc.localhost")
+    pending = GATEWAY / "ca.pem.tmp"
+    pending.write_bytes(ca.public_bytes(PEM))
+    pending.replace(ca_file)
+    pair = {"tls.crt": cert.public_bytes(PEM), "tls.key": private_pem(key)}
+    save(gateway, {**secret("cert-1", **pair), "type": "kubernetes.io/tls"})
+
+
 def initialize():
     renew = os.environ.get("RENEW_POC_KEYS") == "1"
     MANIFESTS.mkdir(exist_ok=True)
-    gateway = MANIFESTS / "gateway.yaml"
-    if renew or not gateway.exists():
-        ca, key, cert = issue_tls("*.poc.localhost")
-        (GATEWAY / "ca.pem").write_bytes(ca.public_bytes(PEM))
-        pair = {"tls.crt": cert.public_bytes(PEM), "tls.key": private_pem(key)}
-        save(gateway, {**secret("cert-1", **pair), "type": "kubernetes.io/tls"})
+    gateway_tls(renew)
     # Only this subdirectory is mounted by Aspire and the tests.
     public = GATEWAY / "public"
     public.mkdir(exist_ok=True)
@@ -106,12 +125,14 @@ def initialize():
 
     idp = MANIFESTS / "idp.yaml"
     keystore = IDP / "idp.p12"
-    if renew or not idp.exists() or not keystore.exists():
+    if renew or not keystore.exists():
         ca, key, cert = issue_tls("mock-idp.poc.svc.cluster.local")
         keystore.write_bytes(pkcs12.serialize_key_and_certificates(
             b"mock-idp", key, cert, [ca], serialization.BestAvailableEncryption(b"changeit")))
         keystore.chmod(0o640)
-        save(idp, config_map("local-idp-ca", "ca.crt", ca.public_bytes(PEM)))
+    else:
+        ca = pkcs12.load_pkcs12(keystore.read_bytes(), b"changeit").additional_certs[0].certificate
+    save(idp, config_map("local-idp-ca", "ca.crt", ca.public_bytes(PEM)))
 
     client = MANIFESTS / "client.yaml"
     if renew or not client.exists():
