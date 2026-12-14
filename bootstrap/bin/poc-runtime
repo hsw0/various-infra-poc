@@ -23,6 +23,11 @@ wait_issuer() {
     --expect-body-regex "\"issuer\"\\s*:\\s*\"$issuer\""
 }
 
+wait_login() {
+  wait_http 300s "$1" "$2" \
+    --expect-header 'Location=^https://sso[.]poc[.]localhost:8443/realms/world/protocol/openid-connect/auth[?]'
+}
+
 store_trust() {
   local file=$1
   shift
@@ -38,7 +43,7 @@ case "$1" in
   env)
     cat "$root/"*.env
     ;;
-  keycloak-admin|samba-admin|demo-accounts)
+  keycloak-admin|samba-admin|demo-accounts|scim-token|scim-workos-token)
     cat "$root/$1"
     ;;
   gateway-ca) cat "$trust/gateway.pem" ;;
@@ -50,5 +55,6 @@ case "$1" in
     wait_issuer sso-admin.poc.localhost master 30s
     wait_issuer sso.poc.localhost world 30s
     ;;
+  wait-scim-ui) wait_login 303 https://scim.poc.localhost/oauth2/authorization/auth0 ;;
   *) printf 'Unknown Toolbox command: %s\n' "$1" >&2; exit 2 ;;
 esac

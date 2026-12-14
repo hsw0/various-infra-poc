@@ -45,6 +45,19 @@ prepare_smtp() (
   chmod 0444 "$dir"/{grouper,keycloak,users}
   mv "$dir" "$root/"
 )
+prepare_scim() (
+  root=$1
+  tmp=$(mktemp -d "$root/.scim-workos.XXXXXXXX")
+  trap 'rm -rf "$tmp"' EXIT
+  if [ ! -s "$root/scim-workos-token" ]; then
+    openssl rand -hex 24 | tr -d '\n' >"$tmp/token"
+    chmod 0444 "$tmp/token"
+    ln "$tmp/token" "$root/scim-workos-token" 2>/dev/null || test -s "$root/scim-workos-token"
+  fi
+  hash=$(openssl dgst -sha256 -r <"$root/scim-workos-token" | cut -d' ' -f1)
+  printf 'SCIM_WORKOS_TOKEN_HASH=%s\n' "$hash" >"$tmp/postgres.env"
+  mv "$tmp/postgres.env" "$root/scim-workos-postgres.env"
+)
 generate_credentials() (
   secret() { openssl rand -hex 24; }
   demo_password=Aa1-$(secret)
@@ -91,6 +104,7 @@ if [ ! -d "$root" ]; then
 fi
 prepare_demo_accounts "$root"
 prepare_smtp "$root"
+prepare_scim "$root"
 
 cert=/resources/ca.pem
 install -o 10001 -g 10001 -m 0400 "$root/demo-accounts" /client/demo-accounts

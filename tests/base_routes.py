@@ -213,7 +213,7 @@ def verify_base_routes(tls):
         # HTTP/2 may reuse the app connection for IdP redirects and HTTPbun.
         domains = {domain for v in hosts for domain in v["domains"]}
         assert {"app.poc.localhost", "sso.poc.localhost",
-                "sso-admin.poc.localhost", "mail.poc.localhost", "httpbun.poc.localhost",
+                "sso-admin.poc.localhost", "scim.poc.localhost", "mail.poc.localhost", "httpbun.poc.localhost",
                 "aspire.poc.localhost", "load.poc.localhost"} <= domains
         dashboard = next(v for v in hosts if "aspire.poc.localhost" in v["domains"])
         for rule in dashboard["routes"]:

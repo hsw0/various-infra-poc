@@ -170,6 +170,7 @@ cd loadshed && go test ./...
 | `tests` | `test` 프로필에 속하며 `compose run`으로 따로 실행한다. Toolbox 이미지를 재사용하고 [테스트 코드](../tests/)를 읽기 전용으로 마운트한다. Uvicorn 백엔드를 띄우고 Unix 소켓으로 적응형 정책을 제어한다. |
 | `keycloak` | [world realm](../keycloak/mounts/realms/world/realm.yaml)에서 사용자 인증과 클라이언트 접근을 관리한다. [AD·PostgreSQL 구동 순서](setup.md) |
 | `ad`, `postgres` | Samba AD가 계정과 조직을 관리하고 PostgreSQL은 서비스별 데이터베이스를 제공한다. |
+| `scim`, `scim-ui` | [SCIM 워크스페이스](scim.md) 두 곳으로 동기화된 사용자와 그룹을 보여 준다. |
 | `headlamp` | [로그인한 사용자 권한](oidc.md#headlamp에서-kcp-보기)으로 kcp 리소스를 표시한다. |
 | `mock-idp` | [계정 선택 화면](../mock-idp/mounts/accounts.html)과 데모 로그인 전용 [설정](../mock-idp/mounts/config.json)을 사용한다. Keycloak만 이 공급자와 인증 코드를 교환한다. |
 | `rls`, `valkey` | 공식 RLS `a7a61514`와 [공유 IP 정책](oidc.md#공유-ip-한도), [정적 경로의 대역별 한도](oidc.md#공개-정적-경로), 적응형 정책을 한 Go 프로세스에서 처리한다. 공식 RLS와 공유 IP 정책은 같은 Valkey 9.2.2를 사용한다. |
@@ -229,7 +230,7 @@ bootstrap이 [config/resource](../config/resource/)의 Gateway, HTTPRoute, 정�
 
 앱, IdP, HTTPbun, Aspire와 부하 테스트 호스트(`load.poc.localhost`)의 HTTPS 라우트를 모두 `https` 리스너에 등록한다. [ClientTrafficPolicy](../config/resource/example-gateway.yml)의 ALPN에는 `h2`와 `http/1.1`을 지정한다. 브라우저가 앱에 접속할 때 열어 둔 HTTP/2 연결로 IdP 로그인 페이지를 요청해도 같은 라우팅 테이블에서 호스트에 맞는 라우트를 찾는다.
 
-발급자 주소는 브라우저와 Compose 내부 모두 `https://sso.poc.localhost:8443/realms/world`다. 호스트의 8443은 Envoy의 443으로 연결되고, 컨테이너는 Compose DNS를 통해 Envoy의 내부 전용 8443 리스너로 접속한다. [Keycloak 라우트](../config/resource/keycloak.yaml)는 mock IdP의 토큰·JWKS 경로를 내부에만 둔다.
+발급자 주소는 브라우저와 Compose 내부 모두 `https://sso.poc.localhost:8443/realms/world`다. 호스트의 8443은 Envoy의 443으로 연결된다. 컨테이너는 Compose DNS를 통해 Envoy의 내부 전용 8443 리스너로 접속한다. [Keycloak 라우트](../config/resource/keycloak.yaml)는 mock IdP의 토큰·JWKS 경로를 내부에만 둔다. [SCIM API](../config/resource/grouper.yaml)도 내부 리스너를 이용한다.
 
 ## HTTP/3와 QUIC
 

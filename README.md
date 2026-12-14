@@ -25,6 +25,6 @@ docker compose exec -T toolbox poc-runtime gateway-ca > .local/ca.pem
 | 서비스 | 확인할 내용 |
 | --- | --- |
 | [Keycloak 계정](https://sso.poc.localhost:8443/) · [관리 콘솔](https://sso-admin.poc.localhost:8443/) | `world` 계정 관리와 `master` 관리자 로그인 |
-| [Mailpit](https://mail.poc.localhost:8443/) | Keycloak 계정 메일 |
+| [SCIM 관리 UI](https://scim.poc.localhost:8443/) · [Mailpit](https://mail.poc.localhost:8443/) | [SCIM 동기화](docs/scim.md) 결과와 결재 메일 |
 | [앱 /ingest](https://app.poc.localhost:8443/ingest) · [/quota](https://app.poc.localhost:8443/quota) | [테넌트별 요청 한도](docs/load-shedding.md)와 [공유 IP 한도](docs/oidc.md#공유-ip-한도) |
 | [Headlamp](https://headlamp.poc.localhost:8443/) · [Aspire](https://aspire.poc.localhost:8443/) | [kcp 워크스페이스 권한](docs/oidc.md#headlamp에서-kcp-보기)과 [Envoy 로그·트레이스·메트릭](docs/poc-infra.md#aspire-대시보드) |

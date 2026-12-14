@@ -33,6 +33,9 @@ export POC_CONFIG_ROOT="$(cat local/codex-cloud/config-root)"
 `docker compose exec -T ad python3 - < test/gmsa.py`로 gMSA 준비 상태를 확인한다. 테스트가 임시 gMSA와 사용자 두 명을
 만든다. 인증서를 검증하는 LDAPS 연결로 지정된 사용자만 관리 암호를 읽을 수 있는지 검사한다. 테스트가 끝나면 임시 계정을 모두 삭제한다.
 
+PostgreSQL 초기화 SQL은 `./test/postgres-init.sh`로 검증한다. 실행 중인 PostgreSQL 컨테이너에 별도 소켓을 쓰는 임시 클러스터를 만들고
+DB와 스키마의 소유자, 인코딩, 문자 분류, 정렬을 대조하고 DB와 역할에 `search_path` 설정이 없는지 확인한다.
+
 ## 브라우저
 
 Node.js, Playwright와 Chromium을 사용한다. 아래 명령은 테스트 의존성을 임시 디렉터리에 설치한다. Chromium 경로가 다르면 `CHROMIUM`을 설정한다.
@@ -46,6 +49,7 @@ export CHROMIUM=/usr/bin/chromium
 node test/world-admin.cjs
 node test/master-admin.cjs
 node test/mail.cjs
+node test/scim-ui.cjs
 ```
 
 ## Kerberos 암호화 유형과 EL10

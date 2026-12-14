@@ -1,0 +1,14 @@
+realm: world
+clients:
+  - clientId: scim-ui
+    name: SCIM 관리 UI
+    baseUrl: https://scim.poc.localhost:8443/
+    alwaysDisplayInConsole: true
+    publicClient: true
+    redirectUris: [https://scim.poc.localhost:8443/login/oauth2/code/auth0]
+    attributes:
+      pkce.code.challenge.method: S256
+roles:
+  client:
+    scim-ui:
+      - name: restricted-access

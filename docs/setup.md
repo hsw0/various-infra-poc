@@ -5,7 +5,7 @@
 
 ```text
 127.0.0.1 sso.poc.localhost sso-admin.poc.localhost mail.poc.localhost
-127.0.0.1 headlamp.poc.localhost aspire.poc.localhost
+127.0.0.1 scim.poc.localhost headlamp.poc.localhost aspire.poc.localhost
 127.0.0.1 httpbun.poc.localhost load.poc.localhost app.poc.localhost
 ```
 
@@ -90,7 +90,8 @@ Envoy Gateway가 웹 서비스의 `127.0.0.1:8443`을 담당한다. [kcp와 관�
 
 ## Keycloak과 PostgreSQL
 
-PostgreSQL이 준비되면 [초기화 SQL](../postgres/mounts/init-db.sql)이 서비스별 역할과 DB, 스키마를 만든다. Keycloak은 JDBC의 `currentSchema`로 스키마를 선택한다.
+PostgreSQL이 준비되면 [초기화 SQL](../postgres/mounts/init-db.sql)이 서비스별 역할과 DB, 스키마를 만든다. Keycloak과 SCIM UI는 JDBC의 `currentSchema`로, SCIM 서버는 pgx의 `search_path`로 스키마를 선택한다.
+`./start.sh all`에서 [SCIM 초기화](../postgres/mounts/scim/init.sql)가 새 스키마의 마이그레이션을 한 트랜잭션으로 적용하고 두 워크스페이스를 확인한다.
 기존 DB가 있어도 같은 명령으로 다시 실행할 수 있다.
 
 `[database]` 단계에서 `/opt/poc/init-db.sql: No such file or directory`가 나오면 저장소 루트에서 호스트와 컨테이너의 파일을 비교한다.
@@ -103,7 +104,7 @@ podman inspect --format '{{range .Mounts}}{{println .Source "->" .Destination}}{
 
 `postgres/mounts/`가 `/opt/poc`에 연결돼 있어야 한다. macOS에서는 Podman 머신에서도 원본 디렉터리를 읽을 수 있어야 한다. 경로를 바로잡은 뒤 같은 `./start.sh` 명령을 다시 실행한다. DB 볼륨을 삭제할 필요는 없다.
 
-PostgreSQL 연결 시도는 2초로 제한한다. 연결 풀은 55초 이상 사용하지 않은 연결을 다음 정리 주기에 닫는다. Keycloak은 55초마다 확인하므로 유휴 상태가 된 시점에 따라 연결이 약 110초까지 남을 수 있다.
+PostgreSQL 연결 시도는 2초로 제한한다. 연결 풀은 55초 이상 사용하지 않은 연결을 다음 정리 주기에 닫는다. Keycloak은 55초마다 확인하므로 유휴 상태가 된 시점에 따라 연결이 약 110초까지 남을 수 있다. SCIM 서버 0.2.4는 풀의 유휴 시간을 30분으로 고정하므로 이 서버의 연결 URL에만 `idle_session_timeout=55s`를 지정한다.
 
 Keycloak의 기본 호스트는 `sso-admin.poc.localhost`다. `world` realm의 Frontend URL은 `https://sso.poc.localhost:8443`로
 지정한다. 각 realm의 로그인 화면, 쿠키 검사 iframe, OIDC issuer가 같은 호스트를 사용한다.
@@ -121,7 +122,7 @@ Keycloak의 기본 호스트는 `sso-admin.poc.localhost`다. `world` realm의 F
 docker compose exec -T keycloak bash /run/configmaps/keycloak/reconcile.sh
 ```
 
-Keycloak은 `/run/configmaps/keycloak/realms`에서 설정을 읽는다. Keycloak은
+Keycloak은 `/run/configmaps/keycloak/realms`에서 설정을 읽는다. Keycloak, SCIM UI는
 `/run/configmaps/trust`에서 신뢰할 CA 인증서를 읽는다.
 [master 설정](../keycloak/mounts/realms/master/realm.yaml) · [world 설정](../keycloak/mounts/realms/world/realm.yaml) ·
 [데모 IdP](../keycloak/mounts/realms/world/idp-demo.yaml) · [클라이언트별 설정](../keycloak/mounts/realms/world/clients) · [그룹과 역할 매핑](../keycloak/mounts/realms/world/groups.yaml)

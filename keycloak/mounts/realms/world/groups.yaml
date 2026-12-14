@@ -10,3 +10,4 @@ groups:
       - name: KC Realm Admin
         clientRoles:
           realm-management: [realm-admin]
+          scim-ui: [restricted-access]

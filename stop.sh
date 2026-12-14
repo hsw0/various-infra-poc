@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 engine=${CONTAINER_ENGINE:-docker}
 dashboards=(headlamp aspire)
-sso=("${dashboards[@]}" keycloak mock-idp mail postgres)
+sso=("${dashboards[@]}" scim-ui scim keycloak mock-idp mail postgres)
 limits=(rls mock-metrics valkey)
 case "${*:-extras}" in
   limits) services=("${limits[@]}") ;;

@@ -15,7 +15,20 @@ engine=${CONTAINER_ENGINE:-docker}
   # A different template1 collation also catches a missing TEMPLATE template0.
   psql -X -v ON_ERROR_STOP=1 -f - >/dev/null
   psql -X -v ON_ERROR_STOP=1 -f /opt/poc/init-db.sql >/dev/null
-  for db in keycloak; do
+  psql -X -v ON_ERROR_STOP=1 -f /opt/poc/scim/init.sql >/dev/null
+  test "$(psql -XAt -d scim -c "SELECT name FROM scim.workspaces ORDER BY name")" = "IAM Identity Center
+WorkOS"
+  # A previous installation may have the old IAM label, plus local changes.
+  psql -X -v ON_ERROR_STOP=1 -d scim -c "
+    UPDATE scim.workspaces SET name = CASE name WHEN \$\$IAM Identity Center\$\$ THEN \$\$Grouper PoC\$\$ ELSE \$\$Custom WorkOS\$\$ END;
+    UPDATE scim.workspace_tokens SET revoked = true, token_hash = repeat(md5(id::text), 2)" >/dev/null
+  psql -X -v ON_ERROR_STOP=1 -f /opt/poc/scim/init.sql >/dev/null
+  test "$(psql -XAt -d scim -c "SELECT count(*) FROM scim.workspaces")" = 2
+  test "$(psql -XAt -d scim -c "SELECT name FROM scim.workspaces ORDER BY name")" = "Custom WorkOS
+IAM Identity Center"
+  test "$(psql -XAt -d scim -c "SELECT token_hash FROM scim.workspace_tokens WHERE revoked ORDER BY name")" = "$SCIM_TOKEN_HASH
+$SCIM_WORKOS_TOKEN_HASH"
+  for db in keycloak scim; do
     row=$(psql -XqAt -v ON_ERROR_STOP=1 -d "$db" -c "
       SET ROLE svc_$db;
       SELECT pg_get_userbyid(datdba), pg_encoding_to_char(encoding), datctype, datcollate,
