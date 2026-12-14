@@ -22,6 +22,64 @@ export POC_CONFIG_ROOT="$(cat local/codex-cloud/config-root)"
 
 [게이트웨이 테스트](gateway.md)는 HTTPRoute와 OIDC 로그인, kcp 권한, 부하 차단과 복구를 확인한다. [Toolbox SSH 테스트](toolbox.md)는 AD 도메인에 가입한 다음 실행한다.
 
+## 재시작 후 복구
+
+`./start.sh all`이 끝난 다음 전용 테스트 환경에서 `python3 test/recovery.py`를 실행한다. 서비스가 모두 준비됐는지 확인한 뒤 전체 서비스를 무작위 순서로 하나씩 대기 시간 0초로 재시작한다. DB도 재시작하므로 진행 중인 다른 작업이 없어야 한다.
+같은 재시작 순서를 쓰려면 `--seed` 뒤에 출력된 숫자를 넣는다. 각 서비스의 상태와 주요 경로가 복구될 때까지 기다린다. 테스트는 초기화 명령을 호출하지 않는다.
+한 서비스만 다시 보려면 `python3 test/recovery.py --only postgres`처럼 실행한다. 실행 전후에 전체 서비스를 확인한다. PostgreSQL을 재시작할 때는 DB 준비 검사 후 Aspire가 Keycloak에 로그인 요청을 등록하고 로그인 화면으로 리다이렉트하는지 2초 간격으로 세 번 연속 확인한다. Keycloak의 발급자 정보 조회는 기존 DB 연결이 끊어진 상태에서도 성공할 수 있다.
+
+초기화가 끝난 전용 환경에서 전체 서비스를 함께 껐다 켜려면 `python3 test/recovery.py --stack`을 실행한다. Compose로 전체를 정지한 뒤 기존 컨테이너를 그대로 시작한다. 실행 전후에 같은 컨테이너 ID로 응답을 확인한다. Grouper와 SCIM UI, Backstage가 Keycloak의 `world` 로그인으로 리다이렉트하는지도 검사한다.
+
+### 의존 서비스가 늦게 시작하는 경우
+
+Compose의 시작 순서는 실행 편의를 위한 설정이다. 빈 볼륨에 인증서, 키탭, DB 역할과 스키마를 만드는 최초 초기화와 이미 초기화한 서비스의 재연결을 구분한다.
+
+- `python3 test/recovery.py --late-keycloak`은 Keycloak을 중지하고 Backstage만 다시 시작한다. 준비 상태가 200일 때도 로그인 요청이 실패하는지 확인한다. Keycloak을 다시 켠 뒤에는 로그인 리다이렉트 복구와 Backstage 시작 시각을 함께 검사한다. 시작 시각은 이전과 같아야 한다. 이어서 `node test/backstage-smoke.cjs alice`로 로그인과 인증된 조회를 확인한다.
+- kcp 연결이 끊기면 Envoy가 기존 설정으로 계속 응답할 수 있다. kcp를 15초 이상 중지했다가 다시 켜고 HTTPRoute 조회가 돌아오면 `docker compose exec -T toolbox /poc/.venv/bin/python - < tests/verify_reload.py`로 **새 설정 반영과 복원**을 확인한다.
+- Valkey가 늦을 때는 RLS가 시작한 후 Valkey를 켜고 `/quota` 응답과 RLS 시작 시각을 확인한다. 이 검사는 별도 quota 연결을 여는 짧은 순간에 Valkey가 다시 끊기는 경우까지 보장하지 않는다.
+- PostgreSQL을 재시작하면 `node test/scim-ui.cjs`와 Backstage 조회 검사를 다시 실행한다. SCIM 서버의 상태 응답은 DB 쿼리를 실행하지 않는다. Grouper의 DB·LDAP 연결은 `./test/directory.sh`로 확인한다.
+
+DB가 처음부터 없으면 Backstage 플러그인의 마이그레이션, SCIM UI의 스키마 검사, Grouper 웹앱 초기화가 실패할 수 있다. SCIM UI는 시작할 때 Keycloak 발급자 정보도 읽는다. 이 경로는 실행 중인 연결 풀이 끊겼다가 복구되는 경우와 다르다. 배포 환경에서는 초기화 실패 시 프로세스가 종료되는지, 웹 서버만 살아 있는지 먼저 확인한다.
+
+| 의존 관계 | 준비 상태만으로 판단하기 어려운 부분 | 복구 확인 방법 |
+| --- | --- | --- |
+| Backstage → PostgreSQL | DB 없이 시작하면 플러그인 초기화가 실패하고 HTTP 서버만 남을 수 있다. OIDC 재시도는 DB 초기화를 대신하지 않는다. | 준비 상태와 인증 후 Catalog, 그룹 조회를 모두 확인한다. |
+| Backstage → Grouper WS | 조회는 다음 요청에서 다시 연결한다. 가입과 결재는 응답이 유실돼도 반영됐을 수 있다. | 목록을 다시 읽고 신청 이력을 확인한다. 쓰기 요청은 자동 재전송하지 않는다. |
+| Gateway → extension | 소켓이 복구돼도 실패한 설정 변환이 자동으로 반복된다는 보장은 없다. | 중단 중 변경한 오류 페이지가 복구 직후 반영되는지 먼저 확인하고 새 설정 변경도 검사한다. |
+| Keycloak → AD, mock-idp | 발급자 조회만으로 LDAP 바인드와 데모 로그인을 확인할 수 없다. | `node test/oidc.cjs`로 두 로그인 방식을 검사한다. |
+| Headlamp → kcp, Aspire → Keycloak | 웹 화면이 열려도 API 권한 검사나 인증 요청 등록이 실패할 수 있다. | Gateway 테스트에서 사용자별 HTTPRoute 조회와 Aspire 로그인 요청을 검사한다. |
+| Mailpit, relay | 웹 화면이나 TCP 포트가 열려도 전달이 끝난 것은 아니다. | `python3 test/smtp.py`로 두 발신자를 확인한다. relay의 재전송과 중복 가능성은 [워크플로](workflows.md)를 참고한다. |
+
+복구 후 [게이트웨이 테스트](gateway.md), `./test/directory.sh`와 `node test/oidc.cjs`로 로그인과 권한이 유지되는지 확인한다.
+
+## 지연이 사라진 뒤에도 장애가 이어지는지 확인하기
+
+`./start.sh all`이 끝난 전용 로컬 환경에서 다른 부하 테스트를 멈추고 실행한다. [지연 복구 테스트](../test/metastability.py)는 요청 한도를 쓰는 경로와 SCIM 조회에 의도적으로 지연을 준다.
+
+```sh
+uv run --frozen --package tests python test/metastability.py
+```
+
+같은 부하를 유지한 채 일시적인 장애가 끝난 뒤에도 오류나 긴 대기열이 남는지 살핀다. `httpx2`로 400ms마다 익명 `/quota`, SCIM 사용자 한 명 조회, 대조군 HTTPbun `/get`을 병렬 호출한다. 응답 지연과 관계없이 다음 요청은 예정된 시각에 시작한다.
+
+- Valkey의 `fault` 계정으로 명령 처리를 8초 동안 일시 정지한다. 이때 SCIM과 HTTPbun은 정상이어야 한다.
+- PostgreSQL의 `scim_users` 테이블에 8초간 배타 잠금을 걸고 트랜잭션을 롤백한다. SCIM 연결의 잠금 대기가 실제로 발생하는지 관찰한다. 이때 `/quota`와 HTTPbun은 정상이어야 한다.
+
+두 상황을 번갈아 두 번씩 재현한다. 지연이 풀린 직후 4초의 상태 코드와 이어지는 8초간의 응답을 따로 기록한다. 마지막 20회가 모두 200이고 각 경로의 p95가 초기 p95의 3배와 250ms 중 큰 값 이내여야 한다. SCIM DB 연결이 5개 이하로 돌아오고 잠금 대기도 없어야 한다. 이 기준은 로컬 실험용이며 임계 부하나 장기 안정성을 보장하지 않는다.
+
+### Codex Cloud에서 관찰한 결과
+
+중첩 Docker와 `fuse-overlayfs`에서 21개 서비스를 실행하고 시드 `273141879`로 재시작했다. 첫 실행에서는 kcp가 재시작되자 Toolbox의 인증 정보가 만료되고 mock-metrics의 루프백 연결이 끊겼다. [워크스페이스 서비스 계정과 내부 서비스 DNS](poc-infra.md)로 바꾼 뒤 같은 순서로 다시 실행하니 초기화 없이 모두 복구됐다. kcp는 12.2초, 가장 오래 걸린 Grouper와 Grouper WS는 각각 25.9초가 걸렸다.
+
+PostgreSQL 재시작 뒤 Keycloak이 이미 끊어진 연결을 사용해 Aspire 로그인 요청이 일시적으로 실패했다. DB만 다시 시작한 별도 실험에서 로그인 리다이렉트가 세 번 연속 성공할 때까지 11.7초가 걸렸다. 이 시간에는 응답 확인 간격도 포함된다.
+
+| 8초 지연 조건 | 지연 중 관측 구간 16건 | 지연 직후 4초간 10건 | 이어지는 8초간 20건 |
+| --- | --- | --- | --- |
+| Valkey 명령 정지 | 두 번 모두 `/quota` 503 16건 | 첫 실험은 429 1건, 다음 실험은 429 2건. 나머지는 200 | 두 번 모두 200 20건 |
+| SCIM 사용자 테이블 잠금 | 두 번 모두 SCIM 타임아웃 14건, 200 2건 | 두 번 모두 200 10건 | 두 번 모두 200 20건 |
+
+잠금 중에는 SCIM 연결 5개 중 4개가 대기했고 복구 후에는 연결 4개, 대기 0개였다. 네 번의 복구 구간에서 세 경로의 총 240건이 모두 성공했다. 이 조건에서는 장애가 지속되지 않았다. Valkey가 응답을 재개한 직후에는 잠시 한도 초과가 관찰되므로 첫 응답 한 건으로 회복 여부를 판정하지 않는다.
+
 ## Slack 알림
 
 `go test relay/src/main.go relay/src/main_test.go`는 모의 Slack API로 봇 인증 헤더와 채널 ID, 추가·제거 알림, 중복 수신,
