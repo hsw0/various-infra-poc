@@ -205,6 +205,8 @@ docker compose cp gateway:/resources/ca.pem local/ca.pem
 
 ## 네트워크와 설정 파일
 
+모든 서비스가 내부망 `default` 하나를 공유한다. 호스트 포트 공개와 기본 경로가 필요한 Gateway와 kcp에는 `admin` 브리지를 추가로 연결한다.
+
 Gateway와 앱, IdP의 라우트·정책·인증서 리소스는 `poc` 네임스페이스에 둔다. Compose 내부에서 서비스끼리 연결할 때는 `<서비스명>.poc.svc.cluster.local` 별칭을 쓴다. RLS는 `gateway.poc.svc.cluster.local:18001`에 연결하고 인증서의 서버 이름은 `envoy-gateway`로 검증한다. EG가 생성한 RLS 클러스터도 그대로 쓸 수 있도록 RLS에 `envoy-ratelimit.envoy-gateway-system.svc.cluster.local` 별칭을 추가했다. RLS의 `NO_PROXY`와 `no_proxy`는 모두 `*.cluster.local`이다.
 
 컨테이너 안에서 Envoy는 HTTP 요청을 TCP 80, HTTPS 요청을 TCP 443, HTTP/3 요청을 UDP 443으로 받는다. Compose가 Gateway의 네트워크 네임스페이스에 `net.ipv4.ip_unprivileged_port_start=80`을 설정하므로 UID 10001로 실행하는 Envoy가 추가 권한 없이 바인딩한다. [EG의 Host provider](https://github.com/envoyproxy/gateway/blob/v1.10.1/internal/gatewayapi/listener.go#L1463-L1469)는 리스너 포트를 그대로 사용한다. [Gateway와 EnvoyPatchPolicy](../config/resource/example-gateway.yml)에서 `http-80`, `tcp-80`, `tcp-443`, `udp-443`을 직접 지정한다. HTTPS RouteConfiguration은 `poc/example/https`처럼 리스너 이름을 사용한다.

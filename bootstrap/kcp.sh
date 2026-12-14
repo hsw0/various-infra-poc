@@ -72,7 +72,22 @@ sh /poc/bootstrap/metrics.sh "$cluster"
 kubectl -n poc create configmap gateway-errors --from-file=errors.lua=/run/configmaps/errors.lua \
     --dry-run=client -o yaml > /run/toolbox/errors.yaml
 kubectl apply --server-side -f /run/toolbox/errors.yaml
+# Only reconcile routes, their backends and user bindings from this checkout.
+# Keep the previous inventory until both apply and cleanup succeed.
+inventory=/var/lib/kcp/poc-resources
+yq -N 'select(
+  (.metadata.namespace == "poc" and (.kind == "HTTPRoute" or .kind == "Backend" or
+    .kind == "BackendTrafficPolicy" or .kind == "EnvoyExtensionPolicy")) or
+  (.kind == "ClusterRoleBinding" and .subjects[0].kind == "User")
+) | .kind + "/" + .metadata.name' /run/configmaps/kcp/access.yaml /run/configmaps/resource/*.y*ml > "$inventory.tmp"
+sort -u "$inventory.tmp" > "$inventory.new"
 kubectl apply --server-side -f /resources/credentials -f /run/configmaps/resource
+if [ -s "$inventory" ]; then
+    comm -23 "$inventory" "$inventory.new" > "$inventory.tmp"
+    xargs -r kubectl -n poc delete --ignore-not-found < "$inventory.tmp"
+fi
+mv "$inventory.new" "$inventory"
+rm -f "$inventory.tmp"
 
 # kcp rotates its local admin credential on restart. Publish only a workspace
 # service account to the interactive context, as for the other clients.

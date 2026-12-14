@@ -45,7 +45,7 @@ Headlamp가 이미 완성된 Authorization 헤더를 그대로 전달하도록 `
 Headlamp의 [프록시 인증](https://github.com/kubernetes-sigs/headlamp/blob/v0.46.0/docs/installation/in-cluster/identity-aware-proxy.md)은
 요청마다 ID 토큰을 kcp로 전달한다. [bootstrap](../bootstrap/kcp.sh)이 만든 전용 kubeconfig에는
 서버 주소와 CA, 컨텍스트만 있고 관리자나 서비스 계정의 자격 증명은 없다.
-Headlamp 포트는 호스트에 공개하지 않는다. 전용 내부망에는 Gateway, Headlamp, kcp만 연결한다.
+Headlamp 포트는 호스트에 공개하지 않는다. 공용 내부망의 다른 컨테이너에서도 Headlamp에 연결할 수 있지만 kcp가 요청별 ID 토큰과 권한을 검사한다.
 
 ## 브라우저에서 로그인하기
 
