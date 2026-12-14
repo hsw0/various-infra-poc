@@ -75,7 +75,9 @@ func (l *limiter) ShouldRateLimit(_ context.Context, r *rls.RateLimitRequest) (*
 func (l *limiter) snapshot(w http.ResponseWriter, _ *http.Request) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	current, previous := l.p.totals(time.Now())
+	now := time.Now()
+	l.p.expire(now)
+	current, previous := l.p.totals(now)
 	for k, t := range previous {
 		current.add(k, t)
 	}
