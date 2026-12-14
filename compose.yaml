@@ -1,3 +1,12 @@
+x-locale: &locale
+  LANG: C
+  LC_CTYPE: C.UTF8
+  LC_COLLATE: C
+  TZ: ":/etc/localtime"
+x-rootfs: &rootfs
+  read_only: true
+  tmpfs: ["/tmp:mode=1777", "/run:mode=0755"]
+
 services:
   toolbox:
     hostname: toolbox.directory.poc.test
@@ -30,6 +39,8 @@ services:
     volumes:
       - toolbox_home:/home
       - poc_state:/var/lib/poc
+      - poc_trust:/poc-volumes/trust
+      - ${POC_CONFIG_ROOT:-.}/ad/mounts:/opt/poc/ad:ro,z
       - ${POC_CONFIG_ROOT:-.}/bootstrap:/poc/bootstrap:ro,z
       - ${POC_CONFIG_ROOT:-.}/config:/run/configmaps:ro,z
       - extension-keys:/extension-keys
@@ -366,6 +377,45 @@ services:
       GRPC_CLIENT_TLS_SAN: '*.envoy-gateway-system'
     volumes: [rls-keys:/run/secrets:ro, metrics-data:/metrics]
 
+  ad:
+    <<: *rootfs
+    tmpfs:
+      - "/tmp:mode=1777"
+      - "/run:mode=0755"
+      - "/root:mode=0700"
+      - /var/cache/samba
+      - /var/log/samba
+    image: docker.io/smblds/smblds:latest@sha256:45dd3ab4ac0bffff0395015324279a02da9e5d187ff29db60bdb45f22059bd50
+    hostname: dc
+    dns: [127.0.0.1]
+    networks:
+      default:
+        aliases: [dc.directory.poc.test]
+    environment:
+      <<: *locale
+      ADMINPASS: ${POC_ADMINPASS:-}
+      SERVER_SERVICES: s3fs rpc ldap cldap kdc drepl winbindd kcc dnsupdate dns
+      DOMAIN: POC
+      REALM: DIRECTORY.POC.TEST
+    volumes:
+      - ${POC_CONFIG_ROOT:-.}/ad/mounts/ad.sh:/entrypoint.d/10-domain-policy:ro,z
+      - ${POC_CONFIG_ROOT:-.}/ad/mounts/dc-policy.conf:/opt/poc/dc-policy.conf:ro,z
+      - ${POC_CONFIG_ROOT:-.}/ad/mounts/idmap_init.ldif:/usr/share/samba/setup/idmap_init.ldif:ro,z
+      - ad_config:/etc/samba
+      - ad_data:/var/lib/samba
+      - keytabs:/run/secrets/keytabs
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          LDAPTLS_REQCERT=demand LDAPTLS_CACERT=/var/lib/samba/private/tls/ca.pem
+          /usr/bin/ldapsearch -LLL -x -H ldaps://dc.directory.poc.test
+          -s base -b '' defaultNamingContext
+          | grep -iq '^defaultNamingContext: DC=directory,DC=poc,DC=test'
+      interval: 5s
+      timeout: 4s
+      retries: 50
+
 networks:
   default:
     internal: true
@@ -383,4 +433,8 @@ volumes:
   idp-keys:
   client-keys:
   poc_state:
+  poc_trust:
   toolbox_home:
+  ad_config:
+  ad_data:
+  keytabs:

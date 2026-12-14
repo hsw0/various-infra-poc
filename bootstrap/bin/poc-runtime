@@ -1,0 +1,29 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+root=/var/lib/poc/credentials
+trust=/poc-volumes/trust
+
+store_trust() {
+  local file=$1
+  shift
+  temp=$(mktemp "$trust/.$file.XXXXXXXX")
+  trap 'rm -f "$temp"' EXIT
+  cat >"$temp"
+  "$@" <"$temp" >/dev/null
+  chmod 0644 "$temp"
+  mv "$temp" "$trust/$file"
+}
+
+case "$1" in
+  env)
+    cat "$root/"*.env
+    ;;
+  samba-admin|demo-accounts)
+    cat "$root/$1"
+    ;;
+  gateway-ca) cat "$trust/gateway.pem" ;;
+  gateway-cert) yq -r '.data."tls.crt"' /resources/credentials/gateway.yaml | base64 -d ;;
+  store-ad-ca) store_trust ad-ca.pem openssl x509 -noout ;;
+  *) printf 'Unknown Toolbox command: %s\n' "$1" >&2; exit 2 ;;
+esac

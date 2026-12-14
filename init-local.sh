@@ -15,3 +15,13 @@ engine=${CONTAINER_ENGINE:-docker}
   "$engine" compose run --rm --no-deps -T -e KUBECONFIG=/dev/stdin --entrypoint envoy-gateway \
     gateway certgen --disable-topology-injector
 "$engine" compose exec -T --user 10001:10001 toolbox sh /poc/bootstrap/certs.sh
+"$engine" compose exec -T toolbox poc-init
+
+mkdir -p .local
+chmod 700 .local
+stage=$(mktemp -d .local/.accounts.XXXXXXXX)
+trap 'rm -rf "$stage"' EXIT
+for file in samba-admin demo-accounts; do
+  "$engine" compose exec -T toolbox poc-runtime "$file" >"$stage/$file"
+  mv "$stage/$file" ".local/$file"
+done

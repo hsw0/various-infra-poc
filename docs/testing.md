@@ -1,0 +1,72 @@
+# PoC 통합 테스트
+
+셸 스크립트는 저장소 루트에서 아래 명령으로 검사한다.
+
+```sh
+git ls-files -z '*.sh' | xargs -0 shellcheck
+git ls-files -z '*.sh' | xargs -0 shfmt -d
+editorconfig-checker -ignore-defaults
+./test/start-progress.sh
+```
+
+저장소 루트에서 `./start.sh all`을 실행한 뒤 같은 Compose 프로젝트로 테스트한다. 별도 프로젝트 이름을 썼다면 `COMPOSE_PROJECT_NAME`을 같은 값으로 설정한다.
+Codex Cloud에서 `bash scripts/codex-cloud.sh up all`을 사용했다면 호스트 테스트도 같은 Docker 엔진을 지정한다.
+
+```sh
+export DOCKER_HOST="unix://$PWD/local/codex-cloud/socket/docker.sock"
+export COMPOSE_FILE=compose.yaml:compose.build-ca.yaml:compose.cloud.yaml
+export POC_CONFIG_ROOT="$(cat local/codex-cloud/config-root)"
+```
+
+테스트 계정은 `.local/`에서 읽는다. TLS 공개 인증서는 실행 중인 Toolbox에서 가져온다.
+
+[Toolbox SSH 테스트](toolbox.md)는 AD 도메인에 가입한 다음 실행한다.
+
+## 디렉터리와 관리자 권한
+
+`docker compose exec -T ad python3 - < test/gmsa.py`로 gMSA 준비 상태를 확인한다. 테스트가 임시 gMSA와 사용자 두 명을
+만든다. 인증서를 검증하는 LDAPS 연결로 지정된 사용자만 관리 암호를 읽을 수 있는지 검사한다. 테스트가 끝나면 임시 계정을 모두 삭제한다.
+
+## Kerberos 암호화 유형과 EL10
+
+### EL10 위임 가입
+
+실행 중인 PoC에서 아래 Bash 명령을 실행한다. Toolbox 이미지로 임시 클라이언트를 띄우고 DC를 DNS 서버로 지정한다.
+가입 계정은 무작위 이름의 테스트 OU에서만 컴퓨터 생성 권한을 받는다. 비밀번호는 표준 입력으로 전달한다.
+
+```bash
+(
+  set -eu -o pipefail
+  dc=$(docker compose ps -q ad)
+  network=$(docker inspect -f '{{range $name, $net := .NetworkSettings.Networks}}{{$name}}{{end}}' "$dc")
+  dns=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$dc")
+  label=el10$(openssl rand -hex 4)
+  docker compose build toolbox
+  docker compose create --no-recreate toolbox
+  image=$(docker inspect -f '{{.Image}}' "$(docker compose ps -aq toolbox)")
+  docker run -d --name "$label" --hostname "$label.directory.poc.test" --network "$network" --dns "$dns" \
+    -v "$PWD/test:/test:ro,z" --entrypoint sleep "$image" infinity
+  trap 'docker rm -f "$label" >/dev/null' EXIT
+  trap 'docker compose exec -T ad python3 - delete "$label" <test/el10-join-ou.py; docker rm -f "$label"' EXIT
+  docker compose exec -T ad python3 - create "$label" <test/el10-join-ou.py |
+    docker exec -i "$label" bash /test/el10-join.sh "$label"
+)
+```
+
+### KDC 암호화 유형
+
+MIT Kerberos 개발 헤더와 C 컴파일러가 있는 Linux에서 아래와 같이 빌드한다. 실행 예시는 호스트와 PostgreSQL 컨테이너의 아키텍처 및 glibc ABI가 호환되는 경우다.
+테스트 프로세스 전용 설정은 RC4를 요청할 수 있도록 허용한다. AES128과 AES256은 성공해야 하고 RC4는 KDC에서 거부해야 한다.
+
+```sh
+test_bin=$(mktemp)
+cc -Wall -Wextra test/kdc-enctypes.c -o "$test_bin" $(krb5-config --cflags --libs krb5)
+for enctype in aes128 aes256 rc4; do
+  docker compose run --rm --no-deps -T --entrypoint /kdc-test \
+    -v "$test_bin:/kdc-test:ro" -v "$PWD/test/krb5-test.conf:/krb5-test.conf:ro" \
+    -e KRB5_CONFIG=/krb5-test.conf postgres "$enctype" < .local/samba-admin || exit 1
+done
+```
+
+EL10의 AD 가입 절차는 [도메인 가입 문서](domain-join.md)에 있다. 가입을 검증할 때는 `test/sssd.conf`의 SSSD 설정을 사용했다. 클라이언트의
+`/etc/sssd/sssd.conf`는 root 소유, 권한 `0600`으로 설정한다.

@@ -21,6 +21,7 @@ macOS에서 처음에는 `podman machine init`으로 Podman 머신을 만들고 
 | --- | --- |
 | `./start.sh toolbox` | Toolbox 단독 실행. SSH만 준비하며 kcp나 AD가 없어도 된다. |
 | `./start.sh` 또는 `./start.sh core` | Toolbox, kcp, extension, Envoy Gateway, HTTPbun |
+| `./start.sh ad` | 기본 서비스와 Samba AD, 사용자와 그룹 등록 |
 | `./start.sh limits` | 기본 서비스와 Valkey, RLS, mock-metrics |
 | `./start.sh sso` | 로컬 로그인용 mock IdP |
 | `./start.sh dashboards` | SSO와 Headlamp, Aspire |
@@ -33,6 +34,10 @@ macOS에서 처음에는 `podman machine init`으로 Podman 머신을 만들고 
 ## 초기화와 재실행
 
 [초기화 명령](../init-local.sh)은 Toolbox와 kcp를 시작하고 인증서와 자격 증명을 준비한 뒤 kcp 리소스를 다시 적용한다. Toolbox만 재시작하면 이 작업을 실행하지 않는다.
+
+[도메인 초기화](../ad/mounts/ad.sh)는 보안 정책, UPN 접미사와 OU를 구성한다. LDAPS가 준비되면 Toolbox가 DC의 공개 CA를 받아 [디렉터리 초기화](../bootstrap/directory.py)를 실행한다. 사용자와 서비스 계정은 첫 등록 시에만 암호를 설정한다. 기존 계정의 프로필과 소속은 명단을 다시 읽어 반영한다. [서비스 접근 설정](../ad/mounts/service-access.sh)은 DC에서 Grouper의 읽기 권한을 설정하고 Keycloak용 keytab을 내보낸다.
+
+Toolbox는 명단에 따라 등록한 조직 그룹 멤버십을 `poc_state` 볼륨에 기록한다. 직원이 팀을 옮기면 기록에 있는 이전 멤버십을 회수한다. 마지막 직원이 옮겨도 그룹을 보존하고 수동으로 등록한 멤버십도 유지한다. 기존 설치를 처음 갱신할 때는 현재 명단과 일치하는 멤버십부터 관리한다. 그 전에 명단에서 빠진 멤버십은 관리자가 확인해 정리한다.
 
 ## 이미지를 다시 빌드해야 하는 경우
 

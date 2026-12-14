@@ -10,7 +10,8 @@ case "${*:-extras}" in
   limits) services=("${limits[@]}") ;;
   dashboards) services=("${dashboards[@]}") ;;
   sso) services=("${sso[@]}") ;;
-  extras|all) services=("${sso[@]}" "${limits[@]}") ;;
-  *) echo "Usage: $0 [limits|dashboards|sso|extras]" >&2; exit 2 ;;
+  ad) services=(ad) ;;
+  extras|all) services=("${sso[@]}" ad "${limits[@]}") ;;
+  *) echo "Usage: $0 [limits|dashboards|sso|ad|extras]" >&2; exit 2 ;;
 esac
 exec "$engine" compose stop "${services[@]}"

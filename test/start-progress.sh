@@ -5,6 +5,8 @@ fixture=$(mktemp -d)
 trap 'rm -rf "$fixture"' EXIT
 mkdir "$fixture/bin"
 cp start.sh init-local.sh stop.sh "$fixture/"
+mkdir -p "$fixture/ad/mounts"
+touch "$fixture/ad/mounts/service-access.sh"
 
 cat <<'ENGINE' >"$fixture/bin/engine"
 #!/bin/sh
@@ -19,6 +21,12 @@ case "$*" in
   'compose run --rm --no-deps -T -e KUBECONFIG=/dev/stdin --entrypoint envoy-gateway gateway certgen --disable-topology-injector')
     grep -qx fixture-kubeconfig || exit 46
     exit "${certgen_status:-0}"
+    ;;
+  'compose exec -T toolbox poc-runtime env')
+    printf 'POSTGRES_PASSWORD=fixture-password\n'
+    ;;
+  'compose up -d --wait --wait-timeout 240 gateway httpbun'*)
+    test "$POC_POSTGRES_PASSWORD" = fixture-password
     ;;
 esac
 ENGINE
@@ -42,6 +50,7 @@ if grep -q 'bootstrap/certs.sh' "$calls"; then exit 1; fi
 export kc_status=43
 : >"$calls"
 "$fixture/start.sh" all >"$fixture/out" 2>"$fixture/err"
+test "$(find "$fixture/.local" -type f | wc -l | tr -d ' ')" = 2
 grep -Fx 'Ready: all' "$fixture/err"
 grep -q 'python -m bootstrap$' "$calls"
 

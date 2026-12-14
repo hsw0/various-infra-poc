@@ -1,0 +1,73 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+cd /opt/poc
+state=/var/lib/poc
+root=$state/credentials
+exec 9>"$state/init.lock"
+flock 9
+prepare_demo_accounts() (
+  accounts=$1/demo-accounts
+  tmp=$(mktemp "$1/.accounts.XXXXXXXX")
+  trap 'rm -f "$tmp"' EXIT
+  awk 'NR == FNR { print; seen[$1]=1; if ($1=="alice@example.org") password=$2; next }
+    FNR == 1 { if (!password) exit 1; next }
+    { split($0, row, "[|]"); email=row[1] suffix; if (!(email in seen)) print email, password }' \
+    "$accounts" suffix=@example.org ad/staff.psv suffix=@xwf.example.org ad/contractors.psv >"$tmp"
+  if ! cmp -s "$accounts" "$tmp"; then mv "$tmp" "$accounts"; fi
+)
+generate_credentials() (
+  secret() { openssl rand -hex 24; }
+  demo_password=Aa1-$(secret)
+  printf 'alice@example.org %s\nbob@example.org %s\n' "$demo_password" "$demo_password" >"$stage/demo-accounts"
+  admin=Aa1-$(secret)
+  domain_admin=Aa1-$(secret)
+  grouper_ldap=Aa1-$(secret)
+  keycloak_ldap=Aa1-$(secret)
+  printf '%s' "$keycloak_ldap" >"$stage/keycloak-ldap"
+  chmod 0444 "$stage/keycloak-ldap"
+  database=$(secret)
+  keycloak_db=$(secret)
+  scim_db=$(secret)
+  scim_ui_db=$(secret)
+  printf 'SPRING_DATASOURCE_PASSWORD=%s\n' "$scim_ui_db" >"$stage/scim-ui.env"
+  scim_token=$(secret)
+  printf '%s\n' "GO_DATASOURCE_PASSWORD=$scim_db" "GO_CURSOR_SECRET=$(secret)" >"$stage/scim.env"
+  scim_hash=$(printf %s "$scim_token" | openssl dgst -sha256 -r | cut -d' ' -f1)
+  printf '%s\n' "$scim_token" >"$stage/scim-token"
+  client=$(secret)
+  printf '%s' "$client" >"$stage/grouper-oidc"
+  chmod 0444 "$stage/grouper-oidc"
+  kc_admin=$(secret)
+  printf '%s\n' "ADMINPASS=$admin" \
+    "GROUPER_LDAP_PASSWORD=$grouper_ldap" >"$stage/ad.env"
+  printf 'DOMAIN_ADMIN_PASSWORD=%s\n' "$domain_admin" >>"$stage/ad.env"
+  printf 'admin %s\n' "$domain_admin" >"$stage/samba-admin"
+  printf '%s\n' "POSTGRES_PASSWORD=$(secret)" "GROUPER_DATABASE_PASSWORD=$database" \
+    "KC_DB_PASSWORD=$keycloak_db" "SCIM_DB_PASSWORD=$scim_db" "SCIM_TOKEN_HASH=$scim_hash" >"$stage/postgres.env"
+  printf '%s\n' "GROUPER_DATABASE_PASSWORD=$database" "GROUPER_LDAP_PASSWORD=$grouper_ldap" \
+    "GROUPER_MORPHSTRING_ENCRYPT_KEY=$(openssl rand -hex 16)" >"$stage/grouper.env"
+  printf 'KC_DB_PASSWORD=%s\n' "$keycloak_db" >"$stage/keycloak.env"
+  printf 'KC_BOOTSTRAP_ADMIN_PASSWORD=%s\n' "$kc_admin" >>"$stage/keycloak.env"
+  printf 'SCIM_UI_DB_PASSWORD=%s\n' "$scim_ui_db" >>"$stage/postgres.env"
+  printf 'SCIM_TOKEN=%s\n' "$scim_token" >>"$stage/grouper.env"
+  printf 'poc-admin %s\n' "$kc_admin" >"$stage/keycloak-admin"
+)
+
+if [ ! -d "$root" ]; then
+  stage=$(mktemp -d "$state/.credentials.XXXXXXXX")
+  trap 'rm -rf "$stage"' EXIT
+  generate_credentials
+  mv "$stage" "$root"
+fi
+prepare_demo_accounts "$root"
+
+cert=/resources/ca.pem
+install -o 10001 -g 10001 -m 0400 "$root/demo-accounts" /client/demo-accounts
+
+publish() {
+  local mode=$1 source=$2 dest=/poc-volumes/$3
+  install -m "$mode" "$source" "$dest.new"
+  mv "$dest.new" "$dest"
+}
+publish 0644 "$cert" trust/gateway.pem

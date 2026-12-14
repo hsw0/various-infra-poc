@@ -32,7 +32,7 @@ bash scripts/codex-cloud.sh down
 
 ```sh
 export POC_CONFIG_ROOT="$(mktemp -d /private/tmp/envoygateway.XXXXXX)"
-tar -cf - bootstrap/*.py bootstrap/*.sh gateway/config.yaml config mockidp/config.json valkey/valkey.conf tests/*.py | tar -xf - -C "$POC_CONFIG_ROOT"
+tar -cf - bootstrap/*.py bootstrap/*.sh gateway/config.yaml config mockidp/config.json valkey/valkey.conf tests/*.py bootstrap/bin/poc-init bootstrap/bin/poc-runtime ad | tar -xf - -C "$POC_CONFIG_ROOT"
 CONTAINER_ENGINE=podman ./start.sh
 ```
 

@@ -72,7 +72,7 @@ dnf -y --setopt=install_weak_deps=False \
 RUNEOF
 
 ENV UV_LINK_MODE=copy UV_CACHE_DIR=/var/cache/uv UV_PYTHON=/usr/bin/python3.14
-ENV PATH="/poc/.venv/bin:/usr/pgsql-17/bin:${PATH}" PYTHONDONTWRITEBYTECODE=1
+ENV PATH="/poc/.venv/bin:/usr/pgsql-17/bin:${PATH}:/poc/bootstrap/bin" PYTHONDONTWRITEBYTECODE=1
 WORKDIR /poc
 RUN --mount=type=bind,from=uv,source=/uv,target=/usr/local/bin/uv \
     --mount=type=bind,source=uv.lock,target=/poc/uv.lock \
