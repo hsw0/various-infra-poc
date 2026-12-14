@@ -1,9 +1,10 @@
 """Run inside toolbox against the local PoC. Restore the ConfigMap after the probe."""
-import http.client
 import json
 import ssl
 import subprocess
 import time
+
+import httpx2
 
 
 def kubectl(*args, body=None):
@@ -28,15 +29,10 @@ def wait_for_title(title):
     end = time.monotonic() + 20
     while time.monotonic() < end:
         # LDS updates drain old connections. Observe the active listener each time.
-        conn = http.client.HTTPSConnection("app.poc.localhost", context=tls, timeout=3)
-        try:
-            conn.request("GET", "/missing")
-            response = conn.getresponse()
-            assert response.status == 404, response.status
-            if json.load(response)["title"] == title:
-                return
-        finally:
-            conn.close()
+        response = httpx2.get("https://app.poc.localhost/missing", verify=tls, trust_env=False, timeout=3)
+        assert response.status_code == 404, response.status_code
+        if response.json()["title"] == title:
+            return
         time.sleep(0.25)
     raise AssertionError(f"listener did not return {title!r}")
 
