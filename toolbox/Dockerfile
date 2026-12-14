@@ -1,6 +1,6 @@
 # syntax=docker.io/docker/dockerfile:1.29.0@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 
-ARG UV_DIGEST=sha256:d3b601f0c7b118bc1753febf7c41cc80981df678445e0254284eecf84db79a7d
+ARG UV_DIGEST=sha256:9e1afff0fa28872489c48436636abdb8b81f1a7cb4ad2052e73cb28b834f0027
 ARG GATEWAY_DIGEST=sha256:2a44052a88f02ae07e693543b19f88a8b800e6487433b9ec63d3eefff05cf9fd
 FROM scratch AS s6-common
 ARG S6_OVERLAY_VERSION=3.2.3.2
@@ -20,9 +20,9 @@ ADD --checksum=sha256:74c5e3bdbc381abdd64ef6872f23d56b3186f1b825737037d19f84eff2
   https://github.com/envoyproxy/gateway/releases/download/v1.10.1/egctl_v1.10.1_linux_arm64.tar.gz /tmp/egctl.tar.gz
 
 FROM tools-${TARGETARCH} AS tools
-FROM registry.k8s.io/kubectl:v1.37.3@sha256:82f06779a0dcd86225ffdb96c005418b9716093a39907a5ecf686d7a22e6b788 AS kubectl
+FROM registry.k8s.io/kubectl:v1.37.4@sha256:ffa73f706fa1bd37dee6b5300670334b0275a8754ac263f7623b1ff51e219c21 AS kubectl
 FROM docker.io/envoyproxy/gateway:v1.10.1@${GATEWAY_DIGEST} AS certgen
-FROM docker.io/astral/uv:0.13.9@${UV_DIGEST} AS uv
+FROM docker.io/astral/uv:0.13.15@${UV_DIGEST} AS uv
 FROM docker.io/valkey/valkey:9.2.2@sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91 AS valkey
 FROM docker.io/wait4x/wait4x:3.7.3@sha256:aae91ea65a38117ac07c84c7e1122691ac91c3b60529edcb8fe62292d105d8ff AS wait4x
 
