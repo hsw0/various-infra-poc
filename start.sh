@@ -14,7 +14,7 @@ report_exit() {
 }
 
 # Groups are additive. Only start dependencies needed by the selected demos.
-ad=false sso=false limits=false dashboards=false grouper=false
+ad=false sso=false limits=false dashboards=false grouper=false backstage=false
 if [[ $# == 1 && $1 == toolbox ]]; then
   exec "$engine" compose up -d --build --wait --wait-timeout 240 toolbox
 fi
@@ -27,10 +27,12 @@ for group in "$@"; do
     dashboards) dashboards=true ;;
     gateway-tests) dashboards=true limits=true ;;
     grouper) grouper=true ;;
-    all) dashboards=true limits=true grouper=true ;;
-    *) echo "Usage: $0 [toolbox | core ad limits sso dashboards gateway-tests grouper all]" >&2; exit 2 ;;
+    backstage) backstage=true ;;
+    all) dashboards=true limits=true backstage=true ;;
+    *) echo "Usage: $0 [toolbox | core ad limits sso dashboards gateway-tests grouper backstage all]" >&2; exit 2 ;;
   esac
 done
+if $backstage; then grouper=true; fi
 if $grouper || $dashboards; then sso=true; fi
 if $sso; then ad=true; fi
 
@@ -88,5 +90,11 @@ if $grouper; then
   dc exec -T postgres psql -X -U postgres -v ON_ERROR_STOP=1 -f /opt/poc/workflow-notifications.sql
   dc up -d --wait --wait-timeout 300 grouper-worker scim-ui
   toolbox wait-scim-ui
+fi
+if $backstage; then
+  progress backstage 'Start Backstage'
+  dc exec -T postgres psql -X -U postgres -v ON_ERROR_STOP=1 -f /opt/poc/backstage.sql
+  dc up -d --build --no-deps backstage
+  toolbox wait-backstage
 fi
 printf '\nReady: %s\n' "${*:-core}" >&2

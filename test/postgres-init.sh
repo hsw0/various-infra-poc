@@ -28,7 +28,15 @@ WorkOS"
 IAM Identity Center"
   test "$(psql -XAt -d scim -c "SELECT token_hash FROM scim.workspace_tokens WHERE revoked ORDER BY name")" = "$SCIM_TOKEN_HASH
 $SCIM_WORKOS_TOKEN_HASH"
-  for db in keycloak scim grouper; do
+  # Grouper publishes the view before the Backstage login exists.
+  psql -Xq -v ON_ERROR_STOP=1 -d grouper -c "
+    SET ROLE svc_grouper; CREATE VIEW grouper.portal_workflow_notifications AS SELECT 1 AS id"
+  for pass in 1 2; do
+    psql -X -v ON_ERROR_STOP=1 -f /opt/poc/backstage.sql >/dev/null
+  done
+  test "$(psql -XqAt -d grouper -c "
+    SET ROLE svc_backstage; SELECT id FROM grouper.portal_workflow_notifications")" = 1
+  for db in keycloak scim grouper backstage; do
     row=$(psql -XqAt -v ON_ERROR_STOP=1 -d "$db" -c "
       SET ROLE svc_$db;
       SELECT pg_get_userbyid(datdba), pg_encoding_to_char(encoding), datctype, datcollate,

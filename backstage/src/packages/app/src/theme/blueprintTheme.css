@@ -1,0 +1,71 @@
+@layer blueprint, tokens, base, components, theme, utilities;
+@import '@blueprintjs/core/lib/css/blueprint.css' layer(blueprint);
+
+@layer theme {
+  [data-theme-name='blueprint'] {
+    color-scheme: light;
+    --bui-font-regular: var(--bp-typography-family-default);
+    --bui-radius-2: var(--bp-surface-border-radius);
+    --bui-radius-3: var(--bp-surface-border-radius);
+    --bui-radius-4: var(--bp-surface-border-radius);
+    --bui-bg-app: var(--bp-palette-light-gray-5);
+    --bui-bg-neutral-1: var(--bp-palette-white);
+    --bui-bg-neutral-2: var(--bp-palette-light-gray-4);
+    --bui-bg-neutral-3: var(--bp-palette-white);
+    --bui-bg-neutral-4: var(--bp-palette-light-gray-3);
+    --bui-fg-primary: var(--bp-palette-dark-gray-1);
+    --bui-fg-secondary: var(--bp-palette-gray-1);
+    --bui-fg-positive: var(--bp-palette-green-2);
+    --bui-fg-negative: var(--bp-palette-red-2);
+    --bui-fg-warning: var(--bp-palette-orange-2);
+    --bui-fg-announcement: var(--bp-palette-blue-2);
+    --bui-fg-info: var(--bui-fg-announcement);
+    --bui-ring: var(--bp-palette-blue-3);
+    --bui-border-1: var(--bp-palette-light-gray-1);
+    --bui-border-2: var(--bp-palette-gray-2);
+    --bui-accent-bg: var(--bp-palette-blue-2);
+    --bui-accent-bg-hover: var(--bp-palette-blue-1);
+    --bui-accent-bg-disabled: var(--bp-palette-light-gray-3);
+    --bui-accent-fg: var(--bp-palette-white);
+    --bui-accent-fg-disabled: var(--bp-palette-gray-1);
+    --bui-bg-solid: var(--bui-accent-bg);
+    --bui-bg-solid-hover: var(--bui-accent-bg-hover);
+    --bui-bg-solid-disabled: var(--bui-accent-bg-disabled);
+    --bui-fg-solid: var(--bui-accent-fg);
+    --bui-fg-solid-disabled: var(--bui-accent-fg-disabled);
+  }
+
+  [data-theme-name='blueprint'][data-theme-mode='dark'] {
+    color-scheme: dark;
+    --bui-bg-app: var(--bp-palette-dark-gray-1);
+    --bui-bg-neutral-1: var(--bp-palette-dark-gray-2);
+    --bui-bg-neutral-2: var(--bp-palette-dark-gray-3);
+    --bui-bg-neutral-3: var(--bp-palette-dark-gray-2);
+    --bui-bg-neutral-4: var(--bp-palette-dark-gray-4);
+    --bui-fg-primary: var(--bp-palette-light-gray-5);
+    --bui-fg-secondary: var(--bp-palette-gray-4);
+    --bui-fg-positive: var(--bp-palette-green-5);
+    --bui-fg-negative: var(--bp-palette-red-5);
+    --bui-fg-warning: var(--bp-palette-orange-5);
+    --bui-fg-announcement: var(--bp-palette-blue-5);
+    --bui-ring: var(--bp-palette-blue-5);
+    --bui-border-1: var(--bp-palette-dark-gray-5);
+    --bui-border-2: var(--bp-palette-gray-3);
+    --bui-accent-bg: var(--bp-palette-blue-3);
+    --bui-accent-bg-hover: var(--bp-palette-blue-2);
+    --bui-accent-bg-disabled: var(--bp-palette-dark-gray-4);
+    --bui-accent-fg-disabled: var(--bp-palette-gray-4);
+  }
+
+  [data-theme-name='blueprint'] .bui-HeaderTop {
+    background-color: var(--bui-bg-neutral-1);
+  }
+
+  [data-theme-name='blueprint'] .bui-Link:not([data-color]) {
+    color: var(--bui-fg-info);
+  }
+
+  [data-theme-name='blueprint'] .bui-TableHeader {
+    background-color: var(--bui-bg-neutral-2);
+  }
+}

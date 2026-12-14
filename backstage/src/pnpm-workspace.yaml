@@ -1,0 +1,6 @@
+packages: ['packages/*', 'plugins/*']
+nodeLinker: hoisted
+autoInstallPeers: false
+overrides:
+  '@types/react': ^18
+  '@types/react-dom': ^18

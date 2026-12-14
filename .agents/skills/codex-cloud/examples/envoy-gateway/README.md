@@ -25,7 +25,7 @@ Docker 데몬 계정이 작업 디렉터리를 읽지 못하면 아래처럼 공
 ```bash
 export POC_CONFIG_ROOT="$(mktemp -d /tmp/eg-config.XXXXXXXX)"
 tar cf - bootstrap/*.py bootstrap/*.sh gateway/config.yaml config \
-  mock-idp valkey/valkey.conf tests/*.py bootstrap/bin/poc-init bootstrap/bin/poc-runtime ad grouper/mounts grouper/templates mail keycloak/mounts postgres | tar xf - -C "$POC_CONFIG_ROOT"
+  mock-idp valkey/valkey.conf tests/*.py bootstrap/bin/poc-init bootstrap/bin/poc-runtime ad grouper/mounts grouper/templates mail keycloak/mounts postgres backstage/mounts | tar xf - -C "$POC_CONFIG_ROOT"
 chmod -R a+rX "$POC_CONFIG_ROOT"
 ```
 

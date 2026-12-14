@@ -68,6 +68,7 @@ export kc_status=0
 test "$(find "$fixture/.local" -type f | wc -l | tr -d ' ')" = 3
 grep -Fx 'Ready: all' "$fixture/err"
 grep -q 'python -m bootstrap$' "$calls"
+grep -q 'poc-runtime wait-backstage' "$calls"
 
 run_group() {
   : >"$calls"

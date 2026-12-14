@@ -40,6 +40,8 @@ docker compose exec -T -e ESB_TEST_URL -e ESB_TEST_SEQUENCES grouper-web \
 
 ## 디렉터리와 관리자 권한
 
+`./test/container-filesystems.sh`는 각 서비스의 읽기 전용 루트 파일시스템과 tmpfs, 초기화 스크립트와 설정의 읽기 전용 마운트를 확인한다.
+
 `python3 test/keycloak-world.py`는 임시 사용자로 미정의 속성 쓰기와 관리자 이벤트 본문을 검사한 뒤 사용자를 삭제한다.
 이메일은 AD에서만 관리하므로 `minji.kim` 계정에 확인 메일을 보내고 Mailpit에 새 메시지가 도착했는지 확인한다.
 
@@ -50,7 +52,7 @@ docker compose exec -T -e ESB_TEST_URL -e ESB_TEST_SEQUENCES grouper-web \
 만든다. 인증서를 검증하는 LDAPS 연결로 지정된 사용자만 관리 암호를 읽을 수 있는지 검사한다. 테스트가 끝나면 임시 계정을 모두 삭제한다.
 
 PostgreSQL 초기화 SQL은 `./test/postgres-init.sh`로 검증한다. 실행 중인 PostgreSQL 컨테이너에 별도 소켓을 쓰는 임시 클러스터를 만들고
-DB와 스키마의 소유자, 인코딩, 문자 분류, 정렬을 대조하고 DB와 역할에 `search_path` 설정이 없는지 확인한다.
+DB와 스키마의 소유자, 인코딩, 문자 분류, 정렬을 대조하고 DB와 역할에 `search_path` 설정이 없는지 확인한다. 초기화를 두 번 실행해 SCIM 워크스페이스 수와 Backstage의 알림 뷰 조회 권한도 확인한다.
 
 `./test/directory.sh`는 호스트의 Python 3, Docker Compose와 컨테이너의 GSH를 사용한다. AD 호환성 그룹에서 Authenticated Users가
 제외됐는지 확인한다. Keycloak Admin API와 Grouper Subject API에서 직원 20명의 프로필과 멤버십을 받아 명단과 대조한다. AD 관리 그룹의 Keycloak 역할,
@@ -62,6 +64,15 @@ Grouper wheel 권한, 직원 전원의 네 가지 권한 신청 자격도 확인
 새 팀과 Alice의 멤버십, wheel 권한 회수를 확인한다. 관리자 멤버십을 복원한 뒤에는 Grouper에서도 임시 팀이 삭제되는지 살핀다.
 
 ## 브라우저
+
+`node test/backstage-smoke.cjs alice`는 Keycloak 로그인, 계정 설정, Grouper의 SSO, Catalog·Search 조회,
+Scalar 명세 5개 표시와 테스트 요청을 확인한다. 같은 계정으로 여러 번 실행할 수 있다.
+
+`node test/backstage.cjs alice access:VPN`은 실제 Grouper 가입 신청을 만든다. 본인 승인 거부, Bob의 승인과 멤버십 반영,
+신청자와 승인자의 알림을 검사한다. 마지막 인자로 `reject`를 주면 반려 이력과 알림을 확인한다.
+아직 해당 그룹에 가입하거나 신청하지 않은 계정을 사용한다.
+
+`python3 test/service-code.py`는 서비스별 실행 파일과 애플리케이션 코드의 소유자가 `0:0`이고 그룹과 기타 사용자의 쓰기 권한이 없는지 확인한다.
 
 Node.js, Playwright와 Chromium을 사용한다. 아래 명령은 테스트 의존성을 임시 디렉터리에 설치한다. Chromium 경로가 다르면 `CHROMIUM`을 설정한다.
 
@@ -77,6 +88,7 @@ node test/oidc.cjs
 node test/mail.cjs
 python3 test/smtp.py
 node test/scim-ui.cjs
+node test/backstage-smoke.cjs alice
 ```
 
 결재 테스트는 실제 신청서를 만들고 최종 멤버십을 확인한다. 새 설치에서 신청과 승인을 순서대로 실행한다. 승인 대기 목록 캐시가 갱신되는 데 최대 5분이 걸릴 수 있다.

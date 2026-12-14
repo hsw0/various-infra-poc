@@ -57,5 +57,9 @@ case "$1" in
     ;;
   wait-grouper) wait_login 302 https://grouper.poc.localhost/grouper/ ;;
   wait-scim-ui) wait_login 303 https://scim.poc.localhost/oauth2/authorization/auth0 ;;
+  wait-backstage)
+    wait_http 120s 200 https://backstage.poc.localhost/.backstage/health/v1/readiness
+    wait_http 120s 401 https://backstage.poc.localhost/api/groups
+    ;;
   *) printf 'Unknown Toolbox command: %s\n' "$1" >&2; exit 2 ;;
 esac

@@ -10,6 +10,7 @@ Codex Cloud에서는 Compose가 컨테이너를 실행하고 kcp는 Kubernetes A
 | kcp | Kubernetes API 서버가 있으므로 kcp와 워크스페이스 준비 단계는 제외한다. |
 | [Keycloak](../keycloak/Dockerfile) | 확장 설치와 `kc.sh build` 최적화가 필요하면 커스텀 이미지를 유지한다. realm과 클라이언트 설정은 별도로 적용한다. |
 | [Grouper](../grouper/Dockerfile) | UI와 WS용 최적화 이미지를 빌드한다. 조직·권한·워크플로 초기화 코드는 이미지 릴리스와 독립적으로 바꿀 수 있게 Job에 마운트한다. |
+| [Backstage](../backstage/Dockerfile) | 플러그인과 프런트엔드를 함께 빌드하는 커스텀 이미지를 사용할 수 있다. 실행 환경별 설정과 데모 사용자는 배포할 때 주입한다. |
 | Valkey | 표준 이미지를 쓰고 Operator 또는 Helm 차트로 관리한다. RLS의 주소와 연결 설정은 배포 환경에 맞춘다. |
 | PostgreSQL | 표준 이미지를 사용한다. 서비스별 역할·DB 준비 SQL은 별도 작업으로 실행한다. |
 

@@ -4,6 +4,7 @@ groups:
     subGroups:
       - name: Employee
         clientRoles:
+          backstage: [restricted-access]
           grouper: [restricted-access]
           shedding-client: [restricted-access]
           kubernetes: [restricted-access]

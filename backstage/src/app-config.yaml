@@ -1,0 +1,35 @@
+app:
+  title: Backstage
+  baseUrl: ${BACKSTAGE_BASE_URL}
+  packages: all
+  extensions:
+    - page:api-docs:
+        config:
+          initiallySelectedFilter: all
+    - page:catalog:
+        config:
+          path: /
+    - page:home:
+        config:
+          defaultConfig:
+            - component: HomePageToolkit
+              column: 0
+              row: 0
+              width: 6
+              height: 3
+    - home-page-widget:home/toolkit:
+        config:
+          tools:
+            - url: /
+              label: Catalog
+            - url: /api-docs
+              label: APIs
+            - url: /grouper
+              label: Grouper
+organization:
+  name: 테스트주식회사
+enableExperimentalRedirectFlow: true
+backend:
+  baseUrl: ${BACKSTAGE_BASE_URL}
+auth:
+  environment: production

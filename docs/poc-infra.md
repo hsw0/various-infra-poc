@@ -32,7 +32,7 @@ bash scripts/codex-cloud.sh down
 
 ```sh
 export POC_CONFIG_ROOT="$(mktemp -d /private/tmp/envoygateway.XXXXXX)"
-tar -cf - bootstrap/*.py bootstrap/*.sh gateway/config.yaml config mock-idp valkey/valkey.conf tests/*.py bootstrap/bin/poc-init bootstrap/bin/poc-runtime ad grouper/mounts grouper/templates mail keycloak/mounts postgres | tar -xf - -C "$POC_CONFIG_ROOT"
+tar -cf - bootstrap/*.py bootstrap/*.sh gateway/config.yaml config mock-idp valkey/valkey.conf tests/*.py bootstrap/bin/poc-init bootstrap/bin/poc-runtime ad grouper/mounts grouper/templates mail keycloak/mounts postgres backstage/mounts | tar -xf - -C "$POC_CONFIG_ROOT"
 CONTAINER_ENGINE=podman ./start.sh
 ```
 
@@ -171,6 +171,7 @@ cd loadshed && go test ./...
 | `keycloak` | [world realm](../keycloak/mounts/realms/world/realm.yaml)에서 사용자 인증과 클라이언트 접근을 관리한다. [AD·PostgreSQL·Grouper 구동 순서](setup.md) |
 | `ad`, `postgres` | Samba AD가 계정과 조직을 관리하고 PostgreSQL은 서비스별 데이터베이스를 제공한다. |
 | `grouper-web`, `grouper-worker` | 각각 UI·Backstage용 API와 LDAP 로더·SCIM 등 예약 작업을 실행한다. |
+| `backstage`, `mail`, `relay` | [권한 신청과 결재](workflows.md)를 처리하고 Mailpit에 알림을 보낸다. Slack을 연결하면 그곳에도 알림을 보낸다. |
 | `scim`, `scim-ui` | [SCIM 워크스페이스](scim.md) 두 곳으로 동기화된 사용자와 그룹을 보여 준다. |
 | `headlamp` | [로그인한 사용자 권한](oidc.md#headlamp에서-kcp-보기)으로 kcp 리소스를 표시한다. |
 | `mock-idp` | [계정 선택 화면](../mock-idp/mounts/accounts.html)과 데모 로그인 전용 [설정](../mock-idp/mounts/config.json)을 사용한다. Keycloak만 이 공급자와 인증 코드를 교환한다. |

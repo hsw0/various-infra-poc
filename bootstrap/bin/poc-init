@@ -45,6 +45,35 @@ prepare_smtp() (
   chmod 0444 "$dir"/{grouper,keycloak,users}
   mv "$dir" "$root/"
 )
+prepare_backstage() (
+  root=$1
+  tmp=$(mktemp -d "$root/.backstage.XXXXXXXX")
+  trap 'rm -rf "$tmp"' EXIT
+  if [ ! -s "$root/backstage-oidc" ]; then
+    openssl rand -hex 32 | tr -d '\n' >"$tmp/oidc"
+    chmod 0444 "$tmp/oidc"
+    mv "$tmp/oidc" "$root/backstage-oidc"
+  fi
+  for key in db session; do
+    [ ! -s "$root/backstage-$key.env" ] || continue
+    printf 'BACKSTAGE_%s=%s\n' "$(printf %s "$key" | tr '[:lower:]' '[:upper:]')" "$(openssl rand -hex 32)" >"$tmp/$key"
+    mv "$tmp/$key" "$root/backstage-$key.env"
+  done
+  awk -F'|' '
+    function user(login, name) {
+      print "---\napiVersion: backstage.io/v1alpha1\nkind: User\nmetadata:\n  name: " login
+      print "spec:\n  profile:\n    displayName: " name "\n    email: " login "@example.org\n  memberOf: [employees]"
+    }
+    BEGIN {
+      print "apiVersion: backstage.io/v1alpha1\nkind: Group\nmetadata:\n  name: employees"
+      print "spec:\n  type: organization\n  children: []"
+      user("alice", "Alice"); user("bob", "Bob"); user("admin", "Admin")
+    }
+    NR > 1 {user($1, $4)}
+  ' ad/staff.psv >"$tmp/people"
+  chmod 0444 "$tmp/people"
+  mv "$tmp/people" "$root/backstage-people.yaml"
+)
 publish() {
   local mode=$1 source=$2 dest=/poc-volumes/$3
   install -m "$mode" "$source" "$dest.new"
@@ -118,6 +147,7 @@ if [ ! -d "$root" ]; then
   mv "$stage" "$root"
 fi
 prepare_demo_accounts "$root"
+prepare_backstage "$root"
 prepare_smtp "$root"
 prepare_scim "$root"
 
@@ -144,6 +174,9 @@ for file in users mail.key mail.crt; do
 done
 publish 0444 "$root/keycloak-ldap" keycloak/world_keycloak-ldap
 publish 0444 "$root/grouper-oidc" keycloak/world_grouper-oidc
+publish 0444 "$root/backstage-oidc" keycloak/world_backstage-oidc
 publish 0444 "$root/smtp/keycloak" keycloak/world_keycloak-smtp
 publish 0444 "$root/grouper-oidc" grouper/grouper-oidc
 publish 0444 "$root/smtp/grouper" grouper/grouper-smtp
+publish 0444 "$root/backstage-oidc" backstage/backstage-oidc
+publish 0444 "$root/backstage-people.yaml" backstage/people.yaml

@@ -41,13 +41,14 @@ printf 'Authorization: Bearer %s\n' "$(docker compose exec -T toolbox poc-runtim
 ```
 
 IAM Identity Center를 조회할 때는 경로의 워크스페이스 ID를 `c3c2b806-418b-4e41-8643-02427334327c`로, Toolbox 명령의 토큰 이름을 `scim-token`으로 바꾼다.
+Backstage API 문서의 **SCIM 2.0**은 IAM Identity Center를, **SCIM 2.0 (WorkOS)**는 WorkOS 워크스페이스를 사용한다.
 
 ## 구성
 
 수신 서버는 [scim-server-impl-go](https://github.com/scimsandbox/scim-server-impl-go) 0.2.4다.
 PostgreSQL의 전용 `scim` 데이터베이스에 워크스페이스 두 개를 만들고 각 토큰의 SHA-256 해시를 저장한다.
 기존 설치에서 `./start.sh grouper`를 실행하면 기존 워크스페이스를 IAM Identity Center 대상으로 계속 쓰고 WorkOS 워크스페이스를 추가한다.
-대상 주소와 작업 주기는 `grouper/scim-targets.properties`, 공통 속성 매핑은 `grouper/scim-provisioner.properties`에 둔다.
+대상 주소와 작업 주기는 `grouper/templates/scim-targets.properties`, 공통 속성 매핑은 `grouper/templates/scim-provisioner.properties`에 둔다.
 `./init-local.sh`를 실행하면 Toolbox가 두 파일을 합친다. Compose는 이 설정을 `grouper-web`(UI·API)와 `grouper-worker`(LDAP 로더·SCIM·예약 작업)에 읽기 전용으로 마운트한다.
 SCIM 설정이 바뀌면 `./init-local.sh`를 실행하고 두 서비스를 재시작하면 된다.
 IAM Identity Center 프로비저너는 사용자·그룹 전체를 조회할 때 `cursor`를 사용하며 멤버십 변경은 요청당 최대 100개씩 보낸다.

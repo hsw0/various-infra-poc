@@ -43,6 +43,7 @@ services:
       - poc_mail:/poc-volumes/mail
       - poc_keycloak:/poc-volumes/keycloak
       - poc_grouper:/poc-volumes/grouper
+      - poc_backstage:/poc-volumes/backstage
       - ${POC_CONFIG_ROOT:-.}/ad/mounts:/opt/poc/ad:ro,z
       - ${POC_CONFIG_ROOT:-.}/grouper/templates:/opt/poc/grouper:ro,z
       - ${POC_CONFIG_ROOT:-.}/mail/mounts:/opt/poc/mail:ro,z
@@ -238,6 +239,7 @@ services:
           - sso.poc.localhost
           - sso-admin.poc.localhost
           - grouper.poc.localhost
+          - backstage.poc.localhost
           - mail.poc.localhost
           - scim.poc.localhost
           - load.poc.localhost
@@ -381,6 +383,28 @@ services:
       GRPC_CLIENT_TLS_SAN: '*.envoy-gateway-system'
     volumes: [rls-keys:/run/secrets:ro, metrics-data:/metrics]
 
+  backstage:
+    <<: *rootfs
+    networks:
+      default:
+        aliases: [backstage.poc.svc.cluster.local]
+    build: ./backstage
+    environment:
+      BACKSTAGE_BASE_URL: https://backstage.poc.localhost:8443
+      BACKSTAGE_DB: ${POC_BACKSTAGE_DB:-}
+      BACKSTAGE_SESSION: ${POC_BACKSTAGE_SESSION:-}
+      NODE_EXTRA_CA_CERTS: /run/configmaps/trust/gateway.pem
+    volumes:
+      - poc_trust:/run/configmaps/trust:ro
+      - poc_backstage:/run/secrets:ro
+      - ${POC_CONFIG_ROOT:-.}/backstage/mounts/app-config.backend.yaml:/app/app-config.backend.yaml:ro,z
+      - ${POC_CONFIG_ROOT:-.}/backstage/mounts/examples/entities.yaml:/app/examples/entities.yaml:ro,z
+      - ${POC_CONFIG_ROOT:-.}/backstage/mounts/examples/catalog.yaml:/app/examples/api/catalog.yaml:ro,z
+    depends_on:
+      postgres:
+        condition: service_healthy
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
   ad:
     <<: *rootfs
     tmpfs:
@@ -431,6 +455,7 @@ services:
       SCIM_DB_PASSWORD: ${POC_SCIM_DB_PASSWORD:-}
       SCIM_TOKEN_HASH: ${POC_SCIM_TOKEN_HASH:-}
       SCIM_UI_DB_PASSWORD: ${POC_SCIM_UI_DB_PASSWORD:-}
+      BACKSTAGE_DB: ${POC_BACKSTAGE_DB:-}
       SCIM_WORKOS_TOKEN_HASH: ${POC_SCIM_WORKOS_TOKEN_HASH:-}
       POSTGRES_INITDB_ARGS: "--encoding=UTF8 --lc-ctype=C.UTF-8 --lc-collate=C"
     volumes:
@@ -676,6 +701,7 @@ volumes:
   poc_mail:
   poc_keycloak:
   poc_grouper:
+  poc_backstage:
   toolbox_home:
   ad_config:
   ad_data:

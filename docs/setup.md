@@ -5,7 +5,7 @@
 
 ```text
 127.0.0.1 grouper.poc.localhost sso.poc.localhost sso-admin.poc.localhost mail.poc.localhost
-127.0.0.1 scim.poc.localhost headlamp.poc.localhost aspire.poc.localhost
+127.0.0.1 scim.poc.localhost backstage.poc.localhost headlamp.poc.localhost aspire.poc.localhost
 127.0.0.1 httpbun.poc.localhost load.poc.localhost app.poc.localhost
 ```
 
@@ -29,9 +29,11 @@ macOS에서 처음에는 `podman machine init`으로 Podman 머신을 만들고 
 | `./start.sh dashboards` | SSO와 Headlamp, Aspire |
 | `./start.sh gateway-tests` | `dashboards`와 `limits`를 함께 실행해 게이트웨이 테스트 준비 |
 | `./start.sh grouper` | SSO와 Grouper UI·API, Grouper 데몬, SCIM 서버와 UI, relay |
+| `./start.sh backstage` | `grouper`와 Backstage |
 | `./start.sh all` | 모든 데모. 별도 테스트 컨테이너는 테스트할 때만 실행 |
 
 `./stop.sh limits`는 Valkey, RLS, mock-metrics만 종료한다. 요청 한도를 적용하는 앱과 부하 테스트 경로는 RLS가 없으면 503을 반환한다. HTTPbun과 SSO, Grouper에는 RLS가 필요 없다.
+`./stop.sh dashboards`, `./stop.sh backstage`, `./stop.sh grouper`는 SSO를 남긴다. Grouper를 내리면 Backstage도 종료한다.
 `./stop.sh sso`는 SSO를 쓰는 서비스와 DB를 함께 내리고 AD를 남긴다. `./stop.sh ad`는 AD도 내린다. `./stop.sh`는 기본 서비스만 남기고 `docker compose down`은 전체를 종료한다.
 
 ## 초기화와 재실행
@@ -43,15 +45,17 @@ macOS에서 처음에는 `podman machine init`으로 Podman 머신을 만들고 
 
 Toolbox는 명단에 따라 등록한 조직 그룹 멤버십을 `poc_state` 볼륨에 기록한다. 직원이 팀을 옮기면 기록에 있는 이전 멤버십을 회수한다. 마지막 직원이 옮겨도 그룹을 보존하고 수동으로 등록한 멤버십도 유지한다. 기존 설치를 처음 갱신할 때는 현재 명단과 일치하는 멤버십부터 관리한다. 그 전에 명단에서 빠진 멤버십은 관리자가 확인해 정리한다.
 
-Toolbox의 [Wait4X 검사](../bootstrap/bin/poc-runtime)는 Gateway 공개 CA로 TLS를 검증한다. Keycloak 발급자 주소와 Grouper·SCIM UI의 로그인 리다이렉트를 확인한다.
+Toolbox의 [Wait4X 검사](../bootstrap/bin/poc-runtime)는 Gateway 공개 CA로 TLS를 검증한다. Keycloak 발급자 주소와 Grouper·SCIM UI의 로그인 리다이렉트, Backstage 준비 상태와 인증 전 API의 401 응답을 확인한다.
 
 Keycloak의 `world` 설정을 적용하면 Grouper와 SCIM UI를 시작한다. Grouper가 로그인 요청을 받을 수 있으면 디렉터리와 데모 데이터를 차례로 등록한다.
 
 ## 이미지를 다시 빌드해야 하는 경우
 
-변경 빈도를 기준으로 파일을 나눈다. 바이너리, Python 의존성, s6 서비스 정의, Tomcat 설정과 API 명세는 이미지에 넣는다. 이 파일들은 실행 환경이나 서비스 버전이 달라질 때만 바뀐다.
+Grouper, Backstage, Relay의 이미지 빌드 입력은 서비스별 `src/`에 둔다. 그대로 설치할 파일은 `src/rootfs/` 아래에 컨테이너의 절대 경로를 재현한다. 직접 마운트할 파일은 `mounts/`에 둔다. Keycloak처럼 배포 이미지에서 실행 파일을 가져오는 서비스는 별도 소스 디렉터리가 필요 없다.
 
-명단, AD·Grouper 초기화 코드와 신청서, Keycloak realm, HTTPRoute는 실행할 때 읽기 전용으로 마운트한다.
+Grouper의 `templates/`는 Toolbox가 SCIM 접속 설정과 시크릿을 조합할 때만 읽는다. Backstage는 시작할 때 이미지의 API 명세와 마운트한 카탈로그를 합쳐 `/tmp/apis.yaml`을 생성한다.
+
+명단, AD·Grouper 초기화 코드와 신청서, Grouper 접속 설정, Keycloak realm, Backstage의 백엔드 설정과 카탈로그 항목, HTTPRoute는 실행할 때 읽기 전용으로 마운트한다.
 변경 후 필요한 묶음을 다시 시작하면 기존 이미지를 재사용한다. 테스트 코드는 마운트하거나 호스트에서 컨테이너에 전달한다.
 Codex Cloud에서는 [전용 실행 스크립트](poc-infra.md#codex-cloud)가 이 파일들을 새 디렉터리에 복사한다.
 
@@ -93,7 +97,7 @@ Envoy Gateway가 웹 서비스의 `127.0.0.1:8443`을 담당한다. [kcp와 관�
 
 ## Keycloak과 PostgreSQL
 
-PostgreSQL이 준비되면 [초기화 SQL](../postgres/mounts/init-db.sql)이 서비스별 역할과 DB, 스키마를 만든다. Keycloak과 Grouper, SCIM UI는 JDBC의 `currentSchema`로, SCIM 서버는 pgx의 `search_path`로 스키마를 선택한다.
+PostgreSQL이 준비되면 [초기화 SQL](../postgres/mounts/init-db.sql)이 서비스별 역할과 DB, 스키마를 만든다. Keycloak과 Grouper, SCIM UI는 JDBC의 `currentSchema`로, SCIM 서버는 pgx의 `search_path`로 스키마를 선택한다. Backstage는 `pluginDivisionMode: schema`로 플러그인마다 별도 스키마를 사용한다.
 Grouper를 시작할 때는 [SCIM 초기화](../postgres/mounts/scim/init.sql)가 새 스키마의 마이그레이션을 한 트랜잭션으로 적용하고 두 워크스페이스를 확인한다.
 기존 DB가 있어도 같은 명령으로 다시 실행할 수 있다.
 
@@ -126,7 +130,7 @@ Keycloak의 기본 호스트는 `sso-admin.poc.localhost`다. `world` realm의 F
 docker compose exec -T keycloak bash /run/configmaps/keycloak/reconcile.sh
 ```
 
-Keycloak은 `/run/configmaps/keycloak/realms`에서 설정을 읽는다. Keycloak, Grouper, SCIM UI는
+Keycloak은 `/run/configmaps/keycloak/realms`에서 설정을 읽는다. Keycloak, Grouper, Backstage, SCIM UI는
 `/run/configmaps/trust`에서 신뢰할 CA 인증서를 읽는다.
 [master 설정](../keycloak/mounts/realms/master/realm.yaml) · [world 설정](../keycloak/mounts/realms/world/realm.yaml) ·
 [데모 IdP](../keycloak/mounts/realms/world/idp-demo.yaml) · [클라이언트별 설정](../keycloak/mounts/realms/world/clients) · [그룹과 역할 매핑](../keycloak/mounts/realms/world/groups.yaml)
