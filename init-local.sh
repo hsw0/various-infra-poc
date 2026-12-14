@@ -3,9 +3,11 @@ set -euo pipefail
 umask 077
 cd "$(dirname "$0")"
 engine=${CONTAINER_ENGINE:-docker}
-"$engine" compose up -d --build --wait --wait-timeout 240 toolbox
+build_flag=--build
+if [[ ${POC_PREBUILT:-0} == 1 ]]; then build_flag=--no-build; fi
+"$engine" compose up -d "$build_flag" --wait --wait-timeout 240 toolbox
 "$engine" compose up -d kcp
-"$engine" compose build gateway
+if [[ $build_flag == --build ]]; then "$engine" compose build gateway; fi
 # Reconcile the workspace even if a previous attempt left a kubeconfig behind.
 "$engine" compose exec -T toolbox /usr/bin/setpriv --bounding-set=-all,+chown,+setgid,+setuid \
   /poc/.venv/bin/python -m bootstrap

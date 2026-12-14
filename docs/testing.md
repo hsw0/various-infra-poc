@@ -7,6 +7,7 @@ git ls-files -z '*.sh' | xargs -0 shellcheck
 git ls-files -z '*.sh' | xargs -0 shfmt -d
 editorconfig-checker -ignore-defaults
 ./test/start-progress.sh
+bash test/config-export.sh
 ```
 
 저장소 루트에서 `./start.sh all`을 실행한 뒤 같은 Compose 프로젝트로 테스트한다. 별도 프로젝트 이름을 썼다면 `COMPOSE_PROJECT_NAME`을 같은 값으로 설정한다.
@@ -121,13 +122,29 @@ Grouper wheel 권한, 직원 전원의 네 가지 권한 신청 자격도 확인
 `./test/ldap-group-list.sh`는 데모 AD에 임시 팀을 만들고 `Grouper Admin`의 유일한 멤버인 `admin`을 잠시 뺀 뒤 30초 주기 예약 작업을 기다린다.
 새 팀과 Alice의 멤버십, wheel 권한 회수를 확인한다. 관리자 멤버십을 복원한 뒤에는 Grouper에서도 임시 팀이 삭제되는지 살핀다.
 
+## 서비스 기동 없이 실행하는 회귀 테스트
+
+저장소 루트에서 다음 명령을 실행한다. SMTP 테스트는 임시 디렉터리에서만 인증서를 교체한다.
+
+```sh
+uv run --package bootstrap python -m unittest discover -s test -p 'test_*.py'
+bash test/smtp-renewal.sh
+bash test/config-export.sh
+bash test/start-progress.sh
+node --test test/workflow-notifications.mjs
+(cd loadshed && go test ./...)
+```
+
+Python 테스트는 조직 이동과 Gateway 인증서 갱신 중단을 재현한다. Node.js 24 테스트는 알림 전송이나 이력 저장이 실패한 뒤에도 다음 수신자에게 전달되는지 확인한다. 설정 내보내기 검사에는 Docker Compose가 필요하다.
+
 ## 브라우저
 
 `node test/backstage-smoke.cjs alice`는 Keycloak 로그인, 계정 설정, Grouper의 SSO, Catalog·Search 조회,
 Scalar 명세 5개 표시와 테스트 요청을 확인한다. 같은 계정으로 여러 번 실행할 수 있다.
 
 `node test/backstage.cjs alice access:VPN`은 실제 Grouper 가입 신청을 만든다. 본인 승인 거부, Bob의 승인과 멤버십 반영,
-신청자와 승인자의 알림을 검사한다. 마지막 인자로 `reject`를 주면 반려 이력과 알림을 확인한다.
+신청자와 승인자의 알림을 검사한다. 결재 직후 목록 조회를 한 번 실패시켜 처리 결과가 유지되는지도 확인한다.
+마지막 인자로 `reject`를 주면 반려 이력과 알림을 확인한다.
 아직 해당 그룹에 가입하거나 신청하지 않은 계정을 사용한다.
 
 `python3 test/service-code.py`는 서비스별 실행 파일과 애플리케이션 코드의 소유자가 `0:0`이고 그룹과 기타 사용자의 쓰기 권한이 없는지 확인한다.

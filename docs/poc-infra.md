@@ -14,29 +14,41 @@ Docker와 Podman 모두 [compose.yaml](../compose.yaml)을 사용한다. [시작
 
 ## Codex Cloud
 
-관리형 Docker의 `vfs` 위에 별도 rootless Docker를 띄우고 그 안에서 `fuse-overlayfs`를 사용한다. 저장소 루트에서 실행한다.
+관리형 Docker의 `vfs` 위에 별도 rootless Docker를 띄우고 그 안에서 `fuse-overlayfs`를 사용한다. 앱과 관리 포트는 Cloud PC의 루프백에만 공개한다. [Cloud 실행 스킬](../.agents/skills/codex-cloud/SKILL.md)에서 실행 조건과 기존 엔진을 먼저 확인한다.
 
-```sh
-bash scripts/codex-cloud.sh up gateway-tests
-bash scripts/codex-cloud.sh test
-bash scripts/codex-cloud.sh stop limits
-bash scripts/codex-cloud.sh compose ps
-bash scripts/codex-cloud.sh down
+저장소 루트에서 다음 명령으로 전체 스택을 기동하고 Gateway 통합 테스트를 실행한다. Gateway 실험에 필요한 서비스만 쓰려면 `all`을 `gateway-tests`로 바꾼다.
+
+```bash
+bash .agents/skills/codex-cloud/scripts/verify.sh all
 ```
 
-`up toolbox`는 Toolbox만, `up`은 기본 서비스, `up all`은 모든 데모를 실행한다. `stop`은 기본 서비스만 남긴다. `up`은 Cloud CA 번들을 `build_ca` 시크릿으로 주입하고, 설정과 테스트 파일을 `local/codex-cloud/`에 준비한다. 다른 CA 번들을 지정하려면 `CODEX_BUILD_CA`에 파일 경로를 설정한다. 앱과 관리 포트는 Cloud PC의 루프백에만 공개한다. `test`는 Cloud 셸에서 HTTP/2와 HTTP/3를 요청하고, 통합 테스트와 오류 정책 갱신·원복을 실행한다. `down` 후에도 전용 Docker 데이터 볼륨이 남는다. [Cloud 실행 스킬](../.agents/skills/codex-cloud/SKILL.md)
+실행 로그는 첫 줄에 표시된 `local/codex-cloud/verify.*`에 저장한다. `all`은 메모리 사용량이 큰 Backstage 이미지부터 빌드한다. 첫 빌드의 레이어 내보내기는 10분 이상 걸릴 수 있다. 빈 엔진에서 여유 공간이 20GiB 미만이면 [빌드 캐시를 단계별로 정리](../.agents/skills/codex-cloud/references/infra-troubleshooting.md#공간이-부족할-때)한다. 테스트가 끝나면 서비스는 계속 실행된다.
+
+개별 작업은 `bash scripts/codex-cloud.sh` 뒤에 다음 인자를 붙인다.
+
+| 인자 | 동작 |
+| --- | --- |
+| `prepare` | 공개 설정 파일을 준비하고 안쪽 Docker의 드라이버, 이미지·컨테이너·볼륨 수를 확인한다. |
+| `up toolbox`, `up core`, `up all` | 각각 SSH 전용 Toolbox, 기본 서비스, 전체 데모를 시작한다. |
+| `compose ps -a` | 안쪽 서비스 상태를 확인한다. |
+| `test` | 실행 설정을 유지한 채 현재 테스트 코드로 HTTP/2·HTTP/3, Gateway, kcp 권한, 오류 정책 갱신과 원복을 확인한다. |
+| `stop limits`, `stop` | 요청 한도 실험만 종료하거나 기본 서비스만 남긴다. |
+| `down` | 앱과 엔진 컨테이너를 내리고 전용 데이터 볼륨에 이미지와 앱 상태를 보존한다. |
+
+[빌드용 공개 CA](setup.md#회사-프록시-뒤에서-이미지-빌드)는 `CODEX_BUILD_CA`로 지정할 수 있다. 문제가 생기면 [단계별 진단](../.agents/skills/codex-cloud/references/infra-troubleshooting.md)을 참고한다.
 
 ## macOS에서 Podman Machine을 쓰는 경우
 
 바인드 마운트를 쓰면 Podman Machine의 VM이 호스트에 있는 원본 파일을 읽는다. macOS용 Podman 6.2.1의 [기본 공유 경로](https://github.com/containers/podman/blob/v6.2.1/vendor/go.podman.io/common/pkg/config/default_darwin.go#L15-L22)에 없는 디렉터리에서 실행하면 호스트에 파일이 있어도 VM에는 빈 디렉터리가 생길 수 있다. 저장소는 그대로 두고 설정만 공유 경로에 복사하려면 저장소 루트에서 다음과 같이 실행한다.
 
 ```sh
-export POC_CONFIG_ROOT="$(mktemp -d /private/tmp/envoygateway.XXXXXX)"
-tar -cf - bootstrap/*.py bootstrap/*.sh gateway/config.yaml config mock-idp valkey/valkey.conf tests/*.py bootstrap/bin/poc-init bootstrap/bin/poc-runtime ad grouper/mounts grouper/templates mail keycloak/mounts postgres backstage/mounts | tar -xf - -C "$POC_CONFIG_ROOT"
+config_root=$(mktemp -d /private/tmp/envoygateway.XXXXXX)
+bash scripts/export-config.sh "$config_root"
+export POC_CONFIG_ROOT="$config_root"
 CONTAINER_ENGINE=podman ./start.sh
 ```
 
-초기화 코드나 설정을 바꿨다면 새 디렉터리에 복사한다. 그래야 호스트에서 삭제한 파일이 VM에 남지 않는다. `POC_CONFIG_ROOT`를 해제하면 저장소의 원본을 다시 마운트한다.
+[공개 설정 내보내기](../scripts/export-config.sh)는 Cloud와 같은 파일 목록을 사용한다. 초기화 코드나 설정을 바꿨다면 새 디렉터리에 다시 내보낸다. `POC_CONFIG_ROOT`를 해제하면 저장소의 원본을 다시 마운트한다.
 
 ## Toolbox
 

@@ -91,5 +91,11 @@ run_group gateway-tests
 grep -q 'headlamp aspire$' "$calls"
 grep -q 'mock-metrics rls$' "$calls"
 if grep -Eq 'seed.gsh|backstage' "$calls"; then exit 1; fi
+POC_PREBUILT=1 run_group all
+grep -q 'gateway certgen --disable-topology-injector$' "$calls"
+if grep -Eq 'compose build | --build ' "$calls"; then exit 1; fi
+grep -q 'up -d --no-build --wait --wait-timeout 240 toolbox$' "$calls"
+grep -q 'up -d --no-build --no-deps keycloak mock-idp$' "$calls"
+grep -q 'up -d --no-build --no-deps backstage$' "$calls"
 "$fixture/stop.sh" limits
 test "$(tail -1 "$calls")" = 'compose stop rls mock-metrics valkey'

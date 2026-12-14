@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-unset DOCKER_HOST DOCKER_CONTEXT DOCKER_TLS DOCKER_TLS_VERIFY DOCKER_CERT_PATH COMPOSE_FILE
+unset DOCKER_HOST DOCKER_CONTEXT DOCKER_TLS DOCKER_TLS_VERIFY DOCKER_CERT_PATH COMPOSE_FILE BUILDX_BUILDER POC_TEST_ROOT
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 state="$PWD/local/codex-cloud"
 checkout_id=$(printf '%s' "$PWD" | sha256sum | cut -c1-12)
@@ -15,31 +15,35 @@ inner() { docker --host="$socket" "$@"; }
 export COMPOSE_FILE=compose.yaml:compose.build-ca.yaml:compose.cloud.yaml
 dc() { inner compose "$@"; }
 
-prepare_config() {
+prepare_config() (
     mkdir -p "$state/configs"
-    local archive key
     archive=$(mktemp "$state/configs/.archive.XXXXXXXX")
-    tar -cf "$archive" bootstrap/*.py bootstrap/*.sh config/kcp config/resource \
-        gateway/config.yaml config/errors.lua mock-idp tests/*.py valkey/valkey.conf \
-        bootstrap/bin/poc-init bootstrap/bin/poc-runtime ad grouper/mounts grouper/templates mail keycloak/mounts postgres \
-        backstage/mounts
+    staging=
+    trap 'rm -f -- "$archive"; if [[ -n $staging ]]; then rm -rf -- "$staging"; fi' EXIT
+    bash scripts/export-config.sh "$@" >"$archive"
     key=$(sha256sum "$archive" | cut -c1-24)
-    POC_CONFIG_ROOT="$state/configs/$key"
-    if [[ ! -d $POC_CONFIG_ROOT ]]; then
-        local staging
+    root="$state/configs/$key"
+    if [[ ! -d $root ]]; then
         staging=$(mktemp -d "$state/configs/.config.XXXXXXXX")
         tar -xf "$archive" -C "$staging"
         chmod -R a+rX "$staging"
-        mv -T -- "$staging" "$POC_CONFIG_ROOT"
+        mv -T -- "$staging" "$root" || [[ -d $root ]]
     fi
-    rm -- "$archive"
-    export POC_CONFIG_ROOT
-}
+    printf '%s\n' "$root"
+)
 
 start_engine() {
     if [[ $(id -u) != 1000 || $(uname -m) != x86_64 || ! -c /dev/fuse ]]; then
         echo 'This launcher requires Codex Cloud x86_64, UID 1000, and /dev/fuse.' >&2
         return 1
+    fi
+    if outer container inspect "$container" >/dev/null 2>&1; then
+        local mounted
+        mounted=$(outer inspect -f '{{range .Mounts}}{{if eq .Destination "/home/rootless/.local/share/docker"}}{{.Name}}{{end}}{{end}}' "$container")
+        if [[ "$mounted" != "$volume" ]]; then
+            echo "Existing engine uses $mounted. Requested $volume. Check CODEX_CLOUD_DATA_VOLUME." >&2
+            return 1
+        fi
     fi
     if [[ $(outer inspect -f '{{.State.Running}}' "$container" 2>/dev/null || true) != true ]]; then
         if outer container inspect "$container" >/dev/null 2>&1; then
@@ -74,7 +78,7 @@ start_engine() {
             "$image" /engine/init.sh
     fi
     local attempt
-    for ((attempt=0; attempt<30; attempt++)); do
+    for ((attempt = 0; attempt < 30; attempt++)); do
         if [[ $(inner info --format '{{.Driver}}' 2>/dev/null || true) == fuse-overlayfs ]]; then
             return
         fi
@@ -87,20 +91,58 @@ start_engine() {
 
 read_config() {
     if [[ ! -r "$state/config-root" ]]; then
-        echo 'Run scripts/codex-cloud.sh up first.' >&2
+        echo 'Run bash scripts/codex-cloud.sh prepare or up first.' >&2
         return 1
     fi
-    read -r POC_CONFIG_ROOT < "$state/config-root"
+    read -r POC_CONFIG_ROOT <"$state/config-root"
     export POC_CONFIG_ROOT
 }
 
+prepare_cloud() {
+    POC_CONFIG_ROOT=$(prepare_config)
+    export POC_CONFIG_ROOT
+    start_engine
+    dc --profile test config -q
+    printf '%s\n' "$POC_CONFIG_ROOT" >"$state/config-root"
+}
+
+# A second checkout can have only 16 GiB free even with fuse-overlayfs.
+# Only release build cache created here, never a previous run's cache.
+build_all() {
+    local available compact=false volumes cache
+    available=$(df -Pk "$state" | awk 'NR == 2 {print $4}')
+    if ((available < 20 * 1024 * 1024)) && [[ $volume == "$container-data" ]] \
+        && [[ $(inner info --format '{{.Images}}:{{.Containers}}') == 0:0 ]]; then
+        volumes=$(inner volume ls -q)
+        cache=$(inner buildx du --builder default --format '{{.ID}}')
+        if [[ -z $volumes && -z $cache ]]; then compact=true; fi
+    fi
+    echo "[build] Backstage (compact=$compact)"
+    dc build backstage
+    if $compact; then
+        echo '[build] Release Backstage build cache'
+        inner buildx prune --builder default --force
+        echo '[build] Toolbox, Gateway, limits and Keycloak'
+        dc --parallel 2 build toolbox gateway extension mock-metrics rls keycloak
+        echo '[build] Grouper and relay'
+        dc --parallel 2 build grouper-web relay
+        echo '[build] Release remaining build cache'
+        inner buildx prune --builder default --force
+        export POC_PREBUILT=1
+    fi
+}
+
 case ${1:-} in
+    prepare)
+        prepare_cloud
+        printf 'engine=%s data=%s\n' "$container" "$volume"
+        inner info --format 'inner storage={{.Driver}} cgroup={{.CgroupDriver}} images={{.Images}} containers={{.Containers}}'
+        inner volume ls -q | awk 'END { print "inner volumes=" NR }'
+        ;;
     up)
-        prepare_config
-        printf '%s\n' "$POC_CONFIG_ROOT" > "$state/config-root"
-        start_engine
-        dc --profile test config -q
+        prepare_cloud
         shift
+        if [[ $* == all && ${POC_PREBUILT:-0} != 1 ]]; then build_all; fi
         DOCKER_HOST="$socket" CONTAINER_ENGINE=docker ./start.sh "$@"
         if [[ ${1:-} != toolbox ]]; then dc cp gateway:/resources/ca.pem "$state/ca.pem"; fi
         ;;
@@ -115,7 +157,9 @@ case ${1:-} in
         ;;
     test)
         read_config
-        prepare_config
+        DOCKER_HOST="$socket" CONTAINER_ENGINE=docker sh test/valkey-acl.sh
+        POC_TEST_ROOT=$(prepare_config --tests)
+        export POC_TEST_ROOT
         for protocol in 2:--http2 3:--http3-only; do
             result=$(curl "${protocol#*:}" --noproxy '*' --cacert "$state/ca.pem" --max-time 15 \
                 --resolve httpbun.poc.localhost:8443:127.0.0.1 -fsS -o /dev/null \
@@ -124,8 +168,8 @@ case ${1:-} in
             [[ $result == "${protocol%%:*} 200" ]]
         done
         dc run --rm --no-deps -T tests
-        dc exec -T toolbox /poc/.venv/bin/python - < tests/verify_kcp_oidc.py
-        dc exec -T toolbox /poc/.venv/bin/python - < tests/verify_reload.py
+        dc exec -T toolbox /poc/.venv/bin/python - <"$POC_TEST_ROOT/tests/verify_kcp_oidc.py"
+        dc exec -T toolbox /poc/.venv/bin/python - <"$POC_TEST_ROOT/tests/verify_reload.py"
         ;;
     compose)
         read_config
@@ -142,7 +186,7 @@ case ${1:-} in
         fi
         ;;
     *)
-        echo "Usage: $0 {up [group...]|init|stop [group]|test|compose <args...>|down}" >&2
+        echo "Usage: $0 {prepare|up [group...]|init|stop [group]|test|compose <args...>|down}" >&2
         exit 2
         ;;
 esac

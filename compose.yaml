@@ -278,7 +278,7 @@ services:
     init: true
     network_mode: service:gateway
     volumes:
-      - ${POC_CONFIG_ROOT:-.}/tests:/poc/tests:ro,z
+      - ${POC_TEST_ROOT:-${POC_CONFIG_ROOT:-.}}/tests:/poc/tests:ro,z
       - client-keys:/run/secrets:ro
       - *gateway_ca
       - metrics-data:/metrics

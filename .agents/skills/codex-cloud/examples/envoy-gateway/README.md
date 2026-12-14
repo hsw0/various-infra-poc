@@ -19,14 +19,12 @@ dc=(docker compose -f compose.yaml)
 다른 세션이 같은 프로젝트나 포트를 쓰는지 확인한다. 가능하면 기존 환경을 그대로 쓴다.
 다른 실험용 컨테이너가 실행 중이면 측정에 어떤 영향을 미치는지 적는다. 프로젝트 이름만 바꿔서는 호스트 포트 충돌을 피할 수 없다.
 
-Docker 데몬 계정이 작업 디렉터리를 읽지 못하면 아래처럼 공개 설정만 복사한다.
-생성된 키나 kubeconfig는 복사하지 않는다. 설정 변경 후에는 새 디렉터리로 다시 복사한다.
+Docker 데몬이 작업 디렉터리를 읽을 수 없으면 [공개 설정 내보내기](../../../../../scripts/export-config.sh)를 사용한다. 설정 변경 후에는 새 디렉터리로 다시 내보낸다.
 
 ```bash
-export POC_CONFIG_ROOT="$(mktemp -d /tmp/eg-config.XXXXXXXX)"
-tar cf - bootstrap/*.py bootstrap/*.sh gateway/config.yaml config \
-  mock-idp valkey/valkey.conf tests/*.py bootstrap/bin/poc-init bootstrap/bin/poc-runtime ad grouper/mounts grouper/templates mail keycloak/mounts postgres backstage/mounts | tar xf - -C "$POC_CONFIG_ROOT"
-chmod -R a+rX "$POC_CONFIG_ROOT"
+config_root=$(mktemp -d /tmp/eg-config.XXXXXXXX)
+bash scripts/export-config.sh "$config_root"
+export POC_CONFIG_ROOT="$config_root"
 ```
 
 ```bash
