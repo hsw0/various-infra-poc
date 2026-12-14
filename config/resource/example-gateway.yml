@@ -26,6 +26,14 @@ spec:
       tls:
         certificateRefs:
           - name: cert-1
+    # Only port 443 is published. Internal clients use the public issuer URL
+    # on 8443 and Keycloak alone needs the broker's token and JWKS paths.
+    - name: internal
+      protocol: HTTPS
+      port: 8443
+      tls:
+        certificateRefs:
+          - name: cert-1
 ---
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: EnvoyPatchPolicy
@@ -236,6 +244,11 @@ spec:
     - group: gateway.networking.k8s.io
       kind: Gateway
       name: example
+      sectionName: https
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: example
+      sectionName: http
   timeout:
     tcp:
       connectionInspectionTimeout: 2s

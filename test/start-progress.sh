@@ -28,6 +28,11 @@ case "$*" in
   'compose up -d --wait --wait-timeout 240 gateway httpbun'*)
     test "$POC_POSTGRES_PASSWORD" = fixture-password
     ;;
+  'compose up -d --build --no-deps keycloak mock-idp')
+    grep -q 'python -m bootstrap.directory$' "$calls" || exit 44
+    grep -q 'exec -T ad sh -eu$' "$calls" || exit 45
+    exit "${kc_status:-0}"
+    ;;
 esac
 ENGINE
 chmod +x "$fixture/bin/engine"
@@ -48,9 +53,16 @@ test "$status" = 47
 if grep -q 'bootstrap/certs.sh' "$calls"; then exit 1; fi
 
 export kc_status=43
+status=0
+"$fixture/start.sh" sso >"$fixture/out" 2>"$fixture/err" || status=$?
+test "$status" = 43
+test "$(tail -1 "$calls")" = 'compose up -d --build --no-deps keycloak mock-idp'
+grep -Fx 'Startup stopped at [sso] (exit 43)' "$fixture/err"
+
+export kc_status=0
 : >"$calls"
 "$fixture/start.sh" all >"$fixture/out" 2>"$fixture/err"
-test "$(find "$fixture/.local" -type f | wc -l | tr -d ' ')" = 2
+test "$(find "$fixture/.local" -type f | wc -l | tr -d ' ')" = 3
 grep -Fx 'Ready: all' "$fixture/err"
 grep -q 'python -m bootstrap$' "$calls"
 

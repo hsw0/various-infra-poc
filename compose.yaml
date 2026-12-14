@@ -40,13 +40,15 @@ services:
       - toolbox_home:/home
       - poc_state:/var/lib/poc
       - poc_trust:/poc-volumes/trust
+      - poc_mail:/poc-volumes/mail
+      - poc_keycloak:/poc-volumes/keycloak
       - ${POC_CONFIG_ROOT:-.}/ad/mounts:/opt/poc/ad:ro,z
+      - ${POC_CONFIG_ROOT:-.}/mail/mounts:/opt/poc/mail:ro,z
       - ${POC_CONFIG_ROOT:-.}/bootstrap:/poc/bootstrap:ro,z
       - ${POC_CONFIG_ROOT:-.}/config:/run/configmaps:ro,z
       - extension-keys:/extension-keys
       - extension-socket:/extension
       - gateway-keys:/resources
-      - idp-keys:/idp
       - client-keys:/client
       - metrics-data:/metrics
       - kcp-state:/var/lib/kcp
@@ -75,10 +77,10 @@ services:
       - --shard-external-url=https://localhost:6443
       - --root-directory=/var/lib/kcp
       - --feature-gates=CacheAPIs=true
-      - --oidc-issuer-url=https://idp.poc.localhost/poc
+      - --oidc-issuer-url=https://sso.poc.localhost:8443/realms/world
       - --oidc-client-id=kubernetes
-      - --oidc-username-claim=sub
-      - "--oidc-username-prefix=mock:"
+      - --oidc-username-claim=preferred_username
+      - "--oidc-username-prefix=keycloak:"
       - --oidc-ca-file=/var/lib/kcp/gateway-ca.pem
     sysctls:
       net.ipv4.ip_unprivileged_port_start: "443"
@@ -159,15 +161,15 @@ services:
       default:
         aliases: [headlamp.poc.svc.cluster.local]
   aspire:
+    <<: *rootfs
     image: mcr.microsoft.com/aspire/dashboard:17.0.1@sha256:1a5bf5f466464c4e69e4a9c9de1051fd2e21f37376a66abde2625dc3d1170a6b
     mem_limit: 1024m
     depends_on:
       toolbox:
         condition: service_healthy
-      mock-idp:
+      keycloak:
         condition: service_started
-    group_add:
-      - '10001'
+    group_add: ['10001']
     volumes:
       - &gateway_ca
         type: volume
@@ -177,13 +179,15 @@ services:
         volume:
           subpath: public
     environment:
+      # Let ASP.NET Core create its own key directory on the writable tmpfs.
+      HOME: /tmp
       SSL_CERT_FILE: /run/gateway-ca/ca.pem
-      NO_PROXY: idp.poc.localhost
-      no_proxy: idp.poc.localhost
+      NO_PROXY: *cluster_no_proxy
+      no_proxy: *cluster_no_proxy
       Dashboard__Frontend__AuthMode: OpenIdConnect
       Dashboard__Frontend__OpenIdConnect__NameClaimType: name,sub
       Dashboard__Frontend__OpenIdConnect__UsernameClaimType: preferred_username,sub
-      Authentication__Schemes__OpenIdConnect__Authority: https://idp.poc.localhost/poc
+      Authentication__Schemes__OpenIdConnect__Authority: https://sso.poc.localhost:8443/realms/world
       Authentication__Schemes__OpenIdConnect__ClientId: aspire-dashboard
       Authentication__Schemes__OpenIdConnect__MapInboundClaims: "false"
       ASPNETCORE_URLS: http://+:8080
@@ -194,8 +198,7 @@ services:
       ASPIRE_DASHBOARD_OTLP_HTTP_ENDPOINT_URL: http://+:4318
     networks:
       default:
-        aliases:
-          - aspire.observability.svc.cluster.local
+        aliases: [aspire.observability.svc.cluster.local]
   gateway:
     image: localhost/envoygateway-poc-gateway:1.10.1
     mem_reservation: 320m
@@ -230,7 +233,9 @@ services:
           - gateway.poc.svc.cluster.local
           - app.poc.localhost
           - httpbun.poc.localhost
-          - idp.poc.localhost
+          - sso.poc.localhost
+          - sso-admin.poc.localhost
+          - mail.poc.localhost
           - load.poc.localhost
           - aspire.poc.localhost
           - headlamp.poc.localhost
@@ -284,30 +289,25 @@ services:
         condition: service_started
       httpbun:
         condition: service_started
-      mock-idp:
+      keycloak:
         condition: service_started
   mock-idp:
+    <<: *rootfs
     mem_reservation: 256m
     mem_limit: 384m
-    depends_on:
-      toolbox:
-        condition: service_healthy
-    group_add:
-      - '10001'
-    image: ghcr.io/navikt/mock-oauth2-server:8.1.0@sha256:67da92438a93d4a79d5b7104c3bca6c150a12c21d8f5de154269bec741a2d531
+    image: "ghcr.io/navikt/mock-oauth2-server:8.1.0@\
+      sha256:67da92438a93d4a79d5b7104c3bca6c150a12c21d8f5de154269bec741a2d531"
     networks:
       default:
         aliases: [mock-idp.poc.svc.cluster.local]
-    read_only: true
-    tmpfs:
-      - /tmp
-      - /run
     environment:
-      JSON_CONFIG_PATH: /run/configmaps/config.json
+      <<: *locale
+      JSON_CONFIG_PATH: /config/config.json
       JAVA_TOOL_OPTIONS: -Xms64m -Xmx96m -XX:+AlwaysPreTouch -XX:ActiveProcessorCount=2
     volumes:
-      - ${POC_CONFIG_ROOT:-.}/mockidp/config.json:/run/configmaps/config.json:ro,z
-      - idp-keys:/run/secrets:ro
+      - ${POC_CONFIG_ROOT:-.}/mock-idp/mounts:/config:ro,z
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
   httpbun:
     mem_reservation: 16m
     mem_limit: 64m
@@ -415,6 +415,90 @@ services:
       interval: 5s
       timeout: 4s
       retries: 50
+  postgres:
+    <<: *rootfs
+    image: >-
+      docker.io/library/postgres:17.12-bookworm@sha256:1eff563f6c868b9b433566e9f3cf6e5c79fbd3b95bf70ec7277d376cdbfc50d7
+    environment:
+      <<: *locale
+      POSTGRES_PASSWORD: ${POC_POSTGRES_PASSWORD:-}
+      GROUPER_DATABASE_PASSWORD: ${POC_GROUPER_DATABASE_PASSWORD:-}
+      KC_DB_PASSWORD: ${POC_KC_DB_PASSWORD:-}
+      SCIM_DB_PASSWORD: ${POC_SCIM_DB_PASSWORD:-}
+      SCIM_TOKEN_HASH: ${POC_SCIM_TOKEN_HASH:-}
+      SCIM_UI_DB_PASSWORD: ${POC_SCIM_UI_DB_PASSWORD:-}
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --lc-ctype=C.UTF-8 --lc-collate=C"
+    volumes:
+      - registry:/var/lib/postgresql/data
+      - ${POC_CONFIG_ROOT:-.}/postgres/mounts:/opt/poc:ro,z
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+  keycloak:
+    <<: *rootfs
+    networks:
+      default:
+        aliases: [keycloak.poc.svc.cluster.local]
+    build: ./keycloak
+    # The Keycloak image runs as 1000:0.
+    tmpfs: ["/tmp:mode=1777", "/run:mode=0755", "/opt/keycloak/data:mode=0770"]
+    command: ["start", "--optimized"]
+    healthcheck:
+      # Both clients fetch discovery through the Gateway during startup.
+      test:
+        - CMD-SHELL
+        - >-
+          curl -fsS --max-time 5 --noproxy '*' --cacert /run/configmaps/trust/gateway.pem
+          --connect-to :8443:gateway:8443
+          https://sso.poc.localhost:8443/realms/world/.well-known/openid-configuration
+          | grep -F '"issuer":"https://sso.poc.localhost:8443/realms/world"' >/dev/null
+      interval: 10s
+      timeout: 6s
+      start_period: 120s
+      retries: 6
+    environment:
+      <<: *locale
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak?currentSchema=keycloak
+      KC_DB_SCHEMA: keycloak
+      KC_DB_USERNAME: svc_keycloak
+      KC_DB_PASSWORD: ${POC_KC_DB_PASSWORD:-}
+      KC_BOOTSTRAP_ADMIN_USERNAME: poc-admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${POC_KC_BOOTSTRAP_ADMIN_PASSWORD:-}
+      KC_HOSTNAME: https://sso-admin.poc.localhost:8443
+      KC_HOSTNAME_ADMIN: https://sso-admin.poc.localhost:8443
+      KC_HTTP_ENABLED: "true"
+      KC_PROXY_HEADERS: xforwarded
+      KC_PROXY_TRUSTED_ADDRESSES: gateway
+      KC_TRUSTSTORE_PATHS: /run/configmaps/trust/ad-ca.pem,/run/configmaps/trust/mail.pem,/run/configmaps/trust/gateway.pem
+      KC_VAULT_DIR: /run/secrets/vault
+      JAVA_OPTS_APPEND: -Djava.security.krb5.conf=/run/configmaps/keycloak/krb5.conf
+    volumes:
+      - ${POC_CONFIG_ROOT:-.}/keycloak/mounts:/run/configmaps/keycloak:ro,z
+      - poc_trust:/run/configmaps/trust:ro
+      - poc_keycloak:/run/secrets/vault:ro
+      - keytabs:/run/secrets/keytabs:ro
+    depends_on:
+      gateway:
+        condition: service_healthy
+      ad:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+  mail:
+    <<: *rootfs
+    networks:
+      default:
+        aliases: [mail.poc.svc.cluster.local]
+    image: docker.io/axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
+    environment:
+      <<: *locale
+      MP_SMTP_AUTH_FILE: /run/secrets/users
+      MP_SMTP_REQUIRE_TLS: 'true'
+      MP_SMTP_TLS_CERT: /run/secrets/mail.crt
+      MP_SMTP_TLS_KEY: /run/secrets/mail.key
+    volumes: [poc_mail:/run/secrets:ro]
 
 networks:
   default:
@@ -430,11 +514,13 @@ volumes:
   kcp-state:
   rls-keys:
   gateway-keys:
-  idp-keys:
   client-keys:
   poc_state:
   poc_trust:
+  poc_mail:
+  poc_keycloak:
   toolbox_home:
   ad_config:
   ad_data:
   keytabs:
+  registry:

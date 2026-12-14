@@ -16,6 +16,35 @@ prepare_demo_accounts() (
     "$accounts" suffix=@example.org ad/staff.psv suffix=@xwf.example.org ad/contractors.psv >"$tmp"
   if ! cmp -s "$accounts" "$tmp"; then mv "$tmp" "$accounts"; fi
 )
+prepare_smtp() (
+  root=$1
+  # Also replace the original 90-day certificates on the first upgrade.
+  if [ -s "$root/smtp/mail.key" ] &&
+     openssl x509 -in "$root/smtp/mail.crt" -noout -checkend 7776000 >/dev/null 2>&1; then
+    return
+  fi
+  tmp=$(mktemp -d "$root/.smtp.XXXXXXXX")
+  trap 'rm -rf "$tmp"' EXIT
+  dir=$tmp/smtp
+  mkdir "$dir"
+  openssl req -x509 -newkey rsa:3072 -nodes -days 1825 -config mail/smtp-cert.cnf \
+    -keyout "$dir/mail.key" -out "$dir/mail.crt"
+  chmod 0444 "$dir"/{mail.crt,mail.key}
+  if [ -d "$root/smtp" ]; then
+    # Leave the expiring certificate in place until the new key is ready.
+    mv "$dir/mail.key" "$root/smtp/"
+    mv "$dir/mail.crt" "$root/smtp/"
+    return
+  fi
+  for app in keycloak grouper; do
+    password=$(openssl rand -hex 24)
+    printf '%s' "$password" >"$dir/$app"
+    hash=$(openssl passwd -6 -stdin <"$dir/$app")
+    printf 'svc_%s:%s\n' "$app" "$hash" >>"$dir/users"
+  done
+  chmod 0444 "$dir"/{grouper,keycloak,users}
+  mv "$dir" "$root/"
+)
 generate_credentials() (
   secret() { openssl rand -hex 24; }
   demo_password=Aa1-$(secret)
@@ -61,6 +90,7 @@ if [ ! -d "$root" ]; then
   mv "$stage" "$root"
 fi
 prepare_demo_accounts "$root"
+prepare_smtp "$root"
 
 cert=/resources/ca.pem
 install -o 10001 -g 10001 -m 0400 "$root/demo-accounts" /client/demo-accounts
@@ -70,4 +100,23 @@ publish() {
   install -m "$mode" "$source" "$dest.new"
   mv "$dest.new" "$dest"
 }
+# The Gateway's OIDC filters and Keycloak vault must use the same generated secrets.
+for client in client headlamp; do
+  yq -r '.data."client-secret"' "/resources/credentials/$client.yaml" | base64 -d >"$root/$client-oidc"
+  test -s "$root/$client-oidc"
+  publish 0444 "$root/$client-oidc" "keycloak/world_$client-oidc"
+done
+truststore=/poc-volumes/trust/localhost.p12
+if [ ! -s "$truststore" ] || ! cmp -s "$cert" /poc-volumes/trust/gateway.pem; then
+  openssl pkcs12 -export -jdktrust anyExtendedKeyUsage -name poc -in "$cert" \
+    -passout pass:changeit -out "$truststore.new"
+  chmod 0644 "$truststore.new"
+  mv "$truststore.new" "$truststore"
+fi
 publish 0644 "$cert" trust/gateway.pem
+publish 0644 "$root/smtp/mail.crt" trust/mail.pem
+for file in users mail.key mail.crt; do
+  publish 0444 "$root/smtp/$file" "mail/$file"
+done
+publish 0444 "$root/keycloak-ldap" keycloak/world_keycloak-ldap
+publish 0444 "$root/smtp/keycloak" keycloak/world_keycloak-smtp

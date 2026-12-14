@@ -20,8 +20,8 @@ prepare_config() {
     local archive key
     archive=$(mktemp "$state/configs/.archive.XXXXXXXX")
     tar -cf "$archive" bootstrap/*.py bootstrap/*.sh config/kcp config/resource \
-        gateway/config.yaml config/errors.lua mockidp/config.json tests/*.py valkey/valkey.conf \
-        bootstrap/bin/poc-init bootstrap/bin/poc-runtime ad
+        gateway/config.yaml config/errors.lua mock-idp tests/*.py valkey/valkey.conf \
+        bootstrap/bin/poc-init bootstrap/bin/poc-runtime ad mail keycloak/mounts postgres
     key=$(sha256sum "$archive" | cut -c1-24)
     POC_CONFIG_ROOT="$state/configs/$key"
     if [[ ! -d $POC_CONFIG_ROOT ]]; then

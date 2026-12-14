@@ -10,12 +10,10 @@ from cryptography import x509
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec, rsa
-from cryptography.hazmat.primitives.serialization import pkcs12
 from cryptography.x509.oid import NameOID
 import yaml
 
 GATEWAY = Path("/resources")
-IDP = Path("/idp")
 CLIENT = Path("/client")
 MANIFESTS = GATEWAY / "credentials"
 PEM = serialization.Encoding.PEM
@@ -25,7 +23,7 @@ def prepare_volumes():
     # A read-only consumer may have mounted an empty volume first.
     runtime = Path("/var/lib/poc/kube")
     runtime.mkdir(exist_ok=True)
-    volumes = (Path("/var/lib/kcp"), GATEWAY, IDP, CLIENT, Path("/run/secrets"), runtime,
+    volumes = (Path("/var/lib/kcp"), GATEWAY, CLIENT, Path("/run/secrets"), runtime,
                Path("/extension"), Path("/extension-keys"), Path("/metrics"))
     for path in volumes:
         os.chown(path, 10001, 10001)
@@ -123,16 +121,7 @@ def initialize():
     pending.write_bytes((public / "ca.pem").read_bytes())
     pending.replace(anchor)
 
-    idp = MANIFESTS / "idp.yaml"
-    keystore = IDP / "idp.p12"
-    if renew or not keystore.exists():
-        ca, key, cert = issue_tls("mock-idp.poc.svc.cluster.local")
-        keystore.write_bytes(pkcs12.serialize_key_and_certificates(
-            b"mock-idp", key, cert, [ca], serialization.BestAvailableEncryption(b"changeit")))
-        keystore.chmod(0o640)
-    else:
-        ca = pkcs12.load_pkcs12(keystore.read_bytes(), b"changeit").additional_certs[0].certificate
-    save(idp, config_map("local-idp-ca", "ca.crt", ca.public_bytes(PEM)))
+    save(MANIFESTS / "idp.yaml", config_map("local-idp-ca", "ca.crt", (public / "ca.pem").read_bytes()))
 
     client = MANIFESTS / "client.yaml"
     if renew or not client.exists():

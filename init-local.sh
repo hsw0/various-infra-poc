@@ -21,7 +21,7 @@ mkdir -p .local
 chmod 700 .local
 stage=$(mktemp -d .local/.accounts.XXXXXXXX)
 trap 'rm -rf "$stage"' EXIT
-for file in samba-admin demo-accounts; do
+for file in keycloak-admin samba-admin demo-accounts; do
   "$engine" compose exec -T toolbox poc-runtime "$file" >"$stage/$file"
   mv "$stage/$file" ".local/$file"
 done

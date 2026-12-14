@@ -1,0 +1,135 @@
+realm: world
+enabled: true
+sslRequired: all
+registrationAllowed: false
+bruteForceProtected: true
+eventsEnabled: true
+adminEventsEnabled: true
+adminEventsDetailsEnabled: true
+eventsExpiration: 2592000
+attributes:
+  userProfileEnabled: 'true'
+  frontendUrl: https://sso.poc.localhost:8443
+  adminEventsExpiration: '2592000'
+userManagedAccessAllowed: true
+adminPermissionsEnabled: true
+smtpServer:
+  host: mail
+  port: '1025'
+  from: keycloak@example.org
+  auth: 'true'
+  user: svc_keycloak
+  password: '${vault.keycloak-smtp}'
+  ssl: 'true'
+  starttls: 'false'
+clientProfiles:
+  profiles:
+    - name: enforce-client-access
+      executors:
+        - executor: restrict-client-auth-enforce
+          configuration: {}
+clientPolicies:
+  policies:
+    - name: enforce-client-access
+      enabled: true
+      conditions:
+        - condition: any-client
+          configuration: {}
+      profiles: [enforce-client-access]
+authenticationFlows:
+  - alias: trusted-idp-first-login
+    providerId: basic-flow
+    topLevel: true
+    builtIn: false
+    authenticationExecutions:
+      - authenticator: idp-detect-existing-broker-user
+        requirement: REQUIRED
+        priority: 10
+        authenticatorFlow: false
+      - authenticator: idp-auto-link
+        requirement: REQUIRED
+        priority: 20
+        authenticatorFlow: false
+  - alias: browser-custom
+    providerId: basic-flow
+    topLevel: true
+    builtIn: false
+    authenticationExecutions:
+      - authenticator: auth-cookie
+        requirement: ALTERNATIVE
+        priority: 10
+        authenticatorFlow: false
+      - flowAlias: world-login-forms
+        requirement: ALTERNATIVE
+        priority: 20
+        authenticatorFlow: true
+  - alias: world-login-forms
+    providerId: basic-flow
+    topLevel: false
+    builtIn: false
+    authenticationExecutions:
+      - authenticator: auth-username-form
+        requirement: REQUIRED
+        priority: 10
+        authenticatorFlow: false
+      - authenticator: auth-password-form
+        requirement: REQUIRED
+        priority: 20
+        authenticatorFlow: false
+browserFlow: browser-custom
+userProfile:
+  unmanagedAttributePolicy: ADMIN_EDIT
+  attributes:
+    - name: username
+      displayName: ${username}
+      permissions:
+        view: [admin, user]
+        edit: []
+      validations:
+        length:
+          min: 3
+          max: 255
+        username-prohibited-characters: {}
+        up-username-not-idn-homograph: {}
+    - name: email
+      displayName: ${email}
+      required:
+        roles: [user]
+      permissions:
+        view: [admin, user]
+        edit: []
+      validations:
+        email: {}
+        length:
+          max: 255
+    - name: firstName
+      displayName: ${firstName}
+      required:
+        roles: [user]
+      permissions:
+        view: [admin, user]
+        edit: []
+      validations:
+        length:
+          max: 255
+        person-name-prohibited-characters: {}
+    - name: lastName
+      displayName: ${lastName}
+      required:
+        roles: [user]
+      permissions:
+        view: [admin, user]
+        edit: []
+      validations:
+        length:
+          max: 255
+        person-name-prohibited-characters: {}
+    - name: displayName
+      displayName: Display name
+      permissions:
+        view: [admin, user]
+        edit: []
+  groups:
+    - name: user-metadata
+      displayHeader: User metadata
+      displayDescription: Attributes, which refer to user metadata

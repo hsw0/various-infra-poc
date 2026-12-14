@@ -1,4 +1,8 @@
 """Run inside toolbox. Keep codes and tokens out of logs, files and command arguments."""
+import base64
+import hashlib
+from html.parser import HTMLParser
+from pathlib import Path
 import secrets
 import ssl
 import time
@@ -6,21 +10,67 @@ from urllib.parse import parse_qs, urlsplit
 
 import httpx2
 
+ISSUER = "https://sso.poc.localhost:8443/realms/world"
+OIDC = ISSUER + "/protocol/openid-connect"
+CALLBACK = "/.proxy/oauth2/callback"
+
+
+class LoginPage(HTMLParser):
+    def __init__(self, response):
+        super().__init__()
+        assert response.status_code == 200, response.status_code
+        assert response.url.host == "sso.poc.localhost"
+        self.demo = self.action = None
+        self.fields = {}
+        self.feed(response.text)
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if tag == "form" and attrs.get("method", "").lower() == "post":
+            self.action = attrs["action"]
+        if tag == "a" and "/broker/demo/login" in attrs.get("href", ""):
+            self.demo = attrs["href"]
+        if tag == "input" and attrs.get("type", "").lower() == "hidden" and "name" in attrs:
+            self.fields[attrs["name"]] = attrs.get("value", "")
+
+
+def password_login(browser, page, user, accounts, *, follow_redirects=True):
+    email = user + "@example.org"
+    password = dict(line.split() for line in Path(accounts).read_text().splitlines())[email]
+    form = LoginPage(page)
+    step = browser.post(form.action, data={**form.fields, "username": email})
+    form = LoginPage(step)
+    return browser.post(form.action, data={**form.fields, "password": password},
+                        follow_redirects=follow_redirects)
+
 
 def login(user, client="kubernetes"):
     ctx = ssl.create_default_context(cafile="/resources/ca.pem")
-    redirect = "https://headlamp.poc.localhost:8443/.proxy/oauth2/callback"
+    app = client == "shedding-client"
+    redirect = ("https://app.poc.localhost:8443" if app else "https://headlamp.poc.localhost:8443") + CALLBACK
+    secret = Path("/var/lib/poc/credentials", "client-oidc" if app else "headlamp-oidc").read_text()
     state = secrets.token_urlsafe()
-    params = dict(client_id=client, response_type="code", scope="openid", redirect_uri=redirect, state=state)
-    with httpx2.Client(base_url="https://idp.poc.localhost", verify=ctx, trust_env=False, timeout=10) as browser:
-        response = browser.post("/poc/authorize", params=params, data={"username": user})
-        assert response.status_code in (302, 303), response.status_code
-        location = response.headers["location"]
+    verifier = secrets.token_urlsafe(48)
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
+
+    def local_only(request):
+        assert request.url.scheme == "https" and request.url.host == "sso.poc.localhost"
+        assert request.url.port == 8443
+        request.url = request.url.copy_with(port=443)
+
+    with httpx2.Client(verify=ctx, trust_env=False, event_hooks={"request": [local_only]}, timeout=12) as browser:
+        page = browser.get(OIDC + "/auth", params=dict(client_id=client, response_type="code",
+                           scope="openid profile", redirect_uri=redirect, state=state,
+                           code_challenge=challenge, code_challenge_method="S256"))
+        result = password_login(browser, page, user, "/client/demo-accounts", follow_redirects=False)
+        assert result.status_code in (302, 303), result.status_code
+        location = result.headers["location"]
         assert location.startswith(redirect + "?")
         query = parse_qs(urlsplit(location).query)
         assert query["state"] == [state]
-        response = browser.post("/poc/token", data=dict(grant_type="authorization_code", code=query["code"][0],
-                                                       redirect_uri=redirect, client_id=client, client_secret="mock"))
+        response = browser.post(OIDC + "/token", data=dict(grant_type="authorization_code",
+                                code=query["code"][0], code_verifier=verifier, redirect_uri=redirect,
+                                client_id=client, client_secret=secret))
         assert response.status_code == 200, response.status_code
         return response.json()["id_token"]
 
@@ -54,7 +104,7 @@ def main():
     quotas = check(alice, "api/v1/namespaces/kube-system/resourcequotas", 200)
     assert quotas["kind"] == "ResourceQuotaList"
     denied = check(login("bob"), routes, 403)
-    assert "mock:bob" in denied["message"]
+    assert "keycloak:bob" in denied["message"]
     check(login("alice", "shedding-client"), routes, 401)
 
 

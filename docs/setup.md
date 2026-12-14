@@ -4,7 +4,7 @@
 다음 주소를 추가한다.
 
 ```text
-127.0.0.1 idp.poc.localhost
+127.0.0.1 sso.poc.localhost sso-admin.poc.localhost mail.poc.localhost
 127.0.0.1 headlamp.poc.localhost aspire.poc.localhost
 127.0.0.1 httpbun.poc.localhost load.poc.localhost app.poc.localhost
 ```
@@ -15,6 +15,8 @@ macOS에서 처음에는 `podman machine init`으로 Podman 머신을 만들고 
 
 ## 서비스 묶음
 
+지금은 Compose가 컨테이너를 실행하고 kcp가 Kubernetes API를 제공한다. [Kubernetes로 옮길 때](kubernetes.md)에는 서비스 이름과 초기화 순서를 기준으로 매니페스트를 나눈다.
+
 `./start.sh`는 기본 서비스만 시작한다. 이미 실행 중인 서비스는 그대로 두고 필요한 묶음을 추가한다. 예를 들어 `./start.sh sso limits`는 로그인과 요청 한도 실험에 필요한 서비스를 함께 띄운다.
 
 | 명령 | 실행 범위 |
@@ -23,21 +25,24 @@ macOS에서 처음에는 `podman machine init`으로 Podman 머신을 만들고 
 | `./start.sh` 또는 `./start.sh core` | Toolbox, kcp, extension, Envoy Gateway, HTTPbun |
 | `./start.sh ad` | 기본 서비스와 Samba AD, 사용자와 그룹 등록 |
 | `./start.sh limits` | 기본 서비스와 Valkey, RLS, mock-metrics |
-| `./start.sh sso` | 로컬 로그인용 mock IdP |
+| `./start.sh sso` | AD, PostgreSQL, Mailpit을 먼저 준비한 뒤 Keycloak과 로그인 전용 mock IdP 시작 |
 | `./start.sh dashboards` | SSO와 Headlamp, Aspire |
 | `./start.sh gateway-tests` | `dashboards`와 `limits`를 함께 실행해 게이트웨이 테스트 준비 |
 | `./start.sh all` | 모든 데모. 별도 테스트 컨테이너는 테스트할 때만 실행 |
 
-`./stop.sh`는 기본 서비스만 남긴다. `docker compose down`으로 전체 서비스를 종료한다.
 `./stop.sh limits`는 Valkey, RLS, mock-metrics만 종료한다. 요청 한도를 적용하는 앱과 부하 테스트 경로는 RLS가 없으면 503을 반환한다. HTTPbun과 SSO에는 RLS가 필요 없다.
+`./stop.sh sso`는 SSO를 쓰는 서비스와 DB를 함께 내리고 AD를 남긴다. `./stop.sh ad`는 AD도 내린다. `./stop.sh`는 기본 서비스만 남기고 `docker compose down`은 전체를 종료한다.
 
 ## 초기화와 재실행
 
 [초기화 명령](../init-local.sh)은 Toolbox와 kcp를 시작하고 인증서와 자격 증명을 준비한 뒤 kcp 리소스를 다시 적용한다. Toolbox만 재시작하면 이 작업을 실행하지 않는다.
+시작 스크립트는 `toolbox` 단독 실행을 제외하고 매번 이 명령을 먼저 호출한다. 실패한 단계는 로그에 대괄호로 표시된다. 같은 명령을 다시 실행하면 빠진 설정과 계정을 보완한다. 예를 들어 Keycloak 설정을 적용하다 멈췄다면 `./start.sh sso`를 다시 실행한다. 기존 볼륨은 유지한다.
 
 [도메인 초기화](../ad/mounts/ad.sh)는 보안 정책, UPN 접미사와 OU를 구성한다. LDAPS가 준비되면 Toolbox가 DC의 공개 CA를 받아 [디렉터리 초기화](../bootstrap/directory.py)를 실행한다. 사용자와 서비스 계정은 첫 등록 시에만 암호를 설정한다. 기존 계정의 프로필과 소속은 명단을 다시 읽어 반영한다. [서비스 접근 설정](../ad/mounts/service-access.sh)은 DC에서 Grouper의 읽기 권한을 설정하고 Keycloak용 keytab을 내보낸다.
 
 Toolbox는 명단에 따라 등록한 조직 그룹 멤버십을 `poc_state` 볼륨에 기록한다. 직원이 팀을 옮기면 기록에 있는 이전 멤버십을 회수한다. 마지막 직원이 옮겨도 그룹을 보존하고 수동으로 등록한 멤버십도 유지한다. 기존 설치를 처음 갱신할 때는 현재 명단과 일치하는 멤버십부터 관리한다. 그 전에 명단에서 빠진 멤버십은 관리자가 확인해 정리한다.
+
+Toolbox의 [Wait4X 검사](../bootstrap/bin/poc-runtime)는 Gateway 공개 CA로 TLS를 검증한다. Keycloak 발급자 주소를 확인한다.
 
 ## 이미지를 다시 빌드해야 하는 경우
 
@@ -66,3 +71,101 @@ export COMPOSE_FILE=compose.yaml:compose.build-ca.yaml
 
 공개 CA 인증서 번들에는 개인 키를 넣지 않는다. BuildKit은 빌드할 때만 `build_ca` secret을 마운트한다. 이 파일은 RPM·npm 등 패키지 설치에만 쓰고 최종 이미지에는 기본 CA 번들이 남는다. CA 파일만 바꾸면 빌드 캐시가 자동으로 갱신되지 않는다. 필요한 서비스에 `docker compose build --no-cache 서비스명`을 실행한다.
 기본 이미지 pull이나 Dockerfile의 HTTPS `ADD`도 프록시를 거친다면 Docker·BuildKit 또는 Podman 머신의 신뢰 저장소에도 회사 CA를 등록한다.
+
+## 로컬 계정과 TLS
+
+호스트의 `.local/`에는 `keycloak-admin`, `samba-admin`, `demo-accounts`를 저장한다. 서비스 자격 증명과 30일 Gateway 인증서는 Compose 볼륨에 저장한다.
+테스트 브라우저에 가져올 공개 인증서가 필요하면 아래 첫 번째 명령을 파일로 리디렉션한다. curl에서는 Toolbox에서 읽어 바로 검증할 수 있다.
+
+```sh
+docker compose exec -T toolbox poc-runtime gateway-ca
+curl --cacert <(docker compose exec -T toolbox poc-runtime gateway-ca) \
+  https://sso.poc.localhost:8443/realms/world/.well-known/openid-configuration
+cat .local/demo-accounts
+```
+
+Envoy Gateway가 웹 서비스의 `127.0.0.1:8443`을 담당한다. [kcp와 관리 포트](poc-infra.md#네트워크와-설정-파일)도 루프백에만 공개한다. `docker compose down`으로 종료한 뒤 `./start.sh all`로 다시 실행할 수 있다.
+서비스를 생성하거나 다시 만들 때는 시작 스크립트로 Toolbox의 런타임 설정을 전달한다. AD와 PostgreSQL 볼륨을 백업할 때는
+`poc_state` 볼륨도 함께 보관한다. Toolbox 볼륨 방식으로 처음 전환할 때는 새 PoC 상태를 사용한다.
+
+## Keycloak과 PostgreSQL
+
+PostgreSQL이 준비되면 [초기화 SQL](../postgres/mounts/init-db.sql)이 서비스별 역할과 DB, 스키마를 만든다. Keycloak은 JDBC의 `currentSchema`로 스키마를 선택한다.
+기존 DB가 있어도 같은 명령으로 다시 실행할 수 있다.
+
+`[database]` 단계에서 `/opt/poc/init-db.sql: No such file or directory`가 나오면 저장소 루트에서 호스트와 컨테이너의 파일을 비교한다.
+
+```sh
+ls -l "${POC_CONFIG_ROOT:-.}/postgres/mounts/init-db.sql"
+podman compose exec -T postgres ls -l /opt/poc
+podman inspect --format '{{range .Mounts}}{{println .Source "->" .Destination}}{{end}}' "$(podman compose ps -q postgres)"
+```
+
+`postgres/mounts/`가 `/opt/poc`에 연결돼 있어야 한다. macOS에서는 Podman 머신에서도 원본 디렉터리를 읽을 수 있어야 한다. 경로를 바로잡은 뒤 같은 `./start.sh` 명령을 다시 실행한다. DB 볼륨을 삭제할 필요는 없다.
+
+PostgreSQL 연결 시도는 2초로 제한한다. 연결 풀은 55초 이상 사용하지 않은 연결을 다음 정리 주기에 닫는다. Keycloak은 55초마다 확인하므로 유휴 상태가 된 시점에 따라 연결이 약 110초까지 남을 수 있다.
+
+Keycloak의 기본 호스트는 `sso-admin.poc.localhost`다. `world` realm의 Frontend URL은 `https://sso.poc.localhost:8443`로
+지정한다. 각 realm의 로그인 화면, 쿠키 검사 iframe, OIDC issuer가 같은 호스트를 사용한다.
+유효한 SSO 세션이 없는 사용자는 `world` 로그인 화면에서 사용자명 또는 이메일을 제출한 뒤 다음 화면에서 AD 비밀번호를 입력한다.
+
+**데모 계정으로 로그인**을 선택하면 `sso.poc.localhost:8443/mockidp/authorize`에서 Alice, Bob 또는 윤서진을 고를 수 있다.
+누구든 Alice의 신청 권한이나 Bob의 승인 권한을 사용할 수 있으므로 게이트웨이는 루프백에 바인드한다.
+첫 로그인에서는 Keycloak이 `trusted-idp-first-login` 흐름에서 AD 계정을 연결한다. 이후에는 같은 공급자의 `sub`로 연결된 계정을 찾는다.
+공개 포트에서는 계정 선택 화면과 세 계정의 선택 경로만 제공한다. Keycloak은 Compose 내부 전용 TLS 리스너 8443에서 코드를 교환하고 서명 키를 조회한다.
+
+새 DB에서는 Keycloak이 `master`와 초기 관리자 계정을 만든다. `sso`를 시작할 때마다 keycloak-config-cli로 두 realm의 YAML을 적용한다.
+콘솔에서 관리 대상 값을 바꿔도 다음 실행에서 YAML 값으로 복원된다. 실행 중 바로 적용하려면 다음 명령을 실행한다.
+
+```sh
+docker compose exec -T keycloak bash /run/configmaps/keycloak/reconcile.sh
+```
+
+Keycloak은 `/run/configmaps/keycloak/realms`에서 설정을 읽는다. Keycloak은
+`/run/configmaps/trust`에서 신뢰할 CA 인증서를 읽는다.
+[master 설정](../keycloak/mounts/realms/master/realm.yaml) · [world 설정](../keycloak/mounts/realms/world/realm.yaml) ·
+[데모 IdP](../keycloak/mounts/realms/world/idp-demo.yaml) · [클라이언트별 설정](../keycloak/mounts/realms/world/clients) · [그룹과 역할 매핑](../keycloak/mounts/realms/world/groups.yaml)
+
+Toolbox는 LDAPS로 `svc_keycloak` 계정을 생성한다.
+Keycloak은 `${vault.keycloak-ldap}` 참조로 같은 값을 읽는다.
+
+`world`의 AD 그룹은 `/ldap` 아래에 동기화된다. 예를 들어 인사 부서 그룹의 경로는 `/ldap/department-People`이다. Keycloak 로컬 그룹은 이 경로 밖에 만든다.
+
+AD 공급자를 만들면 Keycloak은 기본 Kerberos principal 속성으로 `userPrincipalName`을 지정한다. 이 PoC에서 UPN 접미사 `example.org`와
+Kerberos realm `DIRECTORY.POC.TEST`는 다르다. 첫 단계에서 `world`와 AD 공급자를 만든다. 다음 단계에서 realm 설정과 클라이언트,
+그룹 역할을 적용한다. 마지막에 같은 AD 설정을 다시 적용해 이 속성을 비우면 Keycloak이 `sAMAccountName@DIRECTORY.POC.TEST`로
+비밀번호를 검증한다. [AD federation과 Kerberos 설정](../keycloak/mounts/realms/world/federation.yaml)
+
+디렉터리·DB 서비스의 로캘은 `LANG=C`, `LC_CTYPE=C.UTF8`, `LC_COLLATE=C`로 설정하고 시간대는 `TZ=:/etc/localtime`을 따른다. PostgreSQL은 새
+데이터 볼륨을 초기화할 때 UTF-8 인코딩과 이 문자 분류·정렬 기준을 적용한다. 기존 데이터베이스는 생성 당시의 로캘을 유지한다.
+
+Keycloak 26.8.2에서 클라이언트 관리 API v2(`client-admin-api:v2`, 프리뷰), 외부 IdP 토큰 조회 API
+v2(`identity-brokering-api:v2`), `stateless`를 활성화한다. Keycloak은 인증 세션, 액션 토큰 사용 기록, 로그인 실패 기록을 PostgreSQL에
+저장한다. 사용자 계정 콘솔 v3(`account:v3`)는 기본 활성화된다.
+
+## 인증과 네트워크
+
+프로필·그룹 조회와 권한 신청을 재현하는 방법은 [통합 테스트](testing.md)에 있다.
+
+- `world`의 Samba AD 연동은 읽기 전용이다. 사용자 조회에는 서버 인증서를 검증하는 LDAPS를 쓴다. 로그인 폼에서 받은 비밀번호는 Samba
+  KDC(`DIRECTORY.POC.TEST`)에서 Kerberos로 검증한다. Keycloak은 `/run/configmaps/keycloak/krb5.conf`에서 KDC 주소를 읽고
+  AD가 발급한 `/run/secrets/keytabs/keycloak.keytab`을 사용한다.
+  브라우저는 로그인 폼이나 데모 계정 선택 화면을 사용한다. KDC의 88번 포트는 기본적으로 Docker 네트워크 내부에서만 접근한다.
+- Keycloak은 Samba AD 공급자의 `trustEmail`을 켜서 AD의 `mail`을 검증된 주소로 가져온다. 로그인 사용자는 이 주소를 Keycloak에서 수정할 수 없다.
+- AD 상태 검사는 LDAPS로 RootDSE의 기본 도메인을 확인한다. 서비스 계정을 만들기 전에도 실행할 수 있다.
+  Toolbox가 사람 계정을 `OU=Users,OU=World`에, 서비스 계정 `svc_grouper`와 `svc_keycloak`을 `OU=Services,OU=World`에 생성한다.
+  Grouper와 Keycloak은 각각 전용 계정으로 사용자 OU를 검색한다. Keycloak의 Kerberos 서비스 주체는 `svc_keycloak`에 등록한다.
+- Samba 계정 `POC\admin`은 두 애플리케이션이 조회하는 사용자 OU에 둔다. `Domain Admins`, `Enterprise Admins`, `KC Realm Admin`,
+  `Grouper Admin`에 가입하며 초기 비밀번호는 `.local/samba-admin`에 저장한다.
+- Alice와 Bob 외에 직원 20명과 3개 부문, 6개 부서, 10개 팀을 생성한다. 직원은 각 수준의 그룹 하나에 직접 가입한다. [직원 명단](../ad/mounts/staff.psv)에 로그인
+  ID와 이름, 소속, 직책이 있다. [외주 인력 5명](../ad/mounts/contractors.psv)은 `@xwf.example.org`를 UPN과 이메일에 사용한다.
+  데모 사용자 28명의 AD 프로필은 직급을 `personalTitle`, 직군을 `businessCategory`, 부서를 `department`에 저장한다.
+  `manager`는 직속 상사의 DN을 가리킨다. 상사의 `directReports`에서 직속 보고자를 조회할 수 있다. 조직 최상위인 Bob은 상사가 없다.
+  Alice, Bob, 직원 20명과 외주 인력은 `.local/demo-accounts`에 기록된 데모 암호를 공유한다.
+  Toolbox가 초기화할 때 사용자 OU에서 UPN이 정확히 `@example.org`로 끝나는 계정을 찾아 `Employee` 그룹의 멤버십을 갱신한다.
+- `sso.poc.localhost`는 `/realms/world`, `sso-admin.poc.localhost`는 `/admin` 및 `/realms/master`를 제공한다. 두 호스트에서 로그인 화면의
+  정적 리소스도 읽을 수 있다. 관리자는 `master`에서 로그인해 `world`를 관리한다. 두 호스트 모두 같은 로컬 포트를 사용한다.
+- `master`와 `world` 모두 사용자 이벤트와 관리자 이벤트를 PostgreSQL에 30일간 보관한다. 관리자 이벤트에는 변경 내용(Include representation)도 기록한다.
+  관리 콘솔에서 **Events → Admin events**를 열어 확인한다.
+- `world`에서 User-managed access와 Admin Permissions를 활성화한다. 프로필에 정의하지 않은 속성은 관리자만 쓸 수 있다. 계정 메일은
+  `keycloak@example.org`에서 내부 SMTP 서버 `mail:1025`로 보낸다. Mailpit은 연결 시점부터 TLS와 발신자 인증을 요구한다.

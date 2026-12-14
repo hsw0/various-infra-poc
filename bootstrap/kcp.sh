@@ -72,6 +72,11 @@ kubectl apply --server-side -f /resources/credentials -f /run/configmaps/resourc
 if [ -s "$inventory" ]; then
     comm -23 "$inventory" "$inventory.new" > "$inventory.tmp"
     xargs -r kubectl -n poc delete --ignore-not-found < "$inventory.tmp"
+else
+    # An existing standalone workspace predates the inventory.
+    kubectl -n poc delete --ignore-not-found httproute/local-idp \
+        envoyextensionpolicy/idp-discovery backendtrafficpolicy/local-idp
+    kubectl delete --ignore-not-found clusterrolebinding/mock-alice-admin
 fi
 mv "$inventory.new" "$inventory"
 rm -f "$inventory.tmp"

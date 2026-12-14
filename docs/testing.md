@@ -20,12 +20,33 @@ export POC_CONFIG_ROOT="$(cat local/codex-cloud/config-root)"
 
 테스트 계정은 `.local/`에서 읽는다. TLS 공개 인증서는 실행 중인 Toolbox에서 가져온다.
 
-[Toolbox SSH 테스트](toolbox.md)는 AD 도메인에 가입한 다음 실행한다.
+[게이트웨이 테스트](gateway.md)는 HTTPRoute와 OIDC 로그인, kcp 권한, 부하 차단과 복구를 확인한다. [Toolbox SSH 테스트](toolbox.md)는 AD 도메인에 가입한 다음 실행한다.
 
 ## 디렉터리와 관리자 권한
 
+`python3 test/keycloak-world.py`는 임시 사용자로 미정의 속성 쓰기와 관리자 이벤트 본문을 검사한 뒤 사용자를 삭제한다.
+이메일은 AD에서만 관리하므로 `minji.kim` 계정에 확인 메일을 보내고 Mailpit에 새 메시지가 도착했는지 확인한다.
+
+`python3 test/keycloak-reconcile.py`는 world 이벤트 보존 기간을 변경하고 YAML을 재적용해 원래 설정이 복원되는지, 로컬 그룹과 realm ID가 유지되는지
+확인한다.
+
 `docker compose exec -T ad python3 - < test/gmsa.py`로 gMSA 준비 상태를 확인한다. 테스트가 임시 gMSA와 사용자 두 명을
 만든다. 인증서를 검증하는 LDAPS 연결로 지정된 사용자만 관리 암호를 읽을 수 있는지 검사한다. 테스트가 끝나면 임시 계정을 모두 삭제한다.
+
+## 브라우저
+
+Node.js, Playwright와 Chromium을 사용한다. 아래 명령은 테스트 의존성을 임시 디렉터리에 설치한다. Chromium 경로가 다르면 `CHROMIUM`을 설정한다.
+
+```sh
+test_deps=$(mktemp -d)
+npm install --prefix "$test_deps" playwright@1.62.1
+export NODE_PATH="$test_deps/node_modules"
+export CHROMIUM=/usr/bin/chromium
+
+node test/world-admin.cjs
+node test/master-admin.cjs
+node test/mail.cjs
+```
 
 ## Kerberos 암호화 유형과 EL10
 

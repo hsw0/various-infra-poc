@@ -4,6 +4,25 @@ umask 077
 root=/var/lib/poc/credentials
 trust=/poc-volumes/trust
 
+# Use the Gateway's public HTTPS listener on the Compose network. Port 8443
+# here is the internal listener, not the host's published port.
+wait_http() {
+  local timeout=$1 status=$2 url=$3
+  shift 3
+  wait4x http --quiet --ca-file "$trust/gateway.pem" --no-redirect \
+    --interval 2s --timeout "$timeout" --expect-status-code "$status" "$url" "$@" || {
+    printf 'Timed out waiting for HTTP %s from %s\n' "$status" "$url" >&2
+    return 1
+  }
+}
+
+wait_issuer() {
+  local host=$1 realm=$2 timeout=$3
+  local issuer="https://${host//./[.]}:8443/realms/$realm"
+  wait_http "$timeout" 200 "https://$host/realms/$realm/.well-known/openid-configuration" \
+    --expect-body-regex "\"issuer\"\\s*:\\s*\"$issuer\""
+}
+
 store_trust() {
   local file=$1
   shift
@@ -19,11 +38,17 @@ case "$1" in
   env)
     cat "$root/"*.env
     ;;
-  samba-admin|demo-accounts)
+  keycloak-admin|samba-admin|demo-accounts)
     cat "$root/$1"
     ;;
   gateway-ca) cat "$trust/gateway.pem" ;;
+  mail-ca) cat "$trust/mail.pem" ;;
   gateway-cert) yq -r '.data."tls.crt"' /resources/credentials/gateway.yaml | base64 -d ;;
   store-ad-ca) store_trust ad-ca.pem openssl x509 -noout ;;
+  wait-keycloak) wait_issuer sso-admin.poc.localhost master 240s ;;
+  verify-issuers)
+    wait_issuer sso-admin.poc.localhost master 30s
+    wait_issuer sso.poc.localhost world 30s
+    ;;
   *) printf 'Unknown Toolbox command: %s\n' "$1" >&2; exit 2 ;;
 esac

@@ -1,0 +1,99 @@
+realm: world
+groups:
+  - name: ldap
+components:
+  org.keycloak.storage.UserStorageProvider:
+    - name: 'DIRECTORY.POC.TEST'
+      providerId: ldap
+      config:
+        enabled: ['true']
+        priority: ['0']
+        vendor: [ad]
+        connectionUrl: ['ldaps://dc.directory.poc.test:636']
+        usersDn: ['OU=Users,OU=World,DC=directory,DC=poc,DC=test']
+        bindDn: [svc_keycloak@directory.poc.test]
+        bindCredential: ['${vault.keycloak-ldap}']
+        authType: [simple]
+        editMode: [READ_ONLY]
+        trustEmail: ['true']
+        importEnabled: ['true']
+        syncRegistrations: ['false']
+        usernameLDAPAttribute: [sAMAccountName]
+        rdnLDAPAttribute: [cn]
+        uuidLDAPAttribute: [objectGUID]
+        userObjectClasses: ['person, organizationalPerson, user']
+        searchScope: ['1']
+        pagination: ['true']
+        useTruststoreSpi: [always]
+        allowKerberosAuthentication: ['true']
+        krbPrincipalAttribute: []
+        kerberosRealm: [DIRECTORY.POC.TEST]
+        useKerberosForPasswordAuthentication: ['true']
+        serverPrincipal: [keycloak/dc.directory.poc.test@DIRECTORY.POC.TEST]
+        keyTab: [/run/secrets/keytabs/keycloak.keytab]
+      subComponents:
+        org.keycloak.storage.ldap.mappers.LDAPStorageMapper:
+          - name: groups
+            providerId: group-ldap-mapper
+            config:
+              groups.dn: ['OU=Groups,OU=World,DC=directory,DC=poc,DC=test']
+              groups.path: [/ldap]
+              group.name.ldap.attribute: [cn]
+              group.object.classes: [group]
+              preserve.group.inheritance: ['false']
+              membership.ldap.attribute: [member]
+              membership.attribute.type: [DN]
+              mode: [READ_ONLY]
+              user.roles.retrieve.strategy: [LOAD_GROUPS_BY_MEMBER_ATTRIBUTE]
+          - name: tenant
+            providerId: user-attribute-ldap-mapper
+            config:
+              user.model.attribute: [tenant_id]
+              ldap.attribute: [company]
+              read.only: ['true']
+              always.read.value.from.ldap: ['true']
+          - name: displayName
+            providerId: user-attribute-ldap-mapper
+            config:
+              user.model.attribute: [displayName]
+              ldap.attribute: [displayName]
+              read.only: ['true']
+              always.read.value.from.ldap: ['true']
+          - name: username
+            providerId: user-attribute-ldap-mapper
+            config:
+              user.model.attribute: [username]
+              ldap.attribute: [sAMAccountName]
+              read.only: ['true']
+              always.read.value.from.ldap: ['false']
+              is.mandatory.in.ldap: ['true']
+          - name: firstName
+            providerId: user-attribute-ldap-mapper
+            config:
+              user.model.attribute: [firstName]
+              ldap.attribute: [givenName]
+              read.only: ['true']
+              always.read.value.from.ldap: ['true']
+              is.mandatory.in.ldap: ['true']
+          - name: lastName
+            providerId: user-attribute-ldap-mapper
+            config:
+              user.model.attribute: [lastName]
+              ldap.attribute: [sn]
+              read.only: ['true']
+              always.read.value.from.ldap: ['true']
+              is.mandatory.in.ldap: ['true']
+          - name: email
+            providerId: user-attribute-ldap-mapper
+            config:
+              user.model.attribute: [email]
+              ldap.attribute: [mail]
+              read.only: ['true']
+              always.read.value.from.ldap: ['true']
+              is.mandatory.in.ldap: ['true']
+          - name: Kerberos principal
+            providerId: kerberos-principal-attribute-mapper
+            config: {}
+          - name: Account status
+            providerId: msad-user-account-control-mapper
+            config: {}

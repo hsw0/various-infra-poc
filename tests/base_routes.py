@@ -212,7 +212,8 @@ def verify_base_routes(tls):
         hosts = routes["poc/example/https"]["virtual_hosts"]
         # HTTP/2 may reuse the app connection for IdP redirects and HTTPbun.
         domains = {domain for v in hosts for domain in v["domains"]}
-        assert {"app.poc.localhost", "idp.poc.localhost", "httpbun.poc.localhost",
+        assert {"app.poc.localhost", "sso.poc.localhost",
+                "sso-admin.poc.localhost", "mail.poc.localhost", "httpbun.poc.localhost",
                 "aspire.poc.localhost", "load.poc.localhost"} <= domains
         dashboard = next(v for v in hosts if "aspire.poc.localhost" in v["domains"])
         for rule in dashboard["routes"]:
@@ -232,7 +233,7 @@ def verify_base_routes(tls):
         clusters = {c["cluster"]["name"]: c["cluster"] for c in configs}
         for name in (
             HTTPBUN_CLUSTER,
-            "httproute/poc/local-idp/rule/0",
+            "httproute/poc/keycloak/rule/1",
             "httproute/observability/aspire-ui/rule/0",
             "securitypolicy/poc/app-identity/oidc/0",
             "securitypolicy/poc/app-identity/jwt/0",

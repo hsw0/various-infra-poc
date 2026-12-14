@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="ko">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>데모 계정 선택</title>
+  <style>
+    body { font: 1rem/1.5 system-ui, sans-serif; max-width: 27rem; margin: 12vh auto; padding: 1rem; }
+    button { display: block; width: 100%; margin: .75rem 0; padding: 1rem; text-align: left; cursor: pointer; }
+    small { display: block; }
+  </style>
+  <main>
+    <h1>데모 계정 선택</h1>
+    <form method="post">
+      <button value="alice">Alice · 신청자<small>alice@example.org</small></button>
+      <button value="bob">Bob · 승인자<small>bob@example.org</small></button>
+      <button value="seojin.yun">윤서진 · 외주<small>seojin.yun@xwf.example.org</small></button>
+    </form>
+  </main>
+  <script>
+    for (const button of document.querySelectorAll('button')) {
+      button.formAction = '/mockidp/select/' + button.value + location.search;
+    }
+  </script>
+</html>

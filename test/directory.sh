@@ -85,3 +85,4 @@ print(json.dumps([accounts["alice@example.org"], env["DOMAIN_ADMIN_PASSWORD"],
                   (root / "keycloak-ldap").read_text(), env["GROUPER_LDAP_PASSWORD"]]))
 PY
   "$engine" compose exec -T ad python3 -c "$(<test/machine-account.py)"
+python3 test/keycloak-directory.py

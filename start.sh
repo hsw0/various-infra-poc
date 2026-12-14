@@ -26,11 +26,12 @@ for group in "$@"; do
     sso) sso=true ;;
     dashboards) dashboards=true ;;
     gateway-tests) dashboards=true limits=true ;;
-    all) dashboards=true limits=true ad=true ;;
+    all) dashboards=true limits=true ;;
     *) echo "Usage: $0 [toolbox | core ad limits sso dashboards gateway-tests all]" >&2; exit 2 ;;
   esac
 done
 if $dashboards; then sso=true; fi
+if $sso; then ad=true; fi
 
 trap report_exit EXIT
 progress init 'Prepare Toolbox and kcp'
@@ -45,6 +46,7 @@ progress core 'Start the gateway, extension and HTTPbun'
 dc build extension
 services=(gateway httpbun)
 if $ad; then services+=(ad); fi
+if $sso; then services+=(postgres mail); fi
 if $limits; then services+=(valkey); fi
 dc up -d --wait --wait-timeout 240 "${services[@]}"
 
@@ -60,7 +62,13 @@ if $ad; then
   dc exec -T ad sh -eu < ad/mounts/service-access.sh
 fi
 if $sso; then
-  dc up -d --wait mock-idp
+  progress database 'Prepare missing roles and databases'
+  dc exec -T postgres psql -X -U postgres -v ON_ERROR_STOP=1 -f /opt/poc/init-db.sql
+  progress sso 'Start Keycloak and its demo login provider'
+  dc up -d --build --no-deps keycloak mock-idp
+  toolbox wait-keycloak
+  dc exec -T keycloak bash /run/configmaps/keycloak/reconcile.sh
+  toolbox verify-issuers
 fi
 if $dashboards; then
   progress dashboards 'Start Headlamp and Aspire'
