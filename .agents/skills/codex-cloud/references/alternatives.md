@@ -17,7 +17,7 @@ Envoy Gateway PoC의 systemd 리비전에서 이미지 8개를 준비했다. 빌
 | QEMU 10.0.13 TCG, Linux 7.3.4, 메모리 8 GiB, 4 vCPU | 400.18초 | CRD 적용 도중 외부 대기 루프 종료. E2E 미확인 |
 
 전체 gVisor 비교에서는 toolbox 권한과 네트워크, kcp TLS 이름, 테스트 init 설정을 실험용 사본에서 조정했다.
-[혼합 구성](mixed-runtime.md)은 별도의 검증이다. 이 표의 전체 E2E 결과를 혼합 구성에 적용하지 않는다.
+혼합 구성은 kcp·Toolbox·공유 볼륨 소비자까지 검증했다. 당시 설정과 실행 도구는 [systemd 실험 리비전](https://github.com/hsw0/envoygateway-standalone-poc/blob/f05b00dca9bb6506869d72f3d352b4358fe06044/.agents/skills/codex-cloud/examples/envoy-gateway/systemd.md)에 있다.
 
 ## User Mode Linux
 

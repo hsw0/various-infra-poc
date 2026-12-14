@@ -1,14 +1,8 @@
 # Envoy Gateway PoC 실행 예제
 
-저장소 루트에서 작업한다. 먼저 `git status -sb`, `toolbox/Dockerfile`의 CMD와 STOPSIGNAL,
-`compose.yaml`, [실행 안내](../../../../../docs/poc-infra.md)를 읽는다. 브랜치 이름만으로 초기화 방식을 판단하지 않는다.
-기존 작업 트리와 macOS·Fedora의 Podman 설정을 보존한다.
+일반 Docker Compose에서 s6 Toolbox와 Gateway를 시작하는 예제다. Codex Cloud에서는 [중첩 Docker 절차](../../SKILL.md)를 따른다.
 
-| 확인한 구성 | 실행 경로 |
-| --- | --- |
-| `toolbox/bootstrap.up`, CMD `/init` | s6-overlay. 아래 기본 Compose 절차를 쓴다. |
-| `toolbox/bootstrap.service`, CMD `/sbin/init` | systemd 자체를 검증할 때 [혼합 런타임 실험](systemd.md)을 따른다. |
-| systemd 리비전에서 애플리케이션 E2E만 필요 | 해당 리비전에 `compose.docker.yaml`이 있으면 Docker에서 두 파일을 순서대로 지정한다. 이 경로는 Tini를 쓴다. |
+저장소 루트에서 작업한다. [실행 안내](../../../../../docs/poc-infra.md)에는 s6 Toolbox와 macOS에서 Podman Machine을 사용하는 방법이 있다.
 
 ## 기본 Compose
 
@@ -18,10 +12,6 @@ docker compose version
 df -h .
 unset COMPOSE_FILE
 dc=(docker compose -f compose.yaml)
-# 과거 systemd 리비전에서 Docker로 Tini를 쓸 때만 두 번째 파일을 추가한다.
-if test -f toolbox/bootstrap.service && test -f compose.docker.yaml; then
-  dc+=(-f compose.docker.yaml)
-fi
 "${dc[@]}" --profile test config -q
 "${dc[@]}" ps -a
 ```
@@ -51,13 +41,11 @@ chmod -R a+rX "$POC_CONFIG_ROOT"
   tests 종료 코드, JWT 과부하 차단·복구, RLS 장애, OIDC 테넌트 분리 결과를 확인한다.
 - rootless Docker에서 cgroup 드라이버가 `none`이면 Compose 메모리 설정이 실제로 적용되는지
   `/sys/fs/cgroup/memory.max`와 비교한다. sudo나 KVM 가용 여부도 세션마다 확인한다.
-  Podman에서 PID 1과 메모리 한도를 따로 확인하려면
-  [QEMU 게스트에서 toolbox만 실행한 기록](../../references/alternatives.md#qemu-게스트의-podman으로-toolbox만-검증하기)을 참고한다.
 - 새로 만든 실험을 종료할 때는 `"${dc[@]}" --profile test down`을 사용한다.
   `down -v`는 키·kcp·Valkey 상태도 삭제한다. 공유 환경에서는 다른 세션의 컨테이너와 빌드 캐시를 보존한다.
 
 ## 결과 보고
 
 커밋, 런타임과 버전, 변경한 파일을 기록한다. 이미지 빌드·로딩·서비스 준비·테스트에 걸린 시간은 단계별로 적는다.
-어떤 경로에서 어떤 서비스까지 검증했는지 밝힌다. 혼합 실험의 성공 범위는 kcp·toolbox·볼륨 소비자까지다.
+검증에 사용한 경로와 확인을 마친 서비스 범위를 밝힌다.
 전체 Compose 통과는 해당 구성에서 tests를 실제 실행해 종료 코드를 확인한 경우에만 보고한다.
