@@ -74,7 +74,11 @@ kubectl -n poc create configmap gateway-errors --from-file=errors.lua=/run/confi
 kubectl apply --server-side -f /run/toolbox/errors.yaml
 kubectl apply --server-side -f /resources/credentials -f /run/configmaps/resource
 
-# Publish the interactive context only after all manifests have been applied.
-kubectl config set-context --current --namespace=poc
-kubectl config view --raw --minify > /run/toolbox/kubeconfig.tmp
+# kcp rotates its local admin credential on restart. Publish only a workspace
+# service account to the interactive context, as for the other clients.
+toolbox_token=$(kubectl -n poc create token toolbox --duration=720h)
+kubectl config set-credentials toolbox --token="$toolbox_token"
+kubectl config set-context toolbox --cluster=root --user=toolbox --namespace=poc
+kubectl --context=toolbox config view --raw --minify > /run/toolbox/kubeconfig.tmp
 mv /run/toolbox/kubeconfig.tmp /run/toolbox/kubeconfig
+rm -f "$KUBECONFIG"

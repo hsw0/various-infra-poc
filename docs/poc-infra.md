@@ -175,6 +175,8 @@ cd loadshed && go test ./...
 
 kcp는 새 볼륨을 쓸 수 있을 때까지 기다린다. toolbox의 초기화 스크립트가 볼륨 소유권을 맞추고 UID 10001로 전환한다. [Wait4X](https://github.com/wait4x/wait4x)가 `kubectl`로 Workspace API를 조회할 수 있을 때까지 최대 60초 기다린다. 초기화 스크립트는 `root:gateway`에 CRD와 [권한](../config/kcp/access.yaml), 매니페스트를 모두 등록한 뒤 toolbox의 tmpfs에 `/run/toolbox/kubeconfig`를 저장한다.
 
+kcp의 로컬 관리자 인증 정보는 재시작 때 바뀐다. 초기화에만 이 정보를 사용하고 대화형 kubeconfig에는 `root:gateway`에서 관리자 권한을 가진 `poc/toolbox` 서비스 계정을 등록한다. 서비스 계정 토큰은 720시간 동안 유효하다.
+
 toolbox가 kubeconfig를 저장하면 Compose가 extension과 mock IdP를 시작한다. extension은 전용 서비스 계정으로 kcp의 ConfigMap을 동기화한 뒤 Unix 소켓을 연다. 소켓이 준비되면 Gateway가 시작된다. HTTPbun과 Valkey는 각각 독립적으로 실행된다. Envoy의 `/ready`와 Valkey의 `PING`이 모두 성공하면 RLS가 시작된다. Envoy는 RLS 주소를 1초마다 다시 조회한다.
 
 Compose는 `gateway/config.yaml`을 gateway에, `gateway/errors.lua`를 toolbox에 읽기 전용으로 마운트한다. Gateway 이미지의 PID 1은 Tini v0.19.0이다. Host provider는 `dataHome`인 `/usr/local/share/envoy-gateway` 아래에서 `envoyVersion`에 맞는 `envoy-versions/1.40.2/bin/envoy`를 실행한다. 이미지 빌드 시 이 경로에 바이너리를 설치한다.
