@@ -6,9 +6,6 @@ metadata:
   name: example
 spec:
   gatewayClassName: envoy-gateway
-  # allowedListeners:
-  #   namespaces:
-  #     from: Same
   listeners:
     - name: http
       protocol: HTTP
@@ -29,24 +26,6 @@ spec:
       tls:
         certificateRefs:
           - name: cert-1
-# ---
-# apiVersion: gateway.networking.k8s.io/v1
-# kind: ListenerSet
-# metadata:
-#   namespace: poc
-#   name: example
-# spec:
-#   parentRef:
-#     name: parent-gateway
-#     kind: Gateway
-#     group: gateway.networking.k8s.io
-#   listeners:
-#     - name: https
-#       protocol: HTTPS
-#       port: 443
-#       tls:
-#         certificateRefs:
-#           - name: cert-1
 ---
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: EnvoyPatchPolicy
@@ -206,7 +185,6 @@ spec:
         op: add
         jsonPath: "$..filters[?(@.name=='envoy.filters.network.http_connection_manager')].typed_config"
         path: "/internal_address_config"
-        #path: "/default_filter_chain/filters/0/typed_config/internal_address_config"
         value:
           cidr_ranges:
             - { address_prefix: "::1", prefix_len: 128 }
@@ -214,7 +192,6 @@ spec:
             - { address_prefix: "10.0.0.0", prefix_len: 8 }
             - { address_prefix: "172.16.0.0", prefix_len: 12 }
             - { address_prefix: "192.168.0.0", prefix_len: 16 }
-            # - { address_prefix: "fe80::", prefix_len: 64 }
             - { address_prefix: "fc00::", prefix_len: 7 }
 
     - type: "type.googleapis.com/envoy.config.listener.v3.Listener"
@@ -248,13 +225,6 @@ spec:
         op: remove
         jsonPath: "$..listener_filters[?(@.name=='envoy.filters.listener.tls_inspector')]"
 
-    # - type: "type.googleapis.com/envoy.config.listener.v3.Listener"
-    #   name: poc/example/http
-    #   operation:
-    #     op: add
-    #     path: "/default_filter_chain/filters/0/typed_config/common_http_protocol_options"
-    #     value: {}
-
 ---
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: ClientTrafficPolicy
@@ -266,11 +236,6 @@ spec:
     - group: gateway.networking.k8s.io
       kind: Gateway
       name: example
-  # darwin에서는 tcpKeepalive를 지원하지 않음
-  # tcpKeepalive:
-  #   idleTime: 180s
-  #   interval: 17s
-  #   probes: 5
   timeout:
     tcp:
       connectionInspectionTimeout: 2s
