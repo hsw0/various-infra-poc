@@ -1,4 +1,4 @@
-// Serve the PoC's virtual PodMetrics resource on kcp's loopback interface.
+// Serve the PoC's virtual PodMetrics resource on the internal Compose network.
 package main
 
 import (
@@ -90,6 +90,6 @@ func handler(dir string) http.Handler {
 }
 
 func main() {
-	server := http.Server{Addr: "127.0.0.1:19081", Handler: handler("/metrics"), ReadHeaderTimeout: 3 * time.Second}
+	server := http.Server{Addr: ":19081", Handler: handler("/metrics"), ReadHeaderTimeout: 3 * time.Second}
 	log.Fatal(server.ListenAndServe())
 }

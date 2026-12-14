@@ -79,6 +79,8 @@ services:
     environment:
       GOMAXPROCS: "2"
       GOMEMLIMIT: 1GiB
+      NO_PROXY: *cluster_no_proxy
+      no_proxy: *cluster_no_proxy
     networks:
       default:
         aliases: [kcp.poc.svc.cluster.local]
@@ -95,11 +97,12 @@ services:
     image: localhost/envoygateway-poc-mock-metrics:0.1.0
     pull_policy: never
     build: ./mock-metrics
-    network_mode: service:kcp
+    networks:
+      default:
+        aliases: [mock-metrics.poc.svc.cluster.local]
     depends_on:
       kcp:
         condition: service_started
-        restart: true
     read_only: true
     mem_limit: 64m
     volumes:

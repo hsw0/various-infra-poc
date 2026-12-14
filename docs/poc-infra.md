@@ -66,7 +66,7 @@ kcp의 APIExport 엔드포인트는 Kubernetes 서비스 디스커버리와 용�
 
 kcp v0.34.1의 Alpha 기능인 `CacheAPIs`를 켠다. `root`의 [APIExport](../config/kcp/metrics-export.yaml)가 `pods.metrics.k8s.io`의 저장 방식을 `virtual`로 지정한다. `root:gateway`의 [APIBinding](../config/kcp/metrics.yaml)이 이 API를 가져온다. kcp가 요청을 인증하고 권한을 확인한 뒤 [mock-metrics](../mock-metrics/main.go)에 목록 조회를 위임한다.
 
-두 컨테이너는 `network_mode: service:kcp`로 네트워크 네임스페이스를 공유한다. kcp에서 mock-metrics로 가는 HTTP 요청에는 인증 헤더가 포함될 수 있다. 서버는 `127.0.0.1:19081`에서만 수신하며 요청 헤더를 기록하지 않는다. 클라이언트와 kcp 사이에는 HTTPS를 쓴다.
+kcp는 공용 내부망의 서비스 주소 `http://mock-metrics.poc.svc.cluster.local:19081`로 메트릭을 조회한다. 클러스터 내부 DNS 이름은 프록시에서 제외한다. 두 컨테이너는 서로 독립적으로 재시작할 수 있다. 호스트에 이 포트를 공개하지 않는다. kcp의 HTTP 요청에는 인증 헤더가 포함될 수 있으므로 서버는 요청 헤더를 기록하지 않는다. 클라이언트와 kcp 사이에는 HTTPS를 쓴다.
 
 [초기화 스크립트](../bootstrap/metrics.sh)가 `poc`에 모의 Pod 두 개와 EndpointSlice를 만들고 논리 클러스터 ID와 Pod UID를 `metrics-data` 볼륨에 저장한다. kcp는 Pod를 실행하지 않는다. mock-metrics는 이 볼륨을 읽기 전용으로 마운트한다. `client-keys`에는 kcp CA와 `cpu-reader` 토큰을 저장한다. 이 토큰으로는 Pod, EndpointSlice, PodMetrics 목록만 조회할 수 있다.
 
