@@ -145,6 +145,17 @@ Kerberos realm `DIRECTORY.POC.TEST`는 다르다. 첫 단계에서 `world`와 AD
 비밀번호를 검증한다. [AD federation과 Kerberos 설정](../keycloak/mounts/realms/world/federation.yaml)
 
 Keycloak과 Grouper는 같은 PostgreSQL 인스턴스에서 각자의 데이터베이스를 사용하며 각각 `svc_keycloak`, `svc_grouper` 역할로 연결한다.
+
+Grouper의 Hibernate와 기본 DB 로더는 JVM 안에서 HikariCP DataSource를 공유한다. 웹과 워커는 각각 최대 32개까지 연결한다.
+`GROUPER_DATABASE_CONNECTION_POOL_SIZE`로 상한을 조절한다. 별도로 실행하는 GSH도 자체 풀을 사용하므로 DB 연결 수를 산정할 때 포함한다.
+Grouper 7.10.1 로더는 기본적으로 c3p0 레지스트리에서 풀을 찾는다. `grouper/src/patches/loader-datasource.patch`가 기본 DB 연결을 HikariCP로 보낸다.
+업그레이드 후 아래 명령으로 로더가 Hibernate와 같은 풀에서 연결을 빌리고 반납하는지 확인한다.
+
+```sh
+docker compose exec -T grouper-web tee /tmp/grouper-pool.gsh <test/grouper-pool.gsh >/dev/null
+docker compose exec -T grouper-web /opt/grouper/grouperWebapp/WEB-INF/bin/gsh.sh /tmp/grouper-pool.gsh
+```
+
 디렉터리·DB 서비스의 로캘은 `LANG=C`, `LC_CTYPE=C.UTF8`, `LC_COLLATE=C`로 설정하고 시간대는 `TZ=:/etc/localtime`을 따른다. PostgreSQL은 새
 데이터 볼륨을 초기화할 때 UTF-8 인코딩과 이 문자 분류·정렬 기준을 적용한다. 기존 데이터베이스는 생성 당시의 로캘을 유지한다.
 

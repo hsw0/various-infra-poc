@@ -15,11 +15,15 @@ FROM tini-${TARGETARCH} AS tini
 FROM docker.io/i2incommon/grouper:7.10.1@sha256:c98f1c23588250d7d05b8b4a7cea19864782f912b97b4cd03e389d5b04edfc93 AS distribution
 
 FROM scratch AS deps
+ADD --checksum=sha256:709f378c05756280939ce50fc1b1f1a53bb8e1899dc1b249f21f12703640b48b \
+  https://repo.maven.apache.org/maven2/com/zaxxer/HikariCP/6.3.3/HikariCP-6.3.3.jar /HikariCP.jar
 # Grouper 7.10.1 bundles Byte Buddy 1.12.18, which cannot read Java 21 classes.
 ADD --checksum=sha256:7472e3961992c12a9fd4f6d67c21de4280abe18f292704dd49d7338289f8acf5 \
   https://repo.maven.apache.org/maven2/net/bytebuddy/byte-buddy/1.14.15/byte-buddy-1.14.15.jar /byte-buddy-1.14.15.jar
 
 FROM scratch AS patch-source
+ADD --checksum=sha256:ee3ef69f85ac2c74da0f39e25c169ebc0769bf6452a8b434f86c16469752e0dd \
+  https://raw.githubusercontent.com/Internet2/grouper/d42091e940f433106ceb8621cce734b195e7468f/grouper/src/grouper/edu/internet2/middleware/grouper/app/loader/db/GrouperLoaderDb.java /GrouperLoaderDb.java
 ADD --checksum=sha256:53f32214aae67da59dfca64d0921f0ebe90439108f215177da1016f5791ea88a \
   https://raw.githubusercontent.com/Internet2/grouper/d42091e940f433106ceb8621cce734b195e7468f/grouper/src/grouper/edu/internet2/middleware/grouper/app/scim2Provisioning/GrouperScim2ApiCommands.java /GrouperScim2ApiCommands.java
 
@@ -34,12 +38,15 @@ microdnf -y --setopt=cachedir=/var/cache/dnf --setopt=install_weak_deps=0 instal
   java-21-openjdk-devel patch
 RUNEOF
 COPY --from=patch-source / /src/
+COPY src/java/ /src/
 RUN --network=none \
     --mount=type=bind,from=deps,target=/deps \
     --mount=type=bind,from=distribution,source=/opt/grouper/grouperWebapp/WEB-INF/lib,target=/grouper-lib \
     --mount=type=bind,source=src/patches,target=/patches <<'RUNEOF'
 set -e
 patch --batch --fuzz=0 /src/GrouperScim2ApiCommands.java /patches/scim-provider-compatibility.patch
+tr -d '\r' </src/GrouperLoaderDb.java >/src/loader.lf
+patch --batch --fuzz=0 -o /src/GrouperLoaderDb.java /src/loader.lf /patches/loader-datasource.patch
 javac --release 21 -cp '/deps/*:/grouper-lib/*' -d /classes /src/*.java
 RUNEOF
 
