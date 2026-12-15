@@ -9,3 +9,5 @@ SSSD 캐시는 `/var/lib/sss`의 tmpfs에 있다. 재시작 후 첫 사용자 �
 ./start.sh toolbox
 docker compose exec --user tester --workdir /home/tester toolbox bash
 ```
+
+Toolbox에는 PostgreSQL 17 클라이언트(`psql`, `pg_dump` 등)와 `kubectl`이 있다. PostgreSQL 서버는 별도 컨테이너에서 실행한다. 이미지 빌드 시 시스템 패키지를 먼저 설치하고, PGDG와 Kubernetes 공식 DNF 저장소는 각 패키지를 설치하는 단계에서만 사용한다.
