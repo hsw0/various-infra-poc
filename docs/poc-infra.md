@@ -230,7 +230,7 @@ Aspire는 `https://idp.poc.localhost/poc`에서 발급자 정보를 조회한다
 
 ## HTTP/3와 QUIC
 
-Docker와 Podman 모두 호스트의 `127.0.0.1:8443`을 컨테이너의 443으로 TCP와 UDP 각각 전달한다. 브라우저가 HTTP/2 응답을 받은 뒤 QUIC으로 연결할 수 있도록 [ClientTrafficPolicy](../config/resource/example-gateway.yml)의 `http3.advertisedPort`를 8443으로 지정한다. 응답에는 `Alt-Svc: h3=":8443"; ma=86400`이 포함된다.
+Docker와 Podman 모두 호스트의 `127.0.0.1:8443`에 들어오는 TCP와 UDP를 컨테이너의 443으로 전달한다. 브라우저가 HTTP/2 응답을 받은 뒤 QUIC으로 연결할 수 있도록 [ClientTrafficPolicy](../config/resource/example-gateway.yml)의 `http3.advertisedPort`를 8443으로 지정한다. 응답에는 `Alt-Svc: h3=":8443"; ma=86400`이 포함된다.
 
 이미 실행 중이면 [설정 파일을 갱신](#리소스-변경)한 뒤 Gateway 컨테이너를 다시 만들어 UDP 포트를 공개한다. 이미지 재빌드는 필요 없다.
 
@@ -271,7 +271,7 @@ mock IdP는 `-Xms64m -Xmx96m -XX:+AlwaysPreTouch`로 시작한다. JVM이 시작
 
 [Valkey 설정](../valkey/valkey.conf)에 따라 `redis` 볼륨을 마운트한 `/data`에 AOF와 RDB를 저장한다. AOF는 매초 디스크에 동기화한다. 마지막 저장 후 60초가 지나고 키가 하나 이상 변경됐으면 RDB 스냅샷을 만든다. 컨테이너를 다시 만들어도 카운터의 기존 만료 시각은 유지된다.
 
-`forkless-infrastructure-enabled yes`와 `forkless-policy prefer-forkless`를 함께 사용한다. [Valkey 9.2의 forkless 모드](https://valkey.io/topics/forkless/)는 백그라운드 저장과 전체 복제 동기화에 우선 적용된다. 지원하지 않는 조건과 AOF 재작성에서는 `fork()`를 쓸 수 있다.
+`forkless-infrastructure-enabled yes`와 `forkless-policy prefer-forkless`를 함께 사용한다. 백그라운드 저장과 전체 복제 동기화에서는 [Valkey 9.2의 forkless 모드](https://valkey.io/topics/forkless/)를 우선 쓴다. 이 모드를 지원하지 않는 조건이나 AOF 재작성에서는 `fork()`를 쓸 수 있다.
 
 `maxmemory 32mb`로 64MiB 상한 내에서 AOF 버퍼, 메모리 단편화 등에 쓸 여유를 둔다. `maxmemory`는 프로세스 전체 메모리를 제한하지 않는다. `maxmemory-policy noeviction`으로 만료 전 카운터가 밀려나는 것을 막는다. 메모리가 부족해 Valkey가 카운터 증가를 거절하면 이 구성의 공식 RLS는 오류를 반환한다. 이때 Envoy는 `failClosed: true`와 `status_on_error` 설정에 따라 503으로 응답한다. 정상적으로 요청 한도를 초과했을 때는 429를 반환한다.
 
@@ -298,18 +298,18 @@ Gateway는 기존 `X-Forwarded-For`와 함께 [RFC 7239 `Forwarded`](https://www
 
 ### HTTPbun 동시 요청 제한
 
-**설계 패턴 관점에서 HTTPbun의 동시 요청 제한은 [Bulkhead](https://system-pattern-atlas.turastory.com/patterns/bulkhead)에 해당한다.** Envoy Gateway는 [Envoy의 `circuit_breakers`](https://www.envoyproxy.io/docs/envoy/latest/intro/arch_overview/upstream/circuit_breaking)를 `BackendTrafficPolicy.spec.circuitBreaker`로 제공한다. 이 중 `maxParallelRequests`는 Envoy 인스턴스마다 업스트림 클러스터별로 처리 중인 요청 수를 제한한다.
+**HTTPbun의 동시 요청 제한은 [Bulkhead](https://system-pattern-atlas.turastory.com/patterns/bulkhead) 설계 패턴에 해당한다.** Envoy Gateway는 [Envoy의 `circuit_breakers`](https://www.envoyproxy.io/docs/envoy/latest/intro/arch_overview/upstream/circuit_breaking)를 `BackendTrafficPolicy.spec.circuitBreaker`로 제공한다. 이 중 `maxParallelRequests`는 Envoy 인스턴스마다 업스트림 클러스터별로 처리 중인 요청 수를 제한한다.
 
 [`mergeBackends: {}`](../config/resource/system.yml)를 사용하면 `httpbun.poc.localhost`와 앱의 `/ingest`, `/profile`, `/quota`, 정적 경로가 `service/poc/httpbun/80/http` 클러스터 하나를 사용한다. **모든 경로를 합쳐 동시 요청 64개**까지 처리한다. 따라서 직접 호출로 한도를 채우면 인증에 성공한 앱 요청도 503을 받는다.
 
-EG 1.10.1은 [HTTPRoute에 DNS나 연결 설정을 지정하면 병합 대상에서 제외한다](https://github.com/envoyproxy/gateway/blob/v1.10.1/internal/gatewayapi/backendtrafficpolicy.go#L88-L144). DNS, 연결 설정과 Bulkhead는 `Service/httpbun`에 적용한다. 라우트별 정책에는 `mergeType: StrategicMerge`를 지정하고, 직접 호출의 [재시도](../config/resource/example-httpbun.yml)와 앱의 [테넌트별 요청 제한](../config/resource/kubernetes-fixed-quota.yaml)을 분리한다.
+EG 1.10.1은 [HTTPRoute에 DNS나 연결 설정을 지정하면 병합 대상에서 제외한다](https://github.com/envoyproxy/gateway/blob/v1.10.1/internal/gatewayapi/backendtrafficpolicy.go#L88-L144). DNS, 연결 설정과 Bulkhead는 `Service/httpbun`에 적용한다. 라우트별 정책에는 `mergeType: StrategicMerge`를 지정한다. 직접 호출의 [재시도](../config/resource/example-httpbun.yml)와 앱의 [테넌트별 요청 제한](../config/resource/kubernetes-fixed-quota.yaml)은 분리한다.
 
 | 패턴 | 언제 요청을 거절하나? | 언제 다시 허용하나? |
 | --- | --- | --- |
 | Bulkhead | 처리 중인 요청이 한도에 도달했을 때 | 진행 중인 요청이 끝나 자리가 생기는 즉시 |
 | [Circuit Breaker](https://system-pattern-atlas.turastory.com/patterns/circuit-breaker) | 연속 실패 횟수나 실패율이 임계값을 넘어 회로가 열렸을 때 | 대기 후 일부 요청으로 복구를 확인하고 정상 호출을 재개 |
 
-[HTTPbun 설정](../config/resource/example-httpbun.yml)에서 동시 요청은 64개, 동시 재시도는 2개까지 허용한다. `maxPendingRequests`의 64개는 업스트림 연결을 기다리는 요청에만 적용된다. 동시 요청 한도가 차면 HTTPbun이 정상이어도 Envoy가 초과 요청을 거절할 수 있다. [k6 부하 테스트 결과](robots.md)에서 동시 요청 수에 따른 성공 처리량과 503 비율을 확인할 수 있다.
+[HTTPbun 설정](../config/resource/example-httpbun.yml)에서 동시 요청은 64개, 동시 재시도는 2개까지 허용한다. `maxPendingRequests`가 정한 64개 한도는 업스트림 연결을 기다리는 요청에만 적용된다. 동시 요청 한도가 차면 HTTPbun이 정상이어도 Envoy가 초과 요청을 거절할 수 있다. [k6 부하 테스트 결과](robots.md)에서 동시 요청 수에 따른 성공 처리량과 503 비율을 확인할 수 있다.
 
 [로그인 통합 테스트](../tests/verify_login.py)는 직접 호출로 클러스터의 `upstream_rq_active`가 64에 도달하면 로그인한 세션으로 `/ingest`와 `/profile`을 호출한다. 두 경로에서 모두 503(`UO`)을 확인하고 지연 요청이 끝난 뒤 같은 세션으로 다시 200을 확인한다.
 
@@ -335,7 +335,7 @@ curl -sS --noproxy '*' --cacert local/ca.pem -o /dev/null -w '%{http_code}\n' ht
 
 Envoy는 작업자별로 [접근 로그](../config/resource/example-gateway.yml)를 64 KiB까지, [트레이스](../config/resource/system.yml)를 64개 스팬까지 모아 OTLP/gRPC로 전송한다. 두 버퍼 모두 1초마다 남은 데이터를 전송한다. 트레이스 샘플링은 100%다. 전송이 밀리면 [부하 테스트](robots.md)에서처럼 일부 데이터가 누락될 수 있다.
 
-Structured logs에서 접근 로그 한 건을 열면 본문과 함께 [HTTP](https://opentelemetry.io/docs/specs/semconv/http/http-spans/)와 [네트워크](https://opentelemetry.io/docs/specs/semconv/general/attributes/) 속성을 볼 수 있다. 예를 들어 `https://httpbun.poc.localhost:8443/robots.txt` 요청의 `server.port`는 요청 주소의 8443이고 `network.local.port`는 Envoy가 연결을 받은 443이다. `url.path`에는 쿼리 문자열을 넣지 않는다.
+Structured logs에서 접근 로그 한 건을 열면 본문과 함께 [HTTP](https://opentelemetry.io/docs/specs/semconv/http/http-spans/)와 [네트워크](https://opentelemetry.io/docs/specs/semconv/general/attributes/) 속성을 볼 수 있다. `https://httpbun.poc.localhost:8443/robots.txt`의 경우 `server.port`에는 요청 주소의 8443을, `network.local.port`에는 Envoy가 연결을 받은 443을 기록한다. `url.path`에는 쿼리 문자열을 넣지 않는다.
 
 로그 본문 끝의 요청 ID는 `envoy.request.id`로도 검색할 수 있다. 이 사용자 정의 속성에는 Envoy가 요청에 사용한 `X-Request-ID`가 들어간다. 응답에 같은 이름의 헤더가 없어도 기록된다.
 
@@ -348,7 +348,7 @@ Structured logs에서 접근 로그 한 건을 열면 본문과 함께 [HTTP](ht
 | `http.request.header.` | `if-match`, `if-none-match`, `if-modified-since`, `if-unmodified-since` |
 | `http.response.header.` | `x-request-id`, `content-type`, `location`, `content-location`, `cache-control`, `etag`, `via`, `upgrade`, `www-authenticate`, `content-disposition`, `content-range`, `server-timing` |
 
-`Forwarded`와 `X-Forwarded-For`는 Envoy가 헤더를 변경하기 전에 클라이언트가 보낸 값을 기록한다. 클라이언트가 임의로 지정할 수 있으므로 인증이나 IP 판정에 사용하지 않는다. 공개 리스너와 OIDC 백채널 모두 `earlyRequestHeaders`에서 클라이언트의 `Proxy-Private-*` 헤더를 먼저 제거한다. 이후 `Proxy-Private-Original-Forwarded`와 `Proxy-Private-Original-X-Forwarded-For`에 원본을 복사하고, `header_to_metadata`가 값을 요청 메타데이터에 저장한 뒤 임시 헤더를 제거한다. Envoy 1.40.2에서 각 값이 8 KiB 이상이면 해당 속성은 생략된다.
+`Forwarded`와 `X-Forwarded-For`는 Envoy가 헤더를 변경하기 전에 클라이언트가 보낸 값을 기록한다. 클라이언트가 임의로 지정할 수 있으므로 인증이나 IP 판정에 사용하지 않는다. 공개 리스너와 OIDC 백채널 모두 `earlyRequestHeaders`에서 클라이언트의 `Proxy-Private-*` 헤더를 먼저 제거한다. 이후 `Proxy-Private-Original-Forwarded`와 `Proxy-Private-Original-X-Forwarded-For`에 원본을 복사한다. `header_to_metadata`가 값을 요청 메타데이터에 저장한 뒤 임시 헤더를 제거한다. Envoy 1.40.2에서 각 값이 8 KiB 이상이면 해당 속성은 생략된다.
 
 `Location`과 `Content-Location` 값에서 첫 번째 `?` 또는 `#`부터 끝까지 제거한다. 예를 들어 `/callback?code=abc#section`은 `/callback`으로 기록한다. 남는 값이 없으면 속성도 생략한다. 이 처리는 로그에만 적용하며 클라이언트에 보내는 응답 헤더는 유지한다.
 
@@ -374,4 +374,4 @@ curl -fsS 'http://127.0.0.1:19001/config_dump?resource=dynamic_route_configs' |
          | contains(["http-80", "poc/example/https"])'
 ```
 
-라우팅 규칙만 따로 테스트할 때는 Envoy의 `router_check_tool`에 `RouteConfiguration`과 테스트 YAML을 전달할 수 있다. 공식 예제는 `authority`, `path`, `method`를 입력해 선택된 클러스터 이름을 검증한다. 이 PoC에서는 실행 중인 Envoy에서 필터 순서와 BTP 값을 읽고 실제 요청으로 라우팅과 부하 차단을 검증한다. [공식 라우트 테스트 예제](https://github.com/envoyproxy/envoy/blob/v1.40.2/docs/root/configuration/operations/tools/router_check.rst#L33-L46)
+라우팅 규칙만 따로 테스트할 때는 Envoy의 `router_check_tool`에 `RouteConfiguration`과 테스트 YAML을 전달할 수 있다. 공식 예제에서는 `authority`, `path`, `method`를 입력한 뒤 어떤 이름의 클러스터를 선택하는지 확인한다. 이 PoC에서는 실행 중인 Envoy에서 필터 순서와 BTP 값을 읽고 실제 요청으로 라우팅과 부하 차단을 검증한다. [공식 라우트 테스트 예제](https://github.com/envoyproxy/envoy/blob/v1.40.2/docs/root/configuration/operations/tools/router_check.rst#L33-L46)

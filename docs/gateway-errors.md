@@ -12,7 +12,7 @@ Envoy와 Envoy Gateway가 직접 생성하는 HTTP 오류의 기본 형식은 [R
 외부와 내부 요청 모두 Problem Details 최상위의 `request_id`로 액세스 로그를 찾을 수 있다.
 요청에 `X-Client-Request-ID`가 있으면 같은 객체에 `client_request_id`를 추가한다.
 클라이언트가 지정한 이 값은 HTML에 표시하지 않는다.
-HTML의 **Request details**에는 같은 ID와 요청 메서드, URL, 클라이언트 IP를 표시한다.
+HTML의 **Request details**에는 같은 ID와 요청 메서드, URL, 클라이언트 IP가 나온다.
 [분산 추적](https://system-pattern-atlas.turastory.com/concepts/distributed-tracing)에 쓰는 W3C `traceparent` 헤더도 55자 형식에 맞고 유효하면 함께 표시한다. IP는 Envoy가 판정한 다운스트림 주소에서
 포트를 제외한 값이다. 로컬 컨테이너 환경에서는 포트 포워딩을 거쳐 프록시 주소가 보일 수 있다.
 
@@ -25,7 +25,7 @@ URL은 Envoy가 보존한 원래 호스트와 경로를 우선 사용한다. 쿼
 
 Envoy가 내부 요청으로 판정한 경우에만 Problem Details의 최상위에 `envoy` 객체를 추가한다.
 영어 HTML에서는 같은 정보를 **Envoy diagnostics**에 표시한다. 예를 들어 라우트를 찾지 못하면
-다음과 같이 라우트 이름과 업스트림 클러스터를 생략한다.
+라우트 이름과 업스트림 클러스터를 생략한다.
 
 ```json
 {

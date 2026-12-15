@@ -49,7 +49,7 @@ Compose의 `rls`는 [공식 RLS의 Go 패키지](https://github.com/envoyproxy/r
 
 Host provider는 RLS 프로세스를 시작하지 않으므로 Compose에서 따로 실행한다. 시작 로그에 `create/update ratelimit infrastructure is not supported yet for host infrastructure`가 남아도 EG의 xDS 서버는 계속 동작한다. [Gateway 설정](../gateway/config.yaml) · [Host provider 구현](https://github.com/envoyproxy/gateway/blob/v1.10.1/internal/infrastructure/host/ratelimit_infra.go)
 
-Envoy는 1초마다 로컬 백엔드의 [DNS 조회](https://system-pattern-atlas.turastory.com/concepts/dns-resolution)를 수행한다. Compose 컨테이너를 다시 만들 때 바뀐 IP를 빠르게 찾기 위해서다.
+Compose 컨테이너를 다시 만들 때 바뀐 IP를 빠르게 찾도록 Envoy는 1초마다 로컬 백엔드의 [DNS 조회](https://system-pattern-atlas.turastory.com/concepts/dns-resolution)를 수행한다.
 `dnsRefreshRate: 1s`와 `respectDnsTtl: false`는 [RLS](../gateway/config.yaml)의 `rateLimit.serviceSettings.dns`,
 [HTTPbun Service](../config/resource/example-httpbun.yml)와 [로컬 IdP 라우트](../config/resource/oidc-local.yaml)를 대상으로 하는 `BackendTrafficPolicy`에 적용한다. HTTPbun을 사용하는 모든 라우트는 [하나의 클러스터](poc-infra.md#httpbun-동시-요청-제한)에서 DNS 조회 결과를 공유한다.
 OIDC 토큰 요청과 JWT 공개 키 조회는 별도 클러스터를 사용하므로 `SecurityPolicy`의 각 `backendSettings`에도 같은 값을 지정한다.
