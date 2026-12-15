@@ -12,7 +12,8 @@ import edu.internet2.middleware.grouper.util.GrouperUtil
 def actor = gsh_builtin_subject
 def input = GrouperUtil.objectMapper.readTree(gsh_input_request)
 def action = input.path('action').asText()
-def forms = ['access:VPN': 'vpnAccess', 'access:Reporting': 'reportingAccess', 'access:DataResearch': 'dataResearchAccess']
+def forms = ['access:VPN': 'vpnAccess', 'access:Reporting': 'reportingAccess', 'access:RoomAAccess': 'roomABooking',
+  'access:ExpenseAccess': 'expenseApproval', 'access:DataResearch': 'dataResearchAccess']
 def eligible = { group, form ->
   form && group.canHavePrivilege(actor, 'view', false) && !group.hasMember(actor) &&
     form.canSubjectInitiateWorkflow(actor) && !GrouperWorkflowInstanceService.subjectAlreadySubmittedWorkflow(actor, group)

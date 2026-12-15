@@ -190,7 +190,7 @@ v2(`identity-brokering-api:v2`), `stateless`를 활성화한다. Keycloak은 인
 - `access:directoryLoader`는 30초마다 AD 그룹 OU에서 `division-*`, `department-*`, `team-*`, `Grouper Admin`을 조회한다.
   `LDAP_GROUP_LIST`가 `access:org`에 그룹을 만들고 AD의 `member`로 멤버십을 갱신한다. 이름에 Grouper 경로 구분자 `:`가 있는 그룹은 제외한다.
 - Grouper 로컬 그룹 `etc:sysadmingroup`에는 `access:org:Grouper-Admin`을 멤버로 둔다. AD 관리자는 이 중첩 멤버십을 통해 wheel 권한을 받는다.
-  VPN과 Reporting 신청 그룹은 Grouper에서 관리한다.
+  VPN·회의실·운영비 등 신청 대상과 역할은 Grouper에서 관리한다.
 - `sso.poc.localhost`는 `/realms/world`, `sso-admin.poc.localhost`는 `/admin` 및 `/realms/master`를 제공한다. 두 호스트에서 로그인 화면의
   정적 리소스도 읽을 수 있다. 관리자는 `master`에서 로그인해 `world`를 관리한다. 두 호스트 모두 같은 로컬 포트를 사용한다.
 - `master`와 `world` 모두 사용자 이벤트와 관리자 이벤트를 PostgreSQL에 30일간 보관한다. 관리자 이벤트에는 변경 내용(Include representation)도 기록한다.

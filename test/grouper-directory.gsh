@@ -6,7 +6,8 @@ import edu.internet2.middleware.grouper.privs.PrivilegeHelper
 
 def session = GrouperSession.startRootSession()
 def rows = new File("/tmp/staff.psv").readLines("UTF-8").drop(1)
-def workflows = [VPN: "vpnAccess", Reporting: "reportingAccess"]
+def workflows = [VPN: "vpnAccess", Reporting: "reportingAccess",
+  RoomAAccess: "roomABooking", ExpenseAccess: "expenseApproval"]
 def requests = workflows.collect { name, id ->
   def target = GroupFinder.findByName(session, "access:" + name, true)
   [target, GrouperWorkflowConfigService.getWorkflowConfig(target, id)]
@@ -36,4 +37,7 @@ assert admins.hasImmediateMember(admin)
 assert wheel.hasImmediateMember(admins.toSubject())
 assert !wheel.hasImmediateMember(admin)
 assert PrivilegeHelper.isWheelOrRoot(admin)
+def bookers = GroupFinder.findByName(session, "access:roles:RoomABookers", true)
+def roomAccess = GroupFinder.findByName(session, "access:RoomAAccess", true)
+assert bookers.hasImmediateMember(roomAccess.toSubject())
 println "Verified Grouper directory profiles, organization memberships and wheel privileges"

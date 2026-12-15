@@ -44,7 +44,8 @@ func (s *relay) ServeHTTP(w http.ResponseWriter, r *http.Request) {
     http.Error(w, "Missing sequence or subject", http.StatusBadRequest)
     return
   }
-  groupAllowed := e.GroupName == "access:VPN" || e.GroupName == "access:Reporting"
+  groupAllowed := e.GroupName == "access:VPN" || e.GroupName == "access:Reporting" ||
+    e.GroupName == "access:RoomAAccess" || e.GroupName == "access:ExpenseAccess"
   if !groupAllowed || e.FieldName != "members" || e.MembershipType != "flattened" || e.SourceId != "ad" {
     return
   }
