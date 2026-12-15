@@ -1,5 +1,6 @@
 services:
   toolbox:
+    hostname: toolbox.directory.poc.test
     image: &toolbox_image localhost/envoygateway-poc-toolbox:0.1.0
     mem_reservation: 96m
     mem_limit: 384m
@@ -8,26 +9,27 @@ services:
       context: .
       dockerfile: toolbox/Dockerfile
     read_only: true
-    depends_on:
-      kcp:
-        condition: service_started
     environment:
       HOME: /tmp
-      KUBECONFIG: /run/toolbox/kubeconfig
+      KUBECONFIG: /var/lib/poc/kube/kubeconfig
       NO_PROXY: &cluster_no_proxy "*.cluster.local,.cluster.local,.poc.localhost,.directory.poc.test,localhost,127.0.0.1"
       no_proxy: *cluster_no_proxy
     networks:
       default:
-        aliases: [toolbox.poc.svc.cluster.local]
+        aliases: [toolbox.poc.svc.cluster.local, toolbox.directory.poc.test]
     healthcheck:
-      test: [CMD, test, -s, /run/toolbox/kubeconfig]
+      test: [CMD-SHELL, 'test -s /run/sshd.pid && kill -0 "$$(cat /run/sshd.pid)"']
       interval: 1s
       timeout: 2s
-      retries: 120
+      retries: 240
     tmpfs:
       - /tmp
       - /run:exec,mode=755
+      - /var/log:mode=755
+      - /var/lib/sss
     volumes:
+      - toolbox_home:/home
+      - poc_state:/var/lib/poc
       - ${POC_CONFIG_ROOT:-.}/bootstrap:/poc/bootstrap:ro,z
       - ${POC_CONFIG_ROOT:-.}/config:/run/configmaps:ro,z
       - extension-keys:/extension-keys
@@ -110,14 +112,9 @@ services:
     depends_on:
       toolbox:
         condition: service_healthy
-    volumes:
-      - extension-keys:/extension-keys:ro
-      - extension-socket:/extension
+    volumes: [extension-keys:/extension-keys:ro, extension-socket:/extension]
     healthcheck:
-      test:
-        - CMD
-        - /server
-        - -check
+      test: [CMD, /server, -check]
       interval: 2s
       timeout: 2s
       retries: 30
@@ -138,10 +135,8 @@ services:
       HOME: /tmp
       NO_PROXY: *cluster_no_proxy
       no_proxy: *cluster_no_proxy
-    tmpfs:
-      - /tmp
-    group_add:
-      - '10001'
+    tmpfs: [/tmp]
+    group_add: ['10001']
     volumes:
       - type: volume
         source: gateway-keys
@@ -230,23 +225,30 @@ services:
           - headlamp.poc.localhost
       admin:
     healthcheck:
-      test: [CMD, curl, -fsS, -o, /dev/null, --noproxy, "*", http://127.0.0.1:19001/ready]
+      test:
+        - CMD
+        - curl
+        - -fsS
+        - -o
+        - /dev/null
+        - --noproxy
+        - "*"
+        - http://127.0.0.1:19001/ready
       interval: 1s
       timeout: 1s
       retries: 60
-    tmpfs:
-      - /tmp:mode=1777
-      - /run:mode=1777
-      - /var/lib/eg:mode=1777
+    tmpfs: [/tmp:mode=1777, /run:mode=1777, /var/lib/eg:mode=1777]
   tests:
-    profiles:
-      - test
+    profiles: [test]
     image: *toolbox_image
     mem_reservation: 192m
     mem_limit: 384m
     pull_policy: never
     user: "10001:10001"
-    command: [sh, -ec, "python -m tests.verify && python -m tests.verify_metrics && exec python -m tests.verify_login"]
+    command:
+      - sh
+      - -ec
+      - "python -m tests.verify && python -m tests.verify_metrics && exec python -m tests.verify_login"
     environment:
       HOME: /tmp
     read_only: true
@@ -257,9 +259,7 @@ services:
       - client-keys:/run/secrets:ro
       - *gateway_ca
       - metrics-data:/metrics
-    tmpfs:
-      - /tmp
-      - /run
+    tmpfs: [/tmp, /run]
     depends_on:
       aspire:
         condition: service_started
@@ -302,9 +302,7 @@ services:
     mem_limit: 64m
     image: docker.io/sharat87/httpbun:e6260370f331ac1a5c150ff6aa516a9ca1ca34c8@sha256:f1e541351c10b51639595c92405ade3c77efba792578cb845c409f635be44695
     read_only: true
-    tmpfs:
-      - /tmp
-      - /run
+    tmpfs: [/tmp, /run]
     networks:
       default:
         aliases: [httpbun.poc.svc.cluster.local]
@@ -320,9 +318,7 @@ services:
       default:
         aliases: [valkey.poc.svc.cluster.local]
     read_only: true
-    tmpfs:
-      - /tmp
-      - /run
+    tmpfs: [/tmp, /run]
     healthcheck:
       test: [CMD, valkey-cli, ping]
       interval: 1s
@@ -341,14 +337,11 @@ services:
       valkey:
         condition: service_healthy
     read_only: true
-    group_add:
-      - '10001'
+    group_add: ['10001']
     networks:
       default:
         aliases: [rls.poc.svc.cluster.local, envoy-ratelimit.envoy-gateway-system.svc.cluster.local]
-    tmpfs:
-      - /tmp
-      - /run
+    tmpfs: [/tmp, /run]
     environment:
       NO_PROXY: *cluster_no_proxy
       no_proxy: *cluster_no_proxy
@@ -371,9 +364,7 @@ services:
       GRPC_SERVER_TLS_KEY: /run/secrets/rls/tls.key
       GRPC_CLIENT_TLS_CACERT: /run/secrets/rls/ca.crt
       GRPC_CLIENT_TLS_SAN: '*.envoy-gateway-system'
-    volumes:
-      - rls-keys:/run/secrets:ro
-      - metrics-data:/metrics
+    volumes: [rls-keys:/run/secrets:ro, metrics-data:/metrics]
 
 networks:
   default:
@@ -391,3 +382,5 @@ volumes:
   gateway-keys:
   idp-keys:
   client-keys:
+  poc_state:
+  toolbox_home:

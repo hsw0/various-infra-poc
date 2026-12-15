@@ -1,0 +1,11 @@
+#!/bin/bash
+set -eu
+install -d -m 0700 -o tester -g tester /home/tester
+install -d -m 0755 /var/lib/poc/toolbox
+cd /var/lib/poc/toolbox
+if [ ! -s ssh_host_ed25519_key ]; then
+  ssh-keygen -q -t ed25519 -N '' -f ssh_host_ed25519_key
+fi
+(printf 'toolbox.directory.poc.test '; cat ssh_host_ed25519_key.pub) >known_hosts
+export KRB5RCACHEDIR=/var/lib/poc/toolbox
+exec /usr/sbin/sshd -D -e

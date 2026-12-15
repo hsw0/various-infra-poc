@@ -1,0 +1,17 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+cd "$(dirname "$0")"
+engine=${CONTAINER_ENGINE:-docker}
+"$engine" compose up -d --build --wait --wait-timeout 240 toolbox
+"$engine" compose up -d kcp
+"$engine" compose build gateway
+# Reconcile the workspace even if a previous attempt left a kubeconfig behind.
+"$engine" compose exec -T toolbox /usr/bin/setpriv --bounding-set=-all,+chown,+setgid,+setuid \
+  /poc/.venv/bin/python -m bootstrap
+# Only the one-shot certgen process gets the workspace kubeconfig on stdin.
+# The running Gateway keeps its own read-only access to Secrets.
+"$engine" compose exec -T --user 10001:10001 toolbox kubectl config view --raw --minify |
+  "$engine" compose run --rm --no-deps -T -e KUBECONFIG=/dev/stdin --entrypoint envoy-gateway \
+    gateway certgen --disable-topology-injector
+"$engine" compose exec -T --user 10001:10001 toolbox sh /poc/bootstrap/certs.sh

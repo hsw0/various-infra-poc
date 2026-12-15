@@ -12,13 +12,14 @@ socket="unix://$state/socket/docker.sock"
 
 outer() { docker --host=unix:///var/run/docker.sock "$@"; }
 inner() { docker --host="$socket" "$@"; }
-dc() { inner compose -f compose.yaml -f compose.cloud.yaml "$@"; }
+export COMPOSE_FILE=compose.yaml:compose.build-ca.yaml:compose.cloud.yaml
+dc() { inner compose "$@"; }
 
 prepare_config() {
     mkdir -p "$state/configs"
     local archive key
     archive=$(mktemp "$state/configs/.archive.XXXXXXXX")
-    tar -cf "$archive" bootstrap/__main__.py bootstrap/*.sh config/kcp config/resource \
+    tar -cf "$archive" bootstrap/*.py bootstrap/*.sh config/kcp config/resource \
         gateway/config.yaml config/errors.lua mockidp/config.json tests/*.py valkey/valkey.conf
     key=$(sha256sum "$archive" | cut -c1-24)
     POC_CONFIG_ROOT="$state/configs/$key"
@@ -97,9 +98,18 @@ case ${1:-} in
         printf '%s\n' "$POC_CONFIG_ROOT" > "$state/config-root"
         start_engine
         dc --profile test config -q
-        dc build
-        dc up -d --no-build --wait --wait-timeout 240
-        dc cp gateway:/resources/ca.pem "$state/ca.pem"
+        shift
+        DOCKER_HOST="$socket" CONTAINER_ENGINE=docker ./start.sh "$@"
+        if [[ ${1:-} != toolbox ]]; then dc cp gateway:/resources/ca.pem "$state/ca.pem"; fi
+        ;;
+    init)
+        read_config
+        DOCKER_HOST="$socket" CONTAINER_ENGINE=docker ./init-local.sh
+        ;;
+    stop)
+        read_config
+        shift
+        DOCKER_HOST="$socket" CONTAINER_ENGINE=docker ./stop.sh "$@"
         ;;
     test)
         read_config
@@ -112,6 +122,7 @@ case ${1:-} in
             [[ $result == "${protocol%%:*} 200" ]]
         done
         dc run --rm --no-deps -T tests
+        dc exec -T toolbox /poc/.venv/bin/python - < tests/verify_kcp_oidc.py
         dc exec -T toolbox /poc/.venv/bin/python - < tests/verify_reload.py
         ;;
     compose)
@@ -129,7 +140,7 @@ case ${1:-} in
         fi
         ;;
     *)
-        echo "Usage: $0 {up|test|compose <args...>|down}" >&2
+        echo "Usage: $0 {up [group...]|init|stop [group]|test|compose <args...>|down}" >&2
         exit 2
         ;;
 esac

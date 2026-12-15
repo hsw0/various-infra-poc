@@ -1,0 +1,12 @@
+#!/bin/bash
+set -eu
+user=${1:-alice}
+if (($#)); then shift; fi
+[[ $user =~ ^[a-z][a-z0-9._-]*$ ]]
+session=$(mktemp -d)
+trap 'rm -rf "$session"' EXIT
+export KRB5CCNAME=FILE:$session/ticket
+host=toolbox.directory.poc.test
+kinit "$user@DIRECTORY.POC.TEST"
+ssh -o BatchMode=yes -o GSSAPIAuthentication=yes -o GSSAPIDelegateCredentials=no \
+  -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/var/lib/poc/toolbox/known_hosts -l "$user" "$host" "$@"

@@ -6,10 +6,10 @@
 
 ## Docker Compose
 
-Docker와 Podman 모두 [compose.yaml](../compose.yaml)을 사용한다. 빠른 실행 예시에서 `podman compose`를 `docker compose`로 바꾸면 된다. 이전 설정으로 `COMPOSE_FILE=compose.yaml:compose.docker.yaml`을 내보낸 셸에서는 먼저 `unset COMPOSE_FILE`을 실행한다.
+Docker와 Podman 모두 [compose.yaml](../compose.yaml)을 사용한다. [시작 스크립트](../start.sh)는 기본 서비스와 [선택한 묶음](setup.md#서비스-묶음)을 시작한다. Podman은 먼저 `export CONTAINER_ENGINE=podman`을 설정한다.
 
 ```sh
-docker compose up -d --build
+./start.sh
 ```
 
 ## Codex Cloud
@@ -17,13 +17,14 @@ docker compose up -d --build
 관리형 Docker의 `vfs` 위에 별도 rootless Docker를 띄우고 그 안에서 `fuse-overlayfs`를 사용한다. 저장소 루트에서 실행한다.
 
 ```sh
-bash scripts/codex-cloud.sh up
+bash scripts/codex-cloud.sh up gateway-tests
 bash scripts/codex-cloud.sh test
+bash scripts/codex-cloud.sh stop limits
 bash scripts/codex-cloud.sh compose ps
 bash scripts/codex-cloud.sh down
 ```
 
-`up`은 Cloud CA 번들을 `build_ca` 시크릿으로 주입하고, 설정과 테스트 파일을 `local/codex-cloud/`에 준비한다. 다른 CA 번들을 지정하려면 `CODEX_BUILD_CA`에 파일 경로를 설정한다. 앱과 관리 포트는 Cloud PC의 루프백에만 공개한다. `test`는 Cloud 셸에서 HTTP/2와 HTTP/3를 요청하고, 통합 테스트와 오류 정책 갱신·원복을 실행한다. `down` 후에도 전용 Docker 데이터 볼륨이 남는다. [Cloud 실행 스킬](../.agents/skills/codex-cloud/SKILL.md)
+`up toolbox`는 Toolbox만, `up`은 기본 서비스, `up all`은 모든 데모를 실행한다. `stop`은 기본 서비스만 남긴다. `up`은 Cloud CA 번들을 `build_ca` 시크릿으로 주입하고, 설정과 테스트 파일을 `local/codex-cloud/`에 준비한다. 다른 CA 번들을 지정하려면 `CODEX_BUILD_CA`에 파일 경로를 설정한다. 앱과 관리 포트는 Cloud PC의 루프백에만 공개한다. `test`는 Cloud 셸에서 HTTP/2와 HTTP/3를 요청하고, 통합 테스트와 오류 정책 갱신·원복을 실행한다. `down` 후에도 전용 Docker 데이터 볼륨이 남는다. [Cloud 실행 스킬](../.agents/skills/codex-cloud/SKILL.md)
 
 ## macOS에서 Podman Machine을 쓰는 경우
 
@@ -31,8 +32,8 @@ bash scripts/codex-cloud.sh down
 
 ```sh
 export POC_CONFIG_ROOT="$(mktemp -d /private/tmp/envoygateway.XXXXXX)"
-tar -cf - bootstrap/__main__.py bootstrap/*.sh gateway/config.yaml config mockidp/config.json valkey/valkey.conf tests/*.py | tar -xf - -C "$POC_CONFIG_ROOT"
-podman compose up -d --build --force-recreate
+tar -cf - bootstrap/*.py bootstrap/*.sh gateway/config.yaml config mockidp/config.json valkey/valkey.conf tests/*.py | tar -xf - -C "$POC_CONFIG_ROOT"
+CONTAINER_ENGINE=podman ./start.sh
 ```
 
 초기화 코드나 설정을 바꿨다면 새 디렉터리에 복사한다. 그래야 호스트에서 삭제한 파일이 VM에 남지 않는다. `POC_CONFIG_ROOT`를 해제하면 저장소의 원본을 다시 마운트한다.
@@ -41,7 +42,7 @@ podman compose up -d --build --force-recreate
 
 [s6-overlay](https://github.com/just-containers/s6-overlay)는 [s6-linux-init](https://www.skarnet.org/software/s6-linux-init/)으로 toolbox를 시작한다. PID 1은 `s6-svscan`이다. 루트 파일시스템과 cgroup이 읽기 전용이어도 동작한다. s6가 시작 스크립트를 실행할 수 있도록 toolbox의 `/run`에만 `exec` 옵션을 지정해 tmpfs를 마운트한다.
 
-[bootstrap](../toolbox/bootstrap.up)은 컨테이너가 시작될 때마다 한 번 실행되는 s6-rc 서비스다. 초기화에 성공하면 toolbox가 계속 실행되므로 `compose exec`로 도구를 쓸 수 있다. 실패하면 toolbox가 종료된다. `compose logs toolbox`에서 원인을 확인한다. 읽기 전용으로 마운트한 [bootstrap/](../bootstrap/) 코드만 수정했으면 이미지 빌드 없이 `podman compose restart toolbox`로 다시 실행할 수 있다.
+[초기화 스크립트](../init-local.sh)는 Toolbox의 시작과 별개로 [bootstrap/](../bootstrap/)을 실행한다. `./start.sh toolbox`만 실행한 경우에는 `./init-local.sh`로 kcp와 실행 파일을 준비한다. Toolbox를 재시작해도 kubeconfig는 `poc_state` 볼륨에 남는다.
 
 ```sh
 podman compose logs toolbox
@@ -115,7 +116,7 @@ chmod 600 local/kcp.kubeconfig
 curl --noproxy '*' -fsS http://127.0.0.1:19001/ready
 ```
 
-토큰은 30일간 유효하다. `docker compose down` 후 `docker compose up -d`로 다시 시작하면 bootstrap이 새 토큰을 발급한다. 새 토큰이 든 kubeconfig를 호스트에 다시 복사한다.
+토큰은 30일간 유효하다. `docker compose down` 후 `./start.sh`로 다시 시작하면 bootstrap이 새 토큰을 발급한다. 새 토큰이 든 kubeconfig를 호스트에 다시 복사한다.
 
 이 구성에서는 Gateway 한 대만 실행하므로 리더 선출을 끈다. kcp 연결이 끊겨 Lease 갱신에 실패하면 기존 Envoy는 계속 응답해도 설정 감시가 끝나고 이를 대신할 인스턴스가 없기 때문이다. 여러 컨트롤러가 같은 리소스를 관리하도록 바꿀 때는 리더 선출과 Lease 권한을 함께 복원한다.
 
@@ -173,11 +174,13 @@ cd loadshed && go test ./...
 
 모든 컨테이너의 루트 파일시스템은 읽기 전용이다. `/tmp`, `/run`과 Gateway의 Wasm 캐시 경로 `/var/lib/eg`에는 tmpfs를 쓴다. 여러 컨테이너가 공유하는 키와 kcp 데이터는 named volume에 둔다.
 
-kcp는 새 볼륨을 쓸 수 있을 때까지 기다린다. toolbox의 초기화 스크립트가 볼륨 소유권을 맞추고 UID 10001로 전환한다. [Wait4X](https://github.com/wait4x/wait4x)가 `kubectl`로 Workspace API를 조회할 수 있을 때까지 최대 60초 기다린다. 초기화 스크립트는 `root:gateway`에 CRD와 [권한](../config/kcp/access.yaml), 매니페스트를 모두 등록한 뒤 toolbox의 tmpfs에 `/run/toolbox/kubeconfig`를 저장한다.
+kcp는 새 볼륨을 쓸 수 있을 때까지 기다린다. toolbox의 초기화 스크립트가 볼륨 소유권을 맞추고 UID 10001로 전환한다. [Wait4X](https://github.com/wait4x/wait4x)가 `kubectl`로 Workspace API를 조회할 수 있을 때까지 최대 60초 기다린다. 초기화 스크립트는 `root:gateway`에 CRD와 [권한](../config/kcp/access.yaml), 매니페스트를 모두 등록한 뒤 `poc_state` 볼륨에 `/var/lib/poc/kube/kubeconfig`를 저장한다.
 
-kcp의 로컬 관리자 인증 정보는 재시작 때 바뀐다. 초기화에만 이 정보를 사용하고 대화형 kubeconfig에는 `root:gateway`에서 관리자 권한을 가진 `poc/toolbox` 서비스 계정을 등록한다. 서비스 계정 토큰은 720시간 동안 유효하다.
+kcp의 로컬 관리자 인증 정보는 재시작 때 바뀐다. 초기화에만 이 정보를 사용하고 대화형 kubeconfig에는 `root:gateway`에서 관리자 권한을 가진 `poc/toolbox` 서비스 계정을 등록한다. 서비스 계정 토큰은 720시간 동안 유효하며 `./init-local.sh`로 갱신할 수 있다.
 
-toolbox가 kubeconfig를 저장하면 Compose가 extension과 mock IdP를 시작한다. extension은 전용 서비스 계정으로 kcp의 ConfigMap을 동기화한 뒤 Unix 소켓을 연다. 소켓이 준비되면 Gateway가 시작된다. HTTPbun과 Valkey는 각각 독립적으로 실행된다. Envoy의 `/ready`와 Valkey의 `PING`이 모두 성공하면 RLS가 시작된다. Envoy는 RLS 주소를 1초마다 다시 조회한다.
+`./init-local.sh`는 Gateway 이미지로 일회성 컨테이너를 띄워 `envoy-gateway certgen`을 실행한다. Toolbox의 워크스페이스 kubeconfig는 이 프로세스의 표준 입력으로만 전달한다. 기존 Secret은 유지하고 [인증서 배포 스크립트](../bootstrap/certs.sh)가 Gateway와 RLS 볼륨에 인증서와 키를 복사한다. 상시 실행하는 Gateway는 자체 서비스 계정을 사용한다.
+
+기본 서비스의 extension은 전용 서비스 계정으로 kcp의 ConfigMap을 동기화한 뒤 Unix 소켓을 연다. 소켓이 준비되면 Gateway가 시작된다. HTTPbun은 독립적으로 실행된다. `limits`를 선택하면 Envoy의 `/ready`와 Valkey의 `PING`이 모두 성공한 뒤 RLS가 시작된다. Envoy는 RLS 주소를 1초마다 다시 조회한다.
 
 Compose는 `gateway/config.yaml`을 gateway에, `config/`를 Toolbox에 읽기 전용으로 마운트한다. Gateway 이미지의 PID 1은 Tini v0.19.0이다. Host provider는 `dataHome`인 `/usr/local/share/envoy-gateway` 아래에서 `envoyVersion`에 맞는 `envoy-versions/1.40.2/bin/envoy`를 실행한다. 이미지 빌드 시 이 경로에 바이너리를 설치한다.
 
@@ -194,11 +197,15 @@ bootstrap은 `gateway-keys`에 HTTPS 인증서와 공개 CA를 저장한다. CA 
 `docker compose down` 후에도 키와 Valkey 데이터가 남는다. 인증서 유효기간은 30일이다. `docker compose --profile test down -v`는 **인증서, kcp 상태와 Valkey 데이터를 모두 삭제**한다. 초기화한 뒤에는 브라우저의 테스트용 CA도 새로 가져온다.
 
 인증서를 갱신하려면 toolbox에서 초기화 명령을 한 번만 실행한 뒤 전체 서비스를 시작한다. 기존 로그인 세션은 만료된다. 브라우저에 새 CA를 등록한다.
+갱신 도중 중단되어 CA와 서버 인증서 또는 개인 키가 서로 맞지 않으면 다음 초기화에서 새 CA와 서버 인증서, 개인 키를 만든다. 복구 후에는 kcp를 재시작하고 새 CA를 등록한다.
 
 ```sh
 docker compose down
-docker compose run --rm --build -e RENEW_POC_KEYS=1 toolbox python -m bootstrap
-docker compose up -d --build
+docker compose up -d --build --wait toolbox
+docker compose up -d kcp
+docker compose exec -T -e RENEW_POC_KEYS=1 toolbox python -m bootstrap
+docker compose stop kcp
+./start.sh all
 mkdir -p local
 docker compose cp gateway:/resources/ca.pem local/ca.pem
 ```
@@ -353,7 +360,7 @@ HTTP 4xx·5xx 접근 로그에만 `error.type`을 추가한다. 값은 Envoy의 
 
 접근 로그는 쿼리 문자열을 제외하고 Aspire에만 보낸다. EG와 Envoy의 실행 로그는 그대로 남는다. Aspire UI를 포함한 모든 라우트의 트레이스 샘플링 비율은 100%다. 트레이스의 요청 URL에는 Blazor 연결 토큰 등 민감한 쿼리 값이 포함될 수 있다.
 
-기존 환경에 처음 반영할 때는 `docker compose up -d --build --force-recreate toolbox mock-idp aspire gateway`로 공개 CA와 매니페스트를 다시 적용하고 Envoy를 재시작한다. 메트릭 전송 설정은 Envoy가 시작할 때 읽는다. Aspire 데이터는 메모리에만 저장되며 컨테이너가 재시작되면 사라진다.
+기존 환경에 처음 반영하려면 `docker compose down`을 실행한다. 이어 `./start.sh dashboards`로 공개 CA와 매니페스트를 다시 적용하고 Envoy를 재시작한다. Envoy는 시작할 때 메트릭 전송 설정을 읽는다. Aspire 데이터는 메모리에만 저장되며 컨테이너가 재시작되면 사라진다.
 
 ## 호스트에서 관리 화면 보기
 

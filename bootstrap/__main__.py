@@ -23,7 +23,7 @@ PEM = serialization.Encoding.PEM
 
 def prepare_volumes():
     # A read-only consumer may have mounted an empty volume first.
-    runtime = Path("/run/toolbox")
+    runtime = Path("/var/lib/poc/kube")
     runtime.mkdir(exist_ok=True)
     volumes = (Path("/var/lib/kcp"), GATEWAY, IDP, CLIENT, Path("/run/secrets"), runtime,
                Path("/extension"), Path("/extension-keys"), Path("/metrics"))

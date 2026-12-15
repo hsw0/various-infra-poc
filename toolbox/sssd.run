@@ -1,0 +1,7 @@
+#!/bin/bash
+set -eu
+cp -a /usr/share/sss-empty/. /var/lib/sss/
+install -d -m 0755 /run/sssd
+install -d -m 0770 -o sssd -g sssd /var/log/sssd
+until [ -r /etc/krb5.keytab ]; do sleep 1; done
+exec /usr/sbin/sssd -i --logger=stderr
