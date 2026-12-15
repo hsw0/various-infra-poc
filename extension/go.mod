@@ -4,11 +4,11 @@ go 1.27.5
 
 require (
 	github.com/envoyproxy/gateway v1.10.1
-	github.com/envoyproxy/go-control-plane/envoy v1.40.0
-	google.golang.org/grpc v1.85.0
+	github.com/envoyproxy/go-control-plane/envoy v1.40.1-0.20261014170222-9c4befd3c419
+	google.golang.org/grpc v1.86.0
 	google.golang.org/protobuf v1.36.12
-	k8s.io/apimachinery v0.37.3
-	k8s.io/client-go v0.37.3
+	k8s.io/apimachinery v0.37.4
+	k8s.io/client-go v0.37.4
 	sigs.k8s.io/yaml v1.6.0
 )
 

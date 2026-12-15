@@ -79,6 +79,8 @@ services:
     environment:
       GOMAXPROCS: "2"
       GOMEMLIMIT: 1GiB
+      NO_PROXY: *cluster_no_proxy
+      no_proxy: *cluster_no_proxy
     networks:
       default:
         aliases: [kcp.poc.svc.cluster.local]
@@ -95,11 +97,12 @@ services:
     image: localhost/envoygateway-poc-mock-metrics:0.1.0
     pull_policy: never
     build: ./mock-metrics
-    network_mode: service:kcp
+    networks:
+      default:
+        aliases: [mock-metrics.poc.svc.cluster.local]
     depends_on:
       kcp:
         condition: service_started
-        restart: true
     read_only: true
     mem_limit: 64m
     volumes:
@@ -237,7 +240,6 @@ services:
       admin:
       dashboard:
     healthcheck:
-      # Host starts Envoy only after EG acquires the leader Lease.
       test: [CMD, curl, -fsS, -o, /dev/null, --noproxy, "*", http://127.0.0.1:19001/ready]
       interval: 1s
       timeout: 1s
@@ -291,7 +293,7 @@ services:
         condition: service_healthy
     group_add:
       - '10001'
-    image: ghcr.io/navikt/mock-oauth2-server:7.0.2@sha256:95966a61e512c003daa3c884623665c2bbf04f46f85ce97d7ee659384d804202
+    image: ghcr.io/navikt/mock-oauth2-server:8.1.0@sha256:67da92438a93d4a79d5b7104c3bca6c150a12c21d8f5de154269bec741a2d531
     networks:
       default:
         aliases: [mock-idp.poc.svc.cluster.local]

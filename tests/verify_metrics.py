@@ -4,13 +4,12 @@ import logging
 import os
 from pathlib import Path
 import ssl
-import sys
 import time
 
 from cryptography.hazmat.primitives import serialization
 import httpx2
 
-from .verify import GATEWAY_CA, KEYS, eventually, start_process, start_experiment, token
+from .verify import GATEWAY_CA, KEYS, eventually, start_experiment, start_origin, token
 
 METRICS = "/apis/metrics.k8s.io/v1beta1/namespaces/poc/pods"
 
@@ -45,7 +44,7 @@ def verify():
 
         assert reader.patch(METRICS + "/origin-a", extensions=sni, json={},
                             headers={"Content-Type": "application/merge-patch+json"}).status_code == 403
-        start_process(stack, [sys.executable, "-m", "tests.verify", "--origin"])
+        start_origin(stack)
         _, snapshot = start_experiment(stack, "pod-cpu")
         key = serialization.load_pem_private_key((KEYS / "jwt.pem").read_bytes(), password=None)
         client = stack.enter_context(httpx2.Client(

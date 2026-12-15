@@ -22,4 +22,4 @@ bash scripts/codex-cloud.sh compose ps
 - `Cgroup Driver: none`이면 Compose의 메모리 상한과 실제 `memory.max`를 구분한다. Host provider의 `AddressNotAssigned`가 보이면 Gateway 응답과 테스트 종료 코드를 함께 확인한다.
 - 종료 요청을 받으면 `bash scripts/codex-cloud.sh down`을 실행한다. 전용 데이터 볼륨에 이미지와 kcp·Valkey 상태가 남는다.
 
-기본 Compose, 과거 systemd 리비전, cgroup 위임, Podman·runsc 검증 절차는 [다른 실행 경로](references/runtime-selection.md)와 [실험 예제](examples/envoy-gateway/README.md)에 있다.
+일반 Compose 환경에는 [s6 실행 예제](examples/envoy-gateway/README.md)를 사용한다. 이전 런타임의 측정값과 재현 절차는 [실험 기록](references/alternatives.md)에 있다.

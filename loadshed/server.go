@@ -13,8 +13,6 @@ import (
 
 	"github.com/coocood/freecache"
 	rls "github.com/envoyproxy/go-control-plane/envoy/service/ratelimit/v3"
-	backend "github.com/envoyproxy/ratelimit/src/limiter"
-	"github.com/envoyproxy/ratelimit/src/memcached"
 	"github.com/envoyproxy/ratelimit/src/metrics"
 	"github.com/envoyproxy/ratelimit/src/redis"
 	"github.com/envoyproxy/ratelimit/src/server"
@@ -34,6 +32,9 @@ func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
 	defer cancel()
 	s := settings.NewSettings()
+	if s.BackendType != "" && s.BackendType != "redis" {
+		log.Fatalf("unsupported backend %q", s.BackendType)
+	}
 	r := runner.NewRunner(s)
 	store := r.GetStatsStore()
 	manager := stats.NewStatManager(store, s)
@@ -54,17 +55,8 @@ func main() {
 	reporter := metrics.NewServerReporter(store.ScopeWithTags("ratelimit_server", s.ExtraTags))
 	srv := server.NewServer(s, "ratelimit", manager, local, settings.GrpcUnaryInterceptor(reporter.UnaryServerInterceptor()))
 	clock := utils.NewTimeSourceImpl()
-	var cache backend.RateLimitCache
-	switch s.BackendType {
-	case "", "redis":
-		var closer io.Closer
-		cache, closer = redis.NewRateLimiterCacheImplFromSettings(ctx, s, local, srv, clock, rand.New(utils.NewLockedSource(time.Now().Unix())), s.ExpirationJitterMaxSeconds, manager)
-		defer closer.Close()
-	case "memcache":
-		cache = memcached.NewRateLimitCacheImplFromSettings(s, clock, rand.New(utils.NewLockedSource(time.Now().Unix())), local, srv.Scope(), manager)
-	default:
-		log.Fatalf("unsupported backend %q", s.BackendType)
-	}
+	cache, closer := redis.NewRateLimiterCacheImplFromSettings(ctx, s, local, srv, clock, rand.New(utils.NewLockedSource(time.Now().Unix())), s.ExpirationJitterMaxSeconds, manager)
+	defer closer.Close()
 	base := reference.NewService(cache, srv.Provider(), manager, srv.HealthChecker(), clock, s.GlobalShadowMode, s.ForceStartWithoutInitialConfig, s.HealthyWithAtLeastOneConfigLoaded)
 	srv.AddDebugHttpEndpoint("/rlconfig", "Show the current rate limit configuration", func(w http.ResponseWriter, _ *http.Request) {
 		if config, _, _ := base.GetCurrentConfig(); config != nil {

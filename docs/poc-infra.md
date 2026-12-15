@@ -66,7 +66,7 @@ kcp의 APIExport 엔드포인트는 Kubernetes 서비스 디스커버리와 용�
 
 kcp v0.34.1의 Alpha 기능인 `CacheAPIs`를 켠다. `root`의 [APIExport](../config/kcp/metrics-export.yaml)가 `pods.metrics.k8s.io`의 저장 방식을 `virtual`로 지정한다. `root:gateway`의 [APIBinding](../config/kcp/metrics.yaml)이 이 API를 가져온다. kcp가 요청을 인증하고 권한을 확인한 뒤 [mock-metrics](../mock-metrics/main.go)에 목록 조회를 위임한다.
 
-두 컨테이너는 `network_mode: service:kcp`로 네트워크 네임스페이스를 공유한다. kcp에서 mock-metrics로 가는 HTTP 요청에는 인증 헤더가 포함될 수 있다. 서버는 `127.0.0.1:19081`에서만 수신하며 요청 헤더를 기록하지 않는다. 클라이언트와 kcp 사이에는 HTTPS를 쓴다.
+kcp는 공용 내부망의 서비스 주소 `http://mock-metrics.poc.svc.cluster.local:19081`로 메트릭을 조회한다. 클러스터 내부 DNS 이름은 프록시에서 제외한다. 두 컨테이너는 서로 독립적으로 재시작할 수 있다. 호스트에 이 포트를 공개하지 않는다. kcp의 HTTP 요청에는 인증 헤더가 포함될 수 있으므로 서버는 요청 헤더를 기록하지 않는다. 클라이언트와 kcp 사이에는 HTTPS를 쓴다.
 
 [초기화 스크립트](../bootstrap/metrics.sh)가 `poc`에 모의 Pod 두 개와 EndpointSlice를 만들고 논리 클러스터 ID와 Pod UID를 `metrics-data` 볼륨에 저장한다. kcp는 Pod를 실행하지 않는다. mock-metrics는 이 볼륨을 읽기 전용으로 마운트한다. `client-keys`에는 kcp CA와 `cpu-reader` 토큰을 저장한다. 이 토큰으로는 Pod, EndpointSlice, PodMetrics 목록만 조회할 수 있다.
 
@@ -100,7 +100,7 @@ chmod 600 local/kcp-admin.kubeconfig
 
 ### Gateway 서비스 계정으로 조회하기
 
-Gateway에는 `envoy-gateway-system/gateway` 서비스 계정의 kubeconfig만 전달한다. 관리자 파일 없이도 다음 명령으로 `root:gateway`의 라우트와 리더를 확인할 수 있다. 이 계정은 Secret을 읽고 정책과 Lease를 갱신할 수 있으므로 복사본도 비공개로 보관한다.
+Gateway에는 `envoy-gateway-system/gateway` 서비스 계정의 kubeconfig만 전달한다. 이 파일로 `root:gateway` 워크스페이스의 Gateway, HTTPRoute, Service, EndpointSlice를 조회할 수 있다. 이 계정은 Secret을 읽고 정책을 갱신할 수 있으므로 kubeconfig 복사본도 비공개로 보관한다.
 
 ```sh
 umask 077
@@ -111,14 +111,13 @@ chmod 600 local/kcp.kubeconfig
   export KUBECONFIG="$PWD/local/kcp.kubeconfig"
   kubectl config set-cluster root --server=https://localhost:6443/clusters/root:gateway
   kubectl -n poc get gateway,httproute,service,endpointslice
-  kubectl -n envoy-gateway-system get lease 5b9825d2.gateway.envoyproxy.io
 )
 curl --noproxy '*' -fsS http://127.0.0.1:19001/ready
 ```
 
 토큰은 30일간 유효하다. `docker compose down` 후 `docker compose up -d`로 다시 시작하면 bootstrap이 새 토큰을 발급한다. 새 토큰이 든 kubeconfig를 호스트에 다시 복사한다.
 
-이 구성에서는 Gateway 한 대를 실행한다. Envoy Gateway(EG)는 기본 설정에 따라 리더를 선출하고 Lease를 획득한 인스턴스가 Envoy를 시작한다.
+이 구성에서는 Gateway 한 대만 실행하므로 리더 선출을 끈다. kcp 연결이 끊겨 Lease 갱신에 실패하면 기존 Envoy는 계속 응답해도 설정 감시가 끝나고 이를 대신할 인스턴스가 없기 때문이다. 여러 컨트롤러가 같은 리소스를 관리하도록 바꿀 때는 리더 선출과 Lease 권한을 함께 복원한다.
 
 **여기서는 `Accepted=True`와 함께 `Programmed=False (AddressNotAssigned)`가 표시돼도 정상이다.** Host provider가 Envoy를 직접 실행하므로 프록시용 Kubernetes Service와 Deployment를 만들지 않는다. 따라서 Gateway 상태에 표시할 Service 주소가 없다.
 
@@ -175,6 +174,8 @@ cd loadshed && go test ./...
 모든 컨테이너의 루트 파일시스템은 읽기 전용이다. `/tmp`, `/run`과 Gateway의 Wasm 캐시 경로 `/var/lib/eg`에는 tmpfs를 쓴다. 여러 컨테이너가 공유하는 키와 kcp 데이터는 named volume에 둔다.
 
 kcp는 새 볼륨을 쓸 수 있을 때까지 기다린다. toolbox의 초기화 스크립트가 볼륨 소유권을 맞추고 UID 10001로 전환한다. [Wait4X](https://github.com/wait4x/wait4x)가 `kubectl`로 Workspace API를 조회할 수 있을 때까지 최대 60초 기다린다. 초기화 스크립트는 `root:gateway`에 CRD와 [권한](../config/kcp/access.yaml), 매니페스트를 모두 등록한 뒤 toolbox의 tmpfs에 `/run/toolbox/kubeconfig`를 저장한다.
+
+kcp의 로컬 관리자 인증 정보는 재시작 때 바뀐다. 초기화에만 이 정보를 사용하고 대화형 kubeconfig에는 `root:gateway`에서 관리자 권한을 가진 `poc/toolbox` 서비스 계정을 등록한다. 서비스 계정 토큰은 720시간 동안 유효하다.
 
 toolbox가 kubeconfig를 저장하면 Compose가 extension과 mock IdP를 시작한다. extension은 전용 서비스 계정으로 kcp의 ConfigMap을 동기화한 뒤 Unix 소켓을 연다. 소켓이 준비되면 Gateway가 시작된다. HTTPbun과 Valkey는 각각 독립적으로 실행된다. Envoy의 `/ready`와 Valkey의 `PING`이 모두 성공하면 RLS가 시작된다. Envoy는 RLS 주소를 1초마다 다시 조회한다.
 

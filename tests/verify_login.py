@@ -8,7 +8,7 @@ import time
 
 import httpx2
 
-from .base_routes import BROWSER_ACCEPT, HTTPBUN_CLUSTER, assert_forwarded, assert_html, assert_problem, verify_base_routes
+from .base_routes import BROWSER_ACCEPT, HTTPBUN_CLUSTER, assert_forwarded, assert_html, assert_problem
 from .verify import GATEWAY_CA, eventually
 
 APP = "https://app.poc.localhost:8443"
@@ -241,7 +241,6 @@ def verify_login():
         metadata = eventually(ready, 35)
         assert metadata["issuer"] == ISSUER and metadata["authorization_endpoint"] == PUBLIC_IDP + "/authorize"
         assert metadata["token_endpoint"] == ISSUER + "/token" and metadata["jwks_uri"] == ISSUER + "/jwks"
-        verify_base_routes(ctx)
         verify_callback(ctx)
         verify_dashboard(ctx)
         verify_headlamp(ctx)

@@ -1,11 +1,11 @@
-# The endpoint is reachable only from kcp's network namespace.
+# Compose resolves the exporter independently of the kcp container's lifecycle.
 apiVersion: extension.envoygateway.syscall.io/v1alpha1
 kind: MetricsEndpointSlice
 metadata:
   name: mock-metrics
 status:
   endpoints:
-    - url: http://127.0.0.1:19081
+    - url: http://mock-metrics.poc.svc.cluster.local:19081
       shards:
         matchAll: true
 ---
