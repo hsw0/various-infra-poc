@@ -1,0 +1,227 @@
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: Backend
+metadata:
+  name: keycloak
+  namespace: poc
+spec:
+  endpoints:
+    - fqdn:
+        hostname: keycloak.poc.svc.cluster.local
+        port: 8080
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: keycloak
+  namespace: poc
+spec:
+  parentRefs:
+    - {name: example, sectionName: https}
+    - {name: example, sectionName: internal}
+  hostnames: [sso.poc.localhost]
+  rules:
+    - matches:
+        - path: {type: Exact, value: /}
+      filters:
+        - type: RequestRedirect
+          requestRedirect:
+            path:
+              type: ReplaceFullPath
+              replaceFullPath: /realms/world/account/
+            port: 8443
+            statusCode: 302
+    - matches:
+        - path: {type: PathPrefix, value: /realms/world}
+        - path: {type: PathPrefix, value: /resources}
+      filters:
+        - &worldHeaders
+          type: RequestHeaderModifier
+          requestHeaderModifier:
+            set:
+              - name: X-Forwarded-Host
+                value: "sso.poc.localhost:8443"
+              - name: X-Forwarded-Port
+                value: "8443"
+              - name: X-Forwarded-Proto
+                value: https
+              - name: X-Forwarded-For
+                value: "%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%"
+            remove: [Forwarded, X-Forwarded-Prefix, X-Forwarded-User, X-Forwarded-Email]
+      backendRefs: &keycloak [{group: gateway.envoyproxy.io, kind: Backend, name: keycloak}]
+    # The admin console embeds the world realm's session check across origins.
+    - matches:
+        - path: {type: Exact, value: /realms/world/protocol/openid-connect/3p-cookies/step1.html}
+        - path: {type: Exact, value: /realms/world/protocol/openid-connect/3p-cookies/step2.html}
+        - path: {type: Exact, value: /realms/world/protocol/openid-connect/login-status-iframe.html}
+      filters:
+        - *worldHeaders
+        - type: ResponseHeaderModifier
+          responseHeaderModifier:
+            set:
+              - name: Content-Security-Policy
+                value: "frame-ancestors 'self' https://sso-admin.poc.localhost:8443"
+            remove: [X-Frame-Options]
+      backendRefs: *keycloak
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: keycloak-admin
+  namespace: poc
+spec:
+  parentRefs:
+    - {name: example, sectionName: https}
+  hostnames: [sso-admin.poc.localhost]
+  rules:
+    - matches:
+        - path: {type: Exact, value: /}
+      filters:
+        - type: RequestRedirect
+          requestRedirect:
+            path:
+              type: ReplaceFullPath
+              replaceFullPath: /admin/master/console/
+            port: 8443
+            statusCode: 302
+    - matches:
+        - path: {type: PathPrefix, value: /admin}
+        - path: {type: PathPrefix, value: /realms/master}
+        - path: {type: PathPrefix, value: /resources}
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            set:
+              - name: X-Forwarded-Host
+                value: "sso-admin.poc.localhost:8443"
+              - name: X-Forwarded-Port
+                value: "8443"
+              - name: X-Forwarded-Proto
+                value: https
+              - name: X-Forwarded-For
+                value: "%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%"
+            remove: [Forwarded, X-Forwarded-Prefix, X-Forwarded-User, X-Forwarded-Email]
+      backendRefs: [{group: gateway.envoyproxy.io, kind: Backend, name: keycloak}]
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: Backend
+metadata:
+  name: mock-idp
+  namespace: poc
+spec:
+  endpoints:
+    - fqdn:
+        hostname: mock-idp.poc.svc.cluster.local
+        port: 8080
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: demo-login
+  namespace: poc
+spec:
+  parentRefs:
+    - {name: example, sectionName: https}
+  hostnames: [sso.poc.localhost]
+  rules:
+    - matches:
+        - method: GET
+          path: {type: Exact, value: /mockidp/authorize}
+      filters:
+        - type: ResponseHeaderModifier
+          responseHeaderModifier:
+            set:
+              - name: Content-Security-Policy
+                value: "sandbox allow-forms allow-scripts"
+      backendRefs: &demo [{group: gateway.envoyproxy.io, kind: Backend, name: mock-idp}]
+    - matches:
+        - method: POST
+          path: {type: Exact, value: /mockidp/select/alice}
+        - method: POST
+          path: {type: Exact, value: /mockidp/select/bob}
+        - method: POST
+          path: {type: Exact, value: /mockidp/select/seojin.yun}
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplaceFullPath
+              replaceFullPath: /mockidp/authorize
+      backendRefs: *demo
+---
+# Never pass the Keycloak session or a caller-supplied set of claims to the mock.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: EnvoyExtensionPolicy
+metadata:
+  name: demo-login
+  namespace: poc
+spec:
+  targetRefs: [{group: gateway.networking.k8s.io, kind: HTTPRoute, name: demo-login}]
+  lua:
+    - type: Inline
+      inline: |
+        function envoy_on_request(h)
+          local headers = h:headers()
+          local remove = {}
+          for key in pairs(headers) do
+            if key:sub(1,1) ~= ":" then table.insert(remove, key) end
+          end
+          for _, key in ipairs(remove) do headers:remove(key) end
+          headers:add("x-forwarded-proto", "https")
+          headers:add("x-forwarded-port", "8443")
+          if headers:get(":method") == "POST" then
+            local user = headers:get(":path"):match("^/mockidp/select/([%w.]+)")
+            headers:add("content-type", "application/x-www-form-urlencoded")
+            h:body(true):setBytes("username=" .. user)
+          end
+        end
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: demo-broker
+  namespace: poc
+spec:
+  parentRefs:
+    - {name: example, sectionName: internal}
+  hostnames: [sso.poc.localhost]
+  rules:
+    - matches:
+        - method: POST
+          path: {type: Exact, value: /mockidp/token}
+        - method: GET
+          path: {type: Exact, value: /mockidp/jwks}
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            set:
+              - name: X-Forwarded-Host
+                value: "sso.poc.localhost:8443"
+              - name: X-Forwarded-Port
+                value: "8443"
+              - name: X-Forwarded-Proto
+                value: https
+              - name: X-Forwarded-For
+                value: "%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%"
+            remove:
+              - Forwarded
+              - X-Forwarded-Prefix
+              - X-Forwarded-User
+              - X-Forwarded-Email
+              - Cookie
+      backendRefs: [{group: gateway.envoyproxy.io, kind: Backend, name: mock-idp}]
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: keycloak
+  namespace: poc
+spec:
+  mergeType: StrategicMerge
+  targetRefs:
+    - {group: gateway.networking.k8s.io, kind: HTTPRoute, name: keycloak}
+    - {group: gateway.networking.k8s.io, kind: HTTPRoute, name: keycloak-admin}
+    - {group: gateway.networking.k8s.io, kind: HTTPRoute, name: demo-login}
+    - {group: gateway.networking.k8s.io, kind: HTTPRoute, name: demo-broker}
+  dns:
+    dnsRefreshRate: 1s
+    respectDnsTtl: false

@@ -1,57 +1,31 @@
-# Envoy Gateway Standalone PoC
+# Infra PoC
 
-[Envoy Gateway](https://github.com/envoyproxy/gateway) v1.10과 Envoy v1.40의 기능을 로컬에서 실험하는 저장소다. Kubernetes 클러스터 없이 Compose로 실행한다. Envoy Gateway는 [kcp](docs/poc-infra.md#kcp-워크스페이스)에 등록한 Gateway API 리소스를 읽고 같은 컨테이너에서 Envoy를 실행한다.
+Samba AD에 있는 사용자와 조직 정보를 사용해 Keycloak 로그인, Grouper 권한 신청·결재, SCIM 동기화를 로컬에서 실험한다. 예를 들어 Alice가 Backstage에서 VPN 권한을 신청하고 Bob이 승인하면 Grouper가 Alice를 `access:VPN` 그룹에 추가한다.
 
-## 실험 목록
+모든 웹 요청은 Envoy Gateway의 HTTPRoute를 거친다. Kubernetes 클러스터 없이 kcp에 라우트와 정책을 등록하고 로그인한 사용자의 테넌트별 요청 한도와 과부하 차단을 시험한다.
 
-### [OIDC 인증 데모](docs/oidc.md)
-
-로컬 IdP에 로그인하고 HTTPbun이 받은 사용자·테넌트 헤더를 확인한다. Envoy가 ID 토큰을 검증하고 세션 쿠키를 걸러내는 과정도 살펴본다.
-
-### [Load Shedding](docs/load-shedding.md)
-
-평소 요청을 많이 보내던 테넌트 A와 갑자기 요청을 늘린 테넌트 B가 있다. B의 요청량이 여전히 A보다 적어도 백엔드가 과부하 상태라면 B의 요청부터 차단할 수 있을까?
-
-[Honeybadger의 부하 차단 실험](https://www.honeybadger.io/blog/load-shedding/)에서 출발했다. 먼저 백엔드 한 대에서 어떤 요청을 차단하고 언제 다시 허용할지 확인한다. 최종 목표는 차단 건수에 따라 서버를 자동으로 늘리고 새 서버가 부하를 분담하면 차단이 풀리는지 검증하는 것이다.
-
-아래 두 방식 모두 JWT의 `tenant_id`로 테넌트를 구분한다.
-
-- **고정 한도** — 브라우저에서 로그인하면 테넌트별로 각 라우트에 초당 3회까지 요청할 수 있다. `/ingest`의 한도를 다 써도 `/profile`에는 별도 한도가 적용된다.
-- **적응형 차단** — 백엔드의 ORCA 보고서와 [kcp의 모의 Pod CPU](docs/load-shedding.md#kubernetes-pod-cpu로-차단하기)를 각각 실험한다. CPU 사용률이 높아지면 트래픽이 급증한 라우트와 테넌트 조합부터 차단하고 부하가 줄면 차단을 해제한다.
+[권한 관리 실험](docs/grouper.md) · [게이트웨이 실험](docs/gateway.md) · [실행 환경](docs/setup.md) · [통합 테스트](docs/testing.md)
 
 ## 빠른 실행
 
-저장소 루트에서 실행한다. [macOS의 Podman Machine](docs/poc-infra.md#macos에서-podman-machine을-쓰는-경우) · [Docker Compose](docs/poc-infra.md#docker-compose)
-
-Codex Cloud에서는 [전용 실행 절차](docs/poc-infra.md#codex-cloud)를 사용한다.
+저장소 루트에서 Docker Compose로 실행한다. Podman 사용 시 먼저 `export CONTAINER_ENGINE=podman`을 설정한다. [Codex Cloud 실행 방법](docs/poc-infra.md#codex-cloud)
 
 ```sh
-podman compose up -d --build
-podman compose exec toolbox kubectl get gateway,httproute
-mkdir -p local
-podman compose cp gateway:/resources/ca.pem local/ca.pem
-curl --retry 30 --retry-all-errors --retry-delay 1 --noproxy '*' --cacert local/ca.pem https://httpbun.poc.localhost:8443/get
+./start.sh                         # Toolbox, kcp, extension, Gateway, HTTPbun
+./start.sh all                     # 아래 데모 전부
+docker compose exec -T toolbox poc-runtime gateway-ca > .local/ca.pem
 ```
 
-브라우저에서는 테스트용 프로필에만 `local/ca.pem`을 신뢰할 CA로 등록한다. [인증서 갱신 방법](docs/poc-infra.md#인증서와-키-갱신)
+필요한 데모만 추가하려면 `all` 대신 [서비스 묶음](docs/setup.md#서비스-묶음)을 선택한다. `./stop.sh`로 추가 서비스만 내릴 수 있다.
 
-## 데모 URL
+`Ready`가 표시되면 테스트용 브라우저 프로필에서만 [.local/ca.pem을 신뢰하도록 설정](docs/setup.md#로컬-계정과-tls)한다. Keycloak에서 **데모 계정으로 로그인**을 눌러 Alice 또는 Bob을 선택하거나 `.local/demo-accounts`의 AD 계정을 사용한다. **데모 계정으로 관리자 권한을 얻을 수 있으므로 외부에 공개하지 않는다.** 종료할 때는 `docker compose down`을 실행한다.
 
-| URL | 확인할 내용 |
+## 주요 데모 URL
+
+| 서비스 | 확인할 내용 |
 | --- | --- |
-| [앱 /ingest](https://app.poc.localhost:8443/ingest) | 같은 초에 네 번 요청하면 처음 세 번은 200, 네 번째는 429. 다음 초에 다시 허용 |
-| [앱 /quota](https://app.poc.localhost:8443/quota) | [공유 IP 한도](docs/oidc.md#공유-ip-한도) 실험. 익명 요청은 IP당 초당 5회, 로그인 요청은 사용자당 3회와 테넌트당 10회 |
-| [앱 /profile](https://app.poc.localhost:8443/profile) | HTTPbun이 받은 전체 요청 헤더에서 `Proxy-Identity-Subject`와 `Proxy-Identity-Tenant` 확인. **ID 토큰과 쿠키가 포함되므로 응답 공유 금지** |
-| [HTTPbun /get](https://httpbun.poc.localhost:8443/get) | 로그인 없이 요청 헤더 확인. [Bulkhead 실험](docs/poc-infra.md#httpbun-동시-요청-제한)에서 동시 요청 한도 초과 시 503과 복구 확인 |
-| [mock IdP](https://idp.poc.localhost:8443/poc/.well-known/openid-configuration) | OIDC 발급자와 엔드포인트 확인 |
-| [Headlamp](https://headlamp.poc.localhost:8443/) | [mock IdP로 로그인](docs/oidc.md#headlamp에서-kcp-보기)한 뒤 `alice`로 kcp `root:gateway` 관리 (로컬 테스트 전용) |
-| [Aspire](https://aspire.poc.localhost:8443/) | [대시보드 로그인](docs/poc-infra.md#aspire-대시보드) 후 Envoy의 접근 로그, 트레이스, 메트릭 확인 |
-| [Envoy Gateway](http://127.0.0.1:19000/) · [Envoy](http://127.0.0.1:19001/) | 관리 콘솔과 적용된 설정 확인 |
-
-```sh
-podman compose run --rm --no-deps tests  # 부하 차단·복구와 OIDC 한도 검증
-podman compose exec -T toolbox /poc/.venv/bin/python < tests/verify_kcp_oidc.py  # kcp 인증과 워크스페이스 권한 검증
-podman compose down
-```
-
-[게이트웨이 오류 응답](docs/gateway-errors.md) · [kcp kubeconfig 꺼내기](docs/poc-infra.md#호스트에서-kcp-kubeconfig-꺼내기) · [실행 환경과 설정](docs/poc-infra.md) · [호스트 실행 메모](docs/memo.md)
+| [Backstage](https://backstage.poc.localhost:8443/grouper) · [Grouper](https://grouper.poc.localhost:8443/) | [권한 신청과 결재](docs/workflows.md) |
+| [Keycloak 계정](https://sso.poc.localhost:8443/) · [관리 콘솔](https://sso-admin.poc.localhost:8443/) | `world` 계정 관리와 `master` 관리자 로그인 |
+| [SCIM 관리 UI](https://scim.poc.localhost:8443/) · [Mailpit](https://mail.poc.localhost:8443/) | [SCIM 동기화](docs/scim.md) 결과와 결재 메일 |
+| [앱 /ingest](https://app.poc.localhost:8443/ingest) · [/quota](https://app.poc.localhost:8443/quota) | [테넌트별 요청 한도](docs/load-shedding.md)와 [공유 IP 한도](docs/oidc.md#공유-ip-한도) |
+| [Headlamp](https://headlamp.poc.localhost:8443/) · [Aspire](https://aspire.poc.localhost:8443/) | [kcp 워크스페이스 권한](docs/oidc.md#headlamp에서-kcp-보기)과 [Envoy 로그·트레이스·메트릭](docs/poc-infra.md#aspire-대시보드) |

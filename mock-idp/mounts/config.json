@@ -1,0 +1,35 @@
+{
+  "interactiveLogin": true,
+  "loginPagePath": "/config/accounts.html",
+  "tokenCallbacks": [{
+    "issuerId": "mockidp",
+    "requestMappings": [{
+      "requestParam": "subject",
+      "match": "alice",
+      "claims": {
+        "sub": "poc-alice",
+        "preferred_username": "alice",
+        "email": "alice@example.org",
+        "email_verified": true
+      }
+    }, {
+      "requestParam": "subject",
+      "match": "bob",
+      "claims": {
+        "sub": "poc-bob",
+        "preferred_username": "bob",
+        "email": "bob@example.org",
+        "email_verified": true
+      }
+    }, {
+      "requestParam": "subject",
+      "match": "seojin[.]yun",
+      "claims": {
+        "sub": "poc-seojin-yun",
+        "preferred_username": "seojin.yun",
+        "email": "seojin.yun@xwf.example.org",
+        "email_verified": true
+      }
+    }]
+  }]
+}

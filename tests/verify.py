@@ -230,7 +230,7 @@ def verify():
         assert "GET" in method_error.headers["allow"]
         listeners = {item["name"]: item["active_state"]["listener"]
                      for item in active_config(client, "dynamic_listeners") if "active_state" in item}
-        assert "udp-8443" not in listeners and "tcp-8443" not in listeners
+        assert "udp-8443" not in listeners and "tcp-8443" in listeners
         for protocol, port in (("TCP", 80), ("TCP", 443), ("UDP", 443)):
             name = f"{protocol.lower()}-{port}"
             verify_access_logs(listeners[name])

@@ -38,8 +38,8 @@ KVM 없이 `-machine pc,accel=tcg -cpu max -smp 4 -m 8192`를 사용했다.
 커널 부팅은 약 7초였고 이미지 로딩이 대부분의 시간을 차지했다. 준비 검사 60회가 끝날 때도
 kcp는 CRD를 적용 중이었다. QEMU가 이 앱을 실행할 수 없다는 결론은 내리지 않았다.
 
-- Gateway 이미지 한 개의 로딩은 기본 약 60.5초, 단일 스레드 TCG·1 vCPU·256 MiB TB 캐시 조합 94.5초,
-  `-cpu max,erms=off` 54.8초였다. 여러 옵션을 함께 바꾼 표본에서 단일 원인을 추정하지 않는다.
+- Gateway 이미지 한 개의 로딩 시간은 기본 설정에서 약 60.5초, 단일 스레드 TCG·1 vCPU·256 MiB TB 캐시 조합에서 94.5초,
+  `-cpu max,erms=off`에서 54.8초였다. 여러 옵션을 함께 바꾼 표본에서 단일 원인을 추정하지 않는다.
 - virtio-blk에 연결한 XFS 디스크에서 같은 이미지가 약 59.2초 걸렸다. 전체 비교는 비용 대비 이득이 작아
   중단했다. XFS 전체 로드나 서비스 준비 시간은 측정하지 않았다. runsc 실험에서는 XFS와 루프 장치를 사용할 수 없었다.
 - KVM이 제공되거나 미리 채운 별도 Podman 디스크를 스냅샷으로 재사용할 수 있을 때 재검토한다.
@@ -75,7 +75,7 @@ E2E는 이 실험에서 검증하지 않았다.
 
 - Docker Engine 29.9.2가 rootless, cgroup v2, 드라이버 `none`으로 실행됐다. `writable-cgroups=true`는 거부됐고
   `/sys/fs/cgroup`은 읽기 전용이었다. 등록된 runsc는 20260413.0이었다. Docker의 `--runtime`은 임의 절대 경로를
-  거부했다. 별도 데몬은 설정 검증 후 RootlessKit 단계에서 실패했다. agent에 subuid가 없었기 때문이다.
+  거부했다. 별도 데몬은 설정 검증을 마쳤으나 agent에 subuid가 없어 RootlessKit 단계에서 실패했다.
 - rootless Podman 6.2.1과 crun은 `--systemd=always`로 PID 1까지 실행했지만 `/init.scope` 생성에서 EACCES를 받았다.
   `--cgroups=disabled`도 해결하지 못했다. `ignore_chown_errors`는 이미지 로드에만 도움이 됐다.
 - Tini 자식인 systemd 257 `--user`도 init.scope 쓰기가 필요했다. tmpfs에 빈 디렉터리와
@@ -214,7 +214,7 @@ API 서버 컨테이너의 memory.swap.max를 512 MiB, memory.high를 250 MiB로
   /readyz는 이후에도 ok였지만 CRD 20개만 조회됐다. 원본에 들어 있는
   `envoyproxies.gateway.envoyproxy.io`는 개별 조회에서도 NotFound였다.
 - 실패 직후 API 서버 cgroup의 pgmajfault는 누적 726,741회, oom_kill은 0이었다.
-  호스트에서 매핑 수를 표본 조사한 결과, UML 자식 프로세스 하나에서 최대 63,801개를 관측했다.
+  호스트 프로세스의 매핑 수를 표본 조사했다. UML 자식 프로세스 하나에서 최대 63,801개를 관측했다.
   메모리 회수 비용이 컸지만 시간 초과의 단일 원인은 확인하지 못했다.
 
 **kubeadm 초기화는 통과했지만 kcp 없이도 기본 API 요청이 시간 초과됐다.**

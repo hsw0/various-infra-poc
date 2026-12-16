@@ -1,8 +1,6 @@
 """Exercise the OIDC code flow, reference RLS and shared-IP quota."""
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
-from html.parser import HTMLParser
-import secrets
 import ssl
 import time
 
@@ -10,52 +8,49 @@ import httpx2
 
 from .base_routes import BROWSER_ACCEPT, HTTPBUN_CLUSTER, assert_forwarded, assert_html, assert_problem
 from .verify import GATEWAY_CA, eventually
+from .verify_kcp_oidc import CALLBACK, ISSUER, OIDC, LoginPage, password_login
 
 APP = "https://app.poc.localhost:8443"
-CALLBACK = "/.proxy/oauth2/callback"
 ASPIRE = "https://aspire.poc.localhost:8443"
 HEADLAMP = "https://headlamp.poc.localhost:8443"
-ISSUER = "https://idp.poc.localhost/poc"
-PUBLIC_IDP = "https://idp.poc.localhost:8443/poc"
 AUTH_PREFIX = "__Host-GatewayAuth-"
 
 
 def browser(ctx):
     def local_only(request):
         url = request.url
-        hosts = {"app.poc.localhost", "idp.poc.localhost", "aspire.poc.localhost", "headlamp.poc.localhost"}
+        hosts = {"app.poc.localhost", "sso.poc.localhost", "aspire.poc.localhost", "headlamp.poc.localhost"}
         if url.scheme != "https" or url.host not in hosts or url.port != 8443:
             raise AssertionError(f"unexpected OIDC destination: {url.host}:{url.port}")
         # Inside the gateway namespace, the host's published port maps to 443.
         request.url = url.copy_with(port=443)
     return httpx2.Client(base_url=APP, verify=ctx, follow_redirects=True, trust_env=False,
-                         event_hooks={"request": [local_only]}, timeout=5)
+                         event_hooks={"request": [local_only]}, timeout=12)
 
 
-class OIDCForm(HTMLParser):
-    def __init__(self):
-        super().__init__()
-        self.fields = {}
-
-    def handle_starttag(self, tag, attrs):
-        attrs = dict(attrs)
-        if tag == "form":
-            assert attrs["action"] == ASPIRE + "/" and attrs["method"].lower() == "post"
-        if tag == "input" and attrs.get("type") == "hidden":
-            self.fields[attrs["name"]] = attrs["value"]
+def demo_login(client, page, user):
+    link = LoginPage(page).demo
+    assert link
+    picker = client.get(page.url.copy_with(port=8443).join(link))
+    assert picker.url.path == "/mockidp/authorize" and picker.status_code == 200, picker.status_code
+    assert picker.url.params["client_id"] == "world-broker"
+    assert picker.url.params["code_challenge_method"] == "S256"
+    select = picker.url.copy_with(port=8443, path="/mockidp/select/" + user)
+    return client.post(select, content=b"")
 
 
 def verify_dashboard(ctx):
     with browser(ctx) as client:
         page = client.get(ASPIRE + "/structuredlogs")
-        assert page.url.host == "idp.poc.localhost" and page.url.path == "/poc/authorize"
-        assert page.url.params["client_id"] == "aspire-dashboard"
-        assert page.url.params["redirect_uri"] == ASPIRE + "/"
-        assert page.url.params["response_mode"] == "form_post"
-        # Submit the IdP's auto-post form as a browser would.
-        form = OIDCForm()
-        form.feed(client.post(page.url.copy_with(port=8443), data={"username": "alice"}).raise_for_status().text)
-        assert form.fields["code"] and form.fields["state"] == page.url.params["state"]
+        # Aspire uses pushed authorization requests when Keycloak advertises PAR.
+        auth = next(r.url for r in [*page.history, page] if r.url.path.endswith("/openid-connect/auth"))
+        assert auth.host == "sso.poc.localhost" and auth.params["client_id"] == "aspire-dashboard"
+        if "request_uri" not in auth.params:
+            assert auth.params["redirect_uri"] == ASPIRE + "/"
+            assert auth.params["response_mode"] == "form_post"
+        form = LoginPage(demo_login(client, page, "alice"))
+        assert form.action == ASPIRE + "/"
+        assert form.fields["code"] and form.fields["state"]
         result = client.post(ASPIRE + "/", data=form.fields, follow_redirects=False)
         assert result.status_code == 302 and result.headers["location"] == "/structuredlogs"
         assert any(c.secure and c.name.startswith(".Aspire.Dashboard.Auth.") for c in client.cookies.jar)
@@ -70,10 +65,10 @@ def verify_headlamp(ctx):
     for user, expected in (("alice", 200), ("bob", 403)):
         with browser(ctx) as client:
             page = client.get(HEADLAMP + "/", headers=forged)
-            assert page.url.host == "idp.poc.localhost" and page.url.path == "/poc/authorize"
+            assert page.url.host == "sso.poc.localhost" and page.url.path == "/realms/world/protocol/openid-connect/auth"
             assert page.url.params["client_id"] == "kubernetes"
             assert page.url.params["redirect_uri"] == HEADLAMP + CALLBACK
-            ui = client.post(page.url.copy_with(port=8443), data={"username": user})
+            ui = demo_login(client, page, user)
             assert ui.url.host == "headlamp.poc.localhost" and ui.status_code == 200, ui.status_code
             assert client.get(cluster + "/me", headers=forged).json()["username"] == user
             routes = client.get(cluster + "/apis/gateway.networking.k8s.io/v1/namespaces/poc/httproutes",
@@ -86,7 +81,7 @@ def verify_headlamp(ctx):
             if user == "alice":
                 assert quotas.json()["kind"] == "ResourceQuotaList"
             else:
-                assert "mock:bob" in quotas.json()["message"]
+                assert "keycloak:bob" in quotas.json()["message"]
     print("Headlamp: Alice can list HTTPRoutes and kube-system ResourceQuotas, Bob cannot", flush=True)
 
 
@@ -102,21 +97,22 @@ def verify_callback(ctx):
 
 def login(client, user, path):
     page = client.get(path)
-    assert page.status_code == 200 and page.url.host == "idp.poc.localhost" and page.url.path == "/poc/authorize", page.status_code
+    assert page.status_code == 200 and page.url.host == "sso.poc.localhost" and page.url.path == "/realms/world/protocol/openid-connect/auth", page.status_code
     assert page.url.params["redirect_uri"] == APP + CALLBACK
     assert page.url.params["client_id"] == "shedding-client"
     for base in ("OauthNonce-app", "CodeVerifier-app"):
         assert any(c.name.startswith(base) and c.path == CALLBACK for c in client.cookies.jar), base
-    # A fresh subject keeps repeated runs independent of earlier Valkey counters.
-    subject = user + "-" + secrets.token_hex(6)
-    response = client.post(page.url.copy_with(port=8443), data={"username": subject})
+    if user in ("alice", "bob"):
+        response = demo_login(client, page, user)
+    else:
+        response = password_login(client, page, user, "/run/secrets/demo-accounts")
     assert any(r.url.path == CALLBACK and "code" in r.url.params for r in response.history)
     assert response.status_code == 200 and response.url.path == path, response.status_code
     session = {c.name.removeprefix(AUTH_PREFIX): c for c in client.cookies.jar if c.name.startswith(AUTH_PREFIX)}
     assert {"AccessToken", "IdToken", "HMAC", "Expires"} <= session.keys()
     for name, cookie in session.items():
         assert cookie.secure and cookie.path == "/" and not cookie.domain_specified, name
-    return subject, response
+    return user, response
 
 
 def verify_profile(subject, response, expected_cookies=()):
@@ -188,10 +184,10 @@ def verify_static(client, admin):
 def verify_quota(stack, ctx, other):
     anonymous = stack.enter_context(browser(ctx))
     team = []
-    for member in "abcd":
+    for index, member in enumerate(("minji.kim", "daniel.cho", "hana.lee", "jisoo.han")):
         session = stack.enter_context(browser(ctx))
         # Split callbacks across both routes to stay below their existing 3/s tenant quotas.
-        login(session, "team-" + member, "/profile" if member in "ab" else "/ingest")
+        login(session, member, "/profile" if index < 2 else "/ingest")
         team.append(session)
 
     def check(session, expected, headers=None):
@@ -224,6 +220,20 @@ def verify_quota(stack, ctx, other):
     print("Shared IP: guest 5/s, tenant 10/s, subject 3/s, no charge on rejection", flush=True)
 
 
+def verify_sso_routes(client):
+    origin = "https://sso.poc.localhost:8443"
+    for method, path in (
+        ("GET", "/admin/"),
+        ("GET", "/realms/master/.well-known/openid-configuration"),
+        ("GET", "/mockidp/jwks"),
+        ("POST", "/mockidp/token"),
+        ("POST", "/mockidp/authorize"),
+    ):
+        response = client.request(method, origin + path, follow_redirects=False)
+        assert response.status_code == 404, (method, path, response.status_code)
+    print("Public SSO keeps the admin console and internal mock endpoints separate", flush=True)
+
+
 def verify_login():
     ctx = ssl.create_default_context(cafile=GATEWAY_CA)
     with ExitStack() as stack:
@@ -235,12 +245,13 @@ def verify_login():
                 return None
             config = rls_admin.get("/rlconfig").text
             if "poc/example/https.httproute/poc/app-ingest/" in config:
-                discovery = a.get(PUBLIC_IDP + "/.well-known/openid-configuration")
+                discovery = a.get(ISSUER + "/.well-known/openid-configuration")
                 if discovery.status_code == 200:
                     return discovery.json()
         metadata = eventually(ready, 35)
-        assert metadata["issuer"] == ISSUER and metadata["authorization_endpoint"] == PUBLIC_IDP + "/authorize"
-        assert metadata["token_endpoint"] == ISSUER + "/token" and metadata["jwks_uri"] == ISSUER + "/jwks"
+        assert metadata["issuer"] == ISSUER and metadata["authorization_endpoint"] == OIDC + "/auth"
+        assert metadata["token_endpoint"] == OIDC + "/token" and metadata["jwks_uri"] == OIDC + "/certs"
+        verify_sso_routes(a)
         verify_callback(ctx)
         verify_dashboard(ctx)
         verify_headlamp(ctx)

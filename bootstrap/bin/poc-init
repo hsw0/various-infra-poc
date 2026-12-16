@@ -1,0 +1,182 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+cd /opt/poc
+state=/var/lib/poc
+root=$state/credentials
+exec 9>"$state/init.lock"
+flock 9
+prepare_demo_accounts() (
+  accounts=$1/demo-accounts
+  tmp=$(mktemp "$1/.accounts.XXXXXXXX")
+  trap 'rm -f "$tmp"' EXIT
+  awk 'NR == FNR { print; seen[$1]=1; if ($1=="alice@example.org") password=$2; next }
+    FNR == 1 { if (!password) exit 1; next }
+    { split($0, row, "[|]"); email=row[1] suffix; if (!(email in seen)) print email, password }' \
+    "$accounts" suffix=@example.org ad/staff.psv suffix=@xwf.example.org ad/contractors.psv >"$tmp"
+  if ! cmp -s "$accounts" "$tmp"; then mv "$tmp" "$accounts"; fi
+)
+prepare_smtp() (
+  root=$1
+  # Also replace the original 90-day certificates on the first upgrade.
+  if [ -s "$root/smtp/mail.key" ] &&
+     openssl x509 -in "$root/smtp/mail.crt" -noout -checkend 7776000 >/dev/null 2>&1; then
+    return
+  fi
+  tmp=$(mktemp -d "$root/.smtp.XXXXXXXX")
+  trap 'rm -rf "$tmp"' EXIT
+  dir=$tmp/smtp
+  mkdir "$dir"
+  openssl req -x509 -newkey rsa:3072 -nodes -days 1825 -config mail/smtp-cert.cnf \
+    -keyout "$dir/mail.key" -out "$dir/mail.crt"
+  chmod 0444 "$dir"/{mail.crt,mail.key}
+  if [ -d "$root/smtp" ]; then
+    # Leave the expiring certificate in place until the new key is ready.
+    mv "$dir/mail.key" "$root/smtp/"
+    mv "$dir/mail.crt" "$root/smtp/"
+    return
+  fi
+  for app in keycloak grouper; do
+    password=$(openssl rand -hex 24)
+    printf '%s' "$password" >"$dir/$app"
+    hash=$(openssl passwd -6 -stdin <"$dir/$app")
+    printf 'svc_%s:%s\n' "$app" "$hash" >>"$dir/users"
+  done
+  chmod 0444 "$dir"/{grouper,keycloak,users}
+  mv "$dir" "$root/"
+)
+prepare_backstage() (
+  root=$1
+  tmp=$(mktemp -d "$root/.backstage.XXXXXXXX")
+  trap 'rm -rf "$tmp"' EXIT
+  if [ ! -s "$root/backstage-oidc" ]; then
+    openssl rand -hex 32 | tr -d '\n' >"$tmp/oidc"
+    chmod 0444 "$tmp/oidc"
+    mv "$tmp/oidc" "$root/backstage-oidc"
+  fi
+  for key in db session; do
+    [ ! -s "$root/backstage-$key.env" ] || continue
+    printf 'BACKSTAGE_%s=%s\n' "$(printf %s "$key" | tr '[:lower:]' '[:upper:]')" "$(openssl rand -hex 32)" >"$tmp/$key"
+    mv "$tmp/$key" "$root/backstage-$key.env"
+  done
+  awk -F'|' '
+    function user(login, name) {
+      print "---\napiVersion: backstage.io/v1alpha1\nkind: User\nmetadata:\n  name: " login
+      print "spec:\n  profile:\n    displayName: " name "\n    email: " login "@example.org\n  memberOf: [employees]"
+    }
+    BEGIN {
+      print "apiVersion: backstage.io/v1alpha1\nkind: Group\nmetadata:\n  name: employees"
+      print "spec:\n  type: organization\n  children: []"
+      user("alice", "Alice"); user("bob", "Bob"); user("admin", "Admin")
+    }
+    NR > 1 {user($1, $4)}
+  ' ad/staff.psv >"$tmp/people"
+  chmod 0444 "$tmp/people"
+  mv "$tmp/people" "$root/backstage-people.yaml"
+)
+publish() {
+  local mode=$1 source=$2 dest=/poc-volumes/$3
+  install -m "$mode" "$source" "$dest.new"
+  mv "$dest.new" "$dest"
+}
+prepare_scim() (
+  root=$1
+  tmp=$(mktemp -d "$root/.scim.XXXXXXXX")
+  trap 'rm -rf "$tmp"' EXIT
+  if [ ! -s "$root/scim-workos-token" ]; then
+    openssl rand -hex 24 | tr -d '\n' >"$tmp/token"
+    chmod 0444 "$tmp/token"
+    mv "$tmp/token" "$root/scim-workos-token"
+  fi
+  hash=$(openssl dgst -sha256 -r <"$root/scim-workos-token" | cut -d' ' -f1)
+  printf 'SCIM_WORKOS_TOKEN_HASH=%s\n' "$hash" >"$tmp/postgres.env"
+  mv "$tmp/postgres.env" "$root/scim-workos-postgres.env"
+  {
+    cat grouper/scim-targets.properties
+    for target in awsIamIdC workOs; do
+      printf '\n'
+      awk -v prefix="provisioner.$target." '/^[[:alpha:]]/ { $0 = prefix $0 } { print }' \
+        grouper/scim-provisioner.properties
+    done
+  } >"$tmp/provisioning.properties"
+  publish 0444 "$root/scim-workos-token" grouper/scim-workos-token
+  publish 0444 "$tmp/provisioning.properties" grouper/provisioning.properties
+)
+generate_credentials() (
+  secret() { openssl rand -hex 24; }
+  demo_password=Aa1-$(secret)
+  printf 'alice@example.org %s\nbob@example.org %s\n' "$demo_password" "$demo_password" >"$stage/demo-accounts"
+  admin=Aa1-$(secret)
+  domain_admin=Aa1-$(secret)
+  grouper_ldap=Aa1-$(secret)
+  keycloak_ldap=Aa1-$(secret)
+  printf '%s' "$keycloak_ldap" >"$stage/keycloak-ldap"
+  chmod 0444 "$stage/keycloak-ldap"
+  database=$(secret)
+  keycloak_db=$(secret)
+  scim_db=$(secret)
+  scim_ui_db=$(secret)
+  printf 'SPRING_DATASOURCE_PASSWORD=%s\n' "$scim_ui_db" >"$stage/scim-ui.env"
+  scim_token=$(secret)
+  printf '%s\n' "GO_DATASOURCE_PASSWORD=$scim_db" "GO_CURSOR_SECRET=$(secret)" >"$stage/scim.env"
+  scim_hash=$(printf %s "$scim_token" | openssl dgst -sha256 -r | cut -d' ' -f1)
+  printf '%s\n' "$scim_token" >"$stage/scim-token"
+  client=$(secret)
+  printf '%s' "$client" >"$stage/grouper-oidc"
+  chmod 0444 "$stage/grouper-oidc"
+  kc_admin=$(secret)
+  printf '%s\n' "ADMINPASS=$admin" \
+    "GROUPER_LDAP_PASSWORD=$grouper_ldap" >"$stage/ad.env"
+  printf 'DOMAIN_ADMIN_PASSWORD=%s\n' "$domain_admin" >>"$stage/ad.env"
+  printf 'admin %s\n' "$domain_admin" >"$stage/samba-admin"
+  printf '%s\n' "POSTGRES_PASSWORD=$(secret)" "GROUPER_DATABASE_PASSWORD=$database" \
+    "KC_DB_PASSWORD=$keycloak_db" "SCIM_DB_PASSWORD=$scim_db" "SCIM_TOKEN_HASH=$scim_hash" >"$stage/postgres.env"
+  printf '%s\n' "GROUPER_DATABASE_PASSWORD=$database" "GROUPER_LDAP_PASSWORD=$grouper_ldap" \
+    "GROUPER_MORPHSTRING_ENCRYPT_KEY=$(openssl rand -hex 16)" >"$stage/grouper.env"
+  printf 'KC_DB_PASSWORD=%s\n' "$keycloak_db" >"$stage/keycloak.env"
+  printf 'KC_BOOTSTRAP_ADMIN_PASSWORD=%s\n' "$kc_admin" >>"$stage/keycloak.env"
+  printf 'SCIM_UI_DB_PASSWORD=%s\n' "$scim_ui_db" >>"$stage/postgres.env"
+  printf 'SCIM_TOKEN=%s\n' "$scim_token" >>"$stage/grouper.env"
+  printf 'poc-admin %s\n' "$kc_admin" >"$stage/keycloak-admin"
+)
+
+if [ ! -d "$root" ]; then
+  stage=$(mktemp -d "$state/.credentials.XXXXXXXX")
+  trap 'rm -rf "$stage"' EXIT
+  generate_credentials
+  mv "$stage" "$root"
+fi
+prepare_demo_accounts "$root"
+prepare_backstage "$root"
+prepare_smtp "$root"
+prepare_scim "$root"
+
+cert=/resources/ca.pem
+install -o 10001 -g 10001 -m 0400 "$root/demo-accounts" /client/demo-accounts
+
+# The Gateway's OIDC filters and Keycloak vault must use the same generated secrets.
+for client in client headlamp; do
+  yq -r '.data."client-secret"' "/resources/credentials/$client.yaml" | base64 -d >"$root/$client-oidc"
+  test -s "$root/$client-oidc"
+  publish 0444 "$root/$client-oidc" "keycloak/world_$client-oidc"
+done
+truststore=/poc-volumes/trust/localhost.p12
+if [ ! -s "$truststore" ] || ! cmp -s "$cert" /poc-volumes/trust/gateway.pem; then
+  openssl pkcs12 -export -jdktrust anyExtendedKeyUsage -name poc -in "$cert" \
+    -passout pass:changeit -out "$truststore.new"
+  chmod 0644 "$truststore.new"
+  mv "$truststore.new" "$truststore"
+fi
+publish 0644 "$cert" trust/gateway.pem
+publish 0644 "$root/smtp/mail.crt" trust/mail.pem
+for file in users mail.key mail.crt; do
+  publish 0444 "$root/smtp/$file" "mail/$file"
+done
+publish 0444 "$root/keycloak-ldap" keycloak/world_keycloak-ldap
+publish 0444 "$root/grouper-oidc" keycloak/world_grouper-oidc
+publish 0444 "$root/backstage-oidc" keycloak/world_backstage-oidc
+publish 0444 "$root/smtp/keycloak" keycloak/world_keycloak-smtp
+publish 0444 "$root/grouper-oidc" grouper/grouper-oidc
+publish 0444 "$root/smtp/grouper" grouper/grouper-smtp
+publish 0444 "$root/backstage-oidc" backstage/backstage-oidc
+publish 0444 "$root/backstage-people.yaml" backstage/people.yaml

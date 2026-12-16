@@ -6,4 +6,6 @@
 /tmp/
 
 /.venv/
+/.local/
+/.env
 __pycache__/

@@ -49,7 +49,7 @@ Compose의 `rls`는 [공식 RLS의 Go 패키지](https://github.com/envoyproxy/r
 
 Host provider는 RLS 프로세스를 시작하지 않으므로 Compose에서 따로 실행한다. 시작 로그에 `create/update ratelimit infrastructure is not supported yet for host infrastructure`가 남아도 EG의 xDS 서버는 계속 동작한다. [Gateway 설정](../gateway/config.yaml) · [Host provider 구현](https://github.com/envoyproxy/gateway/blob/v1.10.1/internal/infrastructure/host/ratelimit_infra.go)
 
-Envoy는 1초마다 로컬 백엔드의 [DNS 조회](https://system-pattern-atlas.turastory.com/concepts/dns-resolution)를 수행한다. Compose 컨테이너를 다시 만들 때 바뀐 IP를 빠르게 찾기 위해서다.
+Compose 컨테이너를 다시 만들 때 바뀐 IP를 빠르게 찾도록 Envoy는 1초마다 로컬 백엔드의 [DNS 조회](https://system-pattern-atlas.turastory.com/concepts/dns-resolution)를 수행한다.
 `dnsRefreshRate: 1s`와 `respectDnsTtl: false`는 [RLS](../gateway/config.yaml)의 `rateLimit.serviceSettings.dns`,
 [HTTPbun Service](../config/resource/example-httpbun.yml)와 [로컬 IdP 라우트](../config/resource/oidc-local.yaml)를 대상으로 하는 `BackendTrafficPolicy`에 적용한다. HTTPbun을 사용하는 모든 라우트는 [하나의 클러스터](poc-infra.md#httpbun-동시-요청-제한)에서 DNS 조회 결과를 공유한다.
 OIDC 토큰 요청과 JWT 공개 키 조회는 별도 클러스터를 사용하므로 `SecurityPolicy`의 각 `backendSettings`에도 같은 값을 지정한다.
@@ -65,7 +65,7 @@ OIDC 토큰 요청과 JWT 공개 키 조회는 별도 클러스터를 사용하�
 
 `targetRef`는 Gateway를 지정한다. `jsonPatches[].name`에는 그 Gateway에 속한 xDS 리소스의 정확한 이름이 필요하다. [EG는 RouteConfiguration 이름이 정확히 일치하는지 확인한다](https://github.com/envoyproxy/gateway/blob/v1.10.1/internal/xds/translator/translator.go#L1441-L1454).
 
-EG v1.10의 `cost.response`는 수치 또는 동적 메타데이터 하나를 지원한다. 실제 스트림의 `%BYTES_RECEIVED%`와 ORCA 원문을 함께 보내는 데에만 라우트 패치를 사용했다. 참조 RLS와 EG는 xDS 연결에 mTLS를 쓴다. [bootstrap](../bootstrap/kcp.sh)이 `envoy-gateway certgen`으로 RLS 인증서·개인 키·CA를 발급한다. RLS 컨테이너의 `/run/secrets/rls/`에는 이 파일들이 담긴 `rls-keys` 볼륨을 읽기 전용으로 마운트한다. [적응형 패치](../config/resource/rls-patch.yaml) · [Compose 구성](../compose.yaml) · [EG 비용 API](https://github.com/envoyproxy/gateway/blob/v1.10.1/api/v1alpha1/ratelimit_types.go)
+EG v1.10의 `cost.response`는 수치 또는 동적 메타데이터 하나를 지원한다. 실제 스트림의 `%BYTES_RECEIVED%`와 ORCA 원문을 함께 보내는 데에만 라우트 패치를 사용했다. 참조 RLS와 EG는 xDS 연결에 mTLS를 쓴다. [초기화 스크립트](../init-local.sh)가 Gateway 이미지에서 `envoy-gateway certgen`을 실행하면 [Toolbox](../bootstrap/certs.sh)가 kcp Secret에서 RLS 인증서·개인 키·CA를 꺼내 저장한다. RLS 컨테이너의 `/run/secrets/rls/`에는 이 파일들이 담긴 `rls-keys` 볼륨을 읽기 전용으로 마운트한다. [적응형 패치](../config/resource/rls-patch.yaml) · [Compose 구성](../compose.yaml) · [EG 비용 API](https://github.com/envoyproxy/gateway/blob/v1.10.1/api/v1alpha1/ratelimit_types.go)
 
 [RLS의 ExternalName Service](../config/resource/rls.yaml)는 `grpc` 포트를 선언한다. EG v1.10은 [이름이 `http`인 포트가 있을 때](https://github.com/envoyproxy/gateway/blob/v1.10.1/internal/gatewayapi/globalresources.go#L78-L104) RLS용 EndpointSlice를 조회해 정적 엔드포인트를 사용한다. 이 구성에서는 `ratelimit_cluster`가 `envoy-ratelimit.envoy-gateway-system.svc.cluster.local:8081`을 DNS로 조회하므로 Compose에서 해당 별칭을 RLS에 지정한다.
 

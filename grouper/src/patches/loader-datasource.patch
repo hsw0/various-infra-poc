@@ -1,0 +1,7 @@
+--- GrouperLoaderDb.java
++++ GrouperLoaderDb.java
+@@ -353,1 +353,4 @@
++      if (this.databaseConfigType == DatabaseConfigType.grouper) {
++        return integration.grouper.GrouperDataSource.pool(this.url, this.user, this.pass).getConnection();
++      }
+       //pooling

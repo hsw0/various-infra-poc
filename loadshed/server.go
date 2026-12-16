@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -65,7 +66,14 @@ func main() {
 	})
 	var counters radix.Client
 	if addr := os.Getenv("QUOTA_VALKEY_ADDR"); addr != "" {
-		client, err := (radix.PoolConfig{}).New(ctx, "tcp", addr)
+		password, err := os.ReadFile(os.Getenv("QUOTA_VALKEY_PASSWORD_FILE"))
+		if err != nil {
+			log.Fatalf("read quota password: %v", err)
+		}
+		pool := radix.PoolConfig{Dialer: radix.Dialer{
+			AuthUser: "quota", AuthPass: strings.TrimSpace(string(password)),
+		}}
+		client, err := pool.New(ctx, "tcp", addr)
 		if err != nil {
 			log.Fatalf("connect quota store: %v", err)
 		}

@@ -1,0 +1,49 @@
+.portal-account-trigger.bp6-button {
+  min-width: 0;
+  min-height: 48px;
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 0 16px;
+  border-radius: 0;
+  color: var(--bp-palette-white);
+}
+
+.portal-account-trigger.bp6-button:hover,
+.portal-account-trigger.bp6-button:active,
+.portal-account-trigger.bp6-button[aria-expanded='true'] {
+  background-color: var(--bp-palette-dark-gray-4);
+  color: var(--bp-palette-white);
+}
+
+.portal-account-trigger:focus-visible {
+  outline-offset: -2px;
+}
+
+.portal-account-avatar {
+  position: relative;
+  display: grid;
+  flex: 0 0 24px;
+  height: 24px;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 50%;
+  background-color: var(--bp-palette-gray-1);
+}
+
+.portal-account-avatar img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.portal-account-menu {
+  max-width: 80vw;
+  overflow-wrap: anywhere;
+}
+
+.portal-account-menu small {
+  display: block;
+  color: var(--bp-typography-color-muted);
+}

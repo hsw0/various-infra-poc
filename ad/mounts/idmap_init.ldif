@@ -1,0 +1,9 @@
+# Allocate AD Unix IDs within a rootless Docker 65536-ID namespace.
+dn: CN=CONFIG
+cn: CONFIG
+lowerBound: 10000
+upperBound: 59999
+
+dn: @INDEXLIST
+@IDXATTR: xidNumber
+@IDXATTR: objectSid

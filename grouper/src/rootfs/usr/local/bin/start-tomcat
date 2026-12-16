@@ -1,0 +1,27 @@
+#!/bin/bash
+set -eu
+# Supplied by the Grouper image.
+# shellcheck source=/dev/null
+source /opt/grouper/grouperEnv.sh
+# Override the build-time defaults before Tomcat registers servlets and jobs.
+case "$*" in
+  ui-ws) export GROUPER_UI=true GROUPER_WS=true GROUPER_DAEMON=false ;;
+  daemon) export GROUPER_UI=false GROUPER_WS=false GROUPER_DAEMON=true ;;
+  *) echo "Usage: start-tomcat {ui-ws|daemon}" >&2; exit 2 ;;
+esac
+if [[ ! $GROUPER_UI_URL =~ ^https://([[:alnum:].-]+)(:([0-9]+))?(/.*)?$ ]]; then
+  echo "GROUPER_UI_URL must be an HTTPS URL with a DNS hostname" >&2
+  exit 1
+fi
+export GROUPER_EXTRA_CATALINA_OPTS="${GROUPER_EXTRA_CATALINA_OPTS:-} -Dgrouper.proxyHost=${BASH_REMATCH[1]} -Dgrouper.proxyPort=${BASH_REMATCH[3]:-443}"
+umask 077
+runtime=/tmp/grouper-runtime
+mkdir -m 700 "$runtime"
+mkdir "$runtime"/{work,temp,logs,instrumentation,ddlScripts}
+cp "$JAVA_HOME/lib/security/cacerts" "$runtime/cacerts"
+chmod 600 "$runtime/cacerts"
+for cert in /run/configmaps/trust/*.pem; do
+  keytool -importcert -noprompt -keystore "$runtime/cacerts" -storepass changeit \
+    -alias "trust-$(basename "$cert" .pem)" -file "$cert"
+done
+exec /opt/tomcat/bin/catalina.sh run

@@ -1,0 +1,71 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+root=/var/lib/poc/credentials
+trust=/poc-volumes/trust
+
+# Use the Gateway's public HTTPS listener on the Compose network. Port 8443
+# here is the internal listener, not the host's published port.
+wait_http() {
+  local timeout=$1 status=$2 url=$3
+  shift 3
+  wait4x http --quiet --ca-file "$trust/gateway.pem" --no-redirect \
+    --interval 2s --timeout "$timeout" --expect-status-code "$status" "$url" "$@" || {
+    printf 'Timed out waiting for HTTP %s from %s\n' "$status" "$url" >&2
+    return 1
+  }
+}
+
+wait_issuer() {
+  local host=$1 realm=$2 timeout=$3
+  local issuer="https://${host//./[.]}:8443/realms/$realm"
+  wait_http "$timeout" 200 "https://$host/realms/$realm/.well-known/openid-configuration" \
+    --expect-body-regex "\"issuer\"\\s*:\\s*\"$issuer\""
+}
+
+wait_login() {
+  wait_http 300s "$1" "$2" \
+    --expect-header 'Location=^https://sso[.]poc[.]localhost:8443/realms/world/protocol/openid-connect/auth[?]'
+}
+
+store_trust() {
+  local file=$1
+  shift
+  temp=$(mktemp "$trust/.$file.XXXXXXXX")
+  trap 'rm -f "$temp"' EXIT
+  cat >"$temp"
+  "$@" <"$temp" >/dev/null
+  chmod 0644 "$temp"
+  mv "$temp" "$trust/$file"
+}
+
+case "$1" in
+  env)
+    cat "$root/"*.env
+    ;;
+  keycloak-admin|samba-admin|demo-accounts|grouper-oidc|scim-token|scim-workos-token)
+    cat "$root/$1"
+    ;;
+  gateway-ca) cat "$trust/gateway.pem" ;;
+  valkey-admin)
+    shift
+    VALKEYCLI_AUTH=$(</var/lib/poc/kube/valkey-admin)
+    export VALKEYCLI_AUTH
+    exec valkey-cli -h valkey.poc.svc.cluster.local --user admin "$@"
+    ;;
+  mail-ca) cat "$trust/mail.pem" ;;
+  gateway-cert) yq -r '.data."tls.crt"' /resources/credentials/gateway.yaml | base64 -d ;;
+  store-ad-ca) store_trust ad-ca.pem openssl x509 -noout ;;
+  wait-keycloak) wait_issuer sso-admin.poc.localhost master 240s ;;
+  verify-issuers)
+    wait_issuer sso-admin.poc.localhost master 30s
+    wait_issuer sso.poc.localhost world 30s
+    ;;
+  wait-grouper) wait_login 302 https://grouper.poc.localhost/grouper/ ;;
+  wait-scim-ui) wait_login 303 https://scim.poc.localhost/oauth2/authorization/auth0 ;;
+  wait-backstage)
+    wait_http 120s 200 https://backstage.poc.localhost/.backstage/health/v1/readiness
+    wait_http 120s 401 https://backstage.poc.localhost/api/groups
+    ;;
+  *) printf 'Unknown Toolbox command: %s\n' "$1" >&2; exit 2 ;;
+esac

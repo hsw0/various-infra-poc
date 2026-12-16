@@ -1,0 +1,57 @@
+# Infra PoC 중첩 Docker 점검
+
+저장소 루트에서 명령을 실행한다. 앱 컨테이너의 상태는 `bash scripts/codex-cloud.sh compose ps -a`로 본다. 엔진이 시작되지 않았거나 설정 파일을 아직 준비하지 못했을 때는 아래처럼 바깥 Docker부터 확인한다.
+
+```bash
+engine="envoygateway-cloud-$(printf '%s' "$PWD" | sha256sum | cut -c1-12)"
+outer() { docker --host unix:///var/run/docker.sock "$@"; }
+inner() { docker --host "unix://$PWD/local/codex-cloud/socket/docker.sock" "$@"; }
+outer inspect -f '{{.State.Status}} {{.State.ExitCode}}' "$engine"
+outer logs --tail 40 "$engine"
+inner info --format 'storage={{.Driver}} cgroup={{.CgroupDriver}}'
+```
+
+## 엔진과 파일 마운트
+
+- `Cannot connect`가 나오면 경로와 Docker 소켓을 확인한다. `prepare`가 만든 `local/codex-cloud/socket/docker.sock`은 이 체크아웃에서만 쓴다. 다른 경로에서 만든 소켓이나 kubeconfig를 복사하지 않는다.
+- `Unsupported Codex Cloud ID map`은 [엔진 초기화](../../../../scripts/codex-cloud-init.sh)의 UID/GID 매핑과 실행 환경이 다르다는 뜻이다. 호스트의 subuid 개수만 보고 판단하지 않는다. 권한 검사나 TLS 검증을 끄지 않는다.
+- `address already in use`이면 probe에 나온 소유자와 현재 체크아웃 해시를 대조한다. `Existing engine uses ...`가 나오면 기존 엔진의 볼륨 이름과 `CODEX_CLOUD_DATA_VOLUME`이 다르다. 처음 사용한 값을 복원한다. 기본값은 `$engine-data`다. 하나의 데이터 볼륨을 두 엔진에 동시에 연결하지 않는다.
+- `Cannot read ...`이나 오래된 설정이 보이면 호스트의 원본과 `local/codex-cloud/config-root`가 가리키는 디렉터리를 확인한다. [공개 설정 내보내기](../../../../scripts/export-config.sh)에서 허용한 파일만 복사한다. 실행기는 사본을 해시별 디렉터리에 두고 두 엔진의 같은 절대 경로에 마운트한다. 설정, realm, HTTPRoute, 초기화 파일을 바꿨으면 해당 `up`을 다시 실행한다. `init`은 저장된 설정 사본을 쓴다. `test`는 현재 테스트 소스만 별도 사본으로 준비한다.
+
+## 이미지와 인증서
+
+- Docker Hub에서 외부 엔진 이미지를 가져오지 못하면 바깥 Docker의 네트워크와 인증을 확인한다. 내부 이미지 pull 또는 Dockerfile의 HTTPS ADD에서 인증서 오류가 나면 엔진의 신뢰 저장소를 확인한다. `CODEX_PROXY_CERT`는 엔진 컨테이너를 만들 때 읽는 공개 프록시 CA 파일이다.
+- RPM, npm, uv 등 빌드 단계의 인증서 오류는 `CODEX_BUILD_CA`를 확인한다. 기본값은 `/etc/ssl/certs/ca-certificates.crt`다. 시스템 루트와 프록시 CA를 함께 담은 PEM 파일이어야 한다. [빌드용 설정](../../../../compose.build-ca.yaml)의 `build_ca`는 공개 CA를 빌드 중에만 전달하는 BuildKit 마운트다. 개인 키를 넣지 않는다.
+- HTTPS 데모는 앞의 두 CA와 별개로 `up`이 복사한 `local/codex-cloud/ca.pem`을 신뢰한다. Cloud 셸에서는 프록시와 외부 DNS를 거치지 않게 한다.
+
+```bash
+curl --http3-only --noproxy '*' --cacert local/codex-cloud/ca.pem \
+  --resolve httpbun.poc.localhost:8443:127.0.0.1 --max-time 15 \
+  -fsS -o /dev/null -w 'HTTP/%{http_version} %{http_code}\n' https://httpbun.poc.localhost:8443/get
+```
+
+## 느린 빌드와 기동 오류
+
+- 로그가 `exporting layers`에서 멈춘 것 같으면 기존 명령 세션이 실행 중인지 확인한다. 이미 끝났다면 종료 코드를 본다. 빌드 중에는 `df -h .`와 `df -i .`로 용량과 inode를 확인한다. 파일이 많으면 `inner buildx du`와 `inner system df`도 몇 분씩 걸릴 수 있다. 캐시 크기는 빌드 종료 후 조회한다.
+- `no space left on device`가 나면 추가 빌드를 멈추고 어느 엔진에서 공간을 썼는지 확인한다. 바깥 Docker에서 데이터 볼륨 하나로 보이는 공간에 안쪽 Docker의 이미지, 빌드 캐시, DB와 앱 볼륨이 함께 있다. 전역 prune이나 볼륨 삭제를 자동화하지 않는다.
+- `memory.current`에는 파일 캐시도 포함된다. `memory.max`에 가까워지거나 `memory.events`의 `max` 횟수가 늘었다는 이유만으로 빌드를 중단하지 않는다. 종료 코드 137이나 `Killed`가 보이면 실행 전후의 `oom_kill` 증가량과 해당 컨테이너의 `State.OOMKilled`를 함께 본다. `cgroup=none`에서는 Compose의 `mem_limit`이 실제로 적용된다고 가정하지 않는다.
+- `Startup stopped at [단계]`가 나오면 그 직전의 첫 오류와 `compose ps -a` 결과를 대조한다. 예를 들어 `[sso]`에서는 `bash scripts/codex-cloud.sh compose logs --tail 60 keycloak postgres ad`를 확인한다. `[seed]`에서는 실행 로그의 GSH 출력과 Grouper 로그를 함께 본다. Gateway의 `AddressNotAssigned`만으로 실패를 판정하지 않는다. 실제 리스너와 통합 테스트 결과를 확인한다.
+- Grouper나 SCIM UI가 Keycloak을 기다리면 `bash scripts/codex-cloud.sh compose exec -T toolbox poc-runtime verify-issuers`로 Gateway를 경유해 두 발급자를 확인한다. 첫 부팅에서 `world` 설정 전에는 Keycloak이 `starting`으로 보일 수 있다. `[sso]` 단계가 완료될 때까지 기다린다. 초기화가 끝난 전용 환경의 [전체 재기동 검사](../../../../docs/testing.md#재시작-후-복구)는 요청받았을 때만 실행한다.
+- `up core`만 실행했다면 RLS와 SSO가 빠져 있다. 전체 Gateway 테스트에는 `up gateway-tests`가 필요하다. HTTP/2만 통과하면 curl의 HTTP3 기능, UDP 8443 공개 여부와 프록시 우회를 확인한다.
+
+## 공간이 부족할 때
+
+32GiB 바깥 디스크에 기존 스택을 보관하고 나니 16GiB가 남았다. 모든 빌드 캐시를 유지하면 `fuse-overlayfs`에서도 SCIM 이미지 압축을 풀 공간이 부족했다. 다음 절차에서는 현재 체크아웃의 안쪽 Docker만 사용한다.
+
+- `up all`은 여유 공간이 20GiB 미만이고 기본 전용 엔진의 이미지·컨테이너·볼륨·빌드 캐시가 모두 비었을 때만 `compact=true`를 선택한다. 20GiB는 실행 경로를 고르는 기준이다. 가용 공간이 매우 적으면 이 절차로도 실패할 수 있다.
+- Backstage가 완성되면 빌드 캐시를 비운다. 나머지 이미지를 빌드한 뒤 캐시를 한 번 더 비운다. 기동 시 완성된 이미지를 그대로 사용한다. 도중에 다른 빌드를 병행하지 않는다. 기존 이미지나 캐시가 있다면 실행기가 자동으로 정리하지 않는다.
+- `[build] Release Backstage build cache` 다음에 캐시 ID와 크기만 몇 분간 보일 수 있다. `df -h .`와 `df -i .`에서 여유 공간이 늘어나는지 보고 같은 세션을 기다린다. `Total:`과 다음 `[build]` 또는 `[init]` 로그가 나오면 정리가 끝난 상태다.
+- `[build] Release remaining build cache`를 지나 `[init]`이 시작됐다면 로컬 이미지 10개가 모두 만들어졌다. **같은 체크아웃에서 코드와 빌드 입력을 바꾸지 않았고 이미지도 지우지 않은 경우에만** 아래 명령으로 초기화를 재개한다. `POC_PREBUILT`를 셸에 영구 설정하지 않는다. 이미지가 누락됐거나 소스가 바뀌었다면 여유 공간을 확보한 뒤 일반 검증 명령으로 빌드한다.
+
+```bash
+POC_PREBUILT=1 bash .agents/skills/codex-cloud/scripts/verify.sh all
+```
+
+## 빈 환경 재현
+
+다른 환경을 유지해야 한다면 별도 체크아웃을 준비한다. 체크아웃마다 같은 호스트 포트를 쓰므로 먼저 다른 스택이 포트를 점유하지 않는지 확인한다. 새 체크아웃에서 probe를 실행해 예정된 엔진 컨테이너와 데이터 볼륨이 모두 없는지 본다. `CODEX_CLOUD_DATA_VOLUME`이 기존 볼륨을 가리키지 않는지도 살핀다. 검증 명령의 첫 `prepare`에서 내부 이미지·컨테이너·볼륨 수가 모두 0인지 기록한다. 바깥의 `docker:29.10.2-dind-rootless` 이미지 캐시는 내부 앱 이미지 캐시와 구분한다.

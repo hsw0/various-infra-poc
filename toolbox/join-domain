@@ -1,0 +1,11 @@
+#!/bin/bash
+set -eu
+domain=directory.poc.test
+keytab=/var/lib/poc/toolbox/krb5.keytab
+args=(-D "$domain" -S "dc.$domain" -K "$keytab")
+if ! adcli testjoin "${args[@]}" >/dev/null 2>&1; then
+  adcli join "${args[@]}" -H "$(hostname -f)" --os-name=AlmaLinux --stdin-password "$@"
+fi
+chown root:sssd "$keytab"
+chmod 0640 "$keytab"
+/command/s6-svc -r /run/service/sssd

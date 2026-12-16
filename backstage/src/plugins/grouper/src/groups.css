@@ -1,0 +1,64 @@
+.grouper-dashboard {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  gap: 16px;
+  max-width: 1120px;
+}
+
+.grouper-queue {
+  grid-column: 1 / -1;
+}
+
+.grouper-panel {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.grouper-dashboard h2 {
+  font-size: var(--bp-typography-size-heading-medium);
+  margin: 0;
+}
+
+.grouper-dashboard h3 {
+  font-size: var(--bp-typography-size-heading-small);
+  margin: 0 0 8px;
+}
+
+.grouper-panel-header,
+.grouper-approval-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.grouper-panel-header {
+  justify-content: space-between;
+}
+
+.grouper-form,
+.grouper-approval {
+  margin-top: 16px;
+}
+
+.grouper-form textarea {
+  resize: vertical;
+}
+
+.grouper-approval {
+  padding-top: 16px;
+  border-top: 1px solid var(--bp-surface-divider-color);
+}
+
+.grouper-list {
+  margin-bottom: 0;
+  padding-left: 20px;
+}
+
+.grouper-list li + li {
+  margin-top: 8px;
+}
+
+.grouper-status:not(:empty) {
+  margin-bottom: 12px;
+}

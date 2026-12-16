@@ -1,0 +1,16 @@
+realm: world
+clients:
+  - clientId: grouper
+    name: Grouper
+    baseUrl: https://grouper.poc.localhost:8443/grouper/
+    alwaysDisplayInConsole: true
+    secret: '${vault.grouper-oidc}'
+    redirectUris:
+      - https://grouper.poc.localhost:8443/grouper/callback
+      - https://grouper.poc.localhost:8443/grouper/callback?client_name=client
+    attributes:
+      pkce.code.challenge.method: S256
+roles:
+  client:
+    grouper:
+      - name: restricted-access

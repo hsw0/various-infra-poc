@@ -1,5 +1,15 @@
+x-locale: &locale
+  LANG: C
+  LC_CTYPE: C.UTF8
+  LC_COLLATE: C
+  TZ: ":/etc/localtime"
+x-rootfs: &rootfs
+  read_only: true
+  tmpfs: ["/tmp:mode=1777", "/run:mode=0755"]
+
 services:
   toolbox:
+    hostname: toolbox.directory.poc.test
     image: &toolbox_image localhost/envoygateway-poc-toolbox:0.1.0
     mem_reservation: 96m
     mem_limit: 384m
@@ -8,38 +18,45 @@ services:
       context: .
       dockerfile: toolbox/Dockerfile
     read_only: true
-    depends_on:
-      kcp:
-        condition: service_started
     environment:
       HOME: /tmp
-      KUBECONFIG: /run/toolbox/kubeconfig
-      NO_PROXY: &cluster_no_proxy "*.cluster.local"
+      KUBECONFIG: /var/lib/poc/kube/kubeconfig
+      NO_PROXY: &cluster_no_proxy "*.cluster.local,.cluster.local,.poc.localhost,.directory.poc.test,localhost,127.0.0.1"
       no_proxy: *cluster_no_proxy
     networks:
       default:
-        aliases: [toolbox.poc.svc.cluster.local]
+        aliases: [toolbox.poc.svc.cluster.local, toolbox.directory.poc.test]
     healthcheck:
-      test: [CMD, test, -s, /run/toolbox/kubeconfig]
+      test: [CMD-SHELL, 'test -s /run/sshd.pid && kill -0 "$$(cat /run/sshd.pid)"']
       interval: 1s
       timeout: 2s
-      retries: 120
+      retries: 240
     tmpfs:
       - /tmp
       - /run:exec,mode=755
+      - /var/log:mode=755
+      - /var/lib/sss
     volumes:
+      - toolbox_home:/home
+      - poc_state:/var/lib/poc
+      - poc_trust:/poc-volumes/trust
+      - poc_mail:/poc-volumes/mail
+      - poc_keycloak:/poc-volumes/keycloak
+      - poc_grouper:/poc-volumes/grouper
+      - poc_backstage:/poc-volumes/backstage
+      - ${POC_CONFIG_ROOT:-.}/ad/mounts:/opt/poc/ad:ro,z
+      - ${POC_CONFIG_ROOT:-.}/grouper/templates:/opt/poc/grouper:ro,z
+      - ${POC_CONFIG_ROOT:-.}/mail/mounts:/opt/poc/mail:ro,z
       - ${POC_CONFIG_ROOT:-.}/bootstrap:/poc/bootstrap:ro,z
-      - ${POC_CONFIG_ROOT:-.}/gateway/errors.lua:/run/configmaps/errors.lua:ro,z
+      - ${POC_CONFIG_ROOT:-.}/config:/run/configmaps:ro,z
       - extension-keys:/extension-keys
       - extension-socket:/extension
       - gateway-keys:/resources
-      - idp-keys:/idp
       - client-keys:/client
       - metrics-data:/metrics
       - kcp-state:/var/lib/kcp
       - rls-keys:/run/secrets
-      - ${POC_CONFIG_ROOT:-.}/config/resource:/run/configmaps/resource:ro,z
-      - ${POC_CONFIG_ROOT:-.}/config/kcp:/run/configmaps/kcp:ro,z
+      - valkey-keys:/valkey
   kcp:
     image: ghcr.io/kcp-dev/kcp:v0.34.1@sha256:88541ff096e3252350ea1a663d092ae09460a4a6f47c0dd15d19345835e3d1fe
     user: "10001:10001"
@@ -64,15 +81,14 @@ services:
       - --shard-external-url=https://localhost:6443
       - --root-directory=/var/lib/kcp
       - --feature-gates=CacheAPIs=true
-      - --oidc-issuer-url=https://idp.poc.localhost/poc
+      - --oidc-issuer-url=https://sso.poc.localhost:8443/realms/world
       - --oidc-client-id=kubernetes
-      - --oidc-username-claim=sub
-      - "--oidc-username-prefix=mock:"
+      - --oidc-username-claim=preferred_username
+      - "--oidc-username-prefix=keycloak:"
       - --oidc-ca-file=/var/lib/kcp/gateway-ca.pem
     sysctls:
       net.ipv4.ip_unprivileged_port_start: "443"
-    ports:
-      - "127.0.0.1:6443:443"
+    ports: ["127.0.0.1:6443:443"]
     mem_reservation: 768m
     mem_limit: 1536m
     read_only: true
@@ -86,13 +102,8 @@ services:
         aliases: [kcp.poc.svc.cluster.local]
       # kcp derives its advertised address from the default route.
       admin:
-      dashboard:
-        aliases: [kcp.poc.svc.cluster.local]
-    volumes:
-      - kcp-state:/var/lib/kcp
-    tmpfs:
-      - /tmp
-      - /run
+    volumes: [kcp-state:/var/lib/kcp]
+    tmpfs: [/tmp, /run]
   mock-metrics:
     image: localhost/envoygateway-poc-mock-metrics:0.1.0
     pull_policy: never
@@ -105,8 +116,7 @@ services:
         condition: service_started
     read_only: true
     mem_limit: 64m
-    volumes:
-      - metrics-data:/metrics:ro
+    volumes: [metrics-data:/metrics:ro]
   extension:
     image: localhost/envoygateway-poc-gateway-errors:0.1.0
     pull_policy: never
@@ -119,14 +129,9 @@ services:
     depends_on:
       toolbox:
         condition: service_healthy
-    volumes:
-      - extension-keys:/extension-keys:ro
-      - extension-socket:/extension
+    volumes: [extension-keys:/extension-keys:ro, extension-socket:/extension]
     healthcheck:
-      test:
-        - CMD
-        - /server
-        - -check
+      test: [CMD, /server, -check]
       interval: 2s
       timeout: 2s
       retries: 30
@@ -147,10 +152,8 @@ services:
       HOME: /tmp
       NO_PROXY: *cluster_no_proxy
       no_proxy: *cluster_no_proxy
-    tmpfs:
-      - /tmp
-    group_add:
-      - '10001'
+    tmpfs: [/tmp]
+    group_add: ['10001']
     volumes:
       - type: volume
         source: gateway-keys
@@ -159,18 +162,18 @@ services:
         volume:
           subpath: headlamp
     networks:
-      dashboard:
+      default:
         aliases: [headlamp.poc.svc.cluster.local]
   aspire:
+    <<: *rootfs
     image: mcr.microsoft.com/aspire/dashboard:17.0.1@sha256:1a5bf5f466464c4e69e4a9c9de1051fd2e21f37376a66abde2625dc3d1170a6b
     mem_limit: 1024m
     depends_on:
       toolbox:
         condition: service_healthy
-      mock-idp:
+      keycloak:
         condition: service_started
-    group_add:
-      - '10001'
+    group_add: ['10001']
     volumes:
       - &gateway_ca
         type: volume
@@ -180,13 +183,15 @@ services:
         volume:
           subpath: public
     environment:
+      # Let ASP.NET Core create its own key directory on the writable tmpfs.
+      HOME: /tmp
       SSL_CERT_FILE: /run/gateway-ca/ca.pem
-      NO_PROXY: idp.poc.localhost
-      no_proxy: idp.poc.localhost
+      NO_PROXY: *cluster_no_proxy
+      no_proxy: *cluster_no_proxy
       Dashboard__Frontend__AuthMode: OpenIdConnect
       Dashboard__Frontend__OpenIdConnect__NameClaimType: name,sub
       Dashboard__Frontend__OpenIdConnect__UsernameClaimType: preferred_username,sub
-      Authentication__Schemes__OpenIdConnect__Authority: https://idp.poc.localhost/poc
+      Authentication__Schemes__OpenIdConnect__Authority: https://sso.poc.localhost:8443/realms/world
       Authentication__Schemes__OpenIdConnect__ClientId: aspire-dashboard
       Authentication__Schemes__OpenIdConnect__MapInboundClaims: "false"
       ASPNETCORE_URLS: http://+:8080
@@ -197,8 +202,7 @@ services:
       ASPIRE_DASHBOARD_OTLP_HTTP_ENDPOINT_URL: http://+:4318
     networks:
       default:
-        aliases:
-          - aspire.observability.svc.cluster.local
+        aliases: [aspire.observability.svc.cluster.local]
   gateway:
     image: localhost/envoygateway-poc-gateway:1.10.1
     mem_reservation: 320m
@@ -233,43 +237,52 @@ services:
           - gateway.poc.svc.cluster.local
           - app.poc.localhost
           - httpbun.poc.localhost
-          - idp.poc.localhost
+          - sso.poc.localhost
+          - sso-admin.poc.localhost
+          - grouper.poc.localhost
+          - backstage.poc.localhost
+          - mail.poc.localhost
+          - scim.poc.localhost
           - load.poc.localhost
           - aspire.poc.localhost
           - headlamp.poc.localhost
       admin:
-      dashboard:
     healthcheck:
-      test: [CMD, curl, -fsS, -o, /dev/null, --noproxy, "*", http://127.0.0.1:19001/ready]
+      test:
+        - CMD
+        - curl
+        - -fsS
+        - -o
+        - /dev/null
+        - --noproxy
+        - "*"
+        - http://127.0.0.1:19001/ready
       interval: 1s
       timeout: 1s
       retries: 60
-    tmpfs:
-      - /tmp:mode=1777
-      - /run:mode=1777
-      - /var/lib/eg:mode=1777
+    tmpfs: [/tmp:mode=1777, /run:mode=1777, /var/lib/eg:mode=1777]
   tests:
-    profiles:
-      - test
+    profiles: [test]
     image: *toolbox_image
     mem_reservation: 192m
     mem_limit: 384m
     pull_policy: never
     user: "10001:10001"
-    command: [sh, -ec, "python -m tests.verify && python -m tests.verify_metrics && exec python -m tests.verify_login"]
+    command:
+      - sh
+      - -ec
+      - "python -m tests.verify && python -m tests.verify_metrics && exec python -m tests.verify_login"
     environment:
       HOME: /tmp
     read_only: true
     init: true
     network_mode: service:gateway
     volumes:
-      - ${POC_CONFIG_ROOT:-.}/tests:/poc/tests:ro,z
+      - ${POC_TEST_ROOT:-${POC_CONFIG_ROOT:-.}}/tests:/poc/tests:ro,z
       - client-keys:/run/secrets:ro
       - *gateway_ca
       - metrics-data:/metrics
-    tmpfs:
-      - /tmp
-      - /run
+    tmpfs: [/tmp, /run]
     depends_on:
       aspire:
         condition: service_started
@@ -283,38 +296,31 @@ services:
         condition: service_started
       httpbun:
         condition: service_started
-      mock-idp:
+      keycloak:
         condition: service_started
   mock-idp:
+    <<: *rootfs
     mem_reservation: 256m
     mem_limit: 384m
-    depends_on:
-      toolbox:
-        condition: service_healthy
-    group_add:
-      - '10001'
-    image: ghcr.io/navikt/mock-oauth2-server:8.1.0@sha256:67da92438a93d4a79d5b7104c3bca6c150a12c21d8f5de154269bec741a2d531
+    image: "ghcr.io/navikt/mock-oauth2-server:8.1.0@\
+      sha256:67da92438a93d4a79d5b7104c3bca6c150a12c21d8f5de154269bec741a2d531"
     networks:
       default:
         aliases: [mock-idp.poc.svc.cluster.local]
-    read_only: true
-    tmpfs:
-      - /tmp
-      - /run
     environment:
-      JSON_CONFIG_PATH: /run/configmaps/config.json
+      <<: *locale
+      JSON_CONFIG_PATH: /config/config.json
       JAVA_TOOL_OPTIONS: -Xms64m -Xmx96m -XX:+AlwaysPreTouch -XX:ActiveProcessorCount=2
     volumes:
-      - ${POC_CONFIG_ROOT:-.}/mockidp/config.json:/run/configmaps/config.json:ro,z
-      - idp-keys:/run/secrets:ro
+      - ${POC_CONFIG_ROOT:-.}/mock-idp/mounts:/config:ro,z
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
   httpbun:
     mem_reservation: 16m
     mem_limit: 64m
     image: docker.io/sharat87/httpbun:e6260370f331ac1a5c150ff6aa516a9ca1ca34c8@sha256:f1e541351c10b51639595c92405ade3c77efba792578cb845c409f635be44695
     read_only: true
-    tmpfs:
-      - /tmp
-      - /run
+    tmpfs: [/tmp, /run]
     networks:
       default:
         aliases: [httpbun.poc.svc.cluster.local]
@@ -326,15 +332,14 @@ services:
     volumes:
       - ${POC_CONFIG_ROOT:-.}/valkey/valkey.conf:/run/configmaps/valkey.conf:ro,z
       - redis:/data
+      - valkey-keys:/run/secrets:ro
     networks:
       default:
         aliases: [valkey.poc.svc.cluster.local]
     read_only: true
-    tmpfs:
-      - /tmp
-      - /run
+    tmpfs: [/tmp, /run]
     healthcheck:
-      test: [CMD, valkey-cli, ping]
+      test: [CMD, valkey-cli, -e, ping]
       interval: 1s
       timeout: 1s
       retries: 20
@@ -351,14 +356,11 @@ services:
       valkey:
         condition: service_healthy
     read_only: true
-    group_add:
-      - '10001'
+    group_add: ['10001']
     networks:
       default:
         aliases: [rls.poc.svc.cluster.local, envoy-ratelimit.envoy-gateway-system.svc.cluster.local]
-    tmpfs:
-      - /tmp
-      - /run
+    tmpfs: [/tmp, /run]
     environment:
       NO_PROXY: *cluster_no_proxy
       no_proxy: *cluster_no_proxy
@@ -366,7 +368,10 @@ services:
       SHEDDING_CONTROL_SOCKET: /metrics/rls.sock
       REDIS_SOCKET_TYPE: tcp
       REDIS_URL: &valkey_address valkey.poc.svc.cluster.local:6379
+      REDIS_AUTH_FILE: /run/secrets/redis-auth
+      CACHE_KEY_PREFIX: "poc:rls:"
       QUOTA_VALKEY_ADDR: *valkey_address
+      QUOTA_VALKEY_PASSWORD_FILE: /run/secrets/quota
       USE_STATSD: "false"
       CONFIG_TYPE: GRPC_XDS_SOTW
       CONFIG_GRPC_XDS_SERVER_URL: gateway.poc.svc.cluster.local:18001
@@ -381,13 +386,307 @@ services:
       GRPC_SERVER_TLS_KEY: /run/secrets/rls/tls.key
       GRPC_CLIENT_TLS_CACERT: /run/secrets/rls/ca.crt
       GRPC_CLIENT_TLS_SAN: '*.envoy-gateway-system'
+    volumes: [rls-keys:/run/secrets:ro, metrics-data:/metrics]
+
+  backstage:
+    <<: *rootfs
+    networks:
+      default:
+        aliases: [backstage.poc.svc.cluster.local]
+    build: ./backstage
+    environment:
+      BACKSTAGE_BASE_URL: https://backstage.poc.localhost:8443
+      BACKSTAGE_DB: ${POC_BACKSTAGE_DB:-}
+      BACKSTAGE_SESSION: ${POC_BACKSTAGE_SESSION:-}
+      NODE_EXTRA_CA_CERTS: /run/configmaps/trust/gateway.pem
     volumes:
-      - rls-keys:/run/secrets:ro
-      - metrics-data:/metrics
+      - poc_trust:/run/configmaps/trust:ro
+      - poc_backstage:/run/secrets:ro
+      - ${POC_CONFIG_ROOT:-.}/backstage/mounts/app-config.backend.yaml:/app/app-config.backend.yaml:ro,z
+      - ${POC_CONFIG_ROOT:-.}/backstage/mounts/examples/entities.yaml:/app/examples/entities.yaml:ro,z
+      - ${POC_CONFIG_ROOT:-.}/backstage/mounts/examples/catalog.yaml:/app/examples/api/catalog.yaml:ro,z
+    depends_on:
+      postgres:
+        condition: service_healthy
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+  ad:
+    <<: *rootfs
+    tmpfs:
+      - "/tmp:mode=1777"
+      - "/run:mode=0755"
+      - "/root:mode=0700"
+      - /var/cache/samba
+      - /var/log/samba
+    image: docker.io/smblds/smblds:latest@sha256:45dd3ab4ac0bffff0395015324279a02da9e5d187ff29db60bdb45f22059bd50
+    hostname: dc
+    dns: [127.0.0.1]
+    networks:
+      default:
+        aliases: [dc.directory.poc.test]
+    environment:
+      <<: *locale
+      ADMINPASS: ${POC_ADMINPASS:-}
+      SERVER_SERVICES: s3fs rpc ldap cldap kdc drepl winbindd kcc dnsupdate dns
+      DOMAIN: POC
+      REALM: &ad_domain DIRECTORY.POC.TEST
+    volumes:
+      - ${POC_CONFIG_ROOT:-.}/ad/mounts/ad.sh:/entrypoint.d/10-domain-policy:ro,z
+      - ${POC_CONFIG_ROOT:-.}/ad/mounts/dc-policy.conf:/opt/poc/dc-policy.conf:ro,z
+      - ${POC_CONFIG_ROOT:-.}/ad/mounts/idmap_init.ldif:/usr/share/samba/setup/idmap_init.ldif:ro,z
+      - ad_config:/etc/samba
+      - ad_data:/var/lib/samba
+      - keytabs:/run/secrets/keytabs
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          LDAPTLS_REQCERT=demand LDAPTLS_CACERT=/var/lib/samba/private/tls/ca.pem
+          /usr/bin/ldapsearch -LLL -x -H ldaps://dc.directory.poc.test
+          -s base -b '' defaultNamingContext
+          | grep -iq '^defaultNamingContext: DC=directory,DC=poc,DC=test'
+      interval: 5s
+      timeout: 4s
+      retries: 50
+  postgres:
+    <<: *rootfs
+    image: >-
+      docker.io/library/postgres:17.12-bookworm@sha256:1eff563f6c868b9b433566e9f3cf6e5c79fbd3b95bf70ec7277d376cdbfc50d7
+    environment:
+      <<: *locale
+      POSTGRES_PASSWORD: ${POC_POSTGRES_PASSWORD:-}
+      GROUPER_DATABASE_PASSWORD: ${POC_GROUPER_DATABASE_PASSWORD:-}
+      KC_DB_PASSWORD: ${POC_KC_DB_PASSWORD:-}
+      SCIM_DB_PASSWORD: ${POC_SCIM_DB_PASSWORD:-}
+      SCIM_TOKEN_HASH: ${POC_SCIM_TOKEN_HASH:-}
+      SCIM_UI_DB_PASSWORD: ${POC_SCIM_UI_DB_PASSWORD:-}
+      BACKSTAGE_DB: ${POC_BACKSTAGE_DB:-}
+      SCIM_WORKOS_TOKEN_HASH: ${POC_SCIM_WORKOS_TOKEN_HASH:-}
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --lc-ctype=C.UTF-8 --lc-collate=C"
+    volumes:
+      - registry:/var/lib/postgresql/data
+      - ${POC_CONFIG_ROOT:-.}/postgres/mounts:/opt/poc:ro,z
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+  scim:
+    <<: *rootfs
+    networks:
+      default:
+        aliases: [scim.poc.svc.cluster.local]
+    image: >-
+      docker.io/edipal/scim-server-impl-go:0.2.4@sha256:c9f718f29006ecd24c0d4970b8059b767c0beeb595e75093ed2232d0270235b5
+    environment:
+      <<: *locale
+      GO_DATASOURCE_PASSWORD: ${POC_GO_DATASOURCE_PASSWORD:-}
+      GO_CURSOR_SECRET: ${POC_GO_CURSOR_SECRET:-}
+      # SCIM 0.2.4 overrides pgxpool's idle timeout with 30 minutes.
+      GO_DATASOURCE_URL: jdbc:postgresql://postgres:5432/scim?search_path=scim&connect_timeout=2&idle_session_timeout=55s
+      GO_DATASOURCE_USERNAME: svc_scim
+      GO_DATASOURCE_MIN_CONNS: "0"
+      GO_DATASOURCE_MAX_CONNS: "5"
+      GO_SERVER_BASE_URL: https://scim.poc.localhost:8443
+    healthcheck:
+      test: ["CMD", "/server", "healthcheck"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    depends_on:
+      postgres:
+        condition: service_healthy
+  scim-ui:
+    <<: *rootfs
+    networks:
+      default:
+        aliases: [scim-ui.poc.svc.cluster.local]
+    image: "docker.io/edipal/scim-server-ui-spring:0.0.8@\
+      sha256:cf7f7e08d055108d3b240e1e70a88804b0c79dc374e461588a8d24ccc0ae4abe"
+    environment:
+      <<: *locale
+      SPRING_DATASOURCE_PASSWORD: ${POC_SPRING_DATASOURCE_PASSWORD:-}
+      SERVER_PORT: "8080"
+      MANAGEMENT_SERVER_ADDRESS: 127.0.0.1
+      SERVER_SERVLET_SESSION_COOKIE_SECURE: "true"
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/scim?currentSchema=scim&connectTimeout=2
+      SPRING_DATASOURCE_USERNAME: svc_scim_ui
+      SPRING_DATASOURCE_HIKARI_MINIMUMIDLE: "0"
+      SPRING_DATASOURCE_HIKARI_IDLETIMEOUT: "55000"
+      SPRING_DATASOURCE_HIKARI_KEEPALIVETIME: "0"
+      SPRING_DATASOURCE_HIKARI_CONNECTIONTIMEOUT: "2000"
+      SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE: "5"
+      AUTH0_CLIENT_ID: scim-ui
+      AUTH0_CLIENT_SECRET: ""
+      AUTH0_ISSUER_URI: https://sso.poc.localhost:8443/realms/world
+      AUTH0_REDIRECT_URI: https://scim.poc.localhost:8443/login/oauth2/code/auth0
+      SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_AUTH0_CLIENT_AUTHENTICATION_METHOD: none
+      APP_SCIM_API_BASE_URL: https://scim.poc.localhost:8443
+      APP_WEBSITE_URL: https://scim.poc.localhost:8443
+      JAVA_TOOL_OPTIONS: >-
+        -Xmx256m -Djavax.net.ssl.trustStore=/run/configmaps/trust/localhost.p12 -Djavax.net.ssl.trustStorePassword=changeit
+    volumes: [poc_trust:/run/configmaps/trust:ro]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
+  keycloak:
+    <<: *rootfs
+    networks:
+      default:
+        aliases: [keycloak.poc.svc.cluster.local]
+    build: ./keycloak
+    # The Keycloak image runs as 1000:0.
+    tmpfs: ["/tmp:mode=1777", "/run:mode=0755", "/opt/keycloak/data:mode=0770"]
+    command: ["start", "--optimized"]
+    healthcheck:
+      # Both clients fetch discovery through the Gateway during startup.
+      test:
+        - CMD-SHELL
+        - >-
+          curl -fsS --max-time 5 --noproxy '*' --cacert /run/configmaps/trust/gateway.pem
+          --connect-to :8443:gateway:8443
+          https://sso.poc.localhost:8443/realms/world/.well-known/openid-configuration
+          | grep -F '"issuer":"https://sso.poc.localhost:8443/realms/world"' >/dev/null
+      interval: 10s
+      timeout: 6s
+      start_period: 120s
+      retries: 6
+    environment:
+      <<: *locale
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak?currentSchema=keycloak
+      KC_DB_SCHEMA: keycloak
+      KC_DB_USERNAME: svc_keycloak
+      KC_DB_PASSWORD: ${POC_KC_DB_PASSWORD:-}
+      KC_BOOTSTRAP_ADMIN_USERNAME: poc-admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${POC_KC_BOOTSTRAP_ADMIN_PASSWORD:-}
+      KC_HOSTNAME: https://sso-admin.poc.localhost:8443
+      KC_HOSTNAME_ADMIN: https://sso-admin.poc.localhost:8443
+      KC_HTTP_ENABLED: "true"
+      KC_PROXY_HEADERS: xforwarded
+      KC_PROXY_TRUSTED_ADDRESSES: gateway
+      KC_TRUSTSTORE_PATHS: /run/configmaps/trust/ad-ca.pem,/run/configmaps/trust/mail.pem,/run/configmaps/trust/gateway.pem
+      KC_VAULT_DIR: /run/secrets/vault
+      JAVA_OPTS_APPEND: -Djava.security.krb5.conf=/run/configmaps/keycloak/krb5.conf
+    volumes:
+      - ${POC_CONFIG_ROOT:-.}/keycloak/mounts:/run/configmaps/keycloak:ro,z
+      - poc_trust:/run/configmaps/trust:ro
+      - poc_keycloak:/run/secrets/vault:ro
+      - keytabs:/run/secrets/keytabs:ro
+    depends_on:
+      gateway:
+        condition: service_healthy
+      ad:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+  mail:
+    <<: *rootfs
+    networks:
+      default:
+        aliases: [mail.poc.svc.cluster.local]
+    image: docker.io/axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
+    environment:
+      <<: *locale
+      MP_SMTP_AUTH_FILE: /run/secrets/users
+      MP_SMTP_REQUIRE_TLS: 'true'
+      MP_SMTP_TLS_CERT: /run/secrets/mail.crt
+      MP_SMTP_TLS_KEY: /run/secrets/mail.key
+    volumes: [poc_mail:/run/secrets:ro]
+  relay:
+    networks: [default, notifications]
+    <<: *rootfs
+    build: ./relay
+    environment:
+      <<: *locale
+      SLACK_BOT_TOKEN: ${SLACK_BOT_TOKEN:-}
+      SLACK_CHANNEL_ID: ${SLACK_CHANNEL_ID:-}
+  grouper-web:
+    <<: *rootfs
+    image: &grouper_image localhost/envoygateway-poc-grouper:7.10.1
+    pull_policy: never
+    command: [ui-ws]
+    networks:
+      default:
+        aliases: [grouper-web.poc.svc.cluster.local]
+    build: ./grouper
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          curl -fsS -o /dev/null http://localhost:8080/grouper/ &&
+          test "$$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/grouper/servicesRest/v7_10_001/subjects)" = 401
+      interval: 10s
+      timeout: 5s
+      retries: 30
+    depends_on:
+      postgres:
+        condition: service_healthy
+      ad:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
+      mail:
+        condition: service_started
+      relay:
+        condition: service_started
+      scim:
+        condition: service_healthy
+    environment: &grouper_env
+      <<: *locale
+      GROUPER_DATABASE_PASSWORD: ${POC_GROUPER_DATABASE_PASSWORD:-}
+      GROUPER_LDAP_PASSWORD: ${POC_GROUPER_LDAP_PASSWORD:-}
+      AD_DOMAIN: *ad_domain
+      LDAP_URL: ${POC_GROUPER_LDAP_URL:-ldaps://dc.directory.poc.test:636}
+      LDAP_BIND_USER: ${POC_GROUPER_LDAP_BIND_USER:-svc_grouper@directory.poc.test}
+      GROUPER_MORPHSTRING_ENCRYPT_KEY: ${POC_GROUPER_MORPHSTRING_ENCRYPT_KEY:-}
+      SCIM_TOKEN: ${POC_SCIM_TOKEN:-}
+      GROUPER_AUTO_DDL_UPTOVERSION: "v7.*.*"
+      SCIM_WORKOS_TOKEN_FILE: /run/secrets/scim-workos-token
+      OIDC_CLIENT_SECRET_FILE: /run/secrets/grouper-oidc
+      SMTP_PASSWORD_FILE: /run/secrets/grouper-smtp
+      JAVA_TOOL_OPTIONS: -Djavax.net.ssl.trustStore=/tmp/grouper-runtime/cacerts -Duser.home=/tmp
+      GROUPER_DATABASE_USERNAME: svc_grouper
+      GROUPER_DATABASE_CONNECTION_POOL_SIZE: "32"
+      GROUPER_DATABASE_URL: jdbc:postgresql://postgres:5432/grouper?currentSchema=grouper&connectTimeout=2
+      OIDC_ISSUER: https://sso.poc.localhost:8443/realms/world
+      OIDC_CLIENT_ID: grouper
+      GROUPER_UI_URL: https://grouper.poc.localhost:8443/grouper
+    volumes:
+      - poc_grouper:/run/secrets:ro
+      - poc_trust:/run/configmaps/trust:ro
+      - ${POC_CONFIG_ROOT:-.}/grouper/mounts/connections:/run/configmaps/grouper:ro,z
+      - ${POC_CONFIG_ROOT:-.}/grouper/mounts/scripts:/run/grouper/scripts:ro,z
+  grouper-worker:
+    <<: *rootfs
+    image: *grouper_image
+    pull_policy: never
+    command: [daemon]
+    environment: *grouper_env
+    depends_on:
+      grouper-web:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - curl
+        - -fsS
+        - -o
+        - /dev/null
+        - http://127.0.0.1:8080/grouper/status?diagnosticType=trivial
+      interval: 10s
+      timeout: 5s
+      retries: 30
+    volumes:
+      - poc_grouper:/run/secrets:ro
+      - poc_trust:/run/configmaps/trust:ro
+      - ${POC_CONFIG_ROOT:-.}/grouper/mounts/connections:/run/configmaps/grouper:ro,z
 
 networks:
-  dashboard:
-    internal: true
+  notifications:
   default:
     internal: true
   admin:
@@ -400,6 +699,17 @@ volumes:
   redis:
   kcp-state:
   rls-keys:
+  valkey-keys:
   gateway-keys:
-  idp-keys:
   client-keys:
+  poc_state:
+  poc_trust:
+  poc_mail:
+  poc_keycloak:
+  poc_grouper:
+  poc_backstage:
+  toolbox_home:
+  ad_config:
+  ad_data:
+  keytabs:
+  registry:

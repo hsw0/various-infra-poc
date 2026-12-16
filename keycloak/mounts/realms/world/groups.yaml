@@ -1,0 +1,15 @@
+realm: world
+groups:
+  - name: ldap
+    subGroups:
+      - name: Employee
+        clientRoles:
+          backstage: [restricted-access]
+          grouper: [restricted-access]
+          shedding-client: [restricted-access]
+          kubernetes: [restricted-access]
+          aspire-dashboard: [restricted-access]
+      - name: KC Realm Admin
+        clientRoles:
+          realm-management: [realm-admin]
+          scim-ui: [restricted-access]

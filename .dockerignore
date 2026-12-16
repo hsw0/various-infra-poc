@@ -1,7 +1,5 @@
 **
 !toolbox/
-toolbox/**
-!toolbox/bootstrap.up
 !uv.lock
 
 /bin/

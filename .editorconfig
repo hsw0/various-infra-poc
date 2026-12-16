@@ -11,3 +11,12 @@ indent_style = space
 indent_size = 2
 
 max_line_length = 120
+
+[postgres/mounts/scim/schema/**]
+max_line_length = off
+
+[postgres/mounts/scim/schema/LICENSE]
+indent_style = unset
+
+[backstage/src/pnpm-lock.yaml]
+max_line_length = off

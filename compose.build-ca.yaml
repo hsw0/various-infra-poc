@@ -1,0 +1,15 @@
+# Mount the host's public CA bundle only in build steps that need it.
+services:
+  toolbox: &with_ca
+    build:
+      secrets: [build_ca]
+  keycloak: *with_ca
+  grouper-web: *with_ca
+  backstage: *with_ca
+  extension: *with_ca
+  mock-metrics: *with_ca
+  rls: *with_ca
+
+secrets:
+  build_ca:
+    file: ${CODEX_BUILD_CA:-/etc/ssl/certs/ca-certificates.crt}
