@@ -88,7 +88,7 @@ Slack 오류 및 속도 제한 처리를 확인한다.
 
 `test/esb-membership.gsh`는 지정한 Change Log 레코드를 Grouper ESB 소비자로 다시 처리한다. 봇 토큰이 없는 별도의
 테스트 relay를 준비한 뒤 아래 두 환경 변수를 지정한다. `ESB_TEST_SEQUENCES`에는 실제 DB에서 선택한 순번을 오름차순으로 넣는다.
-테스트 relay 로그에는 네 대상 그룹의 AD 멤버십 변경만 나타나야 한다.
+테스트 relay 로그에는 두 대상 그룹의 AD 멤버십 변경만 나타나야 한다.
 
 ```sh
 docker compose exec -T grouper-web tee /tmp/esb-test.properties < grouper/src/rootfs/opt/grouper/grouperWebapp/WEB-INF/classes/grouper-loader.properties >/dev/null
@@ -115,7 +115,7 @@ DB와 스키마의 소유자, 인코딩, 문자 분류, 정렬을 대조하고 D
 
 `./test/directory.sh`는 호스트의 Python 3, Docker Compose와 컨테이너의 GSH를 사용한다. AD 호환성 그룹에서 Authenticated Users가
 제외됐는지 확인한다. Keycloak Admin API와 Grouper Subject API에서 직원 20명의 프로필과 멤버십을 받아 명단과 대조한다. AD 관리 그룹의 Keycloak 역할,
-Grouper wheel 권한, 직원 전원의 네 가지 권한 신청 자격도 확인 대상이다.
+Grouper wheel 권한, 직원 전원의 두 가지 권한 신청 자격도 확인 대상이다.
 
 `uv run --package bootstrap python -m unittest discover -s test -p test_directory_memberships.py`는 LDAP 모의 연결에서 마지막 팀원의 이동과 기존 설치 갱신을 재현한다. 수동 멤버십이 보존되는지, 연결이 끊겼을 때 재시도하는지 본다.
 
@@ -174,23 +174,6 @@ node test/workflow.cjs bob Reporting
 node test/workflow.cjs minji.kim VPN
 node test/workflow.cjs bob VPN minji.kim
 ```
-
-새 설치에서 회의실 예약 신청 전후의 권한을 다음 순서로 비교한다. GSH 검사는 예약 권한과 관리 권한을 각각 판정한다. 경비 결재의 경계 금액과 두 종류의 Grouper 속성도 확인한다.
-
-```sh
-docker compose exec -T grouper-web sh -c 'cat > /tmp/resource-permissions.gsh' < test/resource-permissions.gsh
-gsh=/opt/grouper/grouperWebapp/WEB-INF/bin/gsh.sh
-docker compose exec -T -e ROOM_PHASE=before grouper-web "$gsh" /tmp/resource-permissions.gsh
-node test/workflow.cjs minji.kim RoomAAccess
-node test/workflow.cjs bob RoomAAccess
-node test/workflow.cjs minji.kim ExpenseAccess
-node test/workflow.cjs bob ExpenseAccess minji.kim
-docker compose exec -T -e ROOM_PHASE=after grouper-web "$gsh" /tmp/resource-permissions.gsh
-node test/resource-form.cjs
-```
-
-Alice의 VPN 가입과 권지원의 ExpenseAccess 가입을 승인한 상태에서 `node test/expense.cjs`를 실행한다.
-Alice의 멤버십 조회, 운영비 접수, 한도 경계, 본인 결재 거부, 승인·반려 및 중복 처리 거부를 브라우저에서 검사한다.
 
 `node test/group-menus.cjs`는 Alice, 데이터 부서의 김민지, 그룹 관리자인 Bob으로 차례로 로그인해
 기본 Grouper 화면의 부서별 즉시 가입 목록과 Bob이 관리하는 그룹을 확인한다.

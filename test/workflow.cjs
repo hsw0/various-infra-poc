@@ -9,7 +9,7 @@ const accounts = readAccounts();
 (async () => {
   const person = process.argv[2];
   const target = process.argv[3];
-  assert(['VPN', 'Reporting', 'RoomAAccess', 'ExpenseAccess', 'DataResearch'].includes(target));
+  assert(['VPN', 'Reporting', 'DataResearch'].includes(target));
   const defaultApplicant = target === 'VPN' ? 'alice' : 'minji.kim';
   const applicant = process.argv[4] || (person === 'bob' ? defaultApplicant : person);
   assert(Object.hasOwn(accounts, applicant + '@example.org'));

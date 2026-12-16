@@ -1,7 +1,7 @@
 # SCIM 멤버십 동기화
 
 Bob이 신청을 승인하면 Grouper의 SCIM 2.0 프로비저너가 두 워크스페이스에 사용자를 만들고 해당 그룹에 추가한다.
-`awsIamIdC`와 `workOs`는 신청 그룹 `access:VPN`, `access:Reporting`, `access:RoomAAccess`, `access:ExpenseAccess`를 공통으로 동기화한다.
+`awsIamIdC`와 `workOs`는 신청 그룹 `access:VPN`과 `access:Reporting`을 공통으로 동기화한다.
 `access:org`에서는 이름이 `division-`, `department-`, `team-`으로 시작하는 그룹이 폴더의 설정을 상속한다.
 AD에 새 팀을 만들면 30초 주기의 LDAP 로더가 Grouper에 반영한다. 팀과 멤버십은 SCIM으로도 전달된다. `Grouper-Admin`은 대상에서 제외한다.
 사용자의 마지막 가입 경로가 사라지면 SCIM 그룹에서 빠진다. 대상 사용자 계정은 보존한다.

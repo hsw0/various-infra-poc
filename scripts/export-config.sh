@@ -20,9 +20,8 @@ else
     config/errors.lua
     gateway/config.yaml
     grouper/mounts/connections/{grouper,grouper-loader,grouper-ui,subject}.properties
-    grouper/mounts/scripts/{bootstrap,my-resource-access,portal-workflow,seed}.gsh
+    grouper/mounts/scripts/{bootstrap,portal-workflow,seed}.gsh
     grouper/templates/{scim-provisioner,scim-targets}.properties
-    grouper/mounts/scripts/forms/{expenseDesk,expenseHistory,expenseSubmit}.gsh
     keycloak/mounts/{krb5.conf,reconcile.sh,realms/master/realm.yaml}
     keycloak/mounts/realms/world/{federation,groups,idp-demo,realm}.yaml
     keycloak/mounts/realms/world/clients/{backstage,gateway,grouper,scim-ui}.yaml
