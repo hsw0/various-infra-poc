@@ -27,6 +27,9 @@ expected = {
   "backstage": {"/app/app-config.backend.yaml", "/app/examples/entities.yaml", "/app/examples/api/catalog.yaml"},
 }.get(service, set())
 assert expected <= mounted, (service, expected - mounted)
+if service == "relay":
+  volumes = [m for m in container["Mounts"] if m["Type"] == "volume"]
+  assert [(m["Destination"], m["RW"]) for m in volumes] == [("/run/notifications", False)]
 if service in {"keycloak", "backstage", "grouper-web", "grouper-worker", "scim-ui"}:
   volumes = {m["Destination"] for m in container["Mounts"] if m["Type"] == "volume" and not m["RW"]}
   assert "/run/configmaps/trust" in volumes, service

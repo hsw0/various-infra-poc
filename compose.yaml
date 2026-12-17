@@ -601,6 +601,13 @@ services:
     networks: [default, notifications]
     <<: *rootfs
     build: ./relay
+    volumes:
+      - type: volume
+        source: poc_grouper
+        target: /run/notifications
+        read_only: true
+        volume:
+          subpath: notifications
     environment:
       <<: *locale
       SLACK_BOT_TOKEN: ${SLACK_BOT_TOKEN:-}

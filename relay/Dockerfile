@@ -14,8 +14,11 @@ FROM tini-${TARGETARCH} AS tini
 FROM docker.io/library/golang:1.27.5-bookworm@${GO_DIGEST} AS build
 ENV LANG=C LC_CTYPE=C.UTF8 LC_COLLATE=C TZ=:/etc/localtime
 
-RUN --network=none --mount=type=bind,source=src/main.go,target=/src/main.go \
-  CGO_ENABLED=0 go build -trimpath -o /relay /src/main.go
+RUN --network=none --mount=type=bind,source=src,target=/src \
+    --mount=type=tmpfs,target=/go-cache \
+  export CGO_ENABLED=0 GOMAXPROCS=4 GOCACHE=/go-cache && \
+  go test -trimpath /src/main.go /src/main_test.go && \
+  go build -trimpath -o /relay /src/main.go
 
 FROM docker.io/almalinux/10-minimal:10.3@sha256:37494fde965664316a6ce8579baec3bd9830ce150278ac1d39a94a06fbd35243
 ENV LANG=C LC_CTYPE=C.UTF8 LC_COLLATE=C TZ=:/etc/localtime
