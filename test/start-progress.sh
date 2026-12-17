@@ -30,13 +30,23 @@ case "$*" in
   'compose exec -T toolbox poc-runtime env')
     printf 'POSTGRES_PASSWORD=fixture-password\n'
     ;;
+  'compose exec -T toolbox poc-runtime scim-directories.json')
+    if grep -q -- '--promote' "$calls"; then printf 'published\n'; else printf 'active\n'; fi
+    ;;
+  *'/opt/poc/scim/init.sql')
+    if grep -q -- '--promote' "$calls"; then
+      test "$SCIM_DIRECTORIES" = published
+    else
+      test "$SCIM_DIRECTORIES" = active
+    fi
+    ;;
   'compose up -d --wait --wait-timeout 240 gateway httpbun'*)
     test "$POC_POSTGRES_PASSWORD" = fixture-password
     ;;
   'compose up -d --no-build --no-deps --wait --wait-timeout 300 grouper-worker')
     [ "$POC_GROUPER_LOADER" = directory ] || exit 56
     grep -q 'python -m bootstrap.directory$' "$calls" || exit 44
-    grep -q 'exec -T ad sh -eu$' "$calls" || exit 45
+    grep -q 'exec -T -e PORTAL_GROUPS=.* ad sh -eu$' "$calls" || exit 45
     grep -q '/opt/poc/init-db.sql$' "$calls" || exit 52
     if [ "${POC_PREBUILT:-0}" != 1 ]; then
       grep -Fxq 'compose build grouper-web' "$calls" || exit 53

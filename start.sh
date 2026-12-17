@@ -38,6 +38,12 @@ SQL
   echo 'Waiting for the scheduled AD GUID job timed out. Check its cron, scope and change limit.' >&2
   return 1
 }
+sync_directories() {
+  local SCIM_DIRECTORIES
+  SCIM_DIRECTORIES=$(toolbox scim-directories.json)
+  export SCIM_DIRECTORIES
+  dc exec -T -e SCIM_DIRECTORIES postgres psql -X -U postgres -v ON_ERROR_STOP=1 -f /opt/poc/scim/init.sql
+}
 progress() {
   task=$1
   printf '\n[%s] %s\n' "$1" "$2" >&2
@@ -98,7 +104,8 @@ if $ad; then
   progress ad 'Provision directory users and groups from Toolbox'
   dc exec -T ad cat /var/lib/samba/private/tls/ca.pem | toolbox store-ad-ca
   dc exec -T toolbox /poc/.venv/bin/python -m bootstrap.directory
-  dc exec -T ad sh -eu < "${POC_CONFIG_ROOT:-.}/ad/mounts/service-access.sh"
+  portal_groups=$(toolbox application-groups)
+  dc exec -T -e "PORTAL_GROUPS=$portal_groups" ad sh -eu < "${POC_CONFIG_ROOT:-.}/ad/mounts/service-access.sh"
 fi
 if $sso; then
   progress database 'Prepare missing roles and databases'
@@ -118,7 +125,7 @@ if $dashboards; then
 fi
 if $grouper; then
   progress grouper 'Start Grouper, SCIM and relay'
-  dc exec -T postgres psql -X -U postgres -v ON_ERROR_STOP=1 -f /opt/poc/scim/init.sql
+  sync_directories
   build relay
   # Let one local health check initialize pac4j before the Gateway starts polling the login redirect.
   up -d --wait --wait-timeout 300 scim relay grouper-web scim-ui

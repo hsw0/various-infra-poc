@@ -4,6 +4,7 @@ umask 077
 api=https://kcp.poc.svc.cluster.local/clusters/root
 admin=/var/lib/kcp/admin.kubeconfig
 export KUBECONFIG=/var/lib/poc/kube/admin.kubeconfig
+tools=/var/lib/poc/kube/tools.yaml
 
 for manifest in /run/configmaps/kcp/workspace.yaml /run/configmaps/kcp/access.yaml /run/configmaps/resource/system.yml; do
     if [ ! -f "$manifest" ] || [ ! -r "$manifest" ]; then
@@ -27,6 +28,8 @@ kubectl config set-cluster root --server="$api:gateway" --tls-server-name=localh
 kubectl apply --server-side -f /poc/crds -f /run/configmaps/kcp/crds
 kubectl wait --for=condition=Established crd --all --timeout=60s
 kubectl apply -f /run/configmaps/kcp/access.yaml
+# Only start.sh requests promotion, after Grouper accepts the exact candidate.
+/poc/.venv/bin/python -m bootstrap.sync_access "$@"
 # Older installations may lack a complete inventory. Retire both former demo
 # grants in root:gateway before any unrelated gateway resource can fail to apply.
 kubectl delete --ignore-not-found clusterrolebinding/keycloak-alice-admin clusterrolebinding/mock-alice-admin
@@ -59,16 +62,19 @@ fi
 kubectl -n poc create configmap gateway-errors --from-file=errors.lua=/run/configmaps/errors.lua \
     --dry-run=client -o yaml > /var/lib/poc/kube/errors.yaml
 kubectl apply --server-side -f /var/lib/poc/kube/errors.yaml
-# Only reconcile routes, their backends and user bindings from this checkout.
+# Only reconcile routes, their backends, tool policies and user bindings from this checkout.
 # Keep the previous inventory until both apply and cleanup succeed.
 inventory=/var/lib/kcp/poc-resources
 yq -N 'select(
   (.metadata.namespace == "poc" and (.kind == "HTTPRoute" or .kind == "Backend" or
-    .kind == "BackendTrafficPolicy" or .kind == "EnvoyExtensionPolicy")) or
+    .kind == "BackendTrafficPolicy" or .kind == "EnvoyExtensionPolicy" or
+    (.kind == "SecurityPolicy" and .metadata.name == "tool-*"))) or
   (.kind == "ClusterRoleBinding" and .subjects[0].kind == "User")
-) | .kind + "/" + .metadata.name' /run/configmaps/kcp/access.yaml /run/configmaps/resource/*.y*ml > "$inventory.tmp"
+) | .kind + "/" + .metadata.name' /run/configmaps/kcp/access.yaml /run/configmaps/resource/*.y*ml "$tools" > "$inventory.tmp"
 sort -u "$inventory.tmp" > "$inventory.new"
-kubectl apply --server-side -f /resources/credentials -f /run/configmaps/resource
+set -- -f /resources/credentials -f /run/configmaps/resource
+if [ -s "$tools" ]; then set -- "$@" -f "$tools"; fi
+kubectl apply --server-side "$@"
 if [ -s "$inventory" ]; then
     comm -23 "$inventory" "$inventory.new" > "$inventory.tmp"
     xargs -r kubectl -n poc delete --ignore-not-found < "$inventory.tmp"

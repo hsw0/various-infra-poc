@@ -4,7 +4,7 @@
 
 ## 새 직원이 검색되지 않을 때
 
-1. 인사 명단과 AD에서 직원 계정이 사용자 OU 바로 아래에 있는지 확인합니다. 그룹은 그룹 OU 바로 아래에 있어야 합니다. AD에 직접 만든 객체에도 같은 규칙을 적용합니다.
+1. [인사 명단과 AD](domain.md)에서 직원 계정이 사용자 OU 바로 아래에 있는지 확인합니다. 그룹은 그룹 OU 바로 아래에 있어야 합니다. AD에 직접 만든 객체에도 같은 규칙을 적용합니다.
 2. Grouper의 **All daemon jobs**에서 `OTHER_JOB_adConsistencyGuidInitializer`의 최근 실행 시각과 결과를 확인합니다. 기본 주기는 1분입니다. 새 객체의 식별자는 이 배치만 채웁니다.
 3. 다음 실행이 끝나면 [Grouper에서 사내 아이디로 검색](grouper.md)합니다. 사내 계정의 프로필에서 **AD SID**, **Object GUID**, **Consistency GUID**를 구분해 확인합니다. Backstage에서는 [개인 설정 → 일반 → 내 프로필](https://backstage.poc.localhost:8443/settings)에서 **AD 계정 식별자**를 펼칩니다.
 4. 값이 있는데 로그인할 수 없으면 [Keycloak 연결](../keycloak/immutable-id.md), 계정 활성 상태, 직원 그룹, 앱별 로그인 역할을 순서대로 확인합니다. GUID가 있어도 권한을 신청하거나 앱에 로그인할 자격은 별도로 필요합니다.

@@ -22,7 +22,7 @@
 | Backstage, Grouper 등 개별 앱의 콜백 주소, 역할, 토큰 | [clients/](mounts/realms/world/clients/) · [groups.yaml](mounts/realms/world/groups.yaml) |
 | 포털에서 신청하는 사내 앱의 공통 로그인 설정 | [application.yaml](mounts/realms/world/application.yaml) · [Gateway 정책](../config/tool-routes.yaml) |
 
-직원의 이름과 이메일은 AD에서 고칩니다. `world`에서는 AD 사용자와 `/ldap` 아래 그룹을 읽기 전용으로 연결합니다. Keycloak에서 직접 관리할 그룹은 `/ldap` 밖에 만드세요. 이 실습에서는 사용자 캐시를 끕니다(`NO_CACHE`). AD 조회 횟수는 늘지만 다음 인증 때 그룹 변경 사항을 확인할 수 있습니다.
+직원의 이름과 이메일은 [AD에서 고칩니다](../docs/domain.md#직원-한-명이-포털에-나타나기까지). `world`에서는 AD 사용자와 `/ldap` 아래 그룹을 읽기 전용으로 연결합니다. Keycloak에서 직접 관리할 그룹은 `/ldap` 밖에 만드세요. 이 실습에서는 사용자 캐시를 끕니다(`NO_CACHE`). AD 조회 횟수는 늘지만 다음 인증 때 그룹 변경 사항을 확인할 수 있습니다.
 
 **`world`의 realm 속성은 `profile.yaml` 한 곳에 둡니다.** Keycloak이 `attributes`를 한 번에 교체하기 때문입니다. [keycloak-config-cli 6.6.0](https://github.com/adorsys/keycloak-config-cli/blob/v6.6.0/src/main/java/de/adorsys/keycloak/config/service/UserProfileImportService.java#L43-L56)은 같은 파일에 `attributes.userProfileEnabled: 'true'`가 있어야 `userProfile`을 적용합니다. 두 설정을 별도 파일에 두면 `unmanagedAttributePolicy: ADMIN_EDIT`와 AD 필드의 편집 제한이 누락될 수 있습니다.
 

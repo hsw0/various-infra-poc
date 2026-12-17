@@ -116,7 +116,12 @@ spec:
     - {name: example, sectionName: https}
   hostnames: [backstage.poc.localhost]
   rules:
-    - filters:
+    # Allow for token exchange (10s) and cold compilation of two parallel GSH reads (60s).
+    - matches:
+        - method: GET
+          path: {type: Exact, value: /api/groups}
+      timeouts: {request: 75s}
+      filters: &backstageHeaders
         - type: RequestHeaderModifier
           requestHeaderModifier:
             set:
@@ -136,7 +141,10 @@ spec:
                 value: no-referrer
               - name: X-Content-Type-Options
                 value: nosniff
-      backendRefs: [{group: gateway.envoyproxy.io, kind: Backend, name: backstage}]
+      backendRefs: &backstageBackend [{group: gateway.envoyproxy.io, kind: Backend, name: backstage}]
+    - timeouts: {request: 45s}
+      filters: *backstageHeaders
+      backendRefs: *backstageBackend
 ---
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: Backend
@@ -211,54 +219,7 @@ spec:
         hostname: scim-ui.poc.svc.cluster.local
         port: 8080
 ---
-apiVersion: gateway.networking.k8s.io/v1
-kind: HTTPRoute
-metadata:
-  name: scim
-  namespace: poc
-spec:
-  parentRefs:
-    - {name: example, sectionName: https}
-    - {name: example, sectionName: internal}
-  hostnames: [scim.poc.localhost]
-  rules:
-    - matches:
-        - path: {type: PathPrefix, value: /ws/c3c2b806-418b-4e41-8643-02427334327c/scim/v2}
-        - path: {type: PathPrefix, value: /ws/164c630f-4f2a-45e3-914f-e2b77be139a5/scim/v2}
-      filters:
-        - type: RequestHeaderModifier
-          requestHeaderModifier:
-            set:
-              - name: X-Forwarded-Host
-                value: "scim.poc.localhost:8443"
-              - name: X-Forwarded-Port
-                value: "8443"
-              - name: X-Forwarded-Proto
-                value: https
-              - name: X-Forwarded-For
-                value: "%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%"
-            remove:
-              - Forwarded
-              - X-Forwarded-Prefix
-              - X-Forwarded-User
-              - X-Forwarded-Email
-              - Cookie
-        - type: ResponseHeaderModifier
-          responseHeaderModifier:
-            set:
-              - name: X-Content-Type-Options
-                value: nosniff
-              - name: X-Frame-Options
-                value: SAMEORIGIN
-              - name: Referrer-Policy
-                value: same-origin
-      backendRefs: [{group: gateway.envoyproxy.io, kind: Backend, name: scim}]
-    - matches:
-        - path: {type: PathPrefix, value: /ws}
-      filters:
-        - type: ExtensionRef
-          extensionRef: {group: gateway.envoyproxy.io, kind: HTTPRouteFilter, name: catch-all-response}
----
+# bootstrap.tool_routes publishes the SCIM API route from the approved workspace list.
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:

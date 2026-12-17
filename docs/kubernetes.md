@@ -50,7 +50,7 @@
 [직원 명단 등록 코드](../bootstrap/directory.py)와 [예제 데이터](../grouper/mounts/scripts/seed.gsh)는 실습 전용입니다. 별도 실습 클러스터에서 재현할 때는 다음 순서를 따릅니다.
 
 1. Toolbox에 초기화 코드, 명단, 실습용 자격 증명과 도메인 컨트롤러(DC)의 CA를 제공합니다. Toolbox가 앱별 AD 그룹 목록을 읽을 수 있도록 미리 생성한 `/var/lib/poc/kube/permissions.json`도 준비합니다. 명단 변경 이력을 기록하는 `/var/lib/poc`에는 쓰기 권한이 필요합니다.
-2. DC가 준비되면 `python -m bootstrap.directory`로 계정과 그룹을 만듭니다. [시작 스크립트](../start.sh)처럼 `poc-runtime application-groups`의 출력을 `PORTAL_GROUPS`로 DC에 전달합니다. 이어서 [그룹 권한 위임과 keytab 내보내기](../ad/mounts/service-access.sh)를 실행하고 서비스 계정별 권한을 확인합니다.
+2. DC가 준비되면 `python -m bootstrap.directory`로 계정과 그룹을 만듭니다. [시작 스크립트](../start.sh)처럼 `poc-runtime application-groups`의 출력을 `PORTAL_GROUPS`로 DC에 전달합니다. 이어서 [그룹 권한 위임과 keytab 내보내기](../ad/mounts/service-access.sh)를 실행하고 [서비스 계정별 권한](domain.md#서비스-계정이-읽고-쓰는-정보)을 확인합니다.
 3. Grouper를 초기화하고 예제를 등록할 때는 실행 중인 Grouper 웹과 같은 버전의 GSH를 사용합니다.
 
 ## 라우팅과 이름 해석

@@ -43,10 +43,25 @@ case "$1" in
   env)
     cat "$root/"*.env
     ;;
-  keycloak-admin|samba-admin|demo-accounts|grouper-oidc|scim-token|scim-workos-token)
+  keycloak-admin|samba-admin|demo-accounts|grouper-oidc|scim-directories.json)
+    cat "$root/$1"
+    ;;
+  scim-*-token)
+    [[ $1 =~ ^scim-([a-z][a-z0-9-]{0,45}[a-z0-9])-token$ ]]
+    jq -e --arg service "${BASH_REMATCH[1]}" 'any(.[]; .service == $service)' "$root/scim-directories.json" >/dev/null
     cat "$root/$1"
     ;;
   gateway-ca) cat "$trust/gateway.pem" ;;
+  permissions) cat /var/lib/poc/kube/permissions.json ;;
+  inactive) jq -r 'any(.[]; length > 0)' /var/lib/poc/kube/employment.json ;;
+  application-groups)
+    file=/var/lib/poc/kube/permissions.json
+    if [[ -s /var/lib/poc/kube/candidate/permissions.json ]]; then file=/var/lib/poc/kube/candidate/permissions.json; fi
+    jq -r '.requests[] | .directoryGroup // empty' "$file"
+    ;;
+  catalog-pending)
+    if [[ -s /var/lib/poc/kube/candidate/permissions.json ]]; then echo true; else echo false; fi
+    ;;
   valkey-admin)
     shift
     VALKEYCLI_AUTH=$(</var/lib/poc/kube/valkey-admin)

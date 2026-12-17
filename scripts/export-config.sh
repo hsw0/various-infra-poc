@@ -22,7 +22,7 @@ else
     gateway/config.yaml
     grouper/mounts/connections/{ad,directory-loader,grouper,grouper-loader,grouper-ui,subject}.properties
     grouper/mounts/scripts/{ad-consistency-guid,bootstrap,directory-groups,organization,portal-workflow,seed}.gsh
-    grouper/templates/scim-{provisioner,targets}.properties
+    grouper/templates/scim-{generic,jobs,provisioner,targets}.properties
     keycloak/mounts/{krb5.conf,reconcile.sh,realms/master/realm.yaml}
     keycloak/mounts/realms/world/{api-scopes,application,authentication,federation,groups,idp-demo,profile,realm}.yaml
     keycloak/mounts/realms/world/clients/{aspire,backstage,gateway,grouper,headlamp,scim-ui}.yaml

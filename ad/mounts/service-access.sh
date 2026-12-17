@@ -43,6 +43,20 @@ for attribute in "$job_family" "$member_of"; do
   grant "$people" "$people_acl" "(OA;CIIO;RP;$attribute;$user_class;$grouper_sid)"
 done
 
+# Delegate only the member attribute of the catalog's Portal-* groups to Grouper.
+member_ace="(OA;;WP;bf9679c0-0de6-11d0-a285-00aa003049e2;;$grouper_sid)"
+set -f
+for group in $PORTAL_GROUPS; do
+  case "$group" in
+    *[!A-Za-z0-9-]*|Portal-) exit 1 ;;
+    Portal-*) ;;
+    *) exit 1 ;;
+  esac
+  dn="CN=$group,$groups"
+  acl=$(samba-tool dsacl get --objectdn="$dn")
+  grant "$dn" "$acl" "$member_ace"
+done
+
 # The key material is only available on the domain controller.
 spn=HTTP/sso.poc.localhost
 umask 077

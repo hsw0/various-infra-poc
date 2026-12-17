@@ -15,6 +15,16 @@ cluster=$("$engine" run --rm -d --network none -e POSTGRES_PASSWORD \
   "$postgres_image" -c listen_addresses=127.0.0.1)
 trap '"$engine" rm -fv "$cluster" >/dev/null 2>&1 || true' EXIT
 
+# Add a fifth, hyphenated service to detect hidden lists of supported directories.
+export SCIM_DIRECTORIES
+SCIM_DIRECTORIES=$(jq -nc '[
+  ["aws","IAM Identity Center"], ["chatgpt","ChatGPT Enterprise"], ["slack","Slack"],
+  ["figma","Figma"], ["test-forecast","Forecast"]
+] | to_entries | map({
+  service:.value[0], label:.value[1], token_hash: ((.key|tostring) * 64),
+  workspace_id: ("10000000-0000-4000-8000-00000000000" + (.key|tostring))
+})')
+
 # Test the checkout against the same PostgreSQL and Java runtime as the stack.
 # shellcheck disable=SC2016
 tar -cf - postgres/mounts/*.sql postgres/mounts/scim/{init.sql,schema/sql/*.sql} \
@@ -25,7 +35,6 @@ tar -cf - postgres/mounts/*.sql postgres/mounts/scim/{init.sql,schema/sql/*.sql}
   sql=$PWD/postgres/mounts
   export PGDATABASE=postgres
   export KC_DB_PASSWORD=kc-test SCIM_DB_PASSWORD=scim-test SCIM_UI_DB_PASSWORD=ui-test BACKSTAGE_DB=portal-test
-  export SCIM_TOKEN_HASH=$(printf "%064d" 1) SCIM_WORKOS_TOKEN_HASH=$(printf "%064d" 2)
   # The image starts a temporary socket-only server before accepting TCP connections.
   for attempt in $(seq 1 60); do
     pg_isready -qh 127.0.0.1 && break
@@ -40,18 +49,72 @@ tar -cf - postgres/mounts/*.sql postgres/mounts/scim/{init.sql,schema/sql/*.sql}
     -f test/workflow-notifications.sql -f test/seat-requests.sql -f "$sql/employment.sql" -f "$sql/employment.sql"
   psql -X -v ON_ERROR_STOP=1 -f "$sql/init-db.sql" >/dev/null
   psql -X -v ON_ERROR_STOP=1 -f "$sql/scim/init.sql" >/dev/null
-  test "$(psql -XAt -d scim -c "SELECT name FROM scim.workspaces ORDER BY name")" = "IAM Identity Center
-WorkOS"
-  # A previous installation may have the old IAM label, plus local changes.
+  expected_names="ChatGPT Enterprise
+Figma
+Forecast
+IAM Identity Center
+Slack"
+  test "$(psql -XAt -d scim -c "SELECT name FROM scim.workspaces ORDER BY name")" = "$expected_names"
+  # Force rotation, then check revocation and workspace identity survive a restart.
   psql -X -v ON_ERROR_STOP=1 -d scim -c "
-    UPDATE scim.workspaces SET name = CASE name WHEN \$\$IAM Identity Center\$\$ THEN \$\$Grouper PoC\$\$ ELSE \$\$Custom WorkOS\$\$ END;
     UPDATE scim.workspace_tokens SET revoked = true, token_hash = repeat(md5(id::text), 2)" >/dev/null
   psql -X -v ON_ERROR_STOP=1 -f "$sql/scim/init.sql" >/dev/null
-  test "$(psql -XAt -d scim -c "SELECT count(*) FROM scim.workspaces")" = 2
-  test "$(psql -XAt -d scim -c "SELECT name FROM scim.workspaces ORDER BY name")" = "Custom WorkOS
-IAM Identity Center"
-  test "$(psql -XAt -d scim -c "SELECT token_hash FROM scim.workspace_tokens WHERE revoked ORDER BY name")" = "$SCIM_TOKEN_HASH
-$SCIM_WORKOS_TOKEN_HASH"
+  test "$(psql -XAt -d scim -c "
+    SELECT count(*) FROM scim.workspace_tokens t
+    JOIN ext.portal_directories d ON t.id = d.token_id AND t.workspace_id = d.workspace_id
+    WHERE t.revoked AND t.name = \$\$svc_grouper_\$\$ || d.service
+      AND t.token_hash = repeat(right(t.workspace_id::text, 1), 64)")" = 5
+  # Reject reassignment in either direction between services and workspaces.
+  for transform in "s/10000000-/20000000-/g" "s/test-forecast/unrelated/g"; do
+    if SCIM_DIRECTORIES=$(printf "%s" "$SCIM_DIRECTORIES" | sed "$transform") \
+      psql -X -v ON_ERROR_STOP=1 -f "$sql/scim/init.sql" >check.log 2>&1; then
+      echo "Workspace reassignment accepted" >&2
+      exit 1
+    fi
+    grep -q "duplicate key value" check.log
+  done
+  # Local names survive another initialization and do not affect workspace matching.
+  psql -X -v ON_ERROR_STOP=1 -d scim -c "
+    UPDATE scim.workspaces SET name = \$\$Custom ChatGPT\$\$ WHERE name = \$\$ChatGPT Enterprise\$\$" >/dev/null
+  psql -X -v ON_ERROR_STOP=1 -f "$sql/scim/init.sql" >/dev/null
+  test "$(psql -XAt -d scim -c "SELECT name FROM scim.workspaces ORDER BY name")" = "Custom ChatGPT
+Figma
+Forecast
+IAM Identity Center
+Slack"
+  # Grouper reads the membership view without access to the underlying SCIM tables.
+  test "$(psql -XqAt -v ON_ERROR_STOP=1 -d scim -c "
+    SET ROLE svc_grouper;
+    SELECT has_schema_privilege(current_user, \$\$scim\$\$, \$\$USAGE\$\$),
+           has_table_privilege(current_user, \$\$ext.portal_access\$\$, \$\$INSERT,UPDATE,DELETE\$\$),
+           has_table_privilege(current_user, \$\$ext.portal_accounts\$\$, \$\$INSERT,UPDATE,DELETE\$\$)")" = "f|f|f"
+  # Duplicate group names across all directories. The workspace and access namespace must both match.
+  test "$(psql -XqAt -v ON_ERROR_STOP=1 -d scim -c "
+    INSERT INTO scim.scim_users (id, workspace_id, user_name, external_id, active, created_at, last_modified)
+    SELECT gen_random_uuid(), w.id, CASE WHEN enabled THEN lower(replace(w.name, \$\$ \$\$, \$\$-\$\$)) ELSE \$\$former\$\$ END,
+        w.id::text, enabled, now(), now()
+      FROM scim.workspaces w CROSS JOIN (VALUES (true), (false)) flags(enabled);
+    INSERT INTO scim.scim_groups (id, workspace_id, display_name, created_at, last_modified)
+    SELECT gen_random_uuid(), w.id, groups.label, now(), now() FROM scim.workspaces w
+      CROSS JOIN (VALUES (\$\$access:aws:Billing\$\$), (\$\$access:figma:Brand\$\$),
+        (\$\$access:figma:ProductDesign\$\$), (\$\$access:figma-test:Brand\$\$), (\$\$app:figma:users\$\$),
+        (\$\$app:chatgpt:users\$\$), (\$\$access:org:Employee\$\$)) groups(label);
+    INSERT INTO scim.scim_group_memberships (id, group_id, workspace_id, member_value, member_type)
+    SELECT gen_random_uuid(), g.id, g.workspace_id, u.id, \$\$User\$\$
+      FROM scim.scim_groups g JOIN scim.scim_users u USING (workspace_id);
+    SET ROLE svc_grouper;
+    SELECT count(*) FROM ext.portal_accounts WHERE NOT active AND cardinality(group_names) = 7;
+    SELECT count(*) FROM ext.portal_access WHERE NOT active;
+    SELECT count(*) FROM ext.portal_access WHERE active AND member_id = (
+      SELECT workspace_id::text FROM ext.portal_directories WHERE service = \$\$figma\$\$);
+    SELECT login, group_name FROM ext.portal_access WHERE active ORDER BY group_name")" = "5
+5
+3
+iam-identity-center|access:aws:Billing
+figma|access:figma:Brand
+figma|access:figma:ProductDesign
+custom-chatgpt|app:chatgpt:users
+figma|app:figma:users"
   psql -X -v ON_ERROR_STOP=1 -f "$sql/backstage.sql" >/dev/null
   psql -X -v ON_ERROR_STOP=1 -f "$sql/seat-requests.sql" >/dev/null
   # Check stored columns, not the result types of SQL expressions and views.

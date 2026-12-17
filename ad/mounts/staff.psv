@@ -1,21 +1,24 @@
-login|given|family|display|division|department|team|title|grade|job_family|manager
-minji.kim|민지|김|김민지|Technology|Data|Analytics|Analytics Engineer|선임|데이터 분석|jisoo.han
-daniel.cho|다니엘|조|조다니엘|Technology|Data|Analytics|BI Developer|사원|개발자|minji.kim
-hana.lee|하나|이|이하나|Technology|Data|Pipelines|Data Engineer|선임|개발자|jisoo.han
-jisoo.han|지수|한|한지수|Technology|Data|Pipelines|Data Architect|수석|데이터 설계|bob
-jae.park|재|박|박재|Technology|Engineering|Platform|Platform Engineer|책임|개발자|jisoo.han
-sofia.chen|Sofia|Chen|Sofia Chen|Technology|Engineering|Platform|Site Reliability Engineer|선임|인프라 운영|jae.park
-noah.baek|노아|백|백노아|Technology|Engineering|Backend|Backend Developer|선임|개발자|jae.park
-yuna.seo|유나|서|서유나|Technology|Engineering|Backend|QA Engineer|사원|품질 보증|noah.baek
-maya.patel|Maya|Patel|Maya Patel|Commercial|Sales|Accounts|Account Executive|책임|영업|bob
-ethan.lim|이든|임|임이든|Commercial|Sales|Accounts|Sales Analyst|사원|영업|maya.patel
-sora.jung|소라|정|정소라|Commercial|Sales|Partners|Partner Manager|선임|영업|maya.patel
-leo.kang|레오|강|강레오|Commercial|Sales|Partners|Solutions Consultant|대리|기술 영업|sora.jung
-ella.shin|엘라|신|신엘라|Commercial|Marketing|Brand|Brand Designer|선임|디자인|ian.yoo
-ian.yoo|이안|유|유이안|Commercial|Marketing|Brand|Content Strategist|책임|마케팅|maya.patel
-jiwon.kwon|지원|권|권지원|Operations|Finance|Accounting|Accountant|대리|회계|owen.song
-owen.song|오웬|송|송오웬|Operations|Finance|Accounting|Financial Controller|책임|회계|bob
-nina.oh|니나|오|오니나|Operations|Finance|Planning|Financial Analyst|사원|재무|eric.moon
-eric.moon|에릭|문|문에릭|Operations|Finance|Planning|Budget Manager|책임|재무|owen.song
-arin.hong|아린|홍|홍아린|Operations|People|Talent|Recruiter|대리|인사|luca.an
-luca.an|루카|안|안루카|Operations|People|Talent|People Partner|책임|인사|bob
+login|given|family|display|division|department|team|title|grade|job_family|manager|employee_id|status
+alice|Alice|Demo|Alice|Technology|Engineering|Backend|Software Engineer|대리|개발자|jae.park|E0001|active
+bob|Bob|Demo|Bob|Operations|Operations|Management|Chief Operating Officer|본부장|경영||E0002|active
+admin|Admin|Demo|Admin|Technology|Engineering|Platform|Security Engineer|책임|정보 보안|bob|E0003|active
+minji.kim|민지|김|김민지|Technology|Data|Analytics|Analytics Engineer|선임|데이터 분석|jisoo.han|E0004|active
+daniel.cho|다니엘|조|조다니엘|Technology|Data|Analytics|BI Developer|사원|개발자|minji.kim|E0005|active
+hana.lee|하나|이|이하나|Technology|Data|Pipelines|Data Engineer|선임|개발자|jisoo.han|E0006|active
+jisoo.han|지수|한|한지수|Technology|Data|Pipelines|Data Architect|수석|데이터 설계|bob|E0007|active
+jae.park|재|박|박재|Technology|Engineering|Platform|Platform Engineer|책임|개발자|jisoo.han|E0008|active
+sofia.chen|Sofia|Chen|Sofia Chen|Technology|Engineering|Platform|Site Reliability Engineer|선임|인프라 운영|jae.park|E0009|active
+noah.baek|노아|백|백노아|Technology|Engineering|Backend|Backend Developer|선임|개발자|jae.park|E0010|active
+yuna.seo|유나|서|서유나|Technology|Engineering|Backend|QA Engineer|사원|품질 보증|noah.baek|E0011|active
+maya.patel|Maya|Patel|Maya Patel|Commercial|Sales|Accounts|Account Executive|책임|영업|bob|E0012|active
+ethan.lim|이든|임|임이든|Commercial|Sales|Accounts|Sales Analyst|사원|영업|maya.patel|E0013|active
+sora.jung|소라|정|정소라|Commercial|Sales|Partners|Partner Manager|선임|영업|maya.patel|E0014|active
+leo.kang|레오|강|강레오|Commercial|Sales|Partners|Solutions Consultant|대리|기술 영업|sora.jung|E0015|active
+ella.shin|엘라|신|신엘라|Commercial|Marketing|Brand|Brand Designer|선임|디자인|ian.yoo|E0016|active
+ian.yoo|이안|유|유이안|Commercial|Marketing|Brand|Content Strategist|책임|마케팅|maya.patel|E0017|active
+jiwon.kwon|지원|권|권지원|Operations|Finance|Accounting|Accountant|대리|회계|owen.song|E0018|active
+owen.song|오웬|송|송오웬|Operations|Finance|Accounting|Financial Controller|책임|회계|bob|E0019|active
+nina.oh|니나|오|오니나|Operations|Finance|Planning|Financial Analyst|사원|재무|eric.moon|E0020|active
+eric.moon|에릭|문|문에릭|Operations|Finance|Planning|Budget Manager|책임|재무|owen.song|E0021|active
+arin.hong|아린|홍|홍아린|Operations|People|Talent|Recruiter|대리|인사|luca.an|E0022|active
+luca.an|루카|안|안루카|Operations|People|Talent|People Partner|책임|인사|bob|E0023|active

@@ -174,4 +174,4 @@ kcp가 게이트웨이보다 먼저 시작되면 처음에는 발급자 정보�
 docker compose run --rm --no-deps tests python -m tests.verify_login
 ```
 
-[로그인 테스트](../tests/verify_login.py)는 헤더와 쿠키, 공유 IP와 테넌트 한도, Headlamp와 Aspire 로그인을 확인합니다. HTTPbun의 동시 요청 한도를 채운 뒤 응답이 503에서 200으로 돌아오는 과정도 검사하므로 다른 부하 테스트와 동시에 실행하지 않습니다. [게이트웨이 전체 검사](gateway.md)에는 kcp 권한 검사 명령도 있습니다.
+[로그인 테스트](../tests/verify_login.py)는 헤더와 쿠키, 공유 IP와 테넌트 한도, Headlamp와 Aspire 로그인을 확인합니다. HTTPbun의 동시 요청 한도를 채운 뒤 응답이 503에서 200으로 돌아오는 과정도 검사하므로 다른 부하 테스트와 동시에 실행하지 않습니다. [게이트웨이 전체 검사](gateway.md#자동-검증과-종료)에는 kcp 권한 검사 명령도 있습니다.

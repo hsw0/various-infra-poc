@@ -18,7 +18,7 @@ if service == "toolbox":
   assert "/var/lib/sss" in tmpfs, tmpfs
 mounted = {m["Destination"] for m in container["Mounts"] if m["Type"] == "bind" and not m["RW"]}
 expected = {
-  "toolbox": {"/poc/bootstrap", "/opt/poc/ad", "/run/configmaps"},
+  "toolbox": {"/poc/bootstrap", "/opt/poc/ad", "/opt/poc/grouper", "/opt/poc/keycloak", "/run/configmaps"},
   "keycloak": {"/run/configmaps/keycloak"},
   "grouper-web": {"/run/grouper/scripts", "/run/configmaps/grouper"},
   "grouper-worker": {"/run/grouper/scripts", "/run/configmaps/grouper"},

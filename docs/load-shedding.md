@@ -18,7 +18,7 @@
 
 ## 검증 항목
 
-[게이트웨이 빠른 실행](gateway.md#빠른-실행)을 마친 뒤 [전체 검사](gateway.md)를 실행하거나 아래 명령으로 [백엔드 CPU 실험](../tests/verify.py)만 실행합니다. 각 테스트는 `/metrics/rls.sock`을 통해 CPU 사용량을 어디서 읽을지 정하고 종료할 때 정책을 끕니다. 한 번에 한 실험만 실행하세요.
+[게이트웨이 빠른 실행](gateway.md#빠른-실행)을 마친 뒤 [전체 검사](gateway.md#자동-검증과-종료)를 실행하거나 아래 명령으로 [백엔드 CPU 실험](../tests/verify.py)만 실행합니다. 각 테스트는 `/metrics/rls.sock`을 통해 CPU 사용량을 어디서 읽을지 정하고 종료할 때 정책을 끕니다. 한 번에 한 실험만 실행하세요.
 
 ```sh
 docker compose run --rm --no-deps tests python -m tests.verify
