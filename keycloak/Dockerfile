@@ -23,9 +23,7 @@ ARG KEYCLOAK_VERSION
 ADD --checksum=sha256:5bd7130caa74f779fc01a8049c78e52e809461a6cbf8ce040ab8666f56aba473 \
   https://repo.maven.apache.org/maven2/org/keycloak/keycloak-ldap-federation/${KEYCLOAK_VERSION}/keycloak-ldap-federation-${KEYCLOAK_VERSION}-sources.jar /ldap-sources.jar
 
-# Keycloak 26.8.3 only handles objectGUID as an AD binary key. Patch the existing
-# provider before Quarkus augmentation, without adding a second service provider.
-FROM base AS ldap-build
+FROM base AS provider-tools
 ARG TARGETARCH
 RUN --mount=type=secret,id=build_ca,target=/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem \
     --mount=type=cache,id=el10-microdnf-${TARGETARCH},target=/var/cache/dnf,sharing=locked <<'RUNEOF'
@@ -33,6 +31,10 @@ set -eu
 microdnf -y --setopt=cachedir=/var/cache/dnf --setopt=install_weak_deps=0 install \
   java-21-openjdk-devel patch
 RUNEOF
+
+# Keycloak 26.8.3 only handles objectGUID as an AD binary key. Patch the existing
+# provider before Quarkus augmentation, without adding a second LDAP provider.
+FROM provider-tools AS ldap-build
 ARG KEYCLOAK_VERSION
 RUN --network=none \
     --mount=type=bind,from=distribution,source=/opt/keycloak/lib/lib,target=/keycloak-lib \
@@ -52,6 +54,18 @@ cp "/keycloak-lib/main/$jar_name" /out/
 jar --update --file "/out/$jar_name" --date=2000-01-01T00:00:00Z -C classes .
 java -ea -cp "/out/$jar_name:$cp" /src/CheckAdGuid.java
 java -ea -cp "/out/$jar_name:$cp" /src/CheckAdGroups.java
+RUNEOF
+
+FROM provider-tools AS oidc-build
+RUN --network=none \
+    --mount=type=bind,from=distribution,source=/opt/keycloak/lib/lib,target=/keycloak-lib \
+    --mount=type=bind,source=oidc,target=/src <<'RUNEOF'
+set -eu
+cp="/keycloak-lib/main/*:/keycloak-lib/boot/*"
+mkdir classes
+javac --release 17 -encoding UTF-8 -proc:none -cp "$cp" -d classes /src/DirectoryFullNameMapper.java
+jar --create --file /directory-name.jar --date=2000-01-01T00:00:00Z -C classes . -C /src META-INF
+java -ea -cp "/directory-name.jar:$cp" /src/CheckDirectoryFullName.java
 RUNEOF
 
 FROM base AS runtime
@@ -83,6 +97,7 @@ ARG RESTRICT_CLIENT_RELEASE=https://github.com/sventorben/keycloak-restrict-clie
 ADD --chmod=0444 --checksum=sha256:940cab0547afb30f1e41446c927207482f9f213d180ad99f18d8ab636c6171a3 \
   ${RESTRICT_CLIENT_RELEASE}/keycloak-restrict-client-auth.jar \
   /opt/keycloak/providers/keycloak-restrict-client-auth.jar
+COPY --from=oidc-build /directory-name.jar /opt/keycloak/providers/
 
 RUN --network=none <<'RUNEOF'
 set -eu

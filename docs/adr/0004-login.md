@@ -14,6 +14,8 @@ AD 연결에는 [사용자와 그룹의 Consistency GUID](0003-directory.md)를 
 
 앱을 추가할 때 식별자 설정을 빠뜨리지 않도록 `world`의 [기본 범위](../../keycloak/mounts/realms/world/realm.yaml)에 `subject-from-ConsistencyGuid`를 넣습니다. AD 사용자가 로그인하면 Keycloak은 읽기 전용 속성 `mS-DS-ConsistencyGuid`에서 Consistency GUID를 읽어 OIDC 토큰의 `sub`에 넣습니다. 앱은 발급자와 주체를 묶은 `(iss, sub)`로 계정을 구분합니다. 로컬 사용자와 서비스 계정은 Keycloak의 사용자 ID를 유지합니다.
 
+이름은 [`profile` 범위의 전체 이름 매퍼](../../keycloak/oidc/DirectoryFullNameMapper.java)에서 한 번만 정합니다. `world`의 AD 사용자는 `displayName`이 있으면 그 값을 표준 `name`으로 받습니다. 기본 전체 이름 매퍼와 사용자 속성 매퍼가 모두 `name`을 쓰면 두 매퍼의 우선순위가 같아 최종 값이 달라질 수 있습니다. 그래서 기존 전체 이름 매퍼를 확장했습니다. 표시 이름이 없으면 Keycloak의 기본 이름 규칙을 따릅니다. `profile`을 부여하지 않은 앱에는 이 매퍼가 이름을 전달하지 않습니다.
+
 SAML 연동은 서비스 제공자와 NameID 형식을 합의하고 별도 매퍼를 설정해야 합니다. 로컬 임시 서비스로 브라우저 로그인과 서명된 NameID를 확인했습니다. 외부 서비스 연결 전에는 [해당 서비스에서 다시 검증](../../keycloak/immutable-id.md#saml-서비스에-같은-식별자-전달하기)합니다.
 
 VPN·Reporting·DataResearch 실습에는 별도 웹 앱을 두지 않습니다. Envoy Gateway의 앱별 `SecurityPolicy`가 OIDC 로그인과 ID 토큰의 서명·발급자·대상을 확인합니다. 게이트웨이는 확인한 로그인 이름과 클라이언트 ID, 로그아웃 링크를 표시합니다.

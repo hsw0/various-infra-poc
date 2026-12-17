@@ -12,6 +12,8 @@ Backstage 이미지를 빌드할 때 워크스페이스 명세와 pnpm 잠금 �
 
 Grouper는 배포본이 제공하는 확장 지점을 우선 사용합니다. 직접 작성한 Java 코드는 `io.syscall.identity.grouper` 패키지의 JAR 하나로 묶어 웹과 워커에 함께 배포합니다. 운영 환경에 따라 바뀌는 설정과 GSH 스크립트는 별도 경로에서 읽습니다.
 
+Keycloak에서 OIDC의 `name`을 정하는 [전체 이름 매퍼](../../keycloak/oidc/DirectoryFullNameMapper.java)는 별도 JAR로 만들어 `providers`에 설치합니다. 기본 매퍼와 같은 ID로 등록하고 `order()`를 높여 이 구현을 선택하게 합니다. 업그레이드할 때는 [매퍼 단위 검사](../../keycloak/oidc/CheckDirectoryFullName.java)와 [실행 중인 서버의 토큰 검사](../../test/keycloak-subject.py)로 AD 직원과 로컬 계정의 이름을 모두 확인합니다.
+
 원본 수정이 필요한 경우에는 제품 버전과 일치하는 소스를 가져와 패치를 적용합니다.
 
 - Grouper는 교체를 허용한 클래스와 그 내부 클래스만 `WEB-INF/classes`에 둡니다. 실행 중인 GSH에서 각 클래스를 어디서 로드했는지 확인합니다.
