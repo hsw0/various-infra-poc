@@ -1,4 +1,4 @@
-package integration.grouper;
+package io.syscall.identity.grouper;
 
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
