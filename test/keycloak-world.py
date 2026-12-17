@@ -11,6 +11,9 @@ token = admin_token()
 with world_request(token) as response:
   realm = json.load(response)
   assert realm["browserFlow"] == "browser-custom"
+  assert realm["attributes"]["userProfileEnabled"] == "true"
+  assert realm["attributes"]["frontendUrl"] == "https://sso.poc.localhost:8443"
+  assert realm["attributes"]["adminEventsExpiration"] == "2592000"
   assert all(
     realm[key]
     for key in (
@@ -24,7 +27,7 @@ with world_request(token, "/users/profile") as response:
   profile = json.load(response)
   assert profile["unmanagedAttributePolicy"] == "ADMIN_EDIT"
   attributes = {a["name"]: a for a in profile["attributes"]}
-  for name in ("username", "email", "firstName", "lastName", "displayName"):
+  for name in ("username", "email", "firstName", "lastName", "displayName", "mS-DS-ConsistencyGuid"):
     assert attributes[name]["permissions"]["edit"] == [], name
 with world_request(token, "/identity-provider/instances/demo") as response:
   assert json.load(response)["firstBrokerLoginFlowAlias"] == "trusted-idp-first-login"
@@ -35,7 +38,9 @@ with world_request(token, "/users", "POST", record) as response:
   path = "/users/" + response.headers["Location"].rsplit("/", 1)[1]
 try:
   with world_request(token, path) as response:
-    assert json.load(response)["attributes"]["testAttribute"] == ["sample"]
+    local = json.load(response)
+    assert local["attributes"]["testAttribute"] == ["sample"]
+    assert "mS-DS-ConsistencyGuid" not in local["attributes"]
   query = urlencode(dict(operationTypes="CREATE", resourcePath=path.lstrip("/")))
   with world_request(token, "/admin-events?" + query) as response:
     assert any(json.loads(e["representation"])["username"] == name for e in json.load(response))
@@ -59,7 +64,7 @@ def message_ids():
 before = message_ids()
 with world_request(token, "/users/" + recipient["id"] + "/execute-actions-email", "PUT", ["VERIFY_EMAIL"]):
   pass
-for attempt in range(20):
+for _ in range(20):
   if message_ids() - before:
     break
   time.sleep(0.5)

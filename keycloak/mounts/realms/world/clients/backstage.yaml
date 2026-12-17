@@ -1,32 +1,16 @@
 realm: world
-clientScopes:
-  - name: grouper-ws
-    protocol: openid-connect
-    protocolMappers:
-      - name: grouper-ws-audience
-        protocol: openid-connect
-        protocolMapper: oidc-audience-mapper
-        config:
-          included.client.audience: grouper
-          access.token.claim: 'true'
-          id.token.claim: 'false'
 clients:
   - clientId: backstage
-    name: Backstage
-    baseUrl: https://backstage.poc.localhost:8443/
+    name: 업무 도구
+    baseUrl: https://backstage.poc.localhost:8443/grouper
     alwaysDisplayInConsole: true
+    fullScopeAllowed: false
     publicClient: false
     secret: '${vault.backstage-oidc}'
-    redirectUris: ['https://backstage.poc.localhost:8443/api/auth/oidc/handler/frame']
-    webOrigins: ['https://backstage.poc.localhost:8443']
-    defaultClientScopes:
-      - acr
-      - basic
-      - email
-      - profile
-      - roles
-      - web-origins
-    optionalClientScopes: [kc-admin-api, grouper-ws]
+    redirectUris:
+      - https://backstage.poc.localhost:8443/api/auth/oidc/handler/frame
+    webOrigins:
+      - https://backstage.poc.localhost:8443
     attributes:
       standard.token.exchange.enabled: 'true'
       pkce.code.challenge.method: S256
@@ -43,3 +27,9 @@ roles:
   client:
     backstage:
       - name: restricted-access
+# 관리 API 문서에서 요청을 보낼 때는 로그인한 관리자가 이미 가진 역할만 사용할 수 있다.
+# 역할을 부여할 그룹은 groups.yaml에서 정한다.
+clientScopeMappings:
+  realm-management:
+    - client: backstage
+      roles: [realm-admin]

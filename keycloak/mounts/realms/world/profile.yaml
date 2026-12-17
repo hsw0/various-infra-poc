@@ -1,0 +1,70 @@
+realm: world
+# keycloak-config-cli는 같은 파일의 userProfileEnabled를 확인한다.
+# Keycloak은 attributes를 한 번에 교체하므로 다른 realm 속성도 여기에 모은다.
+attributes:
+  frontendUrl: https://sso.poc.localhost:8443
+  adminEventsExpiration: '2592000'
+  userProfileEnabled: 'true'
+
+# AD에서 동기화한 직원 프로필은 Keycloak에서 편집할 수 없다.
+userProfile:
+  unmanagedAttributePolicy: ADMIN_EDIT
+  attributes:
+    - name: username
+      displayName: ${username}
+      permissions:
+        view: [admin, user]
+        edit: []
+      validations:
+        length:
+          min: 3
+          max: 255
+        username-prohibited-characters: {}
+        up-username-not-idn-homograph: {}
+    - name: email
+      displayName: ${email}
+      required:
+        roles: [user]
+      permissions:
+        view: [admin, user]
+        edit: []
+      validations:
+        email: {}
+        length:
+          max: 255
+    - name: firstName
+      displayName: ${firstName}
+      required:
+        roles: [user]
+      permissions:
+        view: [admin, user]
+        edit: []
+      validations:
+        length:
+          max: 255
+        person-name-prohibited-characters: {}
+    - name: lastName
+      displayName: ${lastName}
+      required:
+        roles: [user]
+      permissions:
+        view: [admin, user]
+        edit: []
+      validations:
+        length:
+          max: 255
+        person-name-prohibited-characters: {}
+    - name: displayName
+      displayName: Display name
+      permissions:
+        view: [admin, user]
+        edit: []
+    - name: mS-DS-ConsistencyGuid
+      displayName: AD Consistency GUID
+      permissions:
+        view: [admin, user]
+        edit: []
+  groups:
+    - name: user-metadata
+      displayHeader: User metadata
+      displayDescription: Attributes, which refer to user metadata

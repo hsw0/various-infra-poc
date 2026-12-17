@@ -16,3 +16,11 @@
 비밀번호 직접 로그인(`directAccessGrantsEnabled`)의 기본값은 **클라이언트의 `protocol`을 명시하는지**에 따라 달라집니다. 현재 YAML처럼 `protocol`을 생략한 채 클라이언트를 만들면 Keycloak이 OIDC를 선택하고 비밀번호 직접 로그인, 암시적 흐름, 서비스 계정을 모두 끕니다.
 
 Admin REST API나 설정 CLI에서 `protocol: openid-connect`를 직접 적을 때는 `directAccessGrantsEnabled: false`도 함께 적으세요. 이 값을 생략하면 [서버가 호출하는](https://github.com/keycloak/keycloak/blob/26.8.3/services/src/main/java/org/keycloak/services/managers/ClientManager.java#L84-L93) [OIDC 초기화 코드](https://github.com/keycloak/keycloak/blob/26.8.3/services/src/main/java/org/keycloak/protocol/oidc/OIDCLoginProtocolFactory.java#L783-L796)가 비밀번호 직접 로그인을 켭니다. [26.8.3 관리 콘솔의 생성 폼](https://github.com/keycloak/keycloak/blob/26.8.3/js/apps/admin-ui/src/clients/add/NewClientForm.tsx#L61-L76)은 직접 로그인 값을 `false`로 보냅니다.
+
+## 새 앱을 연결할 때
+
+**새 앱을 등록할 때는 `defaultClientScopes`와 `optionalClientScopes`를 모두 생략하세요.** 그러면 앱이 `world`의 기본 범위를 상속합니다. AD 계정으로 로그인하면 [토큰의 `sub`](immutable-id.md#앱에서-받는-토큰)에 직원의 `mS-DS-ConsistencyGuid`가 들어갑니다. 앱에서 `subject-from-ConsistencyGuid`를 따로 요청할 필요가 없습니다.
+
+Keycloak 26.8.3은 [클라이언트를 만들 때](https://github.com/keycloak/keycloak/blob/26.8.3/server-spi-private/src/main/java/org/keycloak/models/utils/RepresentationToModel.java#L716-L751) 두 목록 중 하나만 지정해도 나머지 목록을 비웁니다. 선택 범위가 필요하면 [api-scopes.yaml](mounts/realms/world/api-scopes.yaml)에 앱 ID와 범위 이름을 적으세요. 설정 스크립트가 앱을 만든 뒤 선택 범위를 연결합니다. 새 앱에 `offline_access` 등의 선택 범위를 일괄 부여하지 않습니다.
+
+[AD 영구 식별자와 OIDC `sub`](immutable-id.md)

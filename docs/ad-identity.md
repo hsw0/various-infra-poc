@@ -7,7 +7,7 @@
 1. 인사 명단과 AD에서 직원 계정이 사용자 OU 바로 아래에 있는지 확인합니다. 그룹은 그룹 OU 바로 아래에 있어야 합니다. AD에 직접 만든 객체에도 같은 규칙을 적용합니다.
 2. Grouper의 **All daemon jobs**에서 `OTHER_JOB_adConsistencyGuidInitializer`의 최근 실행 시각과 결과를 확인합니다. 기본 주기는 1분입니다. 새 객체의 식별자는 이 배치만 채웁니다.
 3. 다음 실행이 끝나면 [Grouper에서 사내 아이디로 검색](grouper.md)합니다. 사내 계정의 프로필에서 **AD SID**, **Object GUID**, **Consistency GUID**를 구분해 확인합니다. Backstage에서는 [개인 설정 → 일반 → 내 프로필](https://backstage.poc.localhost:8443/settings)에서 **AD 계정 식별자**를 펼칩니다.
-4. 값이 있는데 로그인할 수 없으면 Keycloak 연결, 계정 활성 상태, 직원 그룹, 앱별 로그인 역할을 순서대로 확인합니다. GUID가 있어도 권한을 신청하거나 앱에 로그인할 자격은 별도로 필요합니다.
+4. 값이 있는데 로그인할 수 없으면 [Keycloak 연결](../keycloak/immutable-id.md), 계정 활성 상태, 직원 그룹, 앱별 로그인 역할을 순서대로 확인합니다. GUID가 있어도 권한을 신청하거나 앱에 로그인할 자격은 별도로 필요합니다.
 
 `./start.sh ad`는 AD만 준비합니다. **`./start.sh sso` 이상**에서는 [시작 스크립트](../start.sh)가 Grouper 워커를 띄웁니다. AD 준비가 끝난 뒤에 시작한 정기 작업이 성공할 때까지 기다립니다. 워커는 처음에 [디렉터리 전용 설정](../grouper/mounts/connections/directory-loader.properties)을 쓰고 포털 정책과 테이블까지 준비되면 [전체 작업](../grouper/mounts/connections/grouper-loader.properties)을 맡습니다. 입사 처리나 다른 GSH에서 GUID 쓰기를 직접 호출하지 않습니다.
 
@@ -77,7 +77,7 @@ docker compose exec -T postgres psql -X -U postgres -d grouper -c "
 ## 같은 조건에서 재현하기
 
 - [모의 디렉터리 검사](../test/ad-consistency-guid.groovy)는 기존 값 보존, 잘못된 값과 중복, 쓰기 경합, 한도, 모의 실행, 읽기 오류를 검사합니다.
-- 새 실습 환경에서 다른 입사·동기화 실험을 잠시 멈춘 뒤 `python3 test/immutable-directory.py --demo`를 실행합니다. 검사 코드는 비활성 사용자와 그룹을 만들고 배치가 두 번 실행될 때까지 기다립니다. 실행 전후의 식별자 바이트와 이름 변경 직후의 Keycloak 조회 결과를 확인합니다. 로그인 이름과 예시 토큰의 `preferred_username`은 바뀌고 사용자·그룹 ID와 `sub`는 유지돼야 합니다. 검사가 끝나면 임시 객체를 지웁니다.
-- 실제 로그인에서 반환되는 토큰과 SAML 설정은 Keycloak 검증 절차와 [통합 검사](testing.md)를 참고합니다. Windows Server와 외부 서비스에는 별도 사전 검증이 필요합니다.
+- 새 실습 환경에서 다른 입사·동기화 실험을 잠시 멈춘 뒤 `python3 test/immutable-directory.py --demo`를 실행합니다. [검사 코드](../test/immutable-directory.py)는 비활성 사용자와 그룹을 만들고 배치가 두 번 실행될 때까지 기다립니다. 실행 전후의 식별자 바이트와 [이름 변경 직후의 Keycloak 조회 결과](../keycloak/immutable-id.md#사용자와-그룹의-이름을-바꿀-때)를 확인합니다. 로그인 이름과 예시 토큰의 `preferred_username`은 바뀌고 사용자·그룹 ID와 `sub`는 유지돼야 합니다. 검사가 끝나면 임시 객체를 지웁니다.
+- 실제 로그인에서 반환되는 토큰과 SAML 설정은 [Keycloak 검증 절차](../keycloak/immutable-id.md)와 [통합 검사](testing.md)를 참고합니다. Windows Server와 외부 서비스에는 별도 사전 검증이 필요합니다.
 
 설계 근거는 Microsoft의 [AD 스키마 정의](https://learn.microsoft.com/en-us/windows/win32/adschema/a-ms-ds-consistencyguid), [Entra Connect의 원본 앵커](https://learn.microsoft.com/en-us/entra/identity/hybrid/connect/plan-connect-design-concepts), [그룹 이관 요구 사항](https://learn.microsoft.com/en-us/entra/identity/hybrid/connect/how-to-connect-migrate-groups)과 [Grouper 7.10.1 소스](https://repo.maven.apache.org/maven2/edu/internet2/middleware/grouper/grouper/7.10.1/grouper-7.10.1-sources.jar)에서 확인할 수 있습니다.

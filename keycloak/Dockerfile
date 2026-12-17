@@ -18,6 +18,42 @@ FROM docker.io/adorsys/keycloak-config-cli:6.6.0-26.8.1@${CONFIG_CLI_DIGEST} AS 
 FROM quay.io/keycloak/keycloak:${KEYCLOAK_VERSION}@${KEYCLOAK_DIGEST} AS distribution
 FROM docker.io/almalinux/10-minimal:10.3@${ALMA_DIGEST} AS base
 
+FROM scratch AS ldap-source
+ARG KEYCLOAK_VERSION
+ADD --checksum=sha256:5bd7130caa74f779fc01a8049c78e52e809461a6cbf8ce040ab8666f56aba473 \
+  https://repo.maven.apache.org/maven2/org/keycloak/keycloak-ldap-federation/${KEYCLOAK_VERSION}/keycloak-ldap-federation-${KEYCLOAK_VERSION}-sources.jar /ldap-sources.jar
+
+# Keycloak 26.8.3 only handles objectGUID as an AD binary key. Patch the existing
+# provider before Quarkus augmentation, without adding a second service provider.
+FROM base AS ldap-build
+ARG TARGETARCH
+RUN --mount=type=secret,id=build_ca,target=/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem \
+    --mount=type=cache,id=el10-microdnf-${TARGETARCH},target=/var/cache/dnf,sharing=locked <<'RUNEOF'
+set -eu
+microdnf -y --setopt=cachedir=/var/cache/dnf --setopt=install_weak_deps=0 install \
+  java-21-openjdk-devel patch
+RUNEOF
+ARG KEYCLOAK_VERSION
+RUN --network=none \
+    --mount=type=bind,from=distribution,source=/opt/keycloak/lib/lib,target=/keycloak-lib \
+    --mount=type=bind,from=ldap-source,target=/upstream \
+    --mount=type=bind,source=ldap,target=/src <<'RUNEOF'
+set -eu
+jar_name=org.keycloak.keycloak-ldap-federation-$KEYCLOAK_VERSION.jar
+package=org/keycloak/storage/ldap
+cp="/keycloak-lib/main/*:/keycloak-lib/boot/*"
+set -- "$package/LDAPConfig.java" "$package/LDAPStorageProvider.java" "$package/LDAPStorageProviderFactory.java" \
+  "$package/idm/store/ldap/LDAPUtil.java" "$package/mappers/membership/group/GroupLDAPStorageMapper.java"
+jar xf /upstream/ldap-sources.jar "$@"
+patch --batch --forward --fuzz=0 -p1 < /src/consistency-guid.patch
+mkdir classes /out
+javac --release 17 -encoding UTF-8 -proc:none -implicit:none -cp "$cp" -d classes "$@"
+cp "/keycloak-lib/main/$jar_name" /out/
+jar --update --file "/out/$jar_name" --date=2000-01-01T00:00:00Z -C classes .
+java -ea -cp "/out/$jar_name:$cp" /src/CheckAdGuid.java
+java -ea -cp "/out/$jar_name:$cp" /src/CheckAdGroups.java
+RUNEOF
+
 FROM base AS runtime
 ARG TARGETARCH
 ENV LANG=C LC_CTYPE=C.UTF8 LC_COLLATE=C TZ=:/etc/localtime
@@ -40,6 +76,8 @@ ENV QUARKUS_DATASOURCE_JDBC_IDLE_REMOVAL_INTERVAL=55s
 FROM runtime AS build
 
 COPY --from=distribution --chown=0:0 /opt/keycloak /opt/keycloak
+COPY --from=ldap-build /out/ /opt/keycloak/lib/lib/main/
+COPY ldap/consistency-guid.patch /opt/keycloak/consistency-guid.patch
 COPY --from=config-cli /app/keycloak-config-cli.jar /opt/keycloak/bin/keycloak-config-cli.jar
 ARG RESTRICT_CLIENT_RELEASE=https://github.com/sventorben/keycloak-restrict-client-auth/releases/download/v26.2.0
 ADD --chmod=0444 --checksum=sha256:940cab0547afb30f1e41446c927207482f9f213d180ad99f18d8ab636c6171a3 \
