@@ -15,6 +15,11 @@ case "$*" in
   'compose up -d --build --wait --wait-timeout 240 toolbox')
     exit "${init_status:-0}"
     ;;
+  'compose up -d kcp')
+    if [ "${POC_PREBUILT:-0}" != 1 ]; then
+      grep -Fxq 'compose build gateway' "$calls" || exit 48
+    fi
+    ;;
   'compose exec -T --user 10001:10001 toolbox kubectl config view --raw --minify')
     printf 'fixture-kubeconfig\n'
     ;;
