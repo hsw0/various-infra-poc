@@ -7,45 +7,67 @@ import {
   SidebarSpace,
 } from '@backstage/core-components';
 import { NavContentBlueprint } from '@backstage/plugin-app-react';
-import { Icon } from '@blueprintjs/core';
+import { Icon, type IconName } from '@blueprintjs/core';
 import { AccountMenu } from '../../AccountMenu';
 import { SidebarLogo } from './SidebarLogo';
 import { SidebarSearchModal } from '@backstage/plugin-search';
 import { UserSettingsSignInAvatar } from '@backstage/plugin-user-settings';
 import { NotificationsSidebarItem } from '@backstage/plugin-notifications';
+import { useToolAccess } from '@portal/plugin-grouper';
+
+const icons: Record<string, IconName> = {
+  'page:catalog': 'box',
+  'page:api-docs': 'code',
+  'page:catalog-graph': 'graph',
+  'page:home': 'bookmark',
+  'page:app-visualizer': 'diagram-tree',
+  'page:user-settings': 'cog',
+};
+const SearchIcon = () => <Icon icon="search" size={20} />;
+const BellIcon = () => <Icon icon="notifications" size={20} />;
 
 export const SidebarContent = NavContentBlueprint.make({
   params: {
     component: ({ navItems }) => {
-      const nav = navItems.withComponent(item => (
-        <SidebarItem icon={() => item.icon} to={item.href} text={item.title} />
-      ));
+      const { reviewer, operator } = useToolAccess();
+      const nav = navItems.withComponent(item => {
+        const icon = icons[item.node.spec.id];
+        return <SidebarItem icon={() => icon ? <Icon icon={icon} size={20} /> : item.icon}
+          to={item.href} text={item.title} />;
+      });
 
-      // Skipped items
-      nav.take('page:search'); // Using search modal instead
-      nav.take('page:notifications'); // Using NotificationsSidebarItem manually instead
+      // Keep the standard search modal and the unread notification count.
+      nav.take('page:search');
+      nav.take('page:notifications');
+      const approvals = nav.take('page:grouper/approvals');
+      const assignments = nav.take('page:grouper/assignments');
 
       return (
         <Sidebar>
           <SidebarLogo />
-          <SidebarGroup label="Search" icon={<Icon icon="search" size={24} />} to="/search">
-            <SidebarSearchModal />
+          <SidebarGroup label="검색" icon={<Icon icon="search" size={24} />} to="/search">
+            <SidebarSearchModal icon={SearchIcon} />
           </SidebarGroup>
           <SidebarDivider />
-          <SidebarGroup label="Menu" icon={<Icon icon="menu" size={24} />}>
-            {nav.take('page:home')}
-            {nav.take('page:catalog')}
+          <SidebarGroup label="메뉴" icon={<Icon icon="menu" size={24} />}>
+            {nav.take('page:grouper')}
+            {nav.take('page:grouper/requests')}
+            {reviewer && approvals}
+            {operator && assignments}
             <SidebarDivider />
             <SidebarScrollWrapper>
+              {nav.take('page:catalog')}
+              {nav.take('page:api-docs')}
+              {nav.take('page:catalog-graph')}
               {nav.rest({ sortBy: 'title' })}
             </SidebarScrollWrapper>
           </SidebarGroup>
           <SidebarSpace />
           <SidebarDivider />
-          <NotificationsSidebarItem />
+          <NotificationsSidebarItem text="알림" icon={BellIcon} />
           <SidebarDivider />
           <SidebarGroup
-            label="Settings"
+            label="설정"
             icon={<UserSettingsSignInAvatar />}
           >
             {nav.take('page:app-visualizer')}

@@ -3,7 +3,7 @@
 “개발 환경 관리 권한을 반납했는데 AWS 사용자 ID가 아직 보여요.” 이런 문의가 오면 먼저 [업무 도구](https://backstage.poc.localhost:8443/grouper)에서 **AWS → 개발 환경 관리**의 상태를 확인하세요. 마지막 권한까지 반납해도 서비스 계정은 남습니다. 나중에 다시 신청하면 같은 계정을 쓸 수 있습니다.
 
 - 본인 계정과 업무 권한은 Backstage의 [개인 설정 → 일반 → 내 프로필](https://backstage.poc.localhost:8443/settings)에서 확인합니다.
-- 재직 중인 동료는 Backstage의 서비스 목록에서 찾을 수 있습니다. 외주 인력까지 확인하려면 [Grouper](https://grouper.poc.localhost:8443/)에서 사내 아이디나 메일 주소로 검색합니다.
+- 재직 중인 동료는 [Backstage의 서비스 목록](portal.md#동료의-소속과-계정-찾기)에서 찾을 수 있습니다. 외주 인력까지 확인하려면 [Grouper](https://grouper.poc.localhost:8443/)에서 사내 아이디나 메일 주소로 검색합니다.
 - 승인 후 접근이 안 되거나 반납이 끝나지 않으면 [작업별 확인 순서](grouper-configuration.md)를 따릅니다.
 
 ## 프로필에서 확인하는 식별자

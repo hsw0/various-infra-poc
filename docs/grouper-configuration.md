@@ -138,7 +138,7 @@ AD 사용자의 `subjectId`는 소문자 UUID로 표기한 Consistency GUID입�
 
 | 항목 | 어디에 쓰나요? |
 | --- | --- |
-| 서비스의 `id` | `target_user_id`에 저장합니다. Grouper 웹과 [Web Services](grouper.md#웹-서비스에서-같은-사람-찾기)의 `serviceAccounts`에는 서비스 이름과 이 ID가 함께 나옵니다. Backstage의 동료 프로필에서도 이 ID를 복사할 수 있습니다. |
+| 서비스의 `id` | `target_user_id`에 저장합니다. Grouper 웹과 [Web Services](grouper.md#웹-서비스에서-같은-사람-찾기)의 `serviceAccounts`에는 서비스 이름과 이 ID가 함께 나옵니다. Backstage의 [동료 프로필](portal.md#동료의-소속과-계정-찾기)에서도 이 ID를 복사할 수 있습니다. |
 | `externalId` | Grouper가 내부에서 발급한 멤버 UUID(`member_id`)입니다. 계정 연결을 확인할 때 사용합니다. |
 | `userName`, `active` | Backstage의 본인 프로필에 서비스 로그인 이름과 계정 활성 상태를 표시합니다. 활성 상태를 받지 못하면 미확인으로 둡니다. |
 | 추가 속성 | [Component](../config/components.yaml)의 `spec.scim.attributes`에 `{name: email, path: /emails/0/value, label: 이메일}`처럼 적습니다. `path`를 생략하면 최상위 속성을 읽습니다. Backstage에서는 본인의 **내 서비스 계정**에만 표시합니다. |

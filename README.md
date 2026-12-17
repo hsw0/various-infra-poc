@@ -1,31 +1,54 @@
-# Infra PoC
+# IT 스타트업 인프라 스타터킷
 
-Samba AD에 있는 사용자와 조직 정보를 사용해 Keycloak 로그인, Grouper 권한 신청·결재, SCIM 동기화를 로컬에서 실험한다. 예를 들어 Alice가 Backstage에서 VPN 권한을 신청하고 Bob이 승인하면 Grouper가 Alice를 `access:VPN` 그룹에 추가한다.
+신입 직원은 입사 첫날부터 Slack을 씁니다. 디자인을 구현할 때는 Figma Dev 좌석을 신청하고 장애를 조사할 때는 AWS 운영 환경을 조회할 권한만 받습니다. 이 저장소의 실습 환경을 로컬에 띄우면 **Backstage**에서 직원과 승인자 역할을 맡아 권한 신청부터 반납까지 실습할 수 있습니다. 승인 후 실제로 권한이 생기고 반납 후 사라지는지도 확인할 수 있습니다.
 
-모든 웹 요청은 Envoy Gateway의 HTTPRoute를 거친다. Kubernetes 클러스터 없이 kcp에 라우트와 정책을 등록하고 로그인한 사용자의 테넌트별 요청 한도와 과부하 차단을 시험한다.
+[설치와 로그인](docs/setup.md) · [📷 화면으로 따라 하기](docs/walkthrough.md) · [직원 포털 사용법](docs/portal.md) · [권한과 승인자 관리](docs/workflows.md) · [자동 테스트](docs/testing.md)
 
-[권한 관리 실험](docs/grouper.md) · [게이트웨이 실험](docs/gateway.md) · [실행 환경](docs/setup.md) · [통합 테스트](docs/testing.md)
+![김민지의 업무 도구 화면. 서비스별 좌석과 권한, 자동 등록된 Slack 계정, 사내 앱 신청을 한곳에서 확인할 수 있습니다.](docs/images/employee-portal.png)
 
-## 빠른 실행
+## 경영 지표 열람을 신청하고 승인해 보세요
 
-저장소 루트에서 Docker Compose로 실행한다. Podman 사용 시 먼저 `export CONTAINER_ENGINE=podman`을 설정한다. [Codex Cloud 실행 방법](docs/poc-infra.md#codex-cloud)
+[신청자와 승인자의 화면을 나란히 보기](docs/walkthrough.md#경영-지표-열람)
+
+개인 실습 환경에서 Docker Compose로 실행합니다. 기존 실습 데이터가 있다면 [새 프로젝트로 시작하는 방법](docs/setup.md#기존-실습-데이터를-보존하고-새-프로젝트로-시작하기)을 먼저 확인하세요. 데모 계정만 선택하면 누구나 승인자로 로그인할 수 있으니 포트를 외부에 공개하지 마세요.
 
 ```sh
-./start.sh                         # Toolbox, kcp, extension, Gateway, HTTPbun
-./start.sh all                     # 아래 데모 전부
+./start.sh backstage
 docker compose exec -T toolbox poc-runtime gateway-ca > .local/ca.pem
 ```
 
-필요한 데모만 추가하려면 `all` 대신 [서비스 묶음](docs/setup.md#서비스-묶음)을 선택한다. `./stop.sh`로 추가 서비스만 내릴 수 있다.
+`Ready: backstage`가 표시된 뒤 [실습용 CA를 등록](docs/setup.md#로컬-계정과-tls)합니다. 신청자와 승인자의 로그인 상태가 섞이지 않도록 브라우저 프로필을 두 개 준비하세요. 각 프로필에서 [업무 도구](https://backstage.poc.localhost:8443/grouper)를 열고 **데모 계정으로 로그인**을 선택하세요.
 
-`Ready`가 표시되면 테스트용 브라우저 프로필에서만 [.local/ca.pem을 신뢰하도록 설정](docs/setup.md#로컬-계정과-tls)한다. Keycloak에서 **데모 계정으로 로그인**을 눌러 Alice 또는 Bob을 선택하거나 `.local/demo-accounts`의 AD 계정을 사용한다. **데모 계정으로 관리자 권한을 얻을 수 있으므로 외부에 공개하지 않는다.** 종료할 때는 `docker compose down`을 실행한다.
+1. **Alice · 신청자**가 **경영 지표 열람 → 신청**을 누릅니다. “월요일 회의에서 지난달 매출과 제품 이용률을 공유합니다.”라고 적고 보냅니다.
+2. **Bob · 승인자**가 다른 프로필의 [승인함](https://backstage.poc.localhost:8443/approvals)에서 신청자와 사유를 확인한 뒤 **승인 → 승인하기**를 누릅니다.
+3. Alice가 [내 신청](https://backstage.poc.localhost:8443/my-requests)에서 **사용 중**을 확인하고 [보고서 앱](https://reporting.poc.localhost:8443/)을 엽니다. 화면에 `alice`와 `reporting`이 보이면 성공입니다.
+4. Alice가 업무 도구에서 **반납 → 권한 반납**을 선택합니다. 반납이 반영되면 보고서 앱에서 로그아웃합니다. 다시 접속해 접근이 거부되는지 확인하세요.
 
-## 주요 데모 URL
+실습이 끝나면 `docker compose down`으로 종료합니다. 계정과 신청 이력은 이름이 있는 볼륨(named volume)에 남습니다. [다른 실행 환경과 서비스 묶음](docs/setup.md#서비스-묶음)도 지원합니다.
 
-| 서비스 | 확인할 내용 |
+## 어떤 동작을 확인할 수 있나요?
+
+| 해볼 일 | 확인할 결과 |
 | --- | --- |
-| [Backstage](https://backstage.poc.localhost:8443/grouper) · [Grouper](https://grouper.poc.localhost:8443/) | [권한 신청과 결재](docs/workflows.md) |
-| [Keycloak 계정](https://sso.poc.localhost:8443/) · [관리 콘솔](https://sso-admin.poc.localhost:8443/) | `world` 계정 관리와 `master` 관리자 로그인 |
-| [SCIM 관리 UI](https://scim.poc.localhost:8443/) · [Mailpit](https://mail.poc.localhost:8443/) | [SCIM 동기화](docs/scim.md) 결과와 결재 메일 |
-| [앱 /ingest](https://app.poc.localhost:8443/ingest) · [/quota](https://app.poc.localhost:8443/quota) | [테넌트별 요청 한도](docs/load-shedding.md)와 [공유 IP 한도](docs/oidc.md#공유-ip-한도) |
-| [Headlamp](https://headlamp.poc.localhost:8443/) · [Aspire](https://aspire.poc.localhost:8443/) | [kcp 워크스페이스 권한](docs/oidc.md#headlamp에서-kcp-보기)과 [Envoy 로그·트레이스·메트릭](docs/poc-infra.md#aspire-대시보드) |
+| [입사와 부서 이동](docs/scim.md#slack-직원-프로필-자동-동기화) | 입사하면 직원의 Slack 계정이 자동으로 생성됩니다. 이름이나 부서가 바뀌면 같은 사용자 ID로 프로필을 갱신합니다. |
+| [동료의 소속과 계정 찾기](docs/portal.md#동료의-소속과-계정-찾기) | 서비스 목록에서 동료의 소속을 확인하고 AD 식별자와 서비스별 사용자 ID를 복사합니다. 내 업무 권한은 개인 설정에서 확인합니다. |
+| [고객 인터뷰 요약](docs/licenses.md#chatgpt-enterprise-접근과-월-예산-확인하기) | ChatGPT Enterprise 그룹 가입과 사내 월 예산을 따로 확인합니다. |
+| [Figma 좌석 일괄 배정](docs/licenses.md#figma-두-자리를-한-번에-배정하기) | 김민지의 Dev 좌석과 이하나의 Full 좌석을 한 번에 배정합니다. 제품 디자인·브랜드 디자인 팀 참여는 별도로 신청합니다. |
+| [AWS 업무 권한](docs/workflows.md#aws-개발운영비용-권한-나누기) | 개발 환경 관리·운영 환경 조회·비용 분석은 각각 담당자가 다릅니다. 마지막 권한을 반납한 뒤 재신청해도 사용자 ID가 유지됩니다. |
+| [사내 앱 로그인](docs/oidc.md) | VPN, Reporting, DataResearch에서 승인 전후로 로그인 결과가 어떻게 달라지는지 확인합니다. 각 앱에는 로그인한 사용자와 클라이언트 ID, 로그아웃 버튼이 표시됩니다. |
+
+이 환경에서는 **Samba AD, Keycloak, Grouper 7, Backstage, Envoy Gateway**가 실제로 동작합니다. 외부 서비스는 로컬 SCIM 서버와 PostgreSQL 원장으로 재현합니다. 기본 설정에서 실제 SaaS 계정이나 청구액은 바뀌지 않습니다.
+
+## 운영자가 바꿀 곳
+
+[시스템 목록](config/components.yaml)에 앱의 이름·설명·검색어를, [권한 원장](config/permissions.yaml)에 신청 자격·승인자·좌석을 적습니다. 실습 환경을 시작할 때 kcp에서 두 리소스를 검증한 뒤 Grouper에 반영합니다. 포털은 Grouper에서 로그인한 사용자의 권한과 신청 상태를 읽습니다.
+
+| 목적 | 안내 |
+| --- | --- |
+| 전체 설계와 선택 근거 | 아키텍처 결정 기록 10편 |
+| 직원과 조직 관리 | [도메인 설계](docs/domain.md) · [서비스 계정 권한 위임](docs/ad-delegation.md) · [PC 가입과 복구](docs/domain-join.md) |
+| 계정 식별자와 이름 변경 | [AD 사용자와 그룹의 Consistency GUID](docs/ad-identity.md) · [SID·GUID와 외부 계정 조회](docs/grouper.md) · [Keycloak의 로그인 식별자](keycloak/immutable-id.md) |
+| 신청과 배정 운영 | [신청 절차와 승인자](docs/workflows.md) · [변경표와 재시도](docs/licenses.md) · [SCIM 동기화](docs/scim.md) |
+| 로그인과 포털 설정 | [Keycloak 클라이언트](keycloak/README.md) · [Grouper 설정](docs/grouper-configuration.md) · [Backstage 플러그인](docs/backstage-configuration.md) |
+| 이미지와 코드 관리 | [Backstage 빌드](backstage/README.md) · [Grouper Java 확장](grouper/README.md) · [기동 오류 해결](docs/setup.md#시작-로그로-원인-찾기) |
+| 서비스 연결과 운영 | [게이트웨이](docs/gateway.md) · [요청 한도와 과부하](docs/load-shedding.md) · [kcp와 관측 도구](docs/poc-infra.md) |

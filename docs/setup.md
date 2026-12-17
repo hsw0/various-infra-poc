@@ -1,6 +1,6 @@
 # 직원 포털 설치와 운영
 
-직원이 Backstage에서 업무 도구를 신청하고 담당자가 승인할 수 있도록 포털을 설치합니다. 로그인한 뒤 [첫 신청 실습](../README.md)과 직원 포털 사용법을 따라 하세요. 대시보드와 PC의 도메인 가입은 나중에 추가할 수 있습니다.
+직원이 Backstage에서 업무 도구를 신청하고 담당자가 승인할 수 있도록 포털을 설치합니다. 로그인한 뒤 [첫 신청 실습](../README.md#경영-지표-열람을-신청하고-승인해-보세요)과 [직원 포털 사용법](portal.md)을 따라 하세요. 대시보드와 PC의 도메인 가입은 나중에 추가할 수 있습니다.
 
 **개인 실습 환경에서만 실행하세요.** 데모 로그인 화면에서 직원을 고르면 암호 없이 신청자나 승인자로 로그인할 수 있습니다. 관리 콘솔과 공유 메일함도 있으므로 포트를 외부에 공개하지 마세요. ChatGPT Enterprise, Figma, AWS 권한은 로컬에서 시험하므로 실제 서비스 계정이나 결제 정보가 필요 없습니다.
 
@@ -116,7 +116,7 @@ export COMPOSE_PROJECT_NAME=startup-lab
 | Codex Cloud | `bash scripts/codex-cloud.sh compose build backstage` |
 
 - 패키지를 받을 때 인증서 오류가 나면 [빌드용 CA](#회사-프록시-뒤에서-이미지-빌드)를 점검하세요. `no space left on device`가 나오면 `df -h .`로 남은 용량을, `df -i .`로 사용 가능한 inode를 확인합니다. 중첩 엔진의 공간을 확인하는 절차는 [Cloud의 빌드 진단](poc-infra.md#codex-cloud)에 있습니다.
-- `check` 단계에서 `tsc` 오류가 나면 Backstage 앱의 타입 검사를 따로 실행합니다. [브라우저 테스트](testing.md#브라우저)는 TypeScript 버전과 의존성 파일이 다릅니다.
+- `check` 단계에서 `tsc` 오류가 나면 [Backstage 앱의 타입 검사](backstage-configuration.md#변경-후-다시-확인하기)를 따로 실행합니다. [브라우저 테스트](testing.md#브라우저)는 TypeScript 버전과 의존성 파일이 다릅니다.
 - 이미지 빌드가 끝나고 앱이 시작됐다면 `docker compose logs --tail 80 backstage postgres`로 DB 연결과 플러그인 초기화 오류를 찾습니다. `docker compose exec -T toolbox poc-runtime wait-backstage`는 준비 상태 조회에 HTTP 200이 반환되고 인증 전 `/api/groups` 요청에 401이 반환되면 성공합니다.
 - 준비 상태는 정상이지만 로그인에 실패하면 `docker compose exec -T toolbox poc-runtime verify-issuers`로 Keycloak 발급자 주소를 점검하세요. [브라우저 테스트](testing.md)로 로그인 후 포털이 열리는지도 확인합니다.
 
@@ -155,7 +155,7 @@ TLS 경고가 보이면 해당 환경의 최신 공개 CA를 가져왔는지 확
 | 서비스 계정과 프로필 | [SCIM 연결과 매핑](../grouper/templates/) · [표시 항목](../config/components.yaml) | `grouper-worker`와 `grouper-web`을 멈춘 뒤 `./start.sh backstage`로 설정을 다시 만들고 [서비스별 동기화 결과](scim.md)를 대조합니다. |
 | Keycloak 로그인과 접근 정책 | [realm](../keycloak/mounts/realms/world/) · [클라이언트](../keycloak/mounts/realms/world/clients/) | 아래 [로그인 설정](#keycloak-로그인과-접근-정책) 절차로 다시 적용합니다. |
 | Grouper 조직 로더와 신청서 | [접속 설정](../grouper/mounts/connections/) · [초기화와 양식](../grouper/mounts/scripts/) | 접속 설정까지 변경했다면 먼저 `docker compose stop grouper-worker grouper-web`으로 두 프로세스를 멈춥니다. `./start.sh grouper`로 로더와 신청서를 다시 등록합니다. |
-| Backstage 백엔드 | [설정 파일](../backstage/mounts/) | 로컬에서는 `docker compose restart backstage`를 실행해 시작 설정을 다시 읽습니다. 앱 목록이 바뀌었다면 카탈로그 반영 절차를 확인하세요. |
+| Backstage 백엔드 | [설정 파일](../backstage/mounts/) | 로컬에서는 `docker compose restart backstage`를 실행해 시작 설정을 다시 읽습니다. 앱 목록이 바뀌었다면 [카탈로그 반영 절차](backstage-configuration.md)를 확인하세요. |
 | Gateway 라우트와 정책 | [리소스](../config/resource/) | [kcp에 변경 내용 적용](poc-infra.md#리소스-변경) 절차를 따릅니다. |
 | 포털 화면과 플러그인, Grouper Java 코드, 알림 중계기 | [Backstage](../backstage/src/) · [Grouper](../grouper/src/) · [relay](../relay/src/) | 각 서비스의 이미지에 코드가 포함되므로 `./start.sh backstage`로 변경된 이미지를 다시 빌드합니다. |
 

@@ -1,6 +1,6 @@
 # Samba AD 도메인 설계와 직원 계정 운영
 
-직원과 외주 인력의 프로필, 재직 상태와 소속은 AD에서 확인합니다. 이 실습에서는 [직원 명단](../ad/mounts/staff.psv)과 [외주 명단](../ad/mounts/contractors.psv)을 고친 뒤 저장소 루트에서 `./start.sh backstage`를 실행해 AD와 포털에 반영합니다. VPN 같은 앱의 권한은 직원 포털에서 신청합니다.
+직원과 외주 인력의 프로필, 재직 상태와 소속은 AD에서 확인합니다. 이 실습에서는 [직원 명단](../ad/mounts/staff.psv)과 [외주 명단](../ad/mounts/contractors.psv)을 고친 뒤 저장소 루트에서 `./start.sh backstage`를 실행해 AD와 포털에 반영합니다. VPN 같은 앱의 권한은 [직원 포털](portal.md)에서 신청합니다.
 
 | 하려는 일 | 먼저 확인할 곳 |
 | --- | --- |
@@ -73,7 +73,7 @@ docker compose exec -T ad samba-tool user show minji.kim --attributes=mail,depar
 
 부서·직급·직무·직책은 각각 `department`, `personalTitle`, `businessCategory`, `title`에 기록합니다. `manager`에는 상사의 AD 경로(DN)가 들어갑니다. 자동으로 추가한 구성원과 그룹의 `objectGUID`는 `poc_state`의 `directory-memberships.json`에 남습니다. 수동으로 추가한 별도 멤버십과 빈 팀은 유지합니다.
 
-김민지가 Data 부서에서 나가면 데이터 연구 자료 열람을 새로 신청할 수 없습니다. 이미 받은 권한은 여전히 필요한지 확인하고 불필요한 권한을 반납합니다.
+김민지가 Data 부서에서 나가면 데이터 연구 자료 열람을 새로 신청할 수 없습니다. 이미 받은 권한은 여전히 필요한지 확인하고 [불필요한 권한을 반납](portal.md#신청을-바꾸거나-반납하기)합니다.
 
 ## 계정 종류와 조회 범위
 
@@ -91,7 +91,7 @@ docker compose exec -T ad samba-tool user show minji.kim --attributes=mail,depar
 
 ### 동료의 SID와 GUID
 
-본인의 식별자는 Backstage [개인 설정 → 일반 → 내 프로필](https://backstage.poc.localhost:8443/settings)에서 확인합니다. 동료의 식별자가 필요하면 서비스 목록에서 해당 직원을 찾아 **AD 계정 식별자**를 펼치세요. 두 화면 모두 SID와 두 GUID를 복사할 수 있습니다. 외주 인력처럼 직원 카탈로그에 없는 사람은 [Grouper](grouper.md)에서 찾으세요. 식별자를 아는 것만으로 권한이 생기지는 않습니다.
+본인의 식별자는 Backstage [개인 설정 → 일반 → 내 프로필](https://backstage.poc.localhost:8443/settings)에서 확인합니다. 동료의 식별자가 필요하면 [서비스 목록에서 해당 직원을 찾아](portal.md#동료의-소속과-계정-찾기) **AD 계정 식별자**를 펼치세요. 두 화면 모두 SID와 두 GUID를 복사할 수 있습니다. 외주 인력처럼 직원 카탈로그에 없는 사람은 [Grouper](grouper.md)에서 찾으세요. 식별자를 아는 것만으로 권한이 생기지는 않습니다.
 
 | 표시 | 확인할 때 |
 | --- | --- |

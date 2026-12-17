@@ -298,7 +298,7 @@ docker compose exec -T postgres psql -Xw -U postgres -d grouper -v ON_ERROR_STOP
 
 모든 디렉터리에서 `id`, `userName`, `externalId`, `active`를 기본으로 수집합니다. `externalId`는 계정이 Grouper 멤버와 올바르게 연결됐는지 확인할 때 씁니다. 서비스가 반환하지 않은 항목은 비어 있을 수 있습니다.
 
-Backstage의 동료 프로필과 [Grouper 상세 화면·웹 서비스](grouper.md)에는 서비스 이름과 사용자 ID를 표시합니다. 서비스 로그인 이름, 계정 활성 상태와 추가 SCIM 속성은 Backstage에서 본인만 볼 수 있습니다.
+[Backstage의 동료 프로필](portal.md#동료의-소속과-계정-찾기)과 [Grouper 상세 화면·웹 서비스](grouper.md)에는 서비스 이름과 사용자 ID를 표시합니다. 서비스 로그인 이름, 계정 활성 상태와 추가 SCIM 속성은 Backstage에서 본인만 볼 수 있습니다.
 
 ### 연결과 조회
 

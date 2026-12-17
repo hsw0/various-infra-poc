@@ -1,143 +1,134 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { useApi } from '@backstage/frontend-plugin-api';
-import { keycloakApi } from '@portal/plugin-app-module-keycloak';
-import { Content } from '@backstage/core-components';
-import { Button, Card, Classes, FormGroup, H2, H3, HTMLSelect, TextArea } from '@blueprintjs/core';
+import React, { useEffect, useRef, useState } from 'react';
+import { RouterLink, configApiRef, useApi } from '@backstage/frontend-plugin-api';
+import { Button, Callout, Classes, H1, Icon, NonIdealState, Spinner, Tag } from '@blueprintjs/core';
 import { useTheme } from '@material-ui/core/styles';
+import { usePortal, usePortalRefresh } from './client';
+import { ToolCatalog } from './catalog';
+import { RequestDialog } from './requests';
+import { Approvals, Assignments, PersonalHistory } from './activity';
+import { stillAvailable } from './services.mjs';
 import './groups.css';
 
-export function Groups() {
-  const auth = useApi(keycloakApi);
-  const theme = useTheme();
-  const [data, setData] = useState(null);
-  const [group, setGroup] = useState('');
-  const [reason, setReason] = useState('');
+const pages = {
+  tools: ['업무 도구', '필요한 서비스와 업무 권한을 신청하세요.', ToolCatalog],
+  requests: ['내 신청', '신청한 내용과 승인 결과를 확인하세요.', PersonalHistory],
+  approvals: ['승인함', '업무에 필요한 권한과 예산인지 확인한 후 결정하세요.', Approvals],
+  assignments: ['좌석 배정', '승인된 Figma 좌석을 한 번에 배정하거나 반납합니다.', Assignments],
+};
+const messages = {
+  request: '신청을 접수했습니다. 내 신청에서 진행 상황을 확인하세요.',
+  approve: '신청을 승인했습니다.', reject: '신청을 반려했습니다.',
+  cancel: '신청을 취소했습니다.', return: '권한을 반납했습니다. 반영까지 잠시 걸릴 수 있습니다.',
+};
+const links = { tools: '/grouper', history: '/my-requests', assignments: '/seat-assignments' };
+
+export function Groups({ page }) {
+  const { data, refreshing, updated, refresh, api, error, historyLimit, loadMore } = usePortal(page === 'requests');
+  const company = useApi(configApiRef).getOptionalString('organization.name');
+  const mode = useTheme().palette.type === 'dark' ? Classes.DARK : '';
+  const [dialog, setDialog] = useState();
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState('');
-  const [refreshing, setRefreshing] = useState(false);
-  const [refreshError, setRefreshError] = useState('');
-  const actionsDisabled = busy || refreshing || Boolean(refreshError);
-  const api = useCallback(async (path = '', body) => {
-    const token = await auth.getAccessToken();
-    const response = await fetch('/api/groups' + path, {
-      method: body ? 'POST' : 'GET',
-      headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
-      body: body && JSON.stringify(body),
-    });
-    if (!response.headers.get('content-type')?.includes('application/json')) throw new Error('Grouper 연결을 확인하세요.');
-    const value = await response.json();
-    if (!response.ok) throw new Error(value.error);
-    return value;
-  }, [auth]);
-  const refresh = useCallback(async () => {
-    setRefreshing(true);
-    try {
-      setData(await api());
-      setRefreshError('');
-    } catch {
-      setRefreshError('그룹 목록을 불러오지 못했습니다. 새로 고침을 눌러 주세요.');
-    } finally {
-      setRefreshing(false);
-    }
-  }, [api]);
+  const [notice, setNotice] = useState();
+  const [failure, setFailure] = useState('');
+  const opener = useRef();
+  const header = useRef();
+  const [heading, intro, Content] = pages[page];
+  const denied = data && ((page === 'assignments' && !data.licenses.operator) ||
+    (page === 'approvals' && !data.canReview));
+  const stats = usePortalRefresh(data, refresh, !!dialog || busy);
+  const disabled = busy || !!error;
   useEffect(() => {
-    void refresh();
-  }, [refresh]);
-  async function submit(path, body) {
-    if (actionsDisabled) return;
-    setBusy(true);
-    try {
-      await api(path, body);
-      setMessage({ '/request': '가입 신청을 접수했습니다.', '/approve': '가입 신청을 승인했습니다.',
-        '/reject': '가입 신청을 반려했습니다.' }[path]);
-      if (path === '/request') { setReason(''); setGroup(''); }
-      await refresh();
-    } catch (e) { setMessage(e.message); }
-    finally { setBusy(false); }
+    if (busy || refreshing || error || !['approve', 'reject', 'cancel'].includes(dialog?.type)) return;
+    if (!stillAvailable(data, dialog)) {
+      setDialog(undefined);
+      setFailure('');
+      setNotice({ intent: 'primary', text: '신청 정보나 처리 상태가 바뀌어 창을 닫았습니다. 최신 목록을 확인해 주세요.' });
+    }
+  }, [busy, refreshing, error, data, dialog]);
+  useEffect(() => {
+    if (dialog || busy || !opener.current) return;
+    const button = opener.current;
+    opener.current = undefined;
+    (button.isConnected && !button.disabled ? button : header.current)?.focus({ preventScroll: true });
+  }, [dialog, busy]);
+
+  function open(next) {
+    setFailure('');
+    setNotice(undefined);
+    if (links[next.type]) {
+      window.location.assign(links[next.type]);
+      return;
+    }
+    if (!dialog) opener.current = document.activeElement;
+    setDialog(next);
   }
+  function close() {
+    if (busy) return;
+    setDialog(undefined);
+    setFailure('');
+  }
+  async function submit(action, body, expected) {
+    if (disabled) return;
+    setBusy(true);
+    setFailure('');
+    setNotice(undefined);
+    try {
+      const result = await api('/' + action, body);
+      setDialog(undefined);
+      if (action === 'apply') {
+        const missing = expected - result.applied;
+        setNotice({ intent: missing ? 'warning' : 'success', text: result.applied + '건의 배정을 확인했습니다.' +
+          (missing ? ' 남은 ' + missing + '건은 변경 내역을 다시 확인해 주세요.' : '') });
+      } else if (action === 'preview') {
+        if (!result.changes.length) setNotice({ intent: 'primary', text: '새로 반영할 변경이 없습니다.' });
+      } else {
+        setNotice({ intent: 'success', text: messages[action] });
+      }
+      await refresh(true);
+      return result;
+    } catch (e) {
+      setFailure(e instanceof TypeError ? '연결이 끊겼습니다. 새로 고침 후 처리 결과를 확인하세요.' : e.message);
+      await refresh(true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
-    <Content>
-      <div className={theme.palette.type === 'dark' ? Classes.DARK : undefined}>
-        <div className="grouper-status" role="status">
-          {message && <div>{message}</div>}
-          {refreshError && <div>{refreshError}</div>}
-          {!message && !refreshError && !data && '그룹 정보를 불러오는 중…'}
+    <main className={'tool-portal ' + mode} lang="ko">
+      <div className={'tool-wrap' + (page === 'tools' ? '' : ' tool-narrow')}>
+        <header className="tool-header" ref={header} tabIndex={-1}>
+          <div>
+            <div className="tool-eyebrow">{company} <Icon icon="chevron-right" size={13} /> 직원 포털</div>
+            <H1>{heading}</H1>
+            <p>{page === 'tools' && data ? data.employee + '님, ' : ''}{intro}</p>
+          </div>
+          <div className="tool-actions">
+            <Button icon="refresh" title={updated ? '마지막 확인 ' + updated.toLocaleTimeString('ko-KR') : '새로 고침'}
+              aria-label="새로 고침" variant="minimal" onClick={() => refresh()} disabled={busy || refreshing} />
+            <RouterLink href={page === 'tools' ? '/my-requests' : '/grouper'} className="tool-link">
+              <Icon icon={page === 'tools' ? 'history' : 'applications'} />
+              {page === 'tools' ? '내 신청' : '업무 도구'}
+              {page === 'tools' && stats?.count > 0 && <Tag minimal round intent="primary">{stats.count}</Tag>}
+            </RouterLink>
+          </div>
+        </header>
+        <div aria-live="polite">
+          {notice && <Callout intent={notice.intent} role="status">{notice.text}</Callout>}
+          {error && !dialog && <Callout intent="warning" role="alert">{error}</Callout>}
+          {failure && !dialog && <Callout intent="danger" role="alert">{failure}</Callout>}
         </div>
-        <div className="grouper-dashboard">
-          <Card className="grouper-panel grouper-queue">
-            <div className="grouper-panel-header">
-              <H2>승인 대기{data && ` (${data.approvals.length})`}</H2>
-              <Button icon="refresh" disabled={busy || refreshing} onClick={refresh}>
-                새로 고침
-              </Button>
-            </div>
-            {data && (data.approvals.length ? data.approvals.map(item => (
-              <article key={item.id} className="grouper-approval">
-                <H3>{item.group}</H3>
-                <p>신청자 · {item.applicant}</p>
-                <p>신청 사유 · {item.reason}</p>
-                <div className="grouper-approval-actions">
-                  <Button intent="primary" disabled={actionsDisabled}
-                    onClick={() => submit('/approve', { id: item.id, group: item.group })}>
-                    승인
-                  </Button>
-                  <Button intent="danger" variant="outlined" disabled={actionsDisabled}
-                    onClick={() => submit('/reject', { id: item.id, group: item.group })}>
-                    반려
-                  </Button>
-                </div>
-              </article>
-            )) : <p>내가 승인할 신청이 없습니다. 담당 그룹에 새 신청이 들어오면 여기에 표시됩니다.</p>)}
-          </Card>
-          {data && <>
-            <Card className="grouper-panel">
-              <H2>가입 신청</H2>
-              {data.available.length ? (
-                <form className="grouper-form" onSubmit={e => {
-                  e.preventDefault();
-                  submit('/request', { group, reason });
-                }}>
-                  <FormGroup label="그룹" labelFor="group">
-                    <HTMLSelect id="group" fill value={group} onChange={e => setGroup(e.currentTarget.value)}>
-                      <option value="">신청할 그룹 선택</option>
-                      {data.available.map(name => <option key={name}>{name}</option>)}
-                    </HTMLSelect>
-                  </FormGroup>
-                  <FormGroup label="신청 사유" labelFor="group-reason">
-                    <TextArea id="group-reason" fill rows={3} maxLength={500}
-                      value={reason} onChange={e => setReason(e.currentTarget.value)} />
-                  </FormGroup>
-                  <Button type="submit" intent="primary" disabled={actionsDisabled || !reason.trim() || !group}>
-                    가입 신청
-                  </Button>
-                </form>
-              ) : <p>신청할 수 있는 그룹이 없습니다.</p>}
-            </Card>
-            <Card className="grouper-panel">
-              <H2>내 소속 그룹</H2>
-              {data.memberships.some(name => !data.directory.includes(name)) ? <ul className="grouper-list">
-                {data.memberships.filter(name => !data.directory.includes(name)).map(name => <li key={name}>{name}</li>)}</ul>
-                : <p>표시할 그룹이 없습니다.</p>}
-            </Card>
-            {[['내 조직도 그룹', data.directory], ['내가 관리하는 그룹', data.managed]].map(([title, groups]) => (
-              <Card key={title} className="grouper-panel">
-                <H2>{title}</H2>
-                {groups.length ? <ul className="grouper-list">{groups.map(name => <li key={name}>{name}</li>)}</ul>
-                  : <p>표시할 그룹이 없습니다.</p>}
-              </Card>
-            ))}
-            <Card className="grouper-panel">
-              <H2>내 신청·결재 이력</H2>
-              {data.history.length ? <ul className="grouper-list">{data.history.map(item =>
-                <li key={item.id + item.action + item.time}>
-                  <strong>{{ initiate: '신청', approve: '승인', disapprove: '반려' }[item.action]}</strong>
-                  {' · '}{item.group} · {item.applicant} · {new Date(item.time).toLocaleString('ko-KR')}
-                  {' · '}{{ initiate: '접수', groupManager: '승인 대기', complete: '승인 완료', rejected: '반려' }[item.state] || item.state}
-                </li>)}</ul> : <p>신청하거나 결재한 이력이 없습니다.</p>}
-            </Card>
-          </>}
-        </div>
+        {!data && !error && <div className="tool-loading" role="status"><Spinner size={28} />신청 정보를 불러오고 있습니다.</div>}
+        {denied && <NonIdealState icon="lock" title="담당자 전용 메뉴입니다" description="본인의 신청과 권한은 내 신청에서 확인하세요." />}
+        {data && !denied && <Content key={page} {...{ data, open, disabled, busy, submit, refreshing, historyLimit, loadMore }} />}
+        <footer className="tool-footer">
+          <Icon icon="info-sign" size={14} />
+          <span>실습 환경입니다. 신청과 승인은 이곳에 저장되며 실제 서비스의 권한이나 요금은 바뀌지 않습니다.</span>
+        </footer>
+        {dialog && <RequestDialog key={dialog.type + dialog.group}
+          {...{ dialog, open, submit, busy, close, mode, data, failure, error, refreshing }}
+          retry={() => { setFailure(''); void refresh(); }} />}
       </div>
-    </Content>
+    </main>
   );
 }

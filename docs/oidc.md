@@ -13,7 +13,7 @@
 
 ## 업무 도구별 로그인 확인
 
-경영 지표 열람의 로그인 성공과 반납 뒤 접근 거절 화면
+[경영 지표 열람의 로그인 성공과 반납 뒤 접근 거절 화면](walkthrough.md#경영-지표-열람)
 
 김민지는 출장 중 사내 발주 시스템에 접속해야 합니다. Bob이 **사내망 원격 접속**만 승인하면 나머지 두 앱은 열리지 않아야 합니다. 아래 주소를 열면 로그인한 직원과 앱을 확인하는 실습 화면이 나옵니다. 실제로 VPN에 연결하거나 사내 자료를 표시하지는 않습니다.
 
@@ -24,7 +24,7 @@
 | [데이터 연구 자료 열람](https://data-research.poc.localhost:8443/) | `data-research` | `Portal-DataResearch` |
 
 1. **신청 전** 김민지(`minji.kim@example.org`)로 [업무 도구](https://backstage.poc.localhost:8443/grouper)에 로그인합니다. 세 권한이 모두 없는 상태에서 위 링크를 열면 세 앱 모두 접근을 거절합니다. [계정 콘솔](https://sso.poc.localhost:8443/realms/world/account/applications)에 앱이 보여도 승인이 필요합니다.
-2. **신청과 승인** 김민지가 사내망 원격 접속을 신청하고 Bob이 별도 브라우저 프로필에서 [승인](workflows.md#출장에-필요한-권한만-승인하기)합니다. 김민지 화면에 **사용 중**이 표시되면 **열기**를 누릅니다. **접근 권한 확인 완료** 화면에서 로그인 계정 `minji.kim`과 도구 ID `vpn`을 확인하세요. 나머지 앱에는 여전히 접근할 수 없습니다.
+2. **신청과 승인** 김민지가 [사내망 원격 접속을 신청](portal.md#사내-앱을-열고-싶어요)하고 Bob이 별도 브라우저 프로필에서 [승인](workflows.md#출장에-필요한-권한만-승인하기)합니다. 김민지 화면에 **사용 중**이 표시되면 **열기**를 누릅니다. **접근 권한 확인 완료** 화면에서 로그인 계정 `minji.kim`과 도구 ID `vpn`을 확인하세요. 나머지 앱에는 여전히 접근할 수 없습니다.
 3. **반납 후** VPN 탭을 열어 둔 채 김민지의 포털 화면에서 **사내망 원격 접속 → 반납 → 권한 반납**을 누릅니다. 반납 내역이 AD에 반영되면 아래 두 방법 중 하나로 접속이 거절되는지 확인합니다.
 
 | 확인 방법 | 예상 결과 |
@@ -36,7 +36,7 @@
 
 ### 승인이나 반납이 반영되지 않을 때
 
-1. 포털의 신청 상태와 [Grouper의 AD 반영](grouper-configuration.md#사내-앱-권한을-ad에-반영하는-과정)을 확인합니다. VPN이라면 `access:VPN`과 AD의 `Portal-VPN`에 속한 직원 목록이 같아야 합니다.
+1. [포털의 신청 상태](portal.md#신청을-바꾸거나-반납하기)와 [Grouper의 AD 반영](grouper-configuration.md#사내-앱-권한을-ad에-반영하는-과정)을 확인합니다. VPN이라면 `access:VPN`과 AD의 `Portal-VPN`에 속한 직원 목록이 같아야 합니다.
 2. [Keycloak의 앱별 역할](../keycloak/README.md#앱-로그인-권한-변경)을 확인합니다. `/ldap/Portal-VPN`은 `vpn` 클라이언트의 `signin` 역할을 받습니다. [계정 설정 검사](../test/keycloak-directory.py)로 이 연결을 검증할 수 있습니다.
 3. 로그인 후 원래 앱으로 돌아오지 못하면 [앱별 라우트와 정책](poc-infra.md#사내-앱의-라우트와-로그인-정책)을 대조합니다. VPN의 콜백 주소는 `https://vpn.poc.localhost:8443/.proxy/oauth2/callback`입니다. Envoy가 앱 전용 시크릿과 PKCE(S256)로 인증 코드를 교환합니다. ID 토큰의 서명, 발급자와 대상 앱을 검증한 뒤 `preferred_username`을 `Proxy-Identity-Subject`로 전달합니다. [실습 화면](../config/tool-routes.yaml)은 이 값과 미리 지정한 도구 ID를 표시합니다.
 
