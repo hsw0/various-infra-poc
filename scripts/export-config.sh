@@ -25,7 +25,7 @@ else
     grouper/templates/scim-{provisioner,targets}.properties
     keycloak/mounts/{krb5.conf,reconcile.sh,realms/master/realm.yaml}
     keycloak/mounts/realms/world/{api-scopes,application,authentication,federation,groups,idp-demo,profile,realm}.yaml
-    keycloak/mounts/realms/world/clients/{backstage,gateway,grouper,scim-ui}.yaml
+    keycloak/mounts/realms/world/clients/{aspire,backstage,gateway,grouper,headlamp,scim-ui}.yaml
     mail/mounts/smtp-cert.cnf
     mock-idp/mounts/{accounts.html,config.json}
     postgres/mounts/{backstage,employment,init-db,licenses,seat-requests,workflow-notifications}.sql

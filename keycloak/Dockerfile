@@ -115,6 +115,9 @@ FROM runtime
 COPY --from=tini /tini /sbin/tini
 COPY --from=build --chown=0:0 /opt/keycloak /opt/keycloak
 
+# Match the client roles in the world realm and bootstrap/tool_clients.py.
+ENV KC_SPI_RESTRICT_CLIENT_AUTH_ACCESS_PROVIDER__CLIENT_ROLE__CLIENT_ROLE_NAME=signin
+
 USER 1000:0
 WORKDIR /opt/keycloak
 

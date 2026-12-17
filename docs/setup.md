@@ -173,7 +173,7 @@ v2(`identity-brokering-api:v2`), `stateless`를 활성화한다. Keycloak은 인
 
 - Grouper UI의 내장 pac4j 플러그인은 `grouper` 클라이언트 ID로 인증한다. 브라우저를 Keycloak의 `world` realm으로 보낸 뒤 콜백과 토큰 교환을 직접
   처리한다. 클라이언트는 Authorization Code 흐름, S256 PKCE, state, nonce를 사용한다. Keycloak이 S256을 강제한다. Grouper는 이메일 클레임을
-  AD의 `mail`과 매칭한다. Keycloak은 `/ldap/Employee`에만 `grouper`의 `restricted-access` 역할을 부여한다.
+  AD의 `mail`과 매칭한다. Keycloak은 `/ldap/Employee`에만 `grouper`의 `signin` 역할을 부여한다.
   외주 계정은 `world` 계정 콘솔에 로그인할 수 있고, Grouper에 접근하면 Keycloak이 403을 반환한다.
 - `world`의 Samba AD 연동은 읽기 전용이다. 사용자 조회에는 서버 인증서를 검증하는 LDAPS를 쓴다. 로그인 폼에서 받은 비밀번호는 Samba
   KDC(`DIRECTORY.POC.TEST`)에서 Kerberos로 검증한다. Keycloak은 `/run/configmaps/keycloak/krb5.conf`에서 KDC 주소를 읽고

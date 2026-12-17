@@ -1,158 +1,177 @@
-# OIDC 인증 데모
+# 앱 로그인과 권한 확인하기
 
-브라우저에서 Keycloak에 로그인하고 HTTPbun이 받은 요청 헤더를 확인한다. [API 게이트웨이](https://system-pattern-atlas.turastory.com/patterns/api-gateway) 역할을 하는 Envoy가 토큰을 검증하고
-백엔드에 사용자와 테넌트 정보를 전달하는 과정을 살펴본다. 세션 쿠키가 어디까지 전달되는지도 확인한다.
+같은 Keycloak 계정으로 로그인해도 앱마다 열리는 화면이 다릅니다. [실습 계정과 TLS 설정](setup.md#로컬-계정과-tls)을 먼저 확인하고 저장소 루트에서 실습할 항목에 맞는 서비스를 시작하세요. 두 사람의 결과를 비교할 때는 브라우저 프로필을 분리합니다.
 
-**로컬 테스트 계정만 사용한다.** `/profile` 응답에는 ID 토큰 원문과 일반 앱 쿠키가 포함될 수 있다.
-응답이나 화면 캡처를 공유하지 않는다.
+| 확인할 내용 | 시작 명령 |
+| --- | --- |
+| [김민지가 VPN을 승인받고 반납하면 언제부터 접속이 거절되나요?](#업무-도구별-로그인-확인) | `./start.sh backstage` |
+| [앱이 로그인한 직원과 소속을 어떻게 구별하나요?](#브라우저에서-로그인하기) | `./start.sh gateway-tests` |
+| [사무실 IP가 같으면 요청 한도도 함께 쓰나요?](#공유-ip-한도) | `./start.sh gateway-tests` |
+| [Bob과 Alice 모두 Headlamp에 로그인했는데 왜 Bob만 라우트를 볼 수 있나요?](#headlamp에서-kcp-보기) | `./start.sh dashboards` |
 
-## kcp에서 로그인 확인
+모두 확인하려면 `./start.sh all`로 시작합니다. [게이트웨이 빠른 실행](gateway.md#빠른-실행)에는 Podman과 Codex Cloud 실행 방법도 있습니다.
 
-`./start.sh gateway-tests`로 Gateway와 Keycloak이 준비되면 저장소 루트에서 실행한다.
+## 업무 도구별 로그인 확인
 
-```sh
-docker compose exec -T toolbox /poc/.venv/bin/python < tests/verify_kcp_oidc.py
-```
+경영 지표 열람의 로그인 성공과 반납 뒤 접근 거절 화면
 
-kcp는 `kubernetes` 클라이언트의 ID 토큰을 검증하고 `preferred_username` 앞에 `keycloak:`을 붙인다.
-[keycloak-alice-admin](../config/kcp/access.yaml)은 `keycloak:alice`에게 `root:gateway` 워크스페이스의
-`cluster-admin` 권한을 부여한다. 모든 네임스페이스에서 Secret 조회와 리소스 변경·삭제가 가능하다.
-**데모 로그인에서 누구나 Alice를 고를 수 있으므로 로컬 테스트에만 사용한다.**
+김민지는 출장 중 사내 발주 시스템에 접속해야 합니다. Bob이 **사내망 원격 접속**만 승인하면 나머지 두 앱은 열리지 않아야 합니다. 아래 주소를 열면 로그인한 직원과 앱을 확인하는 실습 화면이 나옵니다. 실제로 VPN에 연결하거나 사내 자료를 표시하지는 않습니다.
 
-테스트는 Alice의 HTTPRoute, 네임스페이스, `kube-system` ResourceQuota 목록 조회(200),
-Bob의 HTTPRoute 목록 조회 거부(403), 앱용 `shedding-client` 토큰 거부(401)를 확인한다.
+| 포털에서 신청할 권한 | 로그인한 뒤 보이는 도구 ID | 접근에 필요한 AD 그룹 |
+| --- | --- | --- |
+| [사내망 원격 접속](https://vpn.poc.localhost:8443/) | `vpn` | `Portal-VPN` |
+| [경영 지표 열람](https://reporting.poc.localhost:8443/) | `reporting` | `Portal-Reporting` |
+| [데이터 연구 자료 열람](https://data-research.poc.localhost:8443/) | `data-research` | `Portal-DataResearch` |
 
-발급자 주소는 토큰의 `iss`와 같은 `https://sso.poc.localhost:8443/realms/world`이다.
-kcp는 bootstrap에서 복사한 Gateway 공개 CA로 HTTPS를 검증한다.
-처음에는 kcp가 Gateway보다 먼저 뜨므로 Discovery 연결 오류가 날 수 있다.
-Gateway와 IdP가 준비되면 kcp가 자동으로 재시도한다.
-CA를 갱신한 뒤에는 kcp도 재시작해 새 CA를 읽게 한다.
+1. **신청 전** 김민지(`minji.kim@example.org`)로 [업무 도구](https://backstage.poc.localhost:8443/grouper)에 로그인합니다. 세 권한이 모두 없는 상태에서 위 링크를 열면 세 앱 모두 접근을 거절합니다. [계정 콘솔](https://sso.poc.localhost:8443/realms/world/account/applications)에 앱이 보여도 승인이 필요합니다.
+2. **신청과 승인** 김민지가 사내망 원격 접속을 신청하고 Bob이 별도 브라우저 프로필에서 [승인](workflows.md)합니다. 김민지 화면에 **사용 중**이 표시되면 **열기**를 누릅니다. **접근 권한 확인 완료** 화면에서 로그인 계정 `minji.kim`과 도구 ID `vpn`을 확인하세요. 나머지 앱에는 여전히 접근할 수 없습니다.
+3. **반납 후** VPN 탭을 열어 둔 채 김민지의 포털 화면에서 **사내망 원격 접속 → 반납 → 권한 반납**을 누릅니다. 반납 내역이 AD에 반영되면 아래 두 방법 중 하나로 접속이 거절되는지 확인합니다.
 
-## Headlamp에서 kcp 보기
+| 확인 방법 | 예상 결과 |
+| --- | --- |
+| VPN에서 **로그아웃**을 누르고 [다시 접속](https://vpn.poc.localhost:8443/) | `/signed-out`에 **로그아웃 완료**가 뜹니다. 다시 접속하면 VPN에서만 새로 인증을 거치고 접근이 거절됩니다. Backstage와 다른 앱은 계속 쓸 수 있습니다. |
+| 로그아웃하지 않고 1분 뒤 VPN 탭 새로 고침 | 이미 열린 화면은 그대로 남습니다. 새 요청에서 Keycloak이 권한을 다시 검사해 접근을 거절합니다. |
 
-[Headlamp](https://headlamp.poc.localhost:8443/)를 열고 Keycloak에서 **데모 계정으로 로그인**을 누른 뒤 Alice를 선택한다.
-`gateway` 컨텍스트는 kcp의 `root:gateway` 워크스페이스를 가리킨다.
-다른 브라우저 프로필에서 `bob`으로 로그인하면 같은 리소스를 조회할 수 없다.
-[HTTPRoutes](https://headlamp.poc.localhost:8443/c/gateway/httproutes)에서 `headlamp` 라우트를 확인할 수 있다.
-이 PoC의 mock-metrics는 Pod 메트릭만 제공하므로 개요 화면의 노드 메트릭 요청은 404를 반환한다.
+세 앱의 [액세스 토큰 수명](../keycloak/mounts/realms/world/application.yaml)은 **발급 후 60초**입니다. [Gateway 정책](../config/tool-routes.yaml)에서 자동 갱신을 꺼 두었습니다(`refreshToken: false`). 토큰이 만료된 뒤 첫 요청이 들어오면 Keycloak이 접근 권한을 다시 확인합니다. 로그인 세션이 유효하면 비밀번호를 다시 입력하지 않아도 됩니다.
 
-[Headlamp 전용 정책](../config/resource/headlamp.yaml)과 kcp는 클라이언트 ID `kubernetes`를 공유한다.
-Gateway는 클라이언트가 보낸 Authorization 헤더를 세션의 `Authorization: Bearer <ID 토큰>`으로
-덮어쓴다. JWT의 발급자와 audience를 검증하고 `preferred_username`을 `proxy-identity-subject`에 담는다.
-Headlamp로 전달할 때는 쿠키와 기본 프록시 토큰 헤더 `X-Forwarded-Id-Token`을 제거한다.
-Headlamp가 이미 완성된 Authorization 헤더를 그대로 전달하도록 `-proxy-auth-token-header`는 지정하지 않는다.
+### 승인이나 반납이 반영되지 않을 때
 
-Headlamp의 [프록시 인증](https://github.com/kubernetes-sigs/headlamp/blob/v0.46.0/docs/installation/in-cluster/identity-aware-proxy.md)은
-요청마다 ID 토큰을 kcp로 전달한다. [bootstrap](../bootstrap/kcp.sh)이 만든 전용 kubeconfig에는
-서버 주소와 CA, 컨텍스트만 있고 관리자나 서비스 계정의 자격 증명은 없다.
-Headlamp 포트는 호스트에 공개하지 않는다. 공용 내부망의 다른 컨테이너에서도 Headlamp에 연결할 수 있지만 kcp가 요청별 ID 토큰과 권한을 검사한다.
+1. 포털의 신청 상태와 Grouper의 AD 반영을 확인합니다. VPN이라면 `access:VPN`과 AD의 `Portal-VPN`에 속한 직원 목록이 같아야 합니다.
+2. [Keycloak의 앱별 역할](../keycloak/README.md#앱-로그인-권한-변경)을 확인합니다. `/ldap/Portal-VPN`은 `vpn` 클라이언트의 `signin` 역할을 받습니다. [계정 설정 검사](../test/keycloak-directory.py)로 이 연결을 검증할 수 있습니다.
+3. 로그인 후 원래 앱으로 돌아오지 못하면 [앱별 라우트와 정책](poc-infra.md)을 대조합니다. VPN의 콜백 주소는 `https://vpn.poc.localhost:8443/.proxy/oauth2/callback`입니다. Envoy가 앱 전용 시크릿과 PKCE(S256)로 인증 코드를 교환합니다. ID 토큰의 서명, 발급자와 대상 앱을 검증한 뒤 `preferred_username`을 `Proxy-Identity-Subject`로 전달합니다. [실습 화면](../config/tool-routes.yaml)은 이 값과 미리 지정한 도구 ID를 표시합니다.
 
 ## 브라우저에서 로그인하기
 
-[빠른 실행](../README.md#빠른-실행)에서 `./start.sh gateway-tests`로 서비스를 시작한다. Docker에서는 아래 명령의 `podman compose`를 `docker compose`로 바꾼다.
+여기부터는 [요청 한도 데모](../keycloak/mounts/realms/world/clients/gateway.yaml)를 사용합니다. **로컬 테스트 계정만 사용하세요.** `/profile`에는 ID 토큰 원문과 일반 앱 쿠키가 보이므로 화면이나 응답을 공유하지 마세요.
 
-```sh
-podman compose ps -a toolbox kcp gateway keycloak mock-idp rls
-mkdir -p local
-podman compose cp gateway:/resources/ca.pem local/ca.pem
-curl --retry 12 --retry-all-errors --retry-delay 1 --cacert local/ca.pem https://sso.poc.localhost:8443/realms/world/.well-known/openid-configuration
-```
+1. 테스트용 브라우저 프로필에서 [앱 /ingest](https://app.poc.localhost:8443/ingest)를 엽니다.
+2. Keycloak의 **데모 계정으로 로그인**을 누르고 Alice를 선택합니다. AD 계정으로 로그인할 때는 `.local/demo-accounts`에서 테스트 계정의 이메일과 비밀번호를 찾습니다.
+3. 로그인 후 화면이 비어 있어도 정상입니다. [앱 라우트](../config/resource/app.yaml)가 HTTPbun의 `/status/200`을 호출합니다. 브라우저 개발자 도구의 네트워크 탭에서 마지막 응답이 200인지 확인합니다.
+4. 같은 프로필에서 [앱 /profile](https://app.poc.localhost:8443/profile)을 엽니다. HTTPbun의 `/headers`는 요청에서 받은 헤더를 JSON으로 돌려줍니다. Bob의 결과와 비교할 때는 Keycloak 세션을 공유하지 않는 새 브라우저 프로필을 씁니다.
 
-1. 테스트용 브라우저 프로필에서만 `local/ca.pem`을 신뢰할 CA로 등록한다.
-2. [앱의 /ingest](https://app.poc.localhost:8443/ingest)를 열고 Keycloak에서 **데모 계정으로 로그인**을 누르고 Alice 또는 Bob을 선택한다. AD 비밀번호로도 로그인할 수 있다.
-3. 로그인 후 `/ingest`가 빈 본문과 200을 반환하면 [앱의 /profile](https://app.poc.localhost:8443/profile)을 연다.
-   [앱 라우트](../config/resource/app.yaml)가 HTTPbun의 `/headers`로 요청을 보내므로 백엔드가 실제로 받은 헤더를 JSON으로 확인할 수 있다.
+외주 직원 윤서진(`seojin.yun@xwf.example.org`)도 요청 한도 데모에 로그인할 수 있습니다. 새 브라우저 프로필에서 윤서진으로 로그인해 `/ingest`가 200을 반환하는지 확인하세요. 같은 계정으로 [Grouper](https://grouper.poc.localhost:8443/)를 열면 접근이 거절됩니다. [앱별 로그인 정책](../keycloak/README.md#앱-로그인-권한-변경)에 따라 Grouper에는 직원 그룹의 `signin` 역할이 필요합니다.
 
 ## HTTPbun에 전달되는 헤더
 
-`alice`로 로그인하면 다음 값을 확인할 수 있다. [Keycloak](../keycloak/mounts/realms/world/clients/gateway.yaml)은 AD의 `company`를 읽어 `tenant_id`로 발급한다. Bob의 값은 `tenant-bob`이다.
+| 헤더 | Alice | Bob | 토큰에서 읽는 값 |
+| --- | --- | --- | --- |
+| `Proxy-Identity-Subject` | `alice` | `bob` | `preferred_username` |
+| `Proxy-Identity-Tenant` | `tenant-alice` | `tenant-bob` | `tenant_id` |
+| `Proxy-Identity-Id-Token` | ID 토큰 원문 | ID 토큰 원문 | 서명과 발급자, 대상 앱을 검증한 토큰 |
 
-| 헤더 | 값 | 용도 |
-| --- | --- | --- |
-| `Proxy-Identity-Subject` | `alice` | 검증된 `preferred_username`로 로그인 사용자를 확인한다. |
-| `Proxy-Identity-Tenant` | `tenant-alice` | 검증된 `tenant_id`로 라우트별 요청 한도를 구분한다. |
-| `Proxy-Identity-Id-Token` | ID 토큰 원문 | JWT 필터가 검증한 토큰을 백엔드에도 전달한다. |
+[AD 연동 설정](../keycloak/mounts/realms/world/federation.yaml)은 `company`를 `tenant_id`에 매핑합니다. 이 예제에서 테넌트는 한도를 함께 쓰는 고객이나 부서를 뜻합니다. Alice와 Bob은 테넌트가 다르고 데이터팀 네 명은 `tenant-data`를 공유합니다.
 
-[ClientTrafficPolicy](../config/resource/example-gateway.yml)의 `earlyRequestHeaders`가 공개 HTTP·HTTPS 리스너에서
-인증 전에 이름이 `Proxy-Identity-`로 시작하는 요청 헤더를 제거한다. 브라우저 스크립트는
-[Fetch 표준](https://fetch.spec.whatwg.org/#forbidden-request-header)에 따라 `Proxy-` 헤더를 직접 설정할 수 없지만
-다른 HTTP 클라이언트는 임의의 값을 보낼 수 있다. 백엔드는 신뢰하는 게이트웨이를 거친 요청에서만 이 헤더를 신뢰해야 한다.
+공개 HTTP·HTTPS 리스너에서는 [ClientTrafficPolicy](../config/resource/example-gateway.yml)의 `earlyRequestHeaders` 설정에 따라 인증 전에 `Proxy-Identity-`로 시작하는 헤더를 제거합니다. [브라우저의 Fetch 규칙](https://fetch.spec.whatwg.org/#forbidden-request-header)은 다른 HTTP 클라이언트에는 적용되지 않습니다. 백엔드는 신뢰하는 [API 게이트웨이](https://system-pattern-atlas.turastory.com/patterns/api-gateway)를 거친 요청에서만 이 헤더를 사용합니다.
 
-일반 로그인 요청에는 `Authorization`이 없다. 클라이언트가 직접 넣은 `Authorization`과 `Proxy-Authorization`은 그대로 전달된다.
-`/profile` 응답에는 `Cache-Control: no-store`를 설정했다.
-
-## 인증 코드 교환과 JWT 검증
-
-1. Envoy가 브라우저를 [발급자](https://sso.poc.localhost:8443/realms/world/.well-known/openid-configuration)의 로그인 화면으로 보낸다.
-   호스트의 `127.0.0.1:8443`은 Gateway의 443 포트에 연결된다. `strip_matching_host_port`는 리스너와 같은 포트만 제거하므로
-   `redirectURL`의 `%REQ(x-forwarded-proto)%://%REQ(:authority)%/.proxy/oauth2/callback`은
-   `https://app.poc.localhost:8443/.proxy/oauth2/callback`으로 확장된다.
-   IdP에 콜백 주소를 등록할 때는 확장된 주소를 사용한다.
-2. [OIDC 정책](../config/resource/oidc-local.yaml)에 따라 Envoy가 인증 코드를 토큰으로 교환한다.
-   `app-oidc-callback`은 앱 호스트에서 콜백 경로만 정확히 일치시키며 HTTPbun으로 인증 코드를 전달하지 않는다.
-   로그인에 성공하면 브라우저가 처음 요청한 경로로 돌아간다.
-   코드 교환과 공개 키 조회도 같은 Keycloak 주소를 사용한다. `backendRefs`는 Envoy의 내부 HTTPS 리스너로 연결하고
-   `BackendTLSPolicy`는 Gateway CA로 `sso.poc.localhost`의 인증서를 검증한다.
-3. `forwardIDToken`이 ID 토큰을 `Proxy-Identity-Id-Token`에 넣는다. JWT 필터는 `/realms/world/protocol/openid-connect/certs`의 공개 키로 서명을 검증하고
-   발급자 `https://sso.poc.localhost:8443/realms/world`와 audience `shedding-client`를 확인한다.
-4. `claimToHeaders`가 사용자와 테넌트 헤더를 생성한다. 정책에서 허용한 형식의 테넌트 값이 없으면 403을 반환한다.
-
-## 세션 쿠키
-
-[`app-oidc-cookies` 정책](../config/resource/oidc-local.yaml)은 `/ingest`, `/profile`, `/quota`와 공개 정적 경로에 적용된다.
-HTTPbun으로 요청을 전달하기 전에 이름이 `__Host-GatewayAuth-`로 시작하는 쿠키만 제거한다.
-세션 쿠키는 `Secure`와 `Path=/`를 설정하고 `Domain`은 생략한다. 다른 앱 쿠키와 브라우저로 보내는 `Set-Cookie`는 유지한다.
-Envoy가 콜백에서 사용하는 nonce와 PKCE 쿠키는 `Path=/.proxy/oauth2/callback`으로 제한하므로
-`__Host-`를 붙이지 않고 `suffix: app`으로 이름을 지정한다.
-
-이전 설정으로 로그인한 브라우저에서는 `app.poc.localhost`의 쿠키를 지우고 다시 로그인한다.
-이전 이름의 쿠키는 새 접두사에 해당하지 않아 HTTPbun에 전달될 수 있다.
+일반 로그인 요청에는 `Authorization`이 없습니다. 이 앱은 클라이언트가 직접 보낸 `Authorization`과 `Proxy-Authorization`을 그대로 전달합니다. `/profile` 응답에는 `Cache-Control: no-store`를 설정합니다.
 
 ## 라우트별 한도 확인하기
 
-`/ingest`에서 1초 이상 기다린 뒤 브라우저 개발자 도구 콘솔에서 실행한다.
+Alice로 [앱 /ingest](https://app.poc.localhost:8443/ingest)에 로그인하고 1초 이상 기다립니다. 해당 탭의 개발자 도구 콘솔에서 아래 코드를 실행합니다.
 
 ```js
-await Promise.all(Array.from({length: 4}, () => fetch('/ingest', {cache: 'no-store'}).then(r => r.status)))
+await Promise.all(Array.from({length: 4}, () =>
+  fetch('/ingest', {cache: 'no-store'}).then(r => r.status)
+))
 ```
 
-네 요청이 같은 초에 도착하면 200 세 개와 429 한 개를 받는다. 다음 초에는 다시 허용한다.
-`/profile`은 별도의 한도를 사용한다. 자세한 기준은 [부하 차단 실험](load-shedding.md#고정-한도와-cpu-기반-차단)을 참고한다.
+같은 초에 도착한 요청 네 건 중 세 건은 200, 한 건은 429를 받습니다. 요청을 병렬로 보내므로 결과 배열에서 429의 위치는 달라질 수 있습니다. 네 건 모두 성공했다면 요청이 도착하는 사이에 초가 바뀌었을 수 있으니 잠시 후 다시 실행하세요.
+
+같은 초에 Alice의 `/profile`과 Bob의 `/ingest`는 각각 별도 한도를 씁니다. 다음 초에는 Alice의 `/ingest`도 다시 허용됩니다. [라우트와 테넌트별 고정 한도](load-shedding.md#고정-한도와-cpu-기반-차단)는 브라우저 앱에 적용됩니다.
 
 ## 공유 IP 한도
 
-Compose는 공식 RLS의 `REDIS_URL`과 공유 IP 정책의 `QUOTA_VALKEY_ADDR`에 같은 Valkey 주소를 지정한다. 모든 RLS 인스턴스에서 이 주소를 동일하게 설정한다. 집계에 실패하면 RLS는 `UNAVAILABLE`을 반환한다. 각 인스턴스의 로컬 카운터로 대체하지 않는다.
+새 브라우저 프로필에서 [앱 /quota](https://app.poc.localhost:8443/quota)를 열면 익명 요청에 200이 반환됩니다. 같은 프로필에서 `/ingest`에 로그인한 뒤 앞의 링크를 다시 열면 기존 세션을 사용합니다. 두 경우 모두 화면이 비어 있으므로 네트워크 탭에서 상태 코드를 확인합니다.
 
-브라우저에서 [앱의 /quota](https://app.poc.localhost:8443/quota)를 연다. 로그인하지 않아도 200을 받는다. `/ingest`에서 로그인한 뒤 같은 URL을 열면 기존 세션을 사용한다. `minji.kim`, `daniel.cho`, `hana.lee`, `jisoo.han`은 모두 `tenant-data`에 속한다. 서로 다른 브라우저 프로필로 로그인하면 같은 테넌트의 여러 사용자를 실험할 수 있다.
-
-| 라우트별 카운터 | 초당 한도 | 익명 요청 | 로그인 요청 |
+| `/quota`가 세는 항목 | 초당 한도 | 익명 요청 | 로그인 요청 |
 | --- | ---: | --- | --- |
-| Envoy가 판별한 클라이언트 IP | 5 | 검사 후 증가 | 검사 없이 증가 |
-| `tenant_id` | 10 | 사용하지 않음 | 검사 후 증가 |
-| `tenant_id`와 `preferred_username` 조합 | 3 | 사용하지 않음 | 검사 후 증가 |
+| Envoy가 판별한 클라이언트 IP | 5 | 한도 검사 후 증가 | 허용 시 증가하되 IP 한도는 검사하지 않음 |
+| 테넌트 | 10 | 집계하지 않음 | 한도 검사 후 증가 |
+| 테넌트와 사용자 이름의 조합 | 3 | 집계하지 않음 | 한도 검사 후 증가 |
 
-예를 들어 같은 초에 같은 IP에서 `minji.kim`이 3건을 보내면 익명 요청은 2건 더 통과한다. 그 뒤 익명 요청은 429를 받지만 `daniel.cho`는 계속 요청할 수 있다. [공유 IP 정책](../loadshed/quota/main.go)은 [Valkey 스크립트](../loadshed/quota/admit.lua) 한 번으로 모든 한도를 검사하고 허용한 요청만 집계한다. 인증 단계에서 거절되거나 RLS에서 429를 받은 요청은 어느 카운터도 올리지 않는다. 허용 후 발생한 백엔드 오류는 집계에 남는다. 여러 RLS 인스턴스가 같은 Valkey를 사용한다. 카운터는 Valkey의 시각을 기준으로 다음 초가 시작될 때 만료되며 RLS를 재시작해도 유지된다.
+데이터팀 네 명과 익명 사용자가 **같은 IP에서 같은 초에** 다음 순서로 요청한다고 가정합니다. [자동 검증](#자동-검증)을 실행하면 이 순서를 그대로 재현할 수 있습니다.
 
-[`app-quota` 라우트](../config/resource/shared-ip.yaml)의 `session` 규칙은 ID 토큰 쿠키가 있는 요청을 기존 OIDC 정책으로 보낸다. Envoy가 세션을 검증하고 암호화된 쿠키에서 ID 토큰을 꺼내 JWT를 검증한다. 세션이 유효하지 않으면 로그인 화면으로 리다이렉트한다. 쿠키가 없으면 `guest` 규칙이 적용된다. 두 규칙은 동일한 라우트 키를 보낸다.
+1. `minji.kim`이 세 건을 보내면 모두 성공합니다. 네 번째는 사용자 한도로 거절됩니다.
+2. 익명 사용자의 요청은 두 건까지 성공합니다. 로그인한 직원이 보낸 세 건이 이미 IP 한도에 포함됐기 때문입니다.
+3. `daniel.cho`와 `hana.lee`는 세 건씩 더 보낼 수 있습니다. 로그인한 직원에게는 IP 한도가 적용되지 않습니다.
+4. `jisoo.han`의 첫 요청이 팀 전체의 열 번째 요청입니다. 두 번째 요청은 팀 한도에 걸려 거절됩니다. 다른 테넌트의 Alice는 여전히 요청할 수 있습니다.
+
+ID 토큰 쿠키가 있으면 [라우트 설정](../config/resource/shared-ip.yaml)의 `session` 규칙에 따라 세션과 JWT를 검증합니다. 세션이 유효하지 않으면 로그인 화면으로 돌아갑니다. 쿠키가 없으면 `guest` 규칙을 씁니다. 두 규칙은 같은 라우트 키를 사용합니다. 이 정책의 `sub` 항목에는 `preferred_username`으로 만든 사용자 헤더가 들어갑니다.
+
+[요청 제한 서비스(RLS)](../loadshed/quota/main.go)는 [Valkey 스크립트](../loadshed/quota/admit.lua)를 한 번 실행해 한도를 검사하고 허용한 요청만 셉니다. 인증에 실패하거나 한도를 넘어 429를 받은 요청은 제외합니다. 요청을 허용한 뒤 백엔드에서 오류가 나도 해당 요청은 집계에 남습니다. Valkey의 시각을 기준으로 초를 구분합니다. RLS를 재시작해도 카운터는 다음 초까지 남습니다.
+
+[Compose](../compose.yaml)에서는 `REDIS_URL`과 `QUOTA_VALKEY_ADDR`에 같은 Valkey 주소를 지정합니다. RLS 인스턴스가 여러 개일 때도 모두 같은 주소를 사용합니다. 공유 한도 집계에 실패하면 RLS가 `UNAVAILABLE`을 반환하고 Envoy가 503을 보냅니다.
 
 ## 공개 정적 경로
 
-[`app-static` 라우트](../config/resource/app.yaml)는 `/robots.txt`와 `/favicon.ico`를 `Exact`로, `/static/`을 `PathPrefix`로 매칭한다. 로그인 여부와 관계없이 OIDC를 건너뛰고 세 경로를 합산해 IP당 초당 1,000건까지 허용한다. `/quota`와는 별도로 집계한다. HTTPbun의 `/robots.txt`는 200을 반환하고 존재하지 않는 파일은 404를 반환한다.
-
-공유 IP 정책은 Envoy의 `remote_address`에서 아래 대역을 계산한다. IPv4 매핑 IPv6 주소는 IPv4로 처리한다. 하나라도 한도에 도달하면 429와 `Retry-After: 1`을 반환하고 어느 카운터도 올리지 않는다.
+[앱 /robots.txt](https://app.poc.localhost:8443/robots.txt)는 로그인 없이 200을 반환합니다. [app-static](../config/resource/app.yaml)은 `/robots.txt`와 `/favicon.ico`의 경우 경로 전체가 일치하는 요청만 처리합니다. `/static/`은 이 접두사로 시작하는 모든 경로에 적용합니다. 파일이 없으면 HTTPbun이 404를 반환합니다. 세 경로의 요청은 합산하고 `/quota` 요청은 따로 셉니다.
 
 | 주소 체계 | 1,000건/초 | 2,000건/초 | 4,000건/초 | 8,000건/초 |
 | --- | --- | --- | --- | --- |
 | IPv4 | `/32` | `/25` | `/24` | — |
 | IPv6 | `/128` | `/64` | `/56` | `/48` |
 
-예를 들어 같은 초에 `192.0.2.1`과 `192.0.2.2`가 각각 1,000건을 쓰면 같은 `/25`의 `192.0.2.3`도 차단된다. `192.0.2.128`은 다른 `/25`에 속하므로 남은 `/24` 한도 안에서 요청할 수 있다.
+Envoy의 `remote_address`에서 IP 대역을 구합니다. IPv4 매핑 IPv6 주소는 IPv4로 처리합니다. 한도 중 하나라도 소진되면 429와 `Retry-After: 1`을 반환하고 거절한 요청은 집계하지 않습니다. 예를 들어 같은 초에 `192.0.2.1`과 `192.0.2.2`가 각각 1,000건을 쓰면 같은 `/25`의 `192.0.2.3`도 차단됩니다. 다른 `/25`의 `192.0.2.128`은 남은 `/24` 한도 안에서 요청할 수 있습니다.
+
+[k6 측정](robots.md)은 `httpbun.poc.localhost`를 직접 사용합니다. 위 한도는 `app.poc.localhost`에만 적용됩니다.
+
+## Headlamp에서 kcp 보기
+
+**Bob은 `root:gateway` 워크스페이스 관리자입니다.** [역할 바인딩](../config/kcp/access.yaml)에서 `keycloak:bob`에게 `cluster-admin`을 부여합니다. Bob은 모든 네임스페이스에서 Secret을 조회하고 리소스를 변경하거나 삭제할 수 있습니다. 데모 로그인에서는 누구나 Bob을 고를 수 있으므로 이 환경은 로컬에서만 사용합니다.
+
+1. [Headlamp](https://headlamp.poc.localhost:8443/)에 Bob으로 로그인합니다. `gateway` 컨텍스트는 kcp의 `root:gateway` 워크스페이스를 가리킵니다.
+2. [HTTPRoutes](https://headlamp.poc.localhost:8443/c/gateway/httproutes)에서 `headlamp` 라우트를 찾습니다. 개요 화면의 노드 메트릭 요청은 404여도 정상입니다. [모의 메트릭 서비스](poc-infra.md#podmetrics-가상-리소스)는 Pod 메트릭만 제공합니다.
+3. 다른 브라우저 프로필에서 Alice로 로그인합니다. 같은 목록을 요청하면 kcp가 403을 반환합니다. Alice에게는 [Headlamp 로그인 권한](../keycloak/README.md#앱-로그인-권한-변경)이 있지만 해당 워크스페이스를 관리할 권한은 없습니다.
+
+[Headlamp 전용 정책](../config/resource/headlamp.yaml)에 따라 로그인한 사용자의 ID 토큰으로 `Authorization` 헤더를 설정합니다. Envoy는 발급자와 대상 클라이언트 `kubernetes`를 검증한 뒤 쿠키와 `X-Forwarded-Id-Token`을 제거합니다. Headlamp는 [프록시 인증](https://github.com/kubernetes-sigs/headlamp/blob/v0.46.0/docs/installation/in-cluster/identity-aware-proxy.md)을 통해 ID 토큰을 담은 인증 헤더를 kcp로 넘깁니다. [전용 kubeconfig](../bootstrap/kcp.sh)는 서버 주소, CA, 컨텍스트만 제공합니다. kcp는 토큰의 `preferred_username`에 `keycloak:`을 붙여 사용자별 권한을 검사합니다.
+
+## kcp에서 로그인 확인
+
+저장소 루트에서 아래 명령을 실행합니다. [kcp 테스트](../tests/verify_kcp_oidc.py)는 Bob과 Alice가 받은 토큰으로 워크스페이스에 직접 요청을 보냅니다. 이전에 Alice에게 관리자 권한을 부여한 바인딩이 남아 있지 않은지도 확인합니다.
+
+```sh
+docker compose exec -T toolbox /poc/.venv/bin/python < tests/verify_kcp_oidc.py
+```
+
+| ID 토큰 대상 | 사용자 | 요청 | 예상 상태 |
+| --- | --- | --- | --- |
+| `kubernetes` | Bob | HTTPRoute, 네임스페이스, `kube-system` ResourceQuota 목록 | 모두 200 |
+| `kubernetes` | Alice | HTTPRoute 목록 | 403 · 조회 권한 없음 |
+| `shedding-client` | Bob | HTTPRoute 목록 | 401 · 다른 앱에 발급한 토큰 |
+
+kcp가 게이트웨이보다 먼저 시작되면 처음에는 발급자 정보를 가져오지 못할 수 있습니다. 이 경우 kcp가 자동으로 재시도합니다. 대상이 올바른 토큰을 사용해도 401이 계속되면 [발급자 정보](https://sso.poc.localhost:8443/realms/world/.well-known/openid-configuration)의 `issuer`와 토큰의 `iss`를 비교합니다. kcp는 초기화 때 복사한 게이트웨이 CA로 HTTPS를 검증하므로 [CA를 갱신](poc-infra.md#인증서와-키-갱신)한 뒤에는 kcp도 재시작합니다.
+
+## 인증 코드 교환과 JWT 검증
+
+`app.poc.localhost`에서 로그인 후 원래 페이지로 돌아오지 못하면 [앱의 OIDC 정책](../config/resource/oidc-local.yaml)과 [Keycloak 클라이언트 설정](../keycloak/mounts/realms/world/clients/gateway.yaml)을 다음 순서로 대조합니다.
+
+1. **콜백 주소에 포트가 포함됐는지 확인하세요.** 호스트의 `127.0.0.1:8443`은 게이트웨이의 443 포트로 연결됩니다. `strip_matching_host_port`는 리스너와 같은 포트만 제거합니다. `redirectURL`의 `%REQ(x-forwarded-proto)%://%REQ(:authority)%/.proxy/oauth2/callback`은 `https://app.poc.localhost:8443/.proxy/oauth2/callback`이 됩니다. 이 전체 URL을 Keycloak에 등록합니다.
+2. **Envoy가 인증 코드를 토큰으로 교환합니다.** `app-oidc-callback`은 앱 호스트에서 콜백 경로와 정확히 일치하는 요청만 처리합니다. 교환을 마치면 사용자는 원래 페이지로 돌아갑니다. HTTPbun에는 코드가 전달되지 않습니다. Envoy는 코드를 교환하거나 공개 키를 조회할 때 `backendRefs`를 통해 내부 HTTPS 리스너에 연결합니다. `BackendTLSPolicy`가 게이트웨이 CA로 `sso.poc.localhost` 인증서를 검증합니다.
+3. **JWT 필터가 서명과 발급자, 대상 앱을 검증합니다.** `forwardIDToken`이 ID 토큰을 `Proxy-Identity-Id-Token`에 넣습니다. 서명 검증에는 `/realms/world/protocol/openid-connect/certs`의 공개 키를 씁니다. `iss`는 `https://sso.poc.localhost:8443/realms/world`, `aud`는 `shedding-client`여야 합니다.
+4. **테넌트 값이 올바른지 확인하세요.** `claimToHeaders`가 사용자와 테넌트 헤더를 만듭니다. `tenant_id`가 빠졌거나 값이 1~64자 범위를 벗어나면 403을 반환합니다. 영문자, 숫자, 밑줄, 하이픈 이외의 문자가 들어가도 같은 응답을 반환합니다.
+
+## 세션 쿠키
+
+브라우저에 저장하는 세션 쿠키에는 `Secure`와 `Path=/`를 설정하고 `Domain`은 생략합니다. [app-oidc-cookies](../config/resource/oidc-local.yaml)는 `/ingest`, `/profile`, `/quota`와 공개 정적 경로에 적용됩니다. HTTPbun으로 요청을 보내기 전에 `__Host-GatewayAuth-`로 시작하는 쿠키를 제거합니다. 일반 앱 쿠키와 브라우저로 돌아가는 `Set-Cookie`는 유지합니다.
+
+인증 코드 교환용 nonce와 PKCE 쿠키는 `Path=/.proxy/oauth2/callback`으로 제한하고 `suffix: app`을 사용합니다. 쿠키 이름을 변경했다면 `app.poc.localhost`의 쿠키를 지운 뒤 다시 로그인합니다. 예전 이름의 인증 쿠키가 HTTPbun에 전달될 수 있습니다.
 
 ## 자동 검증
 
+**사내 앱**은 `backstage`에서 [브라우저 준비](testing.md#브라우저)를 마친 뒤 확인합니다. 브라우저 테스트는 각 결과를 별도 브라우저에서 검사합니다. 아래 명령은 신청이나 반납을 실행하지 않습니다. 김민지의 현재 상태에 맞는 명령 한 줄을 고르세요.
+
+| 김민지의 현재 권한 | 명령 |
+| --- | --- |
+| 신청 전, 세 앱 모두 미보유 | `node test/tool-access.ts minji.kim before` |
+| VPN만 승인됨 | `node test/tool-access.ts minji.kim after vpn --logout` |
+| VPN을 반납해 세 앱 모두 미보유 | `node test/tool-access.ts minji.kim returned` |
+
+열려 있는 탭에서 만료 시점까지 확인하려면 [로그인한 채로 권한 반납과 만료 확인하기](testing.md)를 따르세요. 이 검사는 선택한 권한을 **실제로 반납합니다.**
+
+**요청 한도와 대시보드**는 `gateway-tests`에서 다음 명령으로 확인합니다.
+
 ```sh
-podman compose run --rm --no-deps tests python -m tests.verify_login
+docker compose run --rm --no-deps tests python -m tests.verify_login
 ```
 
-[로그인 테스트](../tests/verify_login.py)는 같은 IP에서 익명 요청과 여러 로그인 사용자의 요청을 섞어 세 한도를 검증한다.
-위조한 헤더를 보내도 검증된 클레임만 전달되는지 확인한다. 인증 쿠키는 제거하고 일반 쿠키는 유지하는지도 검사한다.
+[로그인 테스트](../tests/verify_login.py)는 헤더와 쿠키, 공유 IP와 테넌트 한도, Headlamp와 Aspire 로그인을 확인합니다. HTTPbun의 동시 요청 한도를 채운 뒤 응답이 503에서 200으로 돌아오는 과정도 검사하므로 다른 부하 테스트와 동시에 실행하지 않습니다. [게이트웨이 전체 검사](gateway.md)에는 kcp 권한 검사 명령도 있습니다.

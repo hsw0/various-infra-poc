@@ -12,7 +12,7 @@ Change Log 작업은 15초마다 실행된다. 두 대상 모두 5분마다 전�
 
 [SCIM 관리 UI](https://scim.poc.localhost:8443/)에서 AD의 `admin@example.org`로 로그인한다.
 암호는 `.local/samba-admin`에 있다. **IAM Identity Center**와 **WorkOS** 워크스페이스에서 각각 그룹과 멤버, 사용자, SCIM 요청 로그를 확인할 수 있다.
-Keycloak은 AD에서 동기화한 `/ldap/KC Realm Admin` 그룹에만 `scim-ui`의 `restricted-access` 역할을 부여한다.
+Keycloak은 AD에서 동기화한 `/ldap/KC Realm Admin` 그룹에만 `scim-ui`의 `signin` 역할을 부여한다.
 이 그룹의 구성원만 관리 UI에 로그인할 수 있다. 워크스페이스 소유자는 `admin@example.org`다.
 관리 UI는 Keycloak `world`에서 S256 PKCE로 로그인한다. UI는 `svc_scim_ui` 계정으로 SCIM API와 같은 DB를 읽고 쓴다.
 

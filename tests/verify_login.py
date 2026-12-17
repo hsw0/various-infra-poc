@@ -102,7 +102,7 @@ def login(client, user, path):
     assert page.url.params["client_id"] == "shedding-client"
     for base in ("OauthNonce-app", "CodeVerifier-app"):
         assert any(c.name.startswith(base) and c.path == CALLBACK for c in client.cookies.jar), base
-    if user in ("alice", "bob"):
+    if user in ("alice", "bob", "seojin.yun"):
         response = demo_login(client, page, user)
     else:
         response = password_login(client, page, user, "/run/secrets/demo-accounts")
@@ -256,6 +256,9 @@ def verify_login():
         verify_dashboard(ctx)
         verify_headlamp(ctx)
         verify_static(a, rls_admin)
+        # The contractor has no Employee membership and the gateway client has no signin role.
+        with browser(ctx) as contractor:
+            login(contractor, "seojin.yun", "/ingest")
         alice, _ = login(a, "alice", "/ingest")
         b = stack.enter_context(browser(ctx))
         bob, profile = login(b, "bob", "/profile")

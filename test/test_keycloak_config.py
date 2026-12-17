@@ -48,6 +48,107 @@ class KeycloakConfig(unittest.TestCase):
         if step["authenticatorFlow"]:
           self.assertFalse(flows[step["flowAlias"]]["topLevel"])
 
+  def test_client_logins(self):
+    configs = [self.generated]
+    for path in sorted(WORLD.parent.rglob("*.yaml")):
+      config = settings(path)
+      if config.get("clients") and path != WORLD / "api-scopes.yaml":
+        self.assertEqual(path.parent, WORLD / "clients")
+        self.assertEqual(len(config["clients"]), 1)
+        configs.append(config)
+    registered = set()
+    for config in configs:
+      self.assertEqual(config["realm"], "world")
+      restricted = {c["clientId"] for c in config["clients"]} - {"shedding-client"}
+      self.assertEqual(config.get("roles", {}).get("client", {}),
+                       {name: [{"name": "signin"}] for name in restricted})
+      for client in config["clients"]:
+        name = client["clientId"]
+        self.assertNotIn(name, registered)
+        registered.add(name)
+        self.assertEqual(client.get("protocol", "openid-connect"), "openid-connect")
+        self.assertIs(client["alwaysDisplayInConsole"], True)
+        self.assertIs(client["fullScopeAllowed"], False)
+        # Either list overrides both realm defaults when Keycloak creates a client.
+        self.assertNotIn("defaultClientScopes", client)
+        self.assertNotIn("optionalClientScopes", client)
+        self.assertTrue(client["name"].strip())
+        self.assertTrue(client["redirectUris"])
+        home = urlsplit(client["baseUrl"])
+        self.assertEqual(home.scheme, "https")
+        self.assertEqual(home.netloc, urlsplit(client["redirectUris"][0]).netloc)
+        self.assertNotIn("directGrantsOnly", client)
+        # Keycloak 26.8 runs setupClientDefaults only for an explicit protocol.
+        self.assertIs(client.get("directAccessGrantsEnabled", "protocol" in client), False)
+        for field in ("implicitFlowEnabled", "serviceAccountsEnabled"):
+          self.assertIs(client.get(field, False), False, field)
+        self.assertEqual(client["attributes"]["pkce.code.challenge.method"], "S256")
+        for uri in client["redirectUris"]:
+          self.assertTrue(uri.startswith("https://"), uri)
+          self.assertNotIn("*", uri)
+        if client.get("publicClient"):
+          self.assertNotIn("secret", client)
+        else:
+          self.assertRegex(client["secret"], r"^\$\{vault\.[a-z0-9-]+\}$")
+
+    def group_roles(config):
+      (ldap,) = config["groups"]
+      self.assertEqual(ldap["name"], "ldap")
+      roles = {group["name"]: group["clientRoles"] for group in ldap["subGroups"]}
+      self.assertEqual(len(roles), len(ldap["subGroups"]))
+      return roles
+
+    employee_apps = {"backstage", "grouper", "kubernetes", "aspire-dashboard"}
+    self.assertEqual(registered, employee_apps | {"scim-ui", "shedding-client"} | self.tools.keys())
+    self.assertEqual(group_roles(settings("groups.yaml")), {
+      "Employee": {name: ["signin"] for name in employee_apps},
+      "KC Realm Admin": {"realm-management": ["realm-admin"], "scim-ui": ["signin"]},
+    })
+    self.assertEqual(group_roles(self.generated), {
+      "Portal-" + name: {app: ["signin"]} for app, name in self.tools.items()
+    })
+
+  def test_signin_policy(self):
+    role_key = "KC_SPI_RESTRICT_CLIENT_AUTH_ACCESS_PROVIDER__CLIENT_ROLE__CLIENT_ROLE_NAME"
+    dockerfile = (ROOT / "keycloak/Dockerfile").read_text(encoding="utf-8")
+    self.assertIn(f"ENV {role_key}=signin", dockerfile.splitlines())
+    compose = yaml.safe_load((ROOT / "compose.yaml").read_text(encoding="utf-8"))
+    self.assertNotIn(role_key, compose["services"]["keycloak"]["environment"])
+    realm = settings("realm.yaml")
+    (policy,) = realm["clientPolicies"]["policies"]
+    (profile,) = realm["clientProfiles"]["profiles"]
+    self.assertTrue(policy["enabled"])
+    self.assertEqual(policy["conditions"], [{"condition": "any-client", "configuration": {}}])
+    self.assertIn(profile["name"], policy["profiles"])
+    self.assertIn("restrict-client-auth-enforce", {rule["executor"] for rule in profile["executors"]})
+
+  def test_tool_clients(self):
+    clients = {client["clientId"]: client for client in self.generated["clients"]}
+    self.assertEqual(clients.keys(), self.tools.keys())
+    for app, name in self.tools.items():
+      with self.subTest(client=app):
+        client = clients[app]
+        self.assertEqual((client["clientId"], client["name"]), (app, name))
+        origin = f"https://{app}.poc.localhost:8443"
+        self.assertEqual(client["baseUrl"], origin + "/")
+        self.assertEqual(client["redirectUris"], [origin + "/.proxy/oauth2/callback"])
+        self.assertEqual(client["attributes"]["access.token.lifespan"], "60")
+        self.assertEqual(client["attributes"]["post.logout.redirect.uris"], origin + "/signed-out")
+        self.assertEqual(client["webOrigins"], [])
+        self.assertIs(client["publicClient"], False)
+        self.assertEqual(client["secret"], "${vault." + app + "-oidc}")
+        self.assertIs(client["standardFlowEnabled"], True)
+
+  def test_new_application_needs_no_individual_realm_file(self):
+    generated = tool_clients.render({"StaffWiki": {"client": "staff-wiki"}}, MOUNTS)
+    (client,) = generated["clients"]
+    self.assertEqual(client["name"], "StaffWiki")
+    self.assertEqual(client["secret"], "${vault.staff-wiki-oidc}")
+    self.assertEqual(generated["roles"]["client"], {"staff-wiki": [{"name": "signin"}]})
+    self.assertEqual(generated["groups"], [{"name": "ldap", "subGroups": [
+      {"name": "Portal-StaffWiki", "clientRoles": {"staff-wiki": ["signin"]}},
+    ]}])
+
   def test_read_only_ldap_groups(self):
     components = settings("federation.yaml")["components"]
     (provider,) = components["org.keycloak.storage.UserStorageProvider"]

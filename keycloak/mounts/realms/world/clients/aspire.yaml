@@ -1,0 +1,17 @@
+realm: world
+clients:
+  - clientId: aspire-dashboard
+    name: Aspire
+    baseUrl: https://aspire.poc.localhost:8443/
+    alwaysDisplayInConsole: true
+    fullScopeAllowed: false
+    publicClient: true
+    redirectUris:
+      - https://aspire.poc.localhost:8443/
+    attributes:
+      pkce.code.challenge.method: S256
+      post.logout.redirect.uris: https://aspire.poc.localhost:8443/
+roles:
+  client:
+    aspire-dashboard:
+      - name: signin

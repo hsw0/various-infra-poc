@@ -13,8 +13,8 @@ def render(applications: dict, root: Path) -> dict:
     for name, application in applications.items():
         client = application["client"]
         clients.append(yaml.safe_load(template.substitute(name=name, client=client)))
-        roles[client] = [{"name": "restricted-access"}]
-        groups.append({"name": "Portal-" + name, "clientRoles": {client: ["restricted-access"]}})
+        roles[client] = [{"name": "signin"}]
+        groups.append({"name": "Portal-" + name, "clientRoles": {client: ["signin"]}})
     return {
         "realm": "world",
         "clients": clients,
