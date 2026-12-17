@@ -135,6 +135,13 @@ def gateway_tls(renew):
     save(gateway, {**secret("cert-1", **pair), "type": "kubernetes.io/tls"})
 
 
+def oidc_secret(name):
+    path = MANIFESTS / f"{name}.yaml"
+    if os.environ.get("RENEW_POC_KEYS") == "1" or not path.exists():
+        prefix = "local" if name == "client" else name
+        save(path, secret(f"{prefix}-oidc-client", **{"client-secret": secrets.token_urlsafe(24).encode()}))
+
+
 def initialize():
     renew = os.environ.get("RENEW_POC_KEYS") == "1"
     MANIFESTS.mkdir(exist_ok=True)
@@ -153,13 +160,8 @@ def initialize():
 
     save(MANIFESTS / "idp.yaml", config_map("local-idp-ca", "ca.crt", (public / "ca.pem").read_bytes()))
 
-    client = MANIFESTS / "client.yaml"
-    if renew or not client.exists():
-        save(client, secret("local-oidc-client", **{"client-secret": secrets.token_urlsafe(24).encode()}))
-
-    headlamp = MANIFESTS / "headlamp.yaml"
-    if renew or not headlamp.exists():
-        save(headlamp, secret("headlamp-oidc-client", **{"client-secret": secrets.token_urlsafe(24).encode()}))
+    for name in ("client", "headlamp"):
+        oidc_secret(name)
 
     jwks = MANIFESTS / "jwks.yaml"
     if renew or not jwks.exists() or not (CLIENT / "jwt.pem").exists():

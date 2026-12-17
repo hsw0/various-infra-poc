@@ -1,0 +1,97 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: components.portal.syscall.io
+spec:
+  group: portal.syscall.io
+  scope: Namespaced
+  names:
+    kind: Component
+    plural: components
+    singular: component
+    shortNames: [pcmp]
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      additionalPrinterColumns:
+        - {name: Title, type: string, jsonPath: .spec.title}
+        - {name: Type, type: string, jsonPath: .spec.type}
+        - {name: Lifecycle, type: string, jsonPath: .spec.lifecycle}
+        - {name: Owner, type: string, jsonPath: .spec.owner}
+      schema:
+        openAPIV3Schema:
+          type: object
+          required: [spec]
+          properties:
+            metadata:
+              type: object
+              properties:
+                name:
+                  type: string
+                  pattern: '^[a-z][a-z0-9-]{0,45}[a-z0-9]$'
+            spec:
+              type: object
+              required: [type, lifecycle, title, description, owner]
+              # Without an explicit SCIM directory name, the title becomes the workspace name.
+              anyOf:
+                - properties:
+                    title: {maxLength: 255}
+                - properties:
+                    scim: {required: [directory]}
+              properties:
+                title: &text
+                  type: string
+                  minLength: 1
+                  maxLength: 500
+                  pattern: &plainText '^ *[^ <>\x00-\x1f\x7f][^<>\x00-\x1f\x7f]*$'
+                description: *text
+                placeholder: *text
+                keywords:
+                  type: array
+                  x-kubernetes-list-type: set
+                  items: *text
+                icon:
+                  type: string
+                  maxLength: 500
+                  pattern: '^[a-z0-9-]+$'
+                type: *text
+                lifecycle: *text
+                owner:
+                  type: string
+                  minLength: 1
+                  maxLength: 63
+                  pattern: '^[A-Za-z0-9]+([._-][A-Za-z0-9]+)*$'
+                providesApis:
+                  type: array
+                  x-kubernetes-list-type: set
+                  items: *text
+                scim:
+                  type: object
+                  required: [provisioner]
+                  properties:
+                    provisioner: &identifier
+                      type: string
+                      pattern: '^[A-Za-z][A-Za-z0-9]{0,47}$'
+                    workspace:
+                      description: Local SCIM workspace UUID. Defaults to a UUID derived from the Component name.
+                      type: string
+                      pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+                    directory:
+                      type: string
+                      minLength: 1
+                      maxLength: 255
+                      pattern: *plainText
+                    attributes:
+                      type: array
+                      x-kubernetes-list-type: map
+                      x-kubernetes-list-map-keys: [name]
+                      items:
+                        type: object
+                        required: [name, label]
+                        properties:
+                          name: *identifier
+                          label: *text
+                          path:
+                            type: string
+                            pattern: '^(/[A-Za-z0-9_.:-]+)+$'

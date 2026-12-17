@@ -1,0 +1,17 @@
+# bootstrap/tool_clients.py가 권한 원장의 앱 이름과 클라이언트 ID를 채운다.
+# Keycloak이 Vault 참조를 읽을 수 있도록 달러 기호를 두 번 쓴다.
+clientId: '$client'
+name: '$name'
+baseUrl: https://$client.poc.localhost:8443/
+alwaysDisplayInConsole: true
+publicClient: false
+secret: '$${vault.$client-oidc}'
+standardFlowEnabled: true
+fullScopeAllowed: false
+redirectUris:
+  - https://$client.poc.localhost:8443/.proxy/oauth2/callback
+webOrigins: []
+attributes:
+  access.token.lifespan: '60'
+  pkce.code.challenge.method: S256
+  post.logout.redirect.uris: https://$client.poc.localhost:8443/signed-out
