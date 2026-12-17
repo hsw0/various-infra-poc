@@ -1,16 +1,31 @@
 #!/bin/sh
 set -eu
 base=DC=directory,DC=poc,DC=test
-people=OU=Users,OU=World
-# Allow Grouper to read businessCategory on user objects under the people OU.
-grouper_account=$(samba-tool user show svc_grouper --attributes=objectSid)
-grouper_sid=$(printf '%s\n' "$grouper_account" | awk '/^objectSid: / { print $2 }')
-test -n "$grouper_sid"
-job_family_ace="(OA;CIIO;RP;bf967931-0de6-11d0-a285-00aa003049e2;bf967aba-0de6-11d0-a285-00aa003049e2;$grouper_sid)"
-people_acl=$(samba-tool dsacl get --objectdn="$people,$base")
-if ! printf '%s\n' "$people_acl" | grep -Fq "$job_family_ace"; then
-  samba-tool dsacl set --objectdn="$people,$base" --sddl="$job_family_ace" >/dev/null
-fi
+people=OU=Users,OU=World,$base
+service_sid() {
+  account=$(samba-tool user show "$1" --attributes=objectSid)
+  printf '%s\n' "$account" | awk '/^objectSid: S-1-/ { print $2; found=1 } END { exit !found }'
+}
+grant() {
+  if ! printf '%s\n' "$2" | grep -Fq "$3"; then
+    samba-tool dsacl set --objectdn="$1" --sddl="$3" >/dev/null
+  fi
+}
+
+grouper_sid=$(service_sid svc_grouper)
+keycloak_sid=$(service_sid svc_keycloak)
+people_acl=$(samba-tool dsacl get --objectdn="$people")
+user_class=bf967aba-0de6-11d0-a285-00aa003049e2
+
+# ad.sh removes Authenticated Users from Pre-Windows 2000 Compatible Access.
+# Keycloak's AD mapper treats a missing userAccountControl as an enabled account.
+account_control=bf967a68-0de6-11d0-a285-00aa003049e2
+grant "$people" "$people_acl" "(OA;CINPIO;RP;$account_control;$user_class;$keycloak_sid)"
+job_family=bf967931-0de6-11d0-a285-00aa003049e2
+member_of=bf967991-0de6-11d0-a285-00aa003049e2
+for attribute in "$job_family" "$member_of"; do
+  grant "$people" "$people_acl" "(OA;CIIO;RP;$attribute;$user_class;$grouper_sid)"
+done
 
 # The key material is only available on the domain controller.
 spn=HTTP/sso.poc.localhost

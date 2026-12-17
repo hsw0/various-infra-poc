@@ -23,8 +23,11 @@ def groups(record):
 
 (ad,) = get("components?type=org.keycloak.storage.UserStorageProvider")
 assert ad["name"] == "DIRECTORY.POC.TEST"
-(mapper,) = (m for m in get("components?parent=" + ad["id"]) if m["providerId"] == "group-ldap-mapper")
+ldap_mappers = get("components?parent=" + ad["id"])
+(mapper,) = (m for m in ldap_mappers if m["providerId"] == "group-ldap-mapper")
 assert mapper["name"] == "groups"
+(status_mapper,) = (m for m in ldap_mappers if m["providerId"] == "msad-user-account-control-mapper")
+assert status_mapper["config"]["always.read.enabled.value.from.ldap"] == ["true"]
 assert ad["config"]["useKerberosForPasswordAuthentication"] == ["true"]
 assert ad["config"]["serverPrincipal"] == ["HTTP/sso.poc.localhost@DIRECTORY.POC.TEST"]
 assert ad["config"]["keyTab"] == ["/run/secrets/keytabs/keycloak.keytab"]

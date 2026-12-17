@@ -4,7 +4,6 @@ import os
 import secrets
 import subprocess
 
-import ldb
 from samba.auth import system_session
 from samba.dcerpc.security import dom_sid
 from samba.domain.models import GroupManagedServiceAccount

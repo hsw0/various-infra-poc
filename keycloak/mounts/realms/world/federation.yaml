@@ -96,4 +96,5 @@ components:
             config: {}
           - name: Account status
             providerId: msad-user-account-control-mapper
-            config: {}
+            config:
+              always.read.enabled.value.from.ldap: ['true']

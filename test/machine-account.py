@@ -40,8 +40,24 @@ for service, bind_password in (
 ):
   reader = connect(service + "@directory.poc.test", bind_password)
   people = "OU=Users,OU=World," + str(reader.domain_dn())
-  (profile,) = reader.search(base=people, expression="(sAMAccountName=alice)", attrs=["mail"])
-  assert str(profile["mail"]) == "alice@example.org"
+  employee = f"CN=Employee,OU=Groups,OU=World,{reader.domain_dn()}"
+  common = ["sAMAccountName", "mail", "displayName", "givenName", "sn", "company", "department", "title"]
+  (profile,) = reader.search(base=people, expression="(sAMAccountName=minji.kim)",
+                             attrs=common + ["memberOf", "businessCategory", "userAccountControl"])
+  assert all(profile.get(attr) for attr in common), (service, [attr for attr in common if not profile.get(attr)])
+  assert str(profile["mail"]) == "minji.kim@example.org"
+  (group,) = reader.search(base=employee, scope=ldb.SCOPE_BASE, attrs=["member"])
+  assert str(profile.dn).encode() in group["member"]
+  # ad.sh removes the broad compatibility grant. Only Grouper needs these two user properties.
+  if service == "svc_grouper":
+    assert employee.encode() in profile["memberOf"]
+    assert profile.get("businessCategory")
+  else:
+    (state,) = admin.search(base=profile.dn, scope=ldb.SCOPE_BASE, attrs=["userAccountControl"])
+    assert list(profile["userAccountControl"]) == list(state["userAccountControl"])
+    assert "memberOf" not in profile and "businessCategory" not in profile
+print("Keycloak can read the AD account-disabled flag")
+print("Both services read staff profiles and group members. Only Grouper reads memberOf and businessCategory.")
 name = "QT" + uuid.uuid4().hex[:10]
 dn = "CN=" + name + ",CN=Computers," + str(admin.domain_dn())
 computer = {"dn": dn, "objectClass": "computer", "sAMAccountName": name + "$", "userAccountControl": "4098"}
