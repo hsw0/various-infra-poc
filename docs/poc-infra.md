@@ -14,28 +14,55 @@ Docker와 Podman 모두 [compose.yaml](../compose.yaml)을 사용한다. [시작
 
 ## Codex Cloud
 
-관리형 Docker의 `vfs` 위에 별도 rootless Docker를 띄우고 그 안에서 `fuse-overlayfs`를 사용한다. 앱과 관리 포트는 Cloud PC의 루프백에만 공개한다. [Cloud 실행 스킬](../.agents/skills/codex-cloud/SKILL.md)에서 실행 조건과 기존 엔진을 먼저 확인한다.
+Cloud의 바깥쪽 Docker에서는 엔진 컨테이너 하나만 보입니다. 이 컨테이너 안의 rootless Docker가 앱을 빌드하고 실행합니다. 바깥 엔진의 저장 드라이버가 `vfs`여도 **`prepare`가 출력하는 `inner storage=fuse-overlayfs`**로 안쪽 엔진을 확인할 수 있습니다.
 
-저장소 루트에서 다음 명령으로 전체 스택을 기동하고 Gateway 통합 테스트를 실행한다. Gateway 실험에 필요한 서비스만 쓰려면 `all`을 `gateway-tests`로 바꾼다.
+[Cloud 실행기](../scripts/codex-cloud.sh)가 x86_64, UID 1000, `/dev/fuse`와 [UID·GID 매핑](../scripts/codex-cloud-init.sh)을 확인합니다. 바깥 엔진에 접근할 수 있어야 하며 Compose는 `!override`를 지원해야 합니다. 엔진 상태를 먼저 확인하고 포털을 시작하려면 아래 명령을 차례로 실행하세요.
+
+```bash
+bash scripts/codex-cloud.sh prepare
+bash scripts/codex-cloud.sh up backstage
+bash scripts/codex-cloud.sh compose ps -a
+```
+
+`up`에 준비 단계가 포함되어 있어 보통은 두 번째 명령만 실행해도 됩니다. `Ready: backstage`가 표시되면 같은 Cloud 환경에서 [업무 도구](https://backstage.poc.localhost:8443/grouper)를 엽니다. 브라우저와 `curl`에서 사용할 CA 인증서는 `local/codex-cloud/ca.pem`입니다. [계정 선택과 CA 등록](setup.md#로컬-계정과-tls)을 참고하세요.
+
+```bash
+curl --noproxy '*' --cacert local/codex-cloud/ca.pem \
+  --resolve backstage.poc.localhost:8443:127.0.0.1 \
+  -fsS -o /dev/null -w 'HTTP %{http_code}\n' \
+  https://backstage.poc.localhost:8443/.backstage/health/v1/readiness
+```
+
+정상이면 `HTTP 200`이 나옵니다. 호스트 포트는 Cloud 머신의 루프백에만 공개합니다. 다른 작업을 하려면 `bash scripts/codex-cloud.sh` 뒤에 아래 표의 인자를 붙이세요.
+
+| 인자 | 실행 결과 |
+| --- | --- |
+| `compose logs --tail 60 backstage` | 안쪽 엔진에서 실행 중인 Backstage의 최근 로그를 출력합니다. |
+| `compose exec -T toolbox kubectl -n poc get gateway,httproute` | 현재 적용된 리소스를 표시합니다. |
+| `up gateway-tests` | 요청 한도와 대시보드를 추가합니다. |
+| `test` | `gateway-tests` 또는 `all` 실행 후 HTTP/2·HTTP/3, Valkey 권한, 로그인, kcp 권한, 오류 정책의 변경과 원복을 검사합니다. |
+| `stop limits` 또는 `stop` | 앞의 명령은 한도 실험만 멈추고 뒤의 명령은 기본 서비스만 남깁니다. |
+| `down` | 앱과 엔진 컨테이너를 내립니다. 전용 데이터 볼륨의 이미지와 앱 상태는 유지합니다. |
+
+### Cloud에서 설정을 바꿨을 때
+
+실행기는 [허용한 공개 파일](../scripts/export-config.sh)만 해시별 디렉터리에 복사합니다. 최신 설정 사본의 경로는 `local/codex-cloud/config-root`에 기록됩니다. 초기화 코드, realm, 라우트를 수정했다면 해당 서비스 묶음의 `up`을 다시 실행하세요. `init`은 이전 사본을 쓰고 `test`는 테스트 코드만 새로 복사합니다.
+
+실행기는 체크아웃한 디렉터리의 절대 경로로 엔진과 기본 데이터 볼륨의 이름을 정합니다. 작업 디렉터리를 바꾸면 다른 엔진을 쓰게 되지만 포트는 같습니다. `address already in use`가 나오면 먼저 [기존 엔진과 포트](../.agents/skills/codex-cloud/SKILL.md)를 확인하세요.
+
+### 빌드가 느리거나 공간이 부족할 때
+
+`fuse-overlayfs`를 써도 이미지와 캐시, DB는 같은 호스트 디스크에 저장됩니다. `df -h .`로 남은 용량을, `df -i .`로 사용 가능한 inode를 확인하세요. Backstage를 처음 빌드할 때 `exporting layers` 단계에서 10분 넘게 걸린 사례가 있습니다. 빌드가 진행 중이라면 같은 작업을 다시 시작하지 마세요.
+
+전체 스택을 처음 검증할 때는 아래 명령을 실행하세요. 호스트의 `curl -V` 출력에 `HTTP2`와 `HTTP3`가 모두 있어야 합니다. 포털만 시작하려면 위의 `up backstage`로 충분합니다.
 
 ```bash
 bash .agents/skills/codex-cloud/scripts/verify.sh all
 ```
 
-실행 로그는 첫 줄에 표시된 `local/codex-cloud/verify.*`에 저장한다. `all`은 메모리 사용량이 큰 Backstage 이미지부터 빌드한다. 첫 빌드의 레이어 내보내기는 10분 이상 걸릴 수 있다. 빈 엔진에서 여유 공간이 20GiB 미만이면 [빌드 캐시를 단계별로 정리](../.agents/skills/codex-cloud/references/infra-troubleshooting.md#공간이-부족할-때)한다. 테스트가 끝나면 서비스는 계속 실행된다.
+검사 로그는 시작할 때 화면에 표시된 `local/codex-cloud/verify.*` 파일에 남습니다. `all`을 `gateway-tests`로 바꾸면 게이트웨이 실험에 필요한 서비스만 검사합니다. 검사가 성공한 뒤에도 서비스는 계속 실행됩니다. 포털에서 신청부터 승인까지 확인하려면 [브라우저 테스트](testing.md)를 별도로 실행하세요.
 
-개별 작업은 `bash scripts/codex-cloud.sh` 뒤에 다음 인자를 붙인다.
-
-| 인자 | 동작 |
-| --- | --- |
-| `prepare` | 공개 설정 파일을 준비하고 안쪽 Docker의 드라이버, 이미지·컨테이너·볼륨 수를 확인한다. |
-| `up toolbox`, `up core`, `up all` | 각각 SSH 전용 Toolbox, 기본 서비스, 전체 데모를 시작한다. |
-| `compose ps -a` | 안쪽 서비스 상태를 확인한다. |
-| `test` | 실행 설정을 유지한 채 현재 테스트 코드로 HTTP/2·HTTP/3, Gateway, kcp 권한, 오류 정책 갱신과 원복을 확인한다. |
-| `stop limits`, `stop` | 요청 한도 실험만 종료하거나 기본 서비스만 남긴다. |
-| `down` | 앱과 엔진 컨테이너를 내리고 전용 데이터 볼륨에 이미지와 앱 상태를 보존한다. |
-
-[빌드용 공개 CA](setup.md#회사-프록시-뒤에서-이미지-빌드)는 `CODEX_BUILD_CA`로 지정할 수 있다. 문제가 생기면 [단계별 진단](../.agents/skills/codex-cloud/references/infra-troubleshooting.md)을 참고한다.
+`up backstage`와 `up all`은 Backstage부터 빌드한 뒤 나머지 이미지를 한 번에 최대 두 서비스씩 빌드합니다. 여유 공간이 20 GiB 미만이고 기본 전용 엔진에 이미지·컨테이너·볼륨과 BuildKit 캐시 마운트(`exec.cachemount`)가 하나도 없으면 `compact=true`로 실행합니다. 이때는 Backstage 빌드 직후와 나머지 빌드가 끝난 뒤에 패키지 다운로드용 캐시 마운트만 정리합니다. 설치된 Backstage 의존성과 이미지 레이어는 유지됩니다. 문제가 생기면 [공간 부족과 재개 조건](../.agents/skills/codex-cloud/references/infra-troubleshooting.md#공간이-부족할-때), [회사 프록시용 CA](setup.md#회사-프록시-뒤에서-이미지-빌드)를 확인하세요.
 
 ## macOS에서 Podman Machine을 쓰는 경우
 

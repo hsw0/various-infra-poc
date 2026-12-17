@@ -1,4 +1,4 @@
-# Envoy Gateway PoC 실행 예제
+# Envoy Gateway 실행 예제
 
 일반 Docker Compose에서 s6 Toolbox와 Gateway를 시작하는 예제다. Codex Cloud에서는 [중첩 Docker 절차](../../SKILL.md)를 따른다.
 

@@ -40,7 +40,7 @@ grep -E '^(engine=|inner storage=|inner volumes=)' "$log"
 required=(toolbox kcp gateway extension httpbun ad postgres mail keycloak mock-idp
   headlamp aspire valkey rls mock-metrics)
 if [[ $target == all ]]; then
-  required+=(grouper grouper-ws scim scim-ui relay backstage)
+  required+=(grouper-web grouper-worker scim scim-ui relay backstage)
 fi
 step up "$target"
 step test

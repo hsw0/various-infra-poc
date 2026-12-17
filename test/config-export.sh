@@ -48,20 +48,34 @@ test ! -e "$fixture/roundtrip/ad/mounts/private.key"
   printf 'test "$CONTAINER_ENGINE" = docker && test -n "$DOCKER_HOST"\n' >test/valkey-acl.sh
   export saved_config="$fixture/roundtrip"
   printf '%s\n' "$saved_config" >local/codex-cloud/config-root
+  DOCKER_CONTEXT=outer CONTAINER_ENGINE=podman bash scripts/codex-cloud.sh run bash -euc '
+    test -z "${DOCKER_CONTEXT:-}"
+    test "$CONTAINER_ENGINE" = docker
+    test "$DOCKER_HOST" = "unix://$PWD/local/codex-cloud/socket/docker.sock"
+    test "$COMPOSE_FILE" = compose.yaml:compose.build-ca.yaml:compose.cloud.yaml
+    test "$POC_CONFIG_ROOT" = "$saved_config"
+    test "$1" = "one argument"
+  ' check "one argument"
+  if bash scripts/codex-cloud.sh run bash -c 'exit 42'; then exit 1; else test "$?" = 42; fi
   for test_source in verify verify_kcp_oidc verify_reload; do
     printf '\n# Test source changed after startup.\n' >>"tests/$test_source.py"
   done
+  printf 'old-project\n' >local/codex-cloud/ca.pem
 
   docker() {
     test "$POC_CONFIG_ROOT" = "$saved_config"
     test ! -e "$POC_TEST_ROOT/gateway"
     case $3 in
+      cp)
+        test "$4" = gateway:/resources/ca.pem
+        printf 'current-project\n' >"$5" ;;
       run) cmp tests/verify.py "$POC_TEST_ROOT/tests/verify.py" ;;
       exec) grep -Fqx '# Test source changed after startup.' ;;
       *) return 1 ;;
     esac
   }
   curl() {
+    grep -qx current-project local/codex-cloud/ca.pem || return 1
     case $1 in
       --http2) printf '2 200\n' ;;
       --http3-only) printf '3 200\n' ;;
