@@ -55,7 +55,7 @@ docker compose exec -T ad samba-tool user show hana.lee \
 ```
 
 1. 사번은 `E0006`이고 `userAccountControl`에 계정 비활성화 비트(`2`)가 설정돼야 합니다. 기본 계정에서는 이 값이 `512`에서 `514`로 바뀝니다. `memberOf`에서 `Employee`와 이전 소속이 빠집니다. Backstage 직원 명단과 `.local/demo-accounts`에서도 이하나의 계정이 사라집니다.
-2. Grouper에서 미결 신청이 종료되고 권한이 회수됐는지 확인합니다. [연동 서비스](scim.md)에서는 이하나의 계정이 비활성화됐는지, 해당 계정이 모든 권한 그룹에서 빠졌는지 확인합니다. Figma 좌석과 ChatGPT 예산은 원장에서도 확인합니다. 기존 로그인 세션은 [Keycloak과 각 앱](../keycloak/immutable-id.md)에서 별도로 회수합니다.
+2. Grouper에서 미결 신청이 종료되고 권한이 회수됐는지 확인합니다. [연동 서비스](scim.md#휴직과-퇴사-처리-확인)에서는 이하나의 계정이 비활성화됐는지, 해당 계정이 모든 권한 그룹에서 빠졌는지 확인합니다. Figma 좌석과 ChatGPT 예산은 원장에서도 확인합니다. 기존 로그인 세션은 [Keycloak과 각 앱](../keycloak/immutable-id.md)에서 별도로 회수합니다.
 3. `memberOf`에서 `Portal-VPN` 같은 앱 그룹이 빠지면 같은 행의 마지막 열을 `active`로 되돌리고 위 명령을 다시 실행합니다. 두 GUID가 이전과 같은지, AD와 자동 부여 서비스에서 계정이 다시 활성화됐는지 확인합니다.
 
 | 복직이 멈춘 이유 | 조치 |

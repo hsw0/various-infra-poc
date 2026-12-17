@@ -24,7 +24,7 @@ Bob으로 로그인해 [Alice의 프로필][alice]을 열어 보세요. Grouper�
 
 Backstage의 **내 서비스 계정**에서는 서비스별로 본인의 로그인 이름, 사용자 ID, 활성 상태와 서비스가 보내 준 프로필 항목을 볼 수 있습니다. 동료가 Backstage나 Grouper에서 확인할 수 있는 서비스 계정 정보는 서비스 이름과 사용자 ID뿐입니다. 두 포털 모두 Grouper가 [로컬 SCIM 디렉터리](scim.md)에서 마지막으로 받아 둔 값을 표시합니다. 이 실습에서는 실제 서비스에 가입하거나 비용을 청구하지 않습니다.
 
-아래는 Alice가 [Grouper에서 김민지의 프로필][minji]을 연 화면입니다. 같은 실습 환경에서 [Backstage의 김민지 프로필](https://backstage.poc.localhost:8443/catalog/default/user/minji.kim)을 열고 서비스별 사용자 ID를 대조해 보세요. [김민지 본인이 확인한 ID](scim.md)와도 일치해야 합니다. 설치할 때마다 ID는 달라집니다.
+아래는 Alice가 [Grouper에서 김민지의 프로필][minji]을 연 화면입니다. 같은 실습 환경에서 [Backstage의 김민지 프로필](https://backstage.poc.localhost:8443/catalog/default/user/minji.kim)을 열고 서비스별 사용자 ID를 대조해 보세요. [김민지 본인이 확인한 ID](scim.md#반납-뒤에도-계정이-활성으로-보일-때)와도 일치해야 합니다. 설치할 때마다 ID는 달라집니다.
 
 ![김민지의 사내 아이디, 이름, 이메일, 부서, 직책, 직무, AD SID와 두 GUID 아래에 AWS·ChatGPT Enterprise·Figma·Slack 사용자 ID가 표시된 Grouper 프로필](images/grouper-profile.png)
 

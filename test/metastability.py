@@ -107,7 +107,7 @@ def main():
             clients[name] = stack.enter_context(httpx2.Client(
                 base_url="https://127.0.0.1:8443", headers={"Host": host + ":8443"},
                 verify=tls, trust_env=False, timeout=1.6))
-        clients["postgres"].headers["Authorization"] = "Bearer " + runtime("scim-token").decode().strip()
+        clients["postgres"].headers["Authorization"] = "Bearer " + runtime("scim-aws-token").decode().strip()
         baseline = sample(pool, clients, SAMPLES)
         evaluate("Baseline", baseline)
         print("SCIM connections, waiters:", connections(), flush=True)
