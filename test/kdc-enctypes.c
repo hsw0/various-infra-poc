@@ -18,7 +18,7 @@ int main(int argc, char **argv) {
   krb5_get_init_creds_opt *opt;
   if (krb5_init_context(&ctx) ||
     krb5_parse_name(ctx, "admin@DIRECTORY.POC.TEST", &user) ||
-    krb5_parse_name(ctx, "keycloak/dc.directory.poc.test@DIRECTORY.POC.TEST", &server) ||
+    krb5_parse_name(ctx, "HTTP/sso.poc.localhost@DIRECTORY.POC.TEST", &server) ||
     krb5_get_init_creds_opt_alloc(ctx, &opt)) return 1;
   krb5_get_init_creds_opt_set_etype_list(opt, &requested, 1);
   krb5_creds tgt = {0};

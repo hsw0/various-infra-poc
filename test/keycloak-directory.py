@@ -26,6 +26,7 @@ assert ad["name"] == "DIRECTORY.POC.TEST"
 (mapper,) = (m for m in get("components?parent=" + ad["id"]) if m["providerId"] == "group-ldap-mapper")
 assert mapper["name"] == "groups"
 assert ad["config"]["useKerberosForPasswordAuthentication"] == ["true"]
+assert ad["config"]["serverPrincipal"] == ["HTTP/sso.poc.localhost@DIRECTORY.POC.TEST"]
 assert ad["config"]["keyTab"] == ["/run/secrets/keytabs/keycloak.keytab"]
 assert not ad["config"].get("krbPrincipalAttribute")
 

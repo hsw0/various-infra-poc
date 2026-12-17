@@ -13,7 +13,7 @@ if ! printf '%s\n' "$people_acl" | grep -Fq "$job_family_ace"; then
 fi
 
 # The key material is only available on the domain controller.
-spn=keycloak/dc.directory.poc.test
+spn=HTTP/sso.poc.localhost
 umask 077
 tempdir=$(mktemp -d /run/secrets/keytabs/.export.XXXXXXXX)
 trap 'rm -rf "$tempdir"' EXIT

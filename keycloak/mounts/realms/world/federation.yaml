@@ -29,7 +29,7 @@ components:
         krbPrincipalAttribute: []
         kerberosRealm: [DIRECTORY.POC.TEST]
         useKerberosForPasswordAuthentication: ['true']
-        serverPrincipal: [keycloak/dc.directory.poc.test@DIRECTORY.POC.TEST]
+        serverPrincipal: [HTTP/sso.poc.localhost@DIRECTORY.POC.TEST]
         keyTab: [/run/secrets/keytabs/keycloak.keytab]
       subComponents:
         org.keycloak.storage.ldap.mappers.LDAPStorageMapper:

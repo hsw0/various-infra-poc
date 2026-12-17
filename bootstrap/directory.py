@@ -119,7 +119,7 @@ def seed(db, credentials):
          {"userPrincipalName": "svc_grouper@directory.poc.test"})
     user(db, SERVICES, "svc_keycloak", (SECRETS / "keycloak-ldap").read_text(),
          {"userPrincipalName": "svc_keycloak@directory.poc.test",
-          "servicePrincipalName": "keycloak/dc.directory.poc.test", "msDS-SupportedEncryptionTypes": 24})
+          "servicePrincipalName": "HTTP/sso.poc.localhost", "msDS-SupportedEncryptionTypes": 24})
     passwords = dict(line.split() for line in (SECRETS / "demo-accounts").read_text().splitlines())
     passwords["admin@example.org"] = credentials["DOMAIN_ADMIN_PASSWORD"]
     people = list(roster())
