@@ -61,7 +61,7 @@ Alice의 사내 아이디로 조회하려면 `POST http://grouper-web:8080/group
 
 1. `subjectIdentifier`에는 사내 아이디, 메일 주소 또는 AD의 전체 경로(DN)를 넣습니다. Consistency GUID를 안다면 이 키를 `subjectId`로 바꾸고 소문자 UUID를 넣습니다.
 2. 응답의 `WsGetSubjectsResults.wsSubjects[]`에서 `sourceId`가 `ad`인 항목을 찾아 `id`를 확인합니다. 같은 사람이라면 어느 방식으로 조회해도 같은 Consistency GUID가 나옵니다.
-3. `subjectAttributeNames`와 각 사용자의 `attributeValues`를 같은 순번끼리 연결합니다. `serviceAccounts`에 값이 여러 개면 조회 코드처럼 쉼표와 공백으로 먼저 나눈 뒤 `U+002C`를 쉼표로, `U+0055`를 `U`로 복원합니다.
+3. `subjectAttributeNames`와 각 사용자의 `attributeValues`를 같은 순번끼리 연결합니다. `serviceAccounts`에 값이 여러 개면 [조회 코드](../test/profile-ws-client.ts)처럼 쉼표와 공백으로 먼저 나눈 뒤 `U+002C`를 쉼표로, `U+0055`를 `U`로 복원합니다.
 
 ## 기본 명단으로 대조하기
 

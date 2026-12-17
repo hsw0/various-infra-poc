@@ -27,7 +27,7 @@ env -u DOCKER_CONTEXT -u DOCKER_TLS -u DOCKER_TLS_VERIFY -u DOCKER_CERT_PATH \
 
 ## 2. 목적에 맞는 명령 하나 실행
 
-**직원 포털이나 Grouper 신청·승인**을 확인할 때는 아래 명령으로 시작한다. `Ready: backstage`가 표시되면 [호스트 테스트 셸](../../../docs/testing.md)을 설정한다. [브라우저 준비](../../../docs/testing.md#브라우저)에 따라 Node.js 24, pnpm 12.29.0과 Chromium을 준비하고 `node test/backstage-smoke.ts alice`로 로그인과 조회를 확인한다. [좌석과 AWS 검사](../../../docs/testing.md)는 신청과 반납이 실제로 저장되므로 빈 실습 환경에서만 실행한다.
+**직원 포털이나 Grouper 신청·승인**을 확인할 때는 아래 명령으로 시작한다. `Ready: backstage`가 표시되면 [호스트 테스트 셸](../../../docs/testing.md#codex-cloud에서-호스트-테스트-실행하기)을 설정한다. [브라우저 준비](../../../docs/testing.md#브라우저)에 따라 Node.js 24, pnpm 12.29.0과 Chromium을 준비하고 `node test/backstage-smoke.ts alice`로 로그인과 조회를 확인한다. [좌석과 AWS 검사](../../../docs/testing.md#좌석-동기화와-승인)는 신청과 반납이 실제로 저장되므로 빈 실습 환경에서만 실행한다.
 
 ```bash
 bash scripts/codex-cloud.sh up backstage

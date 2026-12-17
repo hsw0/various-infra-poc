@@ -215,7 +215,7 @@ Grouper 7.10.1의 [배포 소스][sources]에서 기능별 등록 목록과 기�
 
 1. [기본 설정][config]에서 키 위의 `valueType`, `optionValues`, `showEl`, `repeatCount`를 확인합니다. 예시에 없는 키는 실제로 값을 읽는 클래스와 비교하세요.
 2. 위 표의 등록 코드와 [이미지·패치 원본](../grouper/README.md#이미지-레이어와-버전-변경)을 새 버전에서 다시 확인합니다. [기존 볼륨과 분리한 환경](setup.md)에서 시작하세요. 원장과 조직 정책은 그룹 이름 외에 UUID도 대조합니다.
-3. [설정 내보내기](../test/config-export.sh), [AD 속성과 조직도](../test/directory.sh), 프로필 화면, 웹 서비스, [SCIM 요청](../test/scim-protocol.gsh)을 점검합니다. [통합 테스트](testing.md)에서는 승인 전, 반영 후, 마지막 권한 반납 후에 각각 계정 상태와 실제 접근 가능 여부를 비교합니다.
+3. [설정 내보내기](../test/config-export.sh), [AD 속성과 조직도](../test/directory.sh), [프로필 화면](../test/ad-profile.ts), [웹 서비스](../test/ad-profile-ws.ts), [SCIM 요청](../test/scim-protocol.gsh)을 점검합니다. [통합 테스트](testing.md)에서는 승인 전, 반영 후, 마지막 권한 반납 후에 각각 계정 상태와 실제 접근 가능 여부를 비교합니다.
 
 [jobs]: https://grouper.poc.localhost:8443/grouper/grouperUi/app/UiV2Main.index?operation=UiV2Admin.daemonJobs
 [reporting]: https://grouper.poc.localhost:8443/grouper/grouperUi/app/UiV2Main.index?operation=UiV2Group.viewGroup&groupName=access%3AReporting

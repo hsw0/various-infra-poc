@@ -99,7 +99,7 @@ docker compose exec -T ad samba-tool user show minji.kim --attributes=mail,depar
 | Object GUID(`objectGUID`) | 특정 AD 개체가 교체됐는지 확인합니다. 새 포리스트에서 개체를 다시 만들면 달라질 수 있습니다. |
 | Consistency GUID(`mS-DS-ConsistencyGuid`) | AD를 옮기거나 이름을 바꿔도 연동 계정과 기존 권한을 찾는 기준입니다. 처음 할당된 값은 보존합니다. |
 
-[직원 검색](../grouper/src/rootfs/opt/grouper/grouperWebapp/WEB-INF/classes/subject.properties)에는 `minji.kim`처럼 로그인 ID나 메일을 사용합니다. Grouper의 실제 `subjectId`는 Consistency GUID입니다. 브라우저 검사와 Web Services 검사는 SID와 두 GUID를 AD 원본과 대조합니다.
+[직원 검색](../grouper/src/rootfs/opt/grouper/grouperWebapp/WEB-INF/classes/subject.properties)에는 `minji.kim`처럼 로그인 ID나 메일을 사용합니다. Grouper의 실제 `subjectId`는 Consistency GUID입니다. [브라우저 검사](../test/ad-profile.ts)와 [Web Services 검사](../test/ad-profile-ws.ts)는 SID와 두 GUID를 AD 원본과 대조합니다.
 
 ## 서비스 계정이 읽고 쓰는 정보
 

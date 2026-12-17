@@ -1,9 +1,9 @@
-const assert = require('node:assert/strict');
-const { launchBrowser, readAccounts } = require('./browser.cjs');
+import assert from 'node:assert/strict';
+import { launchBrowser, readAccounts, reportError } from './browser.ts';
 
 const accounts = readAccounts();
 
-(async () => {
+async function main() {
   const browser = await launchBrowser();
   try {
     for (const login of ['alice', 'minji.kim', 'bob']) {
@@ -19,14 +19,14 @@ const accounts = readAccounts();
       await page.locator('#leftMenuMyGroupsLink').click();
       if (manager) {
         await page.getByRole('tab', { name: 'Groups I manage' }).click();
-        await page.locator('#myGroupsResultsId').getByText('VPN', { exact: true }).first().waitFor();
+        await page.locator('#myGroupsResultsId').getByText('Community', { exact: true }).first().waitFor();
         await page.close();
         continue;
       }
       await page.getByRole('tab', { name: 'Groups I can join' }).click();
       const immediate = page.locator('#myGroupsResultsId');
       await immediate.getByText('Community', { exact: true }).first().waitFor();
-      assert.equal(await immediate.getByText('DataLab', { exact: true }).count() > 0, data);
+      assert.equal((await immediate.getByText('DataLab', { exact: true }).count()) > 0, data);
       for (const group of ['Equipment', 'IncidentReview']) {
         assert.equal(await page.getByRole('link', { name: group, exact: true }).count(), 0);
       }
@@ -36,4 +36,6 @@ const accounts = readAccounts();
   } finally {
     await browser.close();
   }
-})().catch((err) => { console.error(err.message); process.exitCode = 1; });
+}
+
+main().catch(reportError);

@@ -41,7 +41,7 @@ docker compose exec -T grouper-web /opt/grouper/grouperWebapp/WEB-INF/bin/gsh.sh
 | --- | --- |
 | AD 검색·표시 | [프로필 검사](../docs/grouper.md#기본-명단으로-대조하기)에서 사내 아이디와 Consistency GUID로 같은 사람을 찾는지, 세 식별자가 AD 원본과 일치하는지 대조합니다. |
 | AD 동기화 | [식별자 초기화](../test/ad-consistency-guid.groovy)와 [조직·앱 그룹](../test/organization.groovy) 모의 검사로 GUID가 중복되거나 조회 결과가 누락된 경우와 일부 직원만 탈퇴한 경우를 확인합니다. |
-| SCIM·원장 | [SCIM 요청](../test/scim-protocol.gsh)과 [좌석 변경 검사](../docs/testing.md)를 선택해 가입, 반납과 재시도를 확인합니다. |
+| SCIM·원장 | [SCIM 요청](../test/scim-protocol.gsh)과 [좌석 변경 검사](../docs/testing.md#좌석-동기화와-승인)를 선택해 가입, 반납과 재시도를 확인합니다. |
 | DB 연결 | [연결 풀 검사](../docs/setup.md#postgresql과-연결-풀)로 같은 JVM 안에서 기본 풀을 공유하는지, 원장 계정을 따로 쓰는지 확인합니다. |
 
 ## Java 코드가 들어가는 위치

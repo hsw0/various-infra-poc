@@ -205,7 +205,7 @@ docker compose exec -T toolbox sh -c 'poc-runtime permissions | jq ".requests[\"
 
 ## 브라우저로 전 과정 검사하기
 
-[브라우저 준비](testing.md#브라우저)를 마친 뒤 기본 환경에서 김민지의 권한과 신청 내역을 확인합니다. 사내 앱 세 개 모두 권한이 없고 대기 중인 신청도 없을 때 검사를 시작합니다. 포털 검사는 VPN 신청을 한 번 반려한 뒤 새 신청을 승인합니다. 앱 로그인 검사는 승인 전후와 반납 뒤의 접근 결과를 대조합니다.
+[브라우저 준비](testing.md#브라우저)를 마친 뒤 기본 환경에서 김민지의 권한과 신청 내역을 확인합니다. 사내 앱 세 개 모두 권한이 없고 대기 중인 신청도 없을 때 검사를 시작합니다. [포털 검사](../test/backstage.ts)는 VPN 신청을 한 번 반려한 뒤 새 신청을 승인합니다. [앱 로그인 검사](../test/tool-access.ts)는 승인 전후와 반납 뒤의 접근 결과를 대조합니다.
 
 ```sh
 node test/tool-access.ts minji.kim before

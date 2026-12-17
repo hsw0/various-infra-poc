@@ -52,7 +52,7 @@
 
 인증 방식을 바꿔도 앱은 Keycloak `world`에서 발급한 토큰을 받습니다. [Backstage](../backstage/mounts/app-config.integrations.yaml)는 직원 명단에서 이메일로 사용자를 찾고 [사내 앱](../config/tool-routes.yaml)은 `preferred_username`으로 사용자를 표시합니다. 시험 환경에서 직원 한 명을 골라 두 값을 AD와 대조하고 [앱별 로그인 권한](#앱-로그인-권한-변경)이 유지되는지 확인합니다. 외주 계정으로는 직원 전용 앱이 열리지 않아야 합니다.
 
-로그인 검사와 [realm 검사](../test/keycloak-world.py)는 데모 공급자가 있다고 가정합니다. 인증 방식을 바꿨다면 검사 코드의 공급자 이름과 로그인 단계를 새 환경에 맞춘 뒤 실행하세요. SaaS 사용자 생성과 회수는 [SCIM 전환 절차](../docs/scim.md#실제-서비스로-전환할-때)에서 따로 확인합니다.
+[로그인 검사](../test/oidc.ts)와 [realm 검사](../test/keycloak-world.py)는 데모 공급자가 있다고 가정합니다. 인증 방식을 바꿨다면 검사 코드의 공급자 이름과 로그인 단계를 새 환경에 맞춘 뒤 실행하세요. SaaS 사용자 생성과 회수는 [SCIM 전환 절차](../docs/scim.md#실제-서비스로-전환할-때)에서 따로 확인합니다.
 
 ## 앱 로그인 권한 변경
 
@@ -140,6 +140,6 @@ uv run --frozen --package bootstrap python -m unittest discover -s test -p test_
 | `sso` | 프로필 편집 제한, 로그인 흐름, 감사 로그와 확인 메일 | `python3 test/keycloak-world.py` |
 | `sso` | 재적용 후 realm ID, 로컬 그룹, 로그 보존 기간을 확인한 뒤 역할 범위 재검사 | `python3 test/keycloak-reconcile.py` 후 `python3 test/keycloak-directory.py` |
 | `backstage` | 비밀번호 및 데모 로그인, 외주 인력의 Grouper 접근 제한 | `node test/oidc.ts` |
-| `backstage` | 포털 테스트에서 Keycloak 관리 API를 Alice와 관리자 계정으로 차례로 호출해 응답 코드 403과 200 비교 | `node test/backstage-smoke.ts alice` |
+| `backstage` | [포털 테스트](../test/backstage-smoke.ts)에서 Keycloak 관리 API를 Alice와 관리자 계정으로 차례로 호출해 응답 코드 403과 200 비교 | `node test/backstage-smoke.ts alice` |
 
 [관리자 검사](../docs/testing.md#디렉터리와-관리자-권한)는 임시 사용자와 그룹을 만들거나 보존 기간을 변경하고 Mailpit에 확인 메일을 남깁니다. 실습 환경에서 하나씩 실행하세요. Node.js 검사는 [브라우저 준비](../docs/testing.md#브라우저)를 마친 뒤 실행합니다.

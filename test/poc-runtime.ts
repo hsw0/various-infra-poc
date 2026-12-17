@@ -1,7 +1,7 @@
-const { execFileSync } = require('node:child_process');
+import { execFileSync } from 'node:child_process';
 
-module.exports = function runtime(name) {
+export default function runtime(name: string): Buffer {
   return execFileSync(process.env.CONTAINER_ENGINE || 'docker', [
     'compose', 'exec', '-T', 'toolbox', 'poc-runtime', name,
   ]);
-};
+}

@@ -1,9 +1,10 @@
-const assert = require('node:assert/strict');
-const { launchBrowser, readAccounts } = require('./browser.cjs');
+import assert from 'node:assert/strict';
+import { launchBrowser, readAccounts, reportError } from './browser.ts';
 
-const [name, password] = Object.entries(readAccounts('samba-admin'))[0];
-
-(async () => {
+async function main() {
+  const admin = Object.entries(readAccounts('samba-admin'))[0];
+  assert(admin, 'Missing Samba administrator account');
+  const [name, password] = admin;
   const browser = await launchBrowser();
   try {
     const page = await browser.newPage();
@@ -31,7 +32,6 @@ const [name, password] = Object.entries(readAccounts('samba-admin'))[0];
   } finally {
     await browser.close();
   }
-})().catch((e) => {
-  console.error(e.message.split('Call log:')[0]);
-  process.exitCode = 1;
-});
+}
+
+main().catch(reportError);

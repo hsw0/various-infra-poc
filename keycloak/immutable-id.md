@@ -62,7 +62,7 @@
 
 `sub`는 누가 로그인했는지, 액세스 토큰의 `aud`는 어느 서비스가 토큰을 받을 수 있는지 나타냅니다. Grouper가 Keycloak 26.8.3에서 토큰 상태를 조회할 때 `aud`에 `grouper`가 없으면 토큰의 유효 시간이 남아 있어도 Keycloak은 `active: false`를 반환합니다. 이때 `INTROSPECT_TOKEN_ERROR` 이벤트에서 수신 대상이 일치하는지 확인합니다.
 
-일반 화면에 로그인할 때는 API 범위가 필요 없습니다. OIDC 검사는 Grouper가 직접 상태를 조회할 토큰을 받기 위해 `openid email grouper-ws`를 요청합니다. Backstage는 [토큰 교환](../backstage/src/plugins/grouper-backend/src/index.ts) 때 `grouper-ws`를 요청합니다. 이 선택 범위를 쓰는 클라이언트는 두 개뿐입니다. 클라이언트가 이 범위를 요청한 경우에만 매퍼가 액세스 토큰의 수신 대상에 `grouper`를 추가합니다.
+일반 화면에 로그인할 때는 API 범위가 필요 없습니다. [OIDC 검사](../test/oidc.ts)는 Grouper가 직접 상태를 조회할 토큰을 받기 위해 `openid email grouper-ws`를 요청합니다. Backstage는 [토큰 교환](../backstage/src/plugins/grouper-backend/src/index.ts) 때 `grouper-ws`를 요청합니다. 이 선택 범위를 쓰는 클라이언트는 두 개뿐입니다. 클라이언트가 이 범위를 요청한 경우에만 매퍼가 액세스 토큰의 수신 대상에 `grouper`를 추가합니다.
 
 ## 기존 앱을 전환하기 전에
 

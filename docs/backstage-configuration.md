@@ -163,7 +163,7 @@ DB 암호와 세션 키는 Backstage를 시작할 때 환경 변수로 전달합
 | SCIM 2.0과 서비스별 명세 | 기본 항목은 AWS IAM Identity Center입니다. ChatGPT Enterprise, Slack, Figma를 포함한 네 [실습용 워크스페이스](scim.md)는 각각 독립적으로 인증합니다. |
 | Grouper Web Services 7.10.1 | Swagger 명세를 참조용으로 제공합니다. |
 
-[브라우저 준비](testing.md#브라우저) 후 저장소 루트에서 다음 명령을 실행합니다. 브라우저 검사는 `alice`와 `admin`으로 각각 Keycloak 사용자 수를 조회해 권한에 맞는 응답인지 확인합니다.
+[브라우저 준비](testing.md#브라우저) 후 저장소 루트에서 다음 명령을 실행합니다. [브라우저 검사](../test/backstage-smoke.ts)는 `alice`와 `admin`으로 각각 Keycloak 사용자 수를 조회해 권한에 맞는 응답인지 확인합니다.
 
 ```sh
 node test/backstage-smoke.ts alice
