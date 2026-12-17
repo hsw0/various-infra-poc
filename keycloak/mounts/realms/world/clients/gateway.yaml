@@ -1,10 +1,14 @@
 realm: world
 clients:
   - clientId: shedding-client
-    name: Gateway demo
+    name: Gateway 요청 한도 데모
+    baseUrl: https://app.poc.localhost:8443/ingest
+    alwaysDisplayInConsole: true
+    fullScopeAllowed: false
     publicClient: false
     secret: '${vault.client-oidc}'
-    redirectUris: ['https://app.poc.localhost:8443/.proxy/oauth2/callback']
+    redirectUris:
+      - https://app.poc.localhost:8443/.proxy/oauth2/callback
     attributes:
       pkce.code.challenge.method: S256
     protocolMappers:
@@ -16,25 +20,3 @@ clients:
           claim.name: tenant_id
           jsonType.label: String
           id.token.claim: 'true'
-  - clientId: kubernetes
-    name: Headlamp
-    publicClient: false
-    secret: '${vault.headlamp-oidc}'
-    redirectUris: ['https://headlamp.poc.localhost:8443/.proxy/oauth2/callback']
-    attributes:
-      pkce.code.challenge.method: S256
-  - clientId: aspire-dashboard
-    name: Aspire
-    publicClient: true
-    redirectUris: ['https://aspire.poc.localhost:8443/']
-    attributes:
-      pkce.code.challenge.method: S256
-      post.logout.redirect.uris: https://aspire.poc.localhost:8443/
-roles:
-  client:
-    shedding-client:
-      - name: restricted-access
-    kubernetes:
-      - name: restricted-access
-    aspire-dashboard:
-      - name: restricted-access

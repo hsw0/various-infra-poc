@@ -1,14 +1,9 @@
-apiTest:
-  catalog: /app/examples/api/catalog.yaml
-grouper:
-  tokenEndpoint: https://sso.poc.localhost:8443/realms/world/protocol/openid-connect/token
-  wsUrl: http://grouper-web:8080/grouper/servicesRest/v7_10_001
 backend:
   listen:
     host: 0.0.0.0
     port: 8080
   cors:
-    origin: https://backstage.poc.localhost:8443
+    origin: ${BACKSTAGE_BASE_URL}
     credentials: true
   database:
     client: pg
@@ -31,35 +26,8 @@ backend:
 auth:
   session:
     secret: ${BACKSTAGE_SESSION}
-  providers:
-    oidc:
-      production:
-        metadataUrl: https://sso.poc.localhost:8443/realms/world/.well-known/openid-configuration
-        clientId: backstage
-        additionalScopes: [kc-admin-api]
-        clientSecret:
-          $file: /run/secrets/backstage-oidc
-        prompt: auto
-        signIn:
-          resolvers:
-            - resolver: emailMatchingUserEntityProfileEmail
-catalog:
-  readonly: true
-  rules:
-    - allow:
-        - Component
-        - System
-        - API
-        - Resource
-        - Location
-  locations:
-    - type: file
-      target: /app/examples/entities.yaml
-    - type: file
-      target: /tmp/apis.yaml
-    - type: file
-      target: /run/secrets/people.yaml
-      rules:
-        - allow: [User, Group]
+# One backend process delivers notifications and signals in this starter.
+events:
+  useEventBus: never
 permission:
   enabled: true

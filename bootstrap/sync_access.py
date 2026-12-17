@@ -1,0 +1,169 @@
+"""Render kcp policies and keep the last deployment until Grouper accepts a change."""
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+
+import yaml
+
+from . import permissions, roster, tool_clients, tool_routes
+from .__main__ import oidc_secret
+
+CONFIG = Path("/run/configmaps")
+STATE = Path("/var/lib/poc/kube")
+KEYCLOAK = Path("/opt/poc/keycloak")
+GROUPER = Path("/opt/poc/grouper")
+OUTPUTS = ("applications.yaml", "tools.yaml", "components.yaml", "notifications.json",
+           "provisioning.properties", "permissions.json")
+
+
+def read_components(source: str):
+    manifest = CONFIG / "permissions.yaml"
+    if source == "file":
+        # Fail on duplicate YAML keys before kubectl converts the manifests to JSON.
+        expected = permissions.load(manifest)
+        roster.validate_catalog(expected)
+        subprocess.run(["kubectl", "apply", "--server-side", "--validate=strict",
+                        "-f", CONFIG / "components.yaml", "-f", manifest], check=True)
+    elif source != "cluster":
+        raise ValueError("PORTAL_CATALOG_SOURCE must be file or cluster")
+    response = subprocess.check_output([
+        "kubectl", "-n", "poc", "get", "components.portal.syscall.io,accesspolicies.portal.syscall.io", "-o", "json",
+    ])
+    resources = json.loads(response)["items"]
+    if source == "file":
+        # Never import an unrelated object from the namespace or silently omit a requested component.
+        indexed = {(obj["kind"], obj["metadata"]["name"]): obj for obj in resources}
+        resources = [indexed[(kind, name)] for kind, group in (("Component", "systems"), ("AccessPolicy", "policies"))
+                     for name in expected[group]]
+    return permissions.catalog(resources)
+
+
+def publish(path, text):
+    pending = path.with_suffix(".tmp")
+    pending.write_text(text, encoding="utf-8")
+    pending.replace(path)
+
+
+def provisioning(directories: dict, root: Path) -> str:
+    targets = (root / "scim-targets.properties").read_text()
+    template = (root / "scim-provisioner.properties").read_text()
+    jobs = (root / "scim-jobs.properties").read_text()
+    generic = (root / "scim-generic.properties").read_text()
+    # Workflows grant memberships at 0/15 seconds. A full sync starting before
+    # commit can miss the grant and cause the incremental job to skip its event.
+    schedule = {
+        "awsIamIdC": ("aws", 6, 10),
+        "chatgptDirectory": ("chatgpt", 37, 5),
+        "figmaDirectory": ("figma", 20, 12),
+        "slackDirectory": ("slack", 40, 0),
+    }
+    for target, (service, _, _) in schedule.items():
+        if directories.get(target, {}).get("service") != service:
+            raise ValueError(f"{service}: expected SCIM connector {target}")
+    # Place full syncs between workflow runs. Spread them across the minute
+    # before reusing a slot, keeping the remaining offsets for incremental work.
+    occupied = {second % 15 for _, full, step in schedule.values() for second in (full, step)}
+    full_offsets = set(range(4, 12)) - occupied
+    full_slots = [second for second in range(60) if second % 15 in full_offsets]
+    incremental_slots = sorted(set(range(1, 15)) - occupied - full_offsets)
+    for i, target in enumerate(sorted(directories.keys() - schedule.keys())):
+        schedule[target] = (directories[target]["service"], full_slots[i % len(full_slots)],
+                            incremental_slots[i % len(incremental_slots)])
+    result = [targets]
+    for target, directory in directories.items():
+        prefix = f"provisioner.{target}."
+        service, full, incremental = schedule[target]
+        result.append(jobs.format(target=target, service=service, workspace=directory["workspace"],
+                                  config=service.replace("-", "_"), full=full, incremental=incremental))
+        defaults = "" if prefix + "scimType =" in targets else generic
+        result.append(re.sub(r"^(?=[a-zA-Z])", prefix, defaults + template, flags=re.M))
+        # Grouper stores id separately. The portal needs active even with no optional profile fields.
+        attrs = [{"name": "userName"}, {"name": "externalId"}, {"name": "active", "type": "boolean"}]
+        for field in directory["attributes"]:
+            attrs.append({k: field[k] for k in ("name", "path") if k in field})
+        result.append(prefix + "nativeAttributesEntities = " + json.dumps(attrs) + "\n")
+    return "\n".join(result)
+
+
+def slack_filter(groups):
+    # Application IDs passed the catalog's alphanumeric identifier check.
+    return " or ".join(f"event.groupName eq '{group}'" for group in groups) or "false"
+
+
+def render(data: dict) -> dict[str, str]:
+    apps = data["applications"]
+    clients = tool_clients.render(apps, KEYCLOAK)
+    tools = tool_routes.render(apps, data["directories"], CONFIG)
+    scim = provisioning(data["directories"], GROUPER)
+    groups = data["slackGroups"]
+    return {
+        "applications.yaml": yaml.safe_dump(clients),
+        "tools.yaml": yaml.safe_dump_all(tools, allow_unicode=True),
+        "components.yaml": yaml.safe_dump_all(permissions.backstage(data), allow_unicode=True),
+        "notifications.json": json.dumps(groups),
+        "provisioning.properties": scim + f"\nportal.slack.groups = {slack_filter(groups)}\n",
+        "permissions.json": json.dumps(permissions.render(data), ensure_ascii=False),
+    }
+
+
+def discard(candidate: Path):
+    if candidate.is_dir():
+        for name in OUTPUTS:
+            (candidate / name).unlink(missing_ok=True)
+        candidate.rmdir()
+
+
+def promote():
+    candidate = STATE / "candidate"
+    if not candidate.is_dir():
+        return
+    # Never reread kcp here. Publish exactly the files checked by this seed run.
+    files = {name: (candidate / name).read_text(encoding="utf-8") for name in OUTPUTS}
+    for name, contents in files.items():
+        publish(STATE / name, contents)
+    discard(candidate)
+
+
+def sync():
+    candidate = STATE / "candidate"
+    discard(candidate)
+    deployed = STATE / "permissions.json"
+    active = json.loads(deployed.read_bytes()) if deployed.exists() else None
+    clients = set()
+    if active is not None:
+        clients.update(row["client"] for row in active["requests"].values() if "client" in row)
+    if active is not None and os.environ.get("POC_GROUPER") != "true":
+        # A core or SSO restart cannot check pending requests or unreturned grants.
+        roster.validate_catalog(active)
+        for client in clients:
+            oidc_secret(client)
+        print("Keeping deployed access policies until the next Grouper startup")
+        return
+
+    data = read_components(os.environ.get("PORTAL_CATALOG_SOURCE", "file"))
+    # The server may include reviewers managed outside the local manifests.
+    roster.validate_catalog(data)
+    files = render(data)
+    for client in clients | {app["client"] for app in data["applications"].values()}:
+        oidc_secret(client)
+    if active is None:
+        # An initial installation has no existing grants or routes to preserve.
+        for name, contents in files.items():
+            publish(STATE / name, contents)
+    elif any((STATE / name).read_text(encoding="utf-8") != contents for name, contents in files.items()):
+        candidate.mkdir()
+        for name, contents in files.items():
+            (candidate / name).write_text(contents, encoding="utf-8")
+        print("Staged updated access policies for Grouper validation")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--promote", action="store_true", help="Publish the candidate after a successful Grouper seed")
+    if parser.parse_args().promote:
+        promote()
+    else:
+        sync()

@@ -8,27 +8,87 @@ import (
   "log"
   "net/http"
   "os"
+  "regexp"
   "strconv"
+  "strings"
   "sync"
   "time"
+  "unicode"
 )
 
 type event struct {
-  SequenceNumber string
-  EventType      string
-  GroupName      string
-  SubjectId      string
-  SourceId       string
-  MembershipType string
-  FieldName      string
+  SequenceNumber    string
+  EventType         string
+  GroupName         string
+  SubjectId         string
+  SubjectAttributes [][]string
+  SourceId          string
+  MembershipType    string
+  FieldName         string
+}
+
+func (e event) subjectLabel() string {
+  var name, login string
+  // EsbConsumer sends [key, value] pairs only for attributes it can still resolve.
+  for _, pair := range e.SubjectAttributes {
+    if len(pair) != 2 {
+      continue
+    }
+    value := strings.Join(strings.FieldsFunc(pair[1], func(r rune) bool {
+      return r == ' ' || !unicode.IsPrint(r)
+    }), " ")
+    if value == "" || strings.EqualFold(value, e.SubjectId) {
+      continue
+    }
+    switch pair[0] {
+    case "displayName":
+      name = value
+    case "sAMAccountName":
+      login = value
+    }
+  }
+  switch {
+  case name != "" && login != "":
+    return name + " (" + login + ")"
+  case name != "":
+    return name
+  case login != "":
+    return login
+  default:
+    return "조회할 수 없는 사용자"
+  }
 }
 
 type relay struct {
   token, channel string
+  groupsFile     string
   client         *http.Client
   mu             sync.Mutex
   lastSequence   int64
   retryAfter     time.Time
+}
+
+var applicationGroup = regexp.MustCompile("^access:[A-Za-z][A-Za-z0-9]{0,47}$")
+var slackEscape = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;")
+
+func (s *relay) allows(group string) (bool, error) {
+  // The policy publisher atomically replaces the file. Read and validate the whole snapshot.
+  data, err := os.ReadFile(s.groupsFile)
+  if err != nil {
+    return false, err
+  }
+  var groups []string
+  if json.Unmarshal(data, &groups) != nil || groups == nil {
+    return false, fmt.Errorf("expected a JSON array of application groups")
+  }
+  allowed := false
+  for _, name := range groups {
+    if !applicationGroup.MatchString(name) {
+      return false, fmt.Errorf("invalid application group")
+    }
+    allowed = allowed || name == group
+  }
+  return allowed, nil
 }
 
 func (s *relay) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -44,17 +104,16 @@ func (s *relay) ServeHTTP(w http.ResponseWriter, r *http.Request) {
     http.Error(w, "Missing sequence or subject", http.StatusBadRequest)
     return
   }
-  groupAllowed := e.GroupName == "access:VPN" || e.GroupName == "access:Reporting" ||
-    e.GroupName == "access:RoomAAccess" || e.GroupName == "access:ExpenseAccess"
-  if !groupAllowed || e.FieldName != "members" || e.MembershipType != "flattened" || e.SourceId != "ad" {
+  if e.FieldName != "members" || e.MembershipType != "flattened" || e.SourceId != "ad" ||
+    !applicationGroup.MatchString(e.GroupName) {
     return
   }
   var text string
   switch e.EventType {
   case "MEMBERSHIP_ADD":
-    text = fmt.Sprintf("%s 그룹에 %s 추가", e.GroupName, e.SubjectId)
+    text = fmt.Sprintf("%s 그룹에 %s 추가", e.GroupName, e.subjectLabel())
   case "MEMBERSHIP_DELETE":
-    text = fmt.Sprintf("%s 그룹에서 %s 제거", e.GroupName, e.SubjectId)
+    text = fmt.Sprintf("%s 그룹에서 %s 제거", e.GroupName, e.subjectLabel())
   default:
     return
   }
@@ -63,6 +122,15 @@ func (s *relay) ServeHTTP(w http.ResponseWriter, r *http.Request) {
   s.mu.Lock()
   defer s.mu.Unlock()
   if seq <= s.lastSequence {
+    return
+  }
+  allowed, err := s.allows(e.GroupName)
+  if err != nil {
+    log.Printf("Grouper event %d: notification policy: %v", seq, err)
+    http.Error(w, "Notification policy unavailable", http.StatusServiceUnavailable)
+    return
+  }
+  if !allowed {
     return
   }
   if s.token != "" {
@@ -77,12 +145,14 @@ func (s *relay) ServeHTTP(w http.ResponseWriter, r *http.Request) {
     }
   }
   s.lastSequence = seq
-  log.Printf("Grouper event %d: %s", seq, text)
+  log.Printf("Grouper event %d: %s (subjectId=%q)", seq, text, e.SubjectId)
   w.WriteHeader(http.StatusOK)
 }
 
 func (s *relay) post(r *http.Request, text string) error {
-  data, err := json.Marshal(map[string]any{"channel": s.channel, "text": text, "mrkdwn": false})
+  data, err := json.Marshal(map[string]any{
+    "channel": s.channel, "text": slackEscape.Replace(text), "mrkdwn": false, "parse": "none",
+  })
   if err != nil {
     return err
   }
@@ -122,6 +192,7 @@ func (s *relay) post(r *http.Request, text string) error {
 func main() {
   s := &relay{
     token: os.Getenv("SLACK_BOT_TOKEN"), channel: os.Getenv("SLACK_CHANNEL_ID"),
+    groupsFile: "/run/notifications/groups.json",
     client: &http.Client{Timeout: 4 * time.Second},
   }
   if (s.token == "") != (s.channel == "") {

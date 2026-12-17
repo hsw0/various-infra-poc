@@ -1,16 +1,43 @@
 app:
-  title: Backstage
+  title: 업무 도구
   baseUrl: ${BACKSTAGE_BASE_URL}
   packages: all
   extensions:
     - page:api-docs:
         config:
+          title: API 문서
           initiallySelectedFilter: all
     - page:catalog:
         config:
-          path: /
+          title: 서비스 목록
+          path: /catalog
+    - page:catalog-graph:
+        config:
+          title: 서비스 관계도
+    - page:notifications:
+        config:
+          title: 알림
+    - page:search:
+        config:
+          title: 검색
+    - page:user-settings:
+        config:
+          title: 개인 설정
+    - sub-page:user-settings/general:
+        config:
+          title: 일반
+    - sub-page:user-settings/auth-providers:
+        config:
+          title: 로그인 연동
+    - sub-page:user-settings/feature-flags:
+        config:
+          title: 실험 기능
+    - page:app-visualizer:
+        config:
+          title: 포털 구성도
     - page:home:
         config:
+          title: 바로가기
           defaultConfig:
             - component: HomePageToolkit
               column: 0
@@ -20,12 +47,12 @@ app:
     - home-page-widget:home/toolkit:
         config:
           tools:
-            - url: /
-              label: Catalog
-            - url: /api-docs
-              label: APIs
             - url: /grouper
-              label: Grouper
+              label: 업무 도구
+            - url: /catalog
+              label: 서비스 목록
+            - url: /api-docs
+              label: API 문서
 organization:
   name: 테스트주식회사
 enableExperimentalRedirectFlow: true

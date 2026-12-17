@@ -1,10 +1,8 @@
 """Exercise the adaptive RLS with mock PodMetrics served by kcp."""
 from contextlib import ExitStack
 import logging
-import os
 from pathlib import Path
 import ssl
-import time
 
 from cryptography.hazmat.primitives import serialization
 import httpx2
@@ -35,11 +33,6 @@ def verify():
         def scenario(mode):
             pending = load.with_suffix(".tmp")
             pending.write_text(mode)
-            if mode == "frozen":
-                # PodMetrics timestamps have second precision. Use a later stamp
-                # than the last idle sample so the collector can accept this one.
-                next_second = (time.time_ns() // 1_000_000_000 + 1) * 1_000_000_000
-                os.utime(pending, ns=(next_second, next_second))
             pending.replace(load)
 
         assert reader.patch(METRICS + "/origin-a", extensions=sni, json={},
@@ -55,8 +48,10 @@ def verify():
         def status():
             return client.get("/ingest").status_code
 
-        eventually(lambda: status() == 200, 20)
+        # The first gateway request starts the collector. Publish the single
+        # reading first so a slow origin cannot seed the moving average with 0.
         scenario("frozen")  # 90% weighted, 85% unweighted
+        eventually(lambda: status() == 200, 20)
         eventually(lambda: status() == 429, 4)
         assert client.get("/profile").status_code == 200
         assert client.get("/ingest", headers={"Authorization": "Bearer " + token(key, "steady")}).status_code == 200

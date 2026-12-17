@@ -120,6 +120,8 @@ def start_origin(stack):
                 os.killpg(p.pid, signal.SIGKILL)
                 p.wait()
     stack.callback(stop)
+    with httpx2.Client(trust_env=False, timeout=2) as probe:
+        eventually(lambda: probe.get("http://127.0.0.1:19181/").status_code == 200, 20)
 
 
 def start_experiment(stack, mode):

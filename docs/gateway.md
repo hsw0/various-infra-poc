@@ -1,53 +1,63 @@
-# Envoy Gateway 실험
+# 게이트웨이에서 로그인과 트래픽 확인하기
 
-## [OIDC 인증 데모](oidc.md)
+**업무 도구를 신청하려면** [직원 포털 사용법](portal.md)을 참고합니다. 포털을 직접 띄울 때는 [설치 안내](setup.md)에 따라 `./start.sh backstage`를 실행합니다. 승인받은 VPN이나 보고서 앱이 열리지 않을 때는 [도구별 로그인 확인](oidc.md#업무-도구별-로그인-확인)부터 시작합니다.
 
-Keycloak에 로그인하고 HTTPbun이 받은 사용자·테넌트 헤더를 확인한다. Envoy가 ID 토큰을 검증하고 세션 쿠키를 걸러내는 과정도 살펴본다.
+**게이트웨이를 운영한다면** 아래 표에서 확인하려는 항목을 고르세요. Envoy Gateway는 kcp에서 라우트와 정책을 읽습니다. 로그인 실험용 앱은 요청을 HTTPbun에 전달해 백엔드가 받은 헤더를 보여 줍니다. 이 실험으로 직원의 좌석이나 권한이 바뀌지는 않습니다.
 
-## [Load Shedding](load-shedding.md)
-
-평소 요청을 많이 보내던 테넌트 A와 갑자기 요청을 늘린 테넌트 B가 있다. B의 요청량이 여전히 A보다 적어도 백엔드가 과부하 상태라면 B의 요청부터 차단할 수 있을까?
-
-[Honeybadger의 부하 차단 실험](https://www.honeybadger.io/blog/load-shedding/)에서 출발했다. 먼저 백엔드 한 대에서 어떤 요청을 차단하고 언제 다시 허용할지 확인한다. 최종 목표는 차단 건수에 따라 서버를 자동으로 늘리고 새 서버가 부하를 분담하면 차단이 풀리는지 검증하는 것이다.
-
-아래 두 방식 모두 JWT의 `tenant_id`로 테넌트를 구분한다.
-
-- **고정 한도** — 브라우저에서 로그인하면 테넌트별로 각 라우트에 초당 3회까지 요청할 수 있다. `/ingest`의 한도를 다 써도 `/profile`에는 별도 한도가 적용된다.
-- **적응형 차단** — 백엔드의 ORCA 보고서와 [kcp의 모의 Pod CPU](load-shedding.md#kubernetes-pod-cpu로-차단하기)를 각각 실험한다. CPU 사용률이 높아지면 트래픽이 급증한 라우트와 테넌트 조합부터 차단하고 부하가 줄면 차단을 해제한다.
+| 할 일 | 확인 방법 |
+| --- | --- |
+| 포털에 로그인한 뒤 업무 도구 목록이 뜨지 않음 | [Backstage와 Grouper 응답 확인](poc-infra.md#업무-도구-목록이-늦게-열릴-때) |
+| 새로 등록한 사내 앱의 주소와 로그인 정책 확인 | [앱별 라우트와 OIDC 정책](poc-infra.md#사내-앱의-라우트와-로그인-정책) |
+| 로그인한 직원의 정보와 소속이 백엔드까지 전달되는지 확인 | [Keycloak 로그인과 앱 헤더](oidc.md#브라우저에서-로그인하기) |
+| 여러 직원이 같은 사무실 IP를 쓸 때 요청 한도 확인 | [공유 IP 한도](oidc.md#공유-ip-한도) |
+| 관리자와 일반 직원이 볼 수 있는 kcp 리소스 비교 | [Headlamp에서 kcp 보기](oidc.md#headlamp에서-kcp-보기) |
+| 고객 한 곳의 트래픽이 급증할 때 다른 고객을 보호 | [테넌트별 고정 한도와 CPU 기반 차단](load-shedding.md) · [모의 Pod CPU](load-shedding.md#kubernetes-pod-cpu로-차단하기) |
+| 404·429·503의 원인을 찾고 오류 문구 변경 | [오류 응답과 로그 대조](gateway-errors.md) |
+| 동시 요청 수를 늘리면서 지연 시간과 로그 누락 측정 | [k6로 HTTPbun 부하 측정](robots.md) |
 
 ## 빠른 실행
 
-저장소 루트에서 실행한다. [macOS의 Podman Machine](poc-infra.md#macos에서-podman-machine을-쓰는-경우) · [Docker Compose](poc-infra.md#docker-compose)
+저장소 루트에서 실행합니다. `gateway-tests`는 [기본 서비스](setup.md#서비스-묶음)와 AD, Keycloak, 요청 제한 서비스(RLS), 대시보드를 함께 시작합니다. 포털도 필요하면 `./start.sh all`을 사용합니다. 서비스가 시작된 뒤 테스트는 별도로 실행합니다.
 
-Codex Cloud에서는 [전용 실행 절차](poc-infra.md#codex-cloud)를 사용한다.
+아래 명령은 [Docker Compose](poc-infra.md#docker-compose) 기준입니다. [Podman Machine](poc-infra.md#macos에서-podman-machine을-쓰는-경우)을 쓰면 `export CONTAINER_ENGINE=podman`을 먼저 실행하고 `docker compose`를 `podman compose`로 바꾸세요. [Codex Cloud](poc-infra.md#codex-cloud)에서는 `bash scripts/codex-cloud.sh up gateway-tests`로 시작하고 실행기가 준비한 `local/codex-cloud/ca.pem`을 사용합니다.
 
 ```sh
-CONTAINER_ENGINE=podman ./start.sh gateway-tests
-podman compose exec toolbox kubectl get gateway,httproute
-mkdir -p local
-podman compose cp gateway:/resources/ca.pem local/ca.pem
-curl --retry 30 --retry-all-errors --retry-delay 1 --noproxy '*' --cacert local/ca.pem https://httpbun.poc.localhost:8443/get
+./start.sh gateway-tests
+docker compose exec -T toolbox poc-runtime gateway-ca > .local/ca.pem
+curl --noproxy '*' --cacert .local/ca.pem --resolve sso.poc.localhost:8443:127.0.0.1 \
+  -fsS https://sso.poc.localhost:8443/realms/world/.well-known/openid-configuration
 ```
 
-브라우저에서는 테스트용 프로필에만 `local/ca.pem`을 신뢰할 CA로 등록한다. [인증서 갱신 방법](poc-infra.md#인증서와-키-갱신)
+`Ready: gateway-tests`가 뜨면 마지막 요청의 JSON 응답에서 `issuer` 값을 찾아 아래 표와 대조하세요. 연결에 실패하면 [Gateway 준비 상태](poc-infra.md#gateway-준비-상태)에 따라 리스너, 라우트와 HTTPbun 응답을 순서대로 확인합니다.
+
+브라우저에서는 **테스트 전용 프로필**에만 [공개 CA 인증서를 등록](setup.md#로컬-계정과-tls)하세요. 데모 계정으로 로그인하면 관리자 권한을 얻을 수 있으므로 이 환경을 외부에 공개하면 안 됩니다. [인증서 갱신](poc-infra.md#인증서와-키-갱신)
 
 ## 데모 URL
 
-| URL | 확인할 내용 |
+| 주소 | 정상 동작 |
 | --- | --- |
-| [앱 /ingest](https://app.poc.localhost:8443/ingest) | 같은 초에 네 번 요청하면 처음 세 번은 200, 네 번째는 429. 다음 초에 다시 허용 |
-| [앱 /quota](https://app.poc.localhost:8443/quota) | [공유 IP 한도](oidc.md#공유-ip-한도) 실험. 익명 요청은 IP당 초당 5회, 로그인 요청은 사용자당 3회와 테넌트당 10회 |
-| [앱 /profile](https://app.poc.localhost:8443/profile) | HTTPbun이 받은 전체 요청 헤더에서 `Proxy-Identity-Subject`와 `Proxy-Identity-Tenant` 확인. **ID 토큰과 쿠키가 포함되므로 응답 공유 금지** |
-| [HTTPbun /get](https://httpbun.poc.localhost:8443/get) | 로그인 없이 요청 헤더 확인. [Bulkhead 실험](poc-infra.md#httpbun-동시-요청-제한)에서 동시 요청 한도 초과 시 503과 복구 확인 |
-| [Keycloak](https://sso.poc.localhost:8443/realms/world/.well-known/openid-configuration) | OIDC 발급자와 엔드포인트 확인 |
-| [Headlamp](https://headlamp.poc.localhost:8443/) | [Keycloak으로 로그인](oidc.md#headlamp에서-kcp-보기)한 뒤 `alice`로 kcp `root:gateway` 관리 (로컬 테스트 전용) |
-| [Aspire](https://aspire.poc.localhost:8443/) | [대시보드 로그인](poc-infra.md#aspire-대시보드) 후 Envoy의 접근 로그, 트레이스, 메트릭 확인 |
-| [Envoy Gateway](http://127.0.0.1:19000/) · [Envoy](http://127.0.0.1:19001/) | 관리 콘솔과 적용된 설정 확인 |
+| [Keycloak 발급자 정보](https://sso.poc.localhost:8443/realms/world/.well-known/openid-configuration) | `issuer`가 `https://sso.poc.localhost:8443/realms/world` |
+| [앱 /ingest](https://app.poc.localhost:8443/ingest) | 첫 로그인 후 HTTP 200과 함께 빈 화면이 나옵니다. 같은 초에 요청을 여러 번 보내면 네 번째부터 429 응답을 받습니다. |
+| [앱 /profile](https://app.poc.localhost:8443/profile) | 사용자와 테넌트 정보가 담긴 헤더가 표시됩니다. **토큰과 쿠키가 포함되므로 응답이나 화면을 공유하지 않습니다.** |
+| [앱 /quota](https://app.poc.localhost:8443/quota) | 로그인 전후 모두 HTTP 200. 한도는 세션에 따라 달라집니다. |
+| [HTTPbun /get](https://httpbun.poc.localhost:8443/get) | 로그인 없이 요청 정보 표시 |
+| [Headlamp](https://headlamp.poc.localhost:8443/) | Bob은 `root:gateway` 관리자입니다. Alice도 로그인할 수 있지만 [HTTPRoute 목록](https://headlamp.poc.localhost:8443/c/gateway/httproutes)을 조회하면 403 응답을 받습니다. |
+| [Aspire](https://aspire.poc.localhost:8443/) | [대시보드 로그인](poc-infra.md#aspire-대시보드) 후 Envoy 접근 로그, 트레이스, 메트릭 조회 |
+| [Envoy Gateway](http://127.0.0.1:19000/) · [Envoy](http://127.0.0.1:19001/) | 제어부와 프록시의 관리 화면. 적용된 프록시 설정과 카운터는 `19001`에서 확인 |
+
+## 자동 검증과 종료
+
+브라우저 실험을 마친 뒤 아래 두 명령을 실행합니다. 테스트 중에 HTTPbun의 [동시 요청 한도](poc-infra.md#httpbun-동시-요청-제한)가 차면 같은 백엔드를 쓰는 앱에서 잠시 503이 발생합니다. 다른 부하 테스트는 동시에 실행하지 않습니다.
 
 ```sh
-podman compose run --rm --no-deps tests  # 부하 차단·복구와 OIDC 한도 검증
-podman compose exec -T toolbox /poc/.venv/bin/python < tests/verify_kcp_oidc.py  # kcp 인증과 워크스페이스 권한 검증
-podman compose down
+docker compose run --rm --no-deps tests
+docker compose exec -T toolbox /poc/.venv/bin/python < tests/verify_kcp_oidc.py
 ```
 
-[게이트웨이 오류 응답](gateway-errors.md) · [kcp kubeconfig 꺼내기](poc-infra.md#호스트에서-kcp-kubeconfig-꺼내기) · [실행 환경과 설정](poc-infra.md) · [호스트 실행 메모](memo.md)
+첫 번째 명령은 [라우트와 ORCA](../tests/verify.py), [모의 Pod CPU](../tests/verify_metrics.py), [브라우저 로그인과 한도](../tests/verify_login.py)를 차례로 검증합니다. 두 번째 명령은 [kcp 인증과 권한](oidc.md#kcp에서-로그인-확인)을 확인합니다. 요청 거절과 복구까지 예상대로 동작하면 두 명령 모두 종료 코드 0을 반환합니다.
+
+Cloud에서는 위 두 명령 대신 `bash scripts/codex-cloud.sh test`를 실행합니다. 이 명령은 [HTTP/2·HTTP/3, Valkey 권한과 오류 페이지 변경·복구](poc-infra.md#codex-cloud)도 함께 검사합니다.
+
+Backstage를 계속 쓸 때는 `./stop.sh limits`와 `./stop.sh dashboards`로 실험에만 쓴 서비스를 내립니다. 전체 환경을 종료할 때는 `docker compose down`을 실행합니다.
+
+[kcp kubeconfig 꺼내기](poc-infra.md#호스트에서-kcp-kubeconfig-꺼내기) · [실행 환경](poc-infra.md) · [이전 호스트 실행 메모](memo.md)

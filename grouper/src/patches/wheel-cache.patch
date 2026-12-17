@@ -1,0 +1,7 @@
+--- PrivilegeHelper.java
++++ PrivilegeHelper.java
+@@ -1272,3 +1272,3 @@
+-  private static ExpirableCache<MultiKey, Boolean> wheelMemberCache() {
++  private static synchronized ExpirableCache<MultiKey, Boolean> wheelMemberCache() {
+     if (wheelMemberCache == null) {
+       wheelMemberCache = new ExpirableCache<MultiKey, Boolean>(GrouperConfig.retrieveConfig().propertyValueInt("wheel.member.cache.seconds", 10));

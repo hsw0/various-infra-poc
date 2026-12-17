@@ -1,12 +1,12 @@
-"""Check scheduled organization provisioning against the running demo stack."""
+"""Check Slack roster sync and app-specific SCIM groups without changing memberships."""
 
+import argparse
 import csv
+from functools import cache
+from itertools import permutations
 import json
-import os
 from pathlib import Path
-import secrets
 import ssl
-import subprocess
 import time
 from urllib.error import HTTPError
 from urllib.parse import urlencode
@@ -16,148 +16,143 @@ from uuid import UUID
 from poc_runtime import runtime
 
 root = Path(__file__).resolve().parents[1]
-targets = {
-  "IAM Identity Center": ("c3c2b806-418b-4e41-8643-02427334327c", "scim-token"),
-  "WorkOS": ("164c630f-4f2a-45e3-914f-e2b77be139a5", "scim-workos-token"),
-}
-connections = {
-  name: (f"https://scim.poc.localhost:8443/ws/{workspace}/scim/v2", runtime(token_file).decode().strip())
-  for name, (workspace, token_file) in targets.items()
-}
-tls = ssl.create_default_context(cadata=runtime("gateway-ca").decode())
-http = build_opener(ProxyHandler({}), HTTPSHandler(context=tls))
 enterprise_schema = "urn:ietf:params:scim:schemas:extension:enterprise:2.0:User"
 
 
-def lookup(connection, resource, field, value):
+def connect(directory):
+  workspace, token_file = directory["workspace"], "scim-" + directory["service"] + "-token"
+  return f"https://scim.poc.localhost:8443/ws/{workspace}/scim/v2", runtime(token_file).decode().strip()
+
+
+@cache
+def http():
+  tls = ssl.create_default_context(cadata=runtime("gateway-ca").decode())
+  return build_opener(ProxyHandler({}), HTTPSHandler(context=tls))
+
+
+def page(connection, resource, **params):
   base, token = connection
-  query = urlencode({"filter": f'{field} eq "{value}"'})
-  request = Request(f"{base}/{resource}?{query}", headers={"Authorization": f"Bearer {token}"})
-  with http.open(request, timeout=10) as response:
-    return json.load(response)["Resources"]
+  request = Request(f"{base}/{resource}?{urlencode(params)}", headers={"Authorization": f"Bearer {token}"})
+  with http().open(request, timeout=10) as response:
+    return json.load(response)
 
 
-def check_org(connection):
+@cache
+def staff():
   with (root / "ad/mounts/staff.psv").open(encoding="utf-8") as source:
-    rows = list(csv.DictReader(source, delimiter="|"))
-  expected = {}
-  user_external_ids = set()
-  users_by_name = {}
-  for row in rows:
-    users = lookup(connection, "Users", "userName", row["login"])
-    assert len(users) == 1, row["login"]
-    user = users[0]
-    profile = {
-      "displayName": row["display"],
-      "name": {"givenName": row["given"], "familyName": row["family"]},
-      "emails": [{"value": f'{row["login"]}@example.org', "type": "work", "primary": True}],
-      "active": True,
-      "title": row["title"],
-      "userType": row["job_family"],
-      enterprise_schema: {"department": row["department"]},
-    }
-    for field, value in profile.items():
-      assert user.get(field) == value, (row["login"], field, user.get(field), value)
-    assert enterprise_schema in user["schemas"], row["login"]
-    assert user.get("externalId"), row["login"]
-    user_external_ids.add(UUID(user["externalId"]))
-    users_by_name[row["login"]] = (user["id"], user["externalId"])
-    for level in ("division", "department", "team"):
-      name = f"access:org:{level}-{row[level]}"
-      expected.setdefault(name, set()).add(user["id"])
-  assert len(user_external_ids) == len(rows), "Duplicate user externalId"
-  group_external_ids = set()
-  groups_by_name = {}
-  for name, ids in expected.items():
-    groups = lookup(connection, "Groups", "displayName", name)
-    assert len(groups) == 1, name
-    group = groups[0]
-    assert group.get("externalId"), name
-    group_external_ids.add(UUID(group["externalId"]))
-    groups_by_name[name] = (group["id"], group["externalId"])
-    assert {member["value"] for member in group.get("members", [])} == ids, name
-  assert len(group_external_ids) == len(expected), "Duplicate group externalId"
-  assert not lookup(connection, "Groups", "displayName", "access:org:Grouper-Admin")
-  return users_by_name, groups_by_name
+    return {row["login"]: row for row in csv.DictReader(source, delimiter="|")}
 
 
-def ad(*args):
-  engine = os.getenv("CONTAINER_ENGINE", "docker")
-  subprocess.run([engine, "compose", "exec", "-T", "ad", "samba-tool", "group", *args], cwd=root, check=True)
-
-
-def await_team(connection, name, expected):
-  deadline = time.monotonic() + 420
-  while time.monotonic() < deadline:
-    groups = lookup(connection, "Groups", "displayName", "access:org:" + name)
-    if expected is None:
-      if not groups:
-        return
-    elif len(groups) == 1 and {m["value"] for m in groups[0].get("members", [])} == expected:
-      return groups[0]
-    time.sleep(5)
-  raise TimeoutError(f"SCIM did not converge for {name}")
-
-
-iam, workos = connections.values()
-for (base, _), (_, other_token) in ((iam, workos), (workos, iam)):
-  try:
-    lookup((base, other_token), "Groups", "displayName", "access:VPN")
-  except HTTPError as error:
-    assert error.code == 401, error
-    error.close()
-  else:
-    raise AssertionError(f"{base} accepted the other workspace's token")
-
-deadline = time.monotonic() + 420
-while True:
-  try:
-    iam_users, iam_groups = check_org(iam)
-    workos_users, workos_groups = check_org(workos)
-    break
-  except AssertionError:
-    if time.monotonic() >= deadline:
-      raise
-    time.sleep(5)
-for iam_resources, workos_resources in ((iam_users, workos_users), (iam_groups, workos_groups)):
-  assert iam_resources.keys() == workos_resources.keys()
-  for name, (iam_id, external_id) in iam_resources.items():
-    workos_id, workos_external_id = workos_resources[name]
-    assert iam_id != workos_id and external_id == workos_external_id, name
-print(f"Verified token isolation and matching profiles for {len(iam_users)} users and {len(iam_groups)} groups in both workspaces", flush=True)
-
-name = "team-Test-" + secrets.token_hex(6)
-ad("add", name, "--groupou=OU=Groups,OU=World")
-try:
-  ad("addmembers", name, "minji.kim")
-  members = [(iam, iam_users["minji.kim"][0]), (workos, workos_users["minji.kim"][0])]
-  for connection, member_id in members:
-    await_team(connection, name, {member_id})
-
-  base, token = workos
-  member_id = workos_users["minji.kim"][0]
-  team = await_team(workos, name, {member_id})
-  patch = {
-    "schemas": ["urn:ietf:params:scim:api:messages:2.0:PatchOp"],
-    "Operations": [{"op": "remove", "path": f'members[value eq "{member_id}"]'}],
+def check_profile(user, row):
+  profile = {
+    "displayName": row["display"],
+    "name": {"givenName": row["given"], "familyName": row["family"]},
+    "emails": [{"value": f'{row["login"]}@example.org', "type": "work", "primary": True}],
+    "active": True,
+    "title": row["title"],
+    "userType": row["job_family"],
+    enterprise_schema: {"department": row["department"]},
   }
-  request = Request(
-    f'{base}/Groups/{team["id"]}', method="PATCH", data=json.dumps(patch).encode(),
-    headers={"Authorization": f"Bearer {token}", "Content-Type": "application/scim+json"},
-  )
-  with http.open(request, timeout=10) as response:
-    # The PATCH response captures the removal even if a full sync immediately repairs it.
-    removed = json.load(response)
-    assert removed["id"] == team["id"]
-    assert not removed.get("members"), removed
-  restored = await_team(workos, name, {member_id})
-  assert restored["id"] == team["id"], restored
+  for field, value in profile.items():
+    assert user.get(field) == value, f"Unexpected profile field: {field}"
+  assert enterprise_schema in user["schemas"] and user.get("externalId")
 
-  ad("removemembers", name, "minji.kim")
-  for connection in (iam, workos):
-    await_team(connection, name, set())
-finally:
-  ad("delete", name)
-for connection in (iam, workos):
-  await_team(connection, name, None)
-print("Verified group creation and removal in both workspaces and WorkOS membership repair")
+
+def rows(connection, resource, key):
+  items = {}
+  while True:
+    listing = page(connection, resource, startIndex=len(items) + 1, count=100)
+    entries = listing.get("Resources") or []
+    for item in entries:
+      assert item[key] not in items, f"Duplicate {resource}"
+      items[item[key]] = item
+    if len(items) == listing["totalResults"]:
+      return items
+    assert entries and len(items) < listing["totalResults"], f"Incomplete {resource}"
+
+
+def check_slack(connection):
+  users = rows(connection, "Users", "userName")
+  expected = {login for login, row in staff().items() if row["status"] == "active"}
+  # A person already on leave at first installation may never have had a Slack account.
+  assert expected <= users.keys() <= staff().keys(), "Unexpected Slack roster"
+  assert len({UUID(user["externalId"]) for user in users.values()}) == len(users)
+  for login, user in users.items():
+    if login in expected:
+      check_profile(user, staff()[login])
+    else:
+      assert user.get("active") is False, f"Expected inactive Slack account for {login}"
+  groups = rows(connection, "Groups", "displayName")
+  assert groups.keys() == {"access:org:Employee"}, "Only Employee belongs in Slack"
+  members = groups["access:org:Employee"].get("members", [])
+  assert {member["value"] for member in members} == {users[login]["id"] for login in expected}
+  return users
+
+
+def access_groups(policy):
+  expected = {
+    details["service"]: {name for name, request in policy["requests"].items() if target in request["targets"]}
+    for target, details in policy["directories"].items() if details["service"] != "slack"
+  }
+  for product in policy["products"]:
+    if product.get("fulfillment") == "groupBudget":
+      expected[product["id"]].add(product["group"])
+  return expected
+
+
+def check_access(connection, expected, roster):
+  groups = rows(connection, "Groups", "displayName")
+  assert groups.keys() == expected, "Unexpected access groups"
+  assert len({UUID(group["externalId"]) for group in groups.values()}) == len(expected)
+  members = {item["value"] for group in groups.values() for item in group.get("members") or []}
+  users = rows(connection, "Users", "userName")
+  assert members <= {user["id"] for user in users.values()}, "Dangling access membership"
+  # A user may have no memberships after returning their last grant. The ID must still be local.
+  for login, user in users.items():
+    assert login in roster, f"Missing Slack profile for {login}"
+    assert user["externalId"] == roster[login]["externalId"]
+    assert user["id"] not in (roster[login]["id"], user["externalId"])
+    if staff()[login]["status"] != "active":
+      assert user.get("active") is False and user["id"] not in members, f"Expected inactive account for {login}"
+      continue
+    assert user["active"], f"Expected active employee account for {login}"
+    if user["id"] in members:
+      check_profile(user, staff()[login])
+  return {user["id"] for user in users.values()}
+
+
+def main():
+  parser = argparse.ArgumentParser(description=__doc__)
+  parser.add_argument("--fresh", action="store_true", help="Require zero app accounts before any grants")
+  args = parser.parse_args()
+  policy = json.loads(runtime("permissions"))
+  connections = {directory["service"]: connect(directory) for directory in policy["directories"].values()}
+  for (base, _), (_, other_token) in permutations(connections.values(), 2):
+    try:
+      page((base, other_token), "Groups", count=1)
+    except HTTPError as error:
+      assert error.code == 401, error
+      error.close()
+    else:
+      raise AssertionError(f"{base} accepted the other workspace's token")
+
+  expected = access_groups(policy)
+  deadline = time.monotonic() + 420
+  while True:
+    try:
+      roster = check_slack(connections["slack"])
+      accounts = {name: check_access(connections[name], groups, roster) for name, groups in expected.items()}
+      break
+    except AssertionError:
+      if time.monotonic() >= deadline:
+        raise
+      time.sleep(5)
+  assert len(set().union(*accounts.values())) == sum(map(len, accounts.values())), "Shared SCIM user ID"
+  if args.fresh:
+    assert not any(accounts.values()), "Expected zero app users before the first grant"
+  counts = ", ".join(f"{name}: {len(ids)}" for name, ids in accounts.items())
+  print(f"Verified workspace isolation, {len(roster)} Slack accounts and app account counts ({counts})")
+
+
+if __name__ == "__main__":
+  main()

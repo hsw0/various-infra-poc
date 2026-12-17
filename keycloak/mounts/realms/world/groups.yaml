@@ -4,12 +4,11 @@ groups:
     subGroups:
       - name: Employee
         clientRoles:
-          backstage: [restricted-access]
-          grouper: [restricted-access]
-          shedding-client: [restricted-access]
-          kubernetes: [restricted-access]
-          aspire-dashboard: [restricted-access]
+          backstage: [signin]
+          grouper: [signin]
+          kubernetes: [signin]
+          aspire-dashboard: [signin]
       - name: KC Realm Admin
         clientRoles:
           realm-management: [realm-admin]
-          scim-ui: [restricted-access]
+          scim-ui: [signin]

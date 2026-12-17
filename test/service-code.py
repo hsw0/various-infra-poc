@@ -8,7 +8,7 @@ engine = os.environ.get("CONTAINER_ENGINE", "docker")
 paths = {
   "ad": ["/usr/sbin/samba", "/entrypoint.sh"],
   "backstage": ["/usr/bin/node-24", "/app/packages/backend/src/index.ts", "/app/packages/app/dist",
-                "/app/node_modules/@backstage/backend-defaults/dist"],
+                "/app/packages/backend/node_modules/@backstage/backend-defaults/dist"],
   "grouper-web": ["/usr/local/bin/start-tomcat", "/opt/tomcat/bin/catalina.sh", "/opt/tomcat/lib/catalina.jar",
               "/opt/grouper/grouperWebapp/WEB-INF/lib", "/opt/grouper/grouperWebapp/WEB-INF/classes"],
   "keycloak": ["/usr/lib/jvm/java-25-openjdk/bin/java", "/opt/keycloak/bin", "/opt/keycloak/lib",

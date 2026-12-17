@@ -1,0 +1,36 @@
+apiTest:
+  catalog: /app/examples/api/catalog.yaml
+grouper:
+  tokenEndpoint: https://sso.poc.localhost:8443/realms/world/protocol/openid-connect/token
+  wsUrl: http://grouper-web:8080/grouper/servicesRest/v7_10_001
+auth:
+  providers:
+    oidc:
+      production:
+        metadataUrl: https://sso.poc.localhost:8443/realms/world/.well-known/openid-configuration
+        clientId: backstage
+        additionalScopes: [kc-admin-api]
+        clientSecret:
+          $file: /run/secrets/backstage-oidc
+        prompt: auto
+        signIn:
+          resolvers:
+            - resolver: emailMatchingUserEntityProfileEmail
+catalog:
+  readonly: true
+  rules:
+    - allow:
+        - Component
+        - System
+        - API
+        - Resource
+        - Location
+  locations:
+    - type: file
+      target: /run/configmaps/catalog/components.yaml
+    - type: file
+      target: /tmp/apis.yaml
+    - type: file
+      target: /run/configmaps/catalog/people.yaml
+      rules:
+        - allow: [User, Group]

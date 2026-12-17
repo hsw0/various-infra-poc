@@ -33,7 +33,7 @@ ADD --checksum=sha256:a392d3421b185f5c4eb08b19a6e80db6be94152da546136fa90581878e
   https://registry.npmjs.org/@pnpm/exe.linux-arm64/-/exe.linux-arm64-12.29.0.tgz /pnpm.tgz
 
 FROM pnpm-${TARGETARCH} AS pnpm
-FROM runtime AS dependencies
+FROM runtime AS tools
 WORKDIR /app
 RUN --mount=type=secret,id=build_ca,target=/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem \
     --mount=type=cache,id=el10-microdnf-${TARGETARCH},target=/var/cache/dnf,sharing=locked <<'RUNEOF'
@@ -43,20 +43,23 @@ microdnf -y --setopt=cachedir=/var/cache/dnf \
 RUNEOF
 COPY --from=pnpm /pnpm.tgz /tmp/pnpm.tgz
 RUN --network=none tar -xzf /tmp/pnpm.tgz -C /usr/local/bin --strip-components=1 package/pnpm
+
+FROM tools AS dependencies
 COPY src/package.json src/pnpm-workspace.yaml src/pnpm-lock.yaml ./
 COPY --parents src/./packages/*/package.json src/./plugins/*/package.json ./
-RUN --mount=type=cache,target=/pnpm/store \
+RUN --mount=type=cache,id=backstage-pnpm-${TARGETARCH},target=/pnpm/store \
+    --mount=type=cache,id=backstage-metadata,target=/root/.cache/pnpm \
     --mount=type=secret,id=build_ca,target=/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem <<'RUNEOF'
 set -eu
-pnpm install --store-dir /pnpm/store --frozen-lockfile --ignore-scripts
+pnpm install --store-dir /pnpm/store --prefer-offline --frozen-lockfile --ignore-scripts
 RUNEOF
 
 # Package the API contracts with the versions of the services they describe.
-FROM dependencies AS catalog
+FROM tools AS catalog
 COPY src/examples/api examples/api
-ADD --checksum=sha256:3281c4cf0543a8249ccabd13dc4f9d233f84b976f7d06e47106a38fa0971f50e \
-  https://repo.maven.apache.org/maven2/org/keycloak/keycloak-api-docs-dist/26.8.2/keycloak-api-docs-dist-26.8.2.zip /tmp/keycloak-docs.zip
-RUN --network=none unzip -p /tmp/keycloak-docs.zip keycloak-api-docs-26.8.2/rest-api/openapi.json >examples/api/keycloak.json
+ADD --checksum=sha256:e9af9d3ee4bfc41bcf82569ef3527a0facbe23e5c958c4f672d09c3fa29259d3 \
+  https://repo.maven.apache.org/maven2/org/keycloak/keycloak-api-docs-dist/26.8.3/keycloak-api-docs-dist-26.8.3.zip /tmp/keycloak-docs.zip
+RUN --network=none unzip -p /tmp/keycloak-docs.zip keycloak-api-docs-26.8.3/rest-api/openapi.json >examples/api/keycloak.json
 ARG GROUPER_SOURCE=https://raw.githubusercontent.com/Internet2/grouper/d42091e940f433106ceb8621cce734b195e7468f
 ADD --checksum=sha256:8a8046d02e05fd9d8025e6c6f497683b1b671e16a1c24db645eff3672e4f9c10 \
   ${GROUPER_SOURCE}/grouper-ws/grouper-ws/webapp/docs/index.json /app/examples/api/grouper-ws.json
@@ -64,7 +67,7 @@ ARG SCIM_SOURCE=https://raw.githubusercontent.com/api-commons/identity/3887bac66
 ADD --checksum=sha256:bd9006d6d2888febde591f0a32764ec10fa268423a332e90c580b3e5abd59cb4 \
   ${SCIM_SOURCE}/standard/scim-2.0/openapi.yml /app/examples/api/scim.yaml
 
-FROM dependencies AS build
+FROM tools AS template
 ADD --checksum=sha256:0f6b0d14e85aa82deb4cec0191420ee406c9af51df541af1ad0ae48261529dca \
   https://registry.npmjs.org/@backstage/create-app/-/create-app-0.9.4.tgz /tmp/create-app.tgz
 RUN --network=none <<'RUNEOF'
@@ -78,9 +81,6 @@ tar -xzf /tmp/create-app.tgz --strip-components=3 \
   "$template/packages/app/src/modules/nav/LogoIcon.tsx" \
   "$template/packages/app/public"
 RUNEOF
-COPY src/backstage.json src/app-config.yaml src/tsconfig.json ./
-COPY src/packages packages
-COPY src/plugins plugins
 COPY src/plugins/api-docs-module-scalar/public/ packages/app/public/scalar/
 ADD --checksum=sha256:89780de007c6cc852d912f8a00be62e6084d8e88a11272b10b2c1020e9ade549 \
   https://registry.npmjs.org/@scalar/api-reference/-/api-reference-1.88.0.tgz /tmp/scalar.tgz
@@ -88,32 +88,70 @@ RUN --network=none <<'RUNEOF'
 set -eu
 tar -xzf /tmp/scalar.tgz -C packages/app/public/scalar --strip-components=3 --exclude='*.map' \
   package/dist/browser/standalone.js package/dist/browser/chunks
-node_modules/.bin/tsc --noEmit
-BACKSTAGE_BASE_URL=http://localhost:3000 pnpm --filter app build
 RUNEOF
 
-FROM runtime
-ENV NODE_ENV=production NODE_OPTIONS=--no-node-snapshot
+FROM dependencies AS frontend
+COPY --from=template /app/packages/app/ packages/app/
+COPY src/backstage.json src/app-config.yaml src/tsconfig.json ./
+COPY src/packages/app/ packages/app/
+COPY --parents src/./plugins/api-docs-module-scalar src/./plugins/app-module-keycloak src/./plugins/grouper ./
+
+FROM frontend AS check
+COPY --parents src/./packages/backend/src src/./plugins/*-backend/src ./
+RUN --network=none node_modules/.bin/tsc --noEmit && \
+    mkdir /server-src && cp -R --parents packages/backend/src plugins/*-backend/src /server-src/
+
+# Optional target for validating the deployed settings against the locked plugins.
+# Runtime credentials and volumes are never needed for a schema check.
+FROM frontend AS config-check
+RUN --network=none --mount=type=bind,source=mounts,target=/settings \
+    --mount=type=tmpfs,target=/run/secrets <<'RUNEOF'
+set -eu
+printf '%s' schema-check > /run/secrets/backstage-oidc
+export BACKSTAGE_BASE_URL=https://backstage.poc.localhost:8443 BACKSTAGE_DB=schema-check BACKSTAGE_SESSION=schema-check
+node_modules/.bin/backstage-cli config:check --strict --config app-config.yaml \
+  --config /settings/app-config.backend.yaml --config /settings/app-config.integrations.yaml
+RUNEOF
+
+FROM frontend AS build
+RUN --network=none BACKSTAGE_BASE_URL=http://localhost:3000 pnpm --filter app build
+
+# Select only server workspaces. The app is already compiled, but the app
+# backend still resolves app/package.json and the schema in its dist tree.
+FROM runtime AS server
 WORKDIR /app
-# Install directly into the runtime layer. A BuildKit cache mount can be evicted
-# independently of the development install, especially on small Cloud disks.
-COPY --chmod=0444 src/package.json src/backstage.json src/app-config.yaml ./
-COPY --parents --chmod=0644 src/./packages/*/package.json src/./plugins/*/package.json ./
+ENV NODE_ENV=production NODE_OPTIONS=--no-node-snapshot
+COPY --chmod=0444 src/package.json ./
+COPY --parents --chmod=u=rwX,go=rX src/./packages/*/package.json src/./plugins/*/package.json ./
 RUN --mount=type=bind,from=dependencies,source=/usr/local/bin/pnpm,target=/usr/local/bin/pnpm \
     --mount=type=bind,source=src/pnpm-workspace.yaml,target=/app/pnpm-workspace.yaml \
     --mount=type=bind,source=src/pnpm-lock.yaml,target=/app/pnpm-lock.yaml \
-    --mount=type=cache,target=/pnpm/store \
-    --mount=type=secret,id=build_ca,target=/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem \
-    pnpm install --store-dir /pnpm/store --prod --prefer-offline --frozen-lockfile --ignore-scripts
-COPY --chmod=u=rwX,go=rX src/packages ./packages
-COPY --chmod=u=rwX,go=rX src/plugins ./plugins
-COPY --chmod=u=rwX,go=rX --from=build /app/packages/app/dist ./packages/app/dist
-COPY --chown=0:0 --chmod=0444 --from=catalog /app/examples/api/ ./examples/api/
-# COPY --chmod also sets the mode of parent directories it creates.
-RUN --network=none chmod 0755 packages plugins examples examples/api
-USER 1000:1000
-RUN --network=none test -r packages/backend/src/index.ts && test -r examples/api/grouper.yaml && \
-    test -r packages/app/dist/scalar/reference.html && test -r packages/app/dist/scalar/reference.js
+    --mount=type=cache,id=backstage-pnpm-${TARGETARCH},target=/pnpm/store \
+    --mount=type=cache,id=backstage-metadata,target=/root/.cache/pnpm \
+    --mount=type=secret,id=build_ca,target=/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem <<'RUNEOF'
+set -eu
+pnpm --filter backend --filter '@portal/*-backend' --config.node-linker=isolated \
+  install --store-dir /pnpm/store --prod --prefer-offline --frozen-lockfile --ignore-scripts
+test ! -d packages/app/node_modules/@blueprintjs/core
+test ! -d node_modules/@blueprintjs/core
+test -e node_modules/app || ln -s ../packages/app node_modules/app
+test -e node_modules/backend || ln -s ../packages/backend node_modules/backend
+node -e "require.resolve('backend/package.json'); require.resolve('app/package.json')"
+RUNEOF
+
+# Assemble files separately. On fuse-overlayfs, each extra runtime layer over
+# node_modules incurs another full directory comparison when exporting.
+FROM scratch AS assets
 COPY --from=tini /tini /usr/local/bin/tini
+COPY src/backstage.json src/app-config.yaml /app/
+COPY --from=check /server-src/ /app/
+COPY src/plugins/api-test-backend/api-catalog.mjs /app/plugins/api-test-backend/
+# Keep source maps in the build stage for debugging, outside the public assets.
+COPY --from=build --exclude=**/*.map /app/packages/app/dist /app/packages/app/dist
+COPY --from=catalog /app/examples/api/ /app/examples/api/
+
+FROM server
+COPY --link --from=assets --chmod=u=rwX,go=rX / /
+USER 1000:1000
 ENTRYPOINT ["/usr/local/bin/tini", "-s", "-v", "-g", "--"]
-CMD ["sh", "-ec", "node plugins/api-test-backend/api-catalog.mjs && exec node packages/backend/src/index.ts --config app-config.yaml --config app-config.backend.yaml"]
+CMD ["sh", "-ec", "node plugins/api-test-backend/api-catalog.mjs && exec node packages/backend/src/index.ts --config app-config.yaml --config app-config.backend.yaml --config app-config.integrations.yaml"]

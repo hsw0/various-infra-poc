@@ -1,0 +1,42 @@
+realm: world
+authenticationFlows:
+  - alias: trusted-idp-first-login
+    providerId: basic-flow
+    topLevel: true
+    builtIn: false
+    authenticationExecutions:
+      - authenticator: idp-detect-existing-broker-user
+        requirement: REQUIRED
+        priority: 10
+        authenticatorFlow: false
+      - authenticator: idp-auto-link
+        requirement: REQUIRED
+        priority: 20
+        authenticatorFlow: false
+  - alias: browser-custom
+    providerId: basic-flow
+    topLevel: true
+    builtIn: false
+    authenticationExecutions:
+      - authenticator: auth-cookie
+        requirement: ALTERNATIVE
+        priority: 10
+        authenticatorFlow: false
+      - flowAlias: world-login-forms
+        requirement: ALTERNATIVE
+        priority: 20
+        authenticatorFlow: true
+  - alias: world-login-forms
+    providerId: basic-flow
+    topLevel: false
+    builtIn: false
+    authenticationExecutions:
+      - authenticator: auth-username-form
+        requirement: REQUIRED
+        priority: 10
+        authenticatorFlow: false
+      - authenticator: auth-password-form
+        requirement: REQUIRED
+        priority: 20
+        authenticatorFlow: false
+browserFlow: browser-custom

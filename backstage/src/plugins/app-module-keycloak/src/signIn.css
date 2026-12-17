@@ -1,0 +1,47 @@
+.employee-sign-in {
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: 20px;
+  box-sizing: border-box;
+  background: var(--bui-bg-app);
+  color: var(--bui-fg-primary);
+  word-break: keep-all;
+}
+
+.employee-sign-in__card {
+  display: grid;
+  gap: 20px;
+  width: min(100%, 400px);
+  box-sizing: border-box;
+  padding: clamp(24px, 5vw, 36px);
+  background: var(--bui-bg-neutral-1);
+  border-radius: 14px;
+}
+
+.employee-sign-in__company,
+.employee-sign-in__status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--bui-fg-secondary);
+}
+
+.employee-sign-in__company {
+  color: var(--bui-fg-info);
+  font-weight: 600;
+}
+
+.employee-sign-in h1 {
+  margin: 0;
+  color: inherit;
+  font-size: 28px;
+  letter-spacing: -0.03em;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .employee-sign-in__status * {
+    animation: none;
+  }
+}

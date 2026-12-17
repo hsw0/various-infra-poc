@@ -13,6 +13,14 @@ import httpx2
 ISSUER = "https://sso.poc.localhost:8443/realms/world"
 OIDC = ISSUER + "/protocol/openid-connect"
 CALLBACK = "/.proxy/oauth2/callback"
+BINDINGS = "apis/rbac.authorization.k8s.io/v1/clusterrolebindings/"
+HEADLAMP_BINDING = BINDINGS + "keycloak-headlamp-admin"
+
+
+def assert_headlamp_admin(binding):
+    rbac = "rbac.authorization.k8s.io"
+    assert binding["roleRef"] == {"apiGroup": rbac, "kind": "ClusterRole", "name": "cluster-admin"}
+    assert binding["subjects"] == [{"apiGroup": rbac, "kind": "User", "name": "keycloak:bob"}]
 
 
 class LoginPage(HTMLParser):
@@ -96,16 +104,19 @@ def check(token, resource, expected, retry=False):
 
 def main():
     routes = "apis/gateway.networking.k8s.io/v1/namespaces/poc/httproutes"
-    alice = login("alice")
-    result = check(alice, routes, 200, retry=True)
+    bob = login("bob")
+    result = check(bob, routes, 200, retry=True)
     assert result["items"]
-    namespaces = check(alice, "api/v1/namespaces", 200)
+    namespaces = check(bob, "api/v1/namespaces", 200)
     assert any(ns["metadata"]["name"] == "poc" for ns in namespaces["items"])
-    quotas = check(alice, "api/v1/namespaces/kube-system/resourcequotas", 200)
+    quotas = check(bob, "api/v1/namespaces/kube-system/resourcequotas", 200)
     assert quotas["kind"] == "ResourceQuotaList"
-    denied = check(login("bob"), routes, 403)
-    assert "keycloak:bob" in denied["message"]
-    check(login("alice", "shedding-client"), routes, 401)
+    assert_headlamp_admin(check(bob, HEADLAMP_BINDING, 200))
+    for old_name in ("keycloak-alice-admin", "mock-alice-admin"):
+        check(bob, BINDINGS + old_name, 404)
+    denied = check(login("alice"), routes, 403)
+    assert "keycloak:alice" in denied["message"]
+    check(login("bob", "shedding-client"), routes, 401)
 
 
 if __name__ == "__main__":

@@ -238,6 +238,9 @@ importers:
       '@backstage/plugin-catalog-graph':
         specifier: ^0.6.10
         version: 0.6.10(@emotion/react@11.14.0(@types/react@18.3.32)(react@18.3.1)(supports-color@8.1.1))(@emotion/styled@11.14.1(@emotion/react@11.14.0(@types/react@18.3.32)(react@18.3.1)(supports-color@8.1.1))(@types/react@18.3.32)(react@18.3.1)(supports-color@8.1.1))(@types/react-dom@18.3.7(@types/react@18.3.32))(@types/react@18.3.32)(js-cookie@3.0.8)(react-dom@18.3.1(react@18.3.1))(react-router-dom@6.30.6(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(react@18.3.1)(supports-color@8.1.1)
+      '@backstage/plugin-catalog-react':
+        specifier: ^4.0.0
+        version: 4.0.0(@emotion/react@11.14.0(@types/react@18.3.32)(react@18.3.1)(supports-color@8.1.1))(@emotion/styled@11.14.1(@emotion/react@11.14.0(@types/react@18.3.32)(react@18.3.1)(supports-color@8.1.1))(@types/react@18.3.32)(react@18.3.1)(supports-color@8.1.1))(@types/react-dom@18.3.7(@types/react@18.3.32))(@types/react@18.3.32)(js-cookie@3.0.8)(react-dom@18.3.1(react@18.3.1))(react-router-dom@6.30.6(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(react@18.3.1)(supports-color@8.1.1)
       '@backstage/plugin-home':
         specifier: ^0.9.12
         version: 0.9.12(@emotion/react@11.14.0(@types/react@18.3.32)(react@18.3.1)(supports-color@8.1.1))(@emotion/styled@11.14.1(@emotion/react@11.14.0(@types/react@18.3.32)(react@18.3.1)(supports-color@8.1.1))(@types/react@18.3.32)(react@18.3.1)(supports-color@8.1.1))(@types/react-dom@18.3.7(@types/react@18.3.32))(@types/react@18.3.32)(js-cookie@3.0.8)(react-dom@18.3.1(react@18.3.1))(react-router-dom@6.30.6(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(react@18.3.1)(supports-color@8.1.1)
@@ -408,9 +411,6 @@ importers:
 
   plugins/grouper:
     dependencies:
-      '@backstage/core-components':
-        specifier: ^0.18.16
-        version: 0.18.16(@types/react-dom@18.3.7(@types/react@18.3.32))(@types/react@18.3.32)(js-cookie@3.0.8)(react-dom@18.3.1(react@18.3.1))(react-router-dom@6.30.6(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(react@18.3.1)(supports-color@8.1.1)
       '@backstage/frontend-plugin-api':
         specifier: ^1.0.0
         version: 1.0.0(@types/react@18.3.32)(react-dom@18.3.1(react@18.3.1))(react-router-dom@6.30.6(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(react@18.3.1)

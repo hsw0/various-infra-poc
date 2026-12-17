@@ -14,6 +14,7 @@ outer() { docker --host=unix:///var/run/docker.sock "$@"; }
 inner() { docker --host="$socket" "$@"; }
 export COMPOSE_FILE=compose.yaml:compose.build-ca.yaml:compose.cloud.yaml
 dc() { inner compose "$@"; }
+copy_gateway_ca() { dc cp gateway:/resources/ca.pem "$state/ca.pem"; }
 
 prepare_config() (
     mkdir -p "$state/configs"
@@ -108,28 +109,29 @@ prepare_cloud() {
 
 # A second checkout can have only 16 GiB free even with fuse-overlayfs.
 # Only release build cache created here, never a previous run's cache.
-build_all() {
+build_portal() {
     local available compact=false volumes cache
+    local services=(toolbox gateway extension keycloak)
+    if [[ $1 == all ]]; then services+=(mock-metrics rls); fi
     available=$(df -Pk "$state" | awk 'NR == 2 {print $4}')
     if ((available < 20 * 1024 * 1024)) && [[ $volume == "$container-data" ]] \
         && [[ $(inner info --format '{{.Images}}:{{.Containers}}') == 0:0 ]]; then
         volumes=$(inner volume ls -q)
-        cache=$(inner buildx du --builder default --format '{{.ID}}')
+        cache=$(inner buildx du --builder default --filter type=exec.cachemount --format '{{.ID}}')
         if [[ -z $volumes && -z $cache ]]; then compact=true; fi
     fi
     echo "[build] Backstage (compact=$compact)"
     dc build backstage
     if $compact; then
-        echo '[build] Release Backstage build cache'
-        inner buildx prune --builder default --force
-        echo '[build] Toolbox, Gateway, limits and Keycloak'
-        dc --parallel 2 build toolbox gateway extension mock-metrics rls keycloak
-        echo '[build] Grouper and relay'
-        dc --parallel 2 build grouper-web relay
-        echo '[build] Release remaining build cache'
-        inner buildx prune --builder default --force
-        export POC_PREBUILT=1
+        echo '[build] Release package downloads, keep installed Backstage layers'
+        inner buildx prune --builder default --filter type=exec.cachemount --force
     fi
+    dc --parallel 2 build "${services[@]}" grouper-web relay
+    if $compact; then
+        echo '[build] Release remaining package downloads'
+        inner buildx prune --builder default --filter type=exec.cachemount --force
+    fi
+    export POC_PREBUILT=1
 }
 
 case ${1:-} in
@@ -142,9 +144,11 @@ case ${1:-} in
     up)
         prepare_cloud
         shift
-        if [[ $* == all && ${POC_PREBUILT:-0} != 1 ]]; then build_all; fi
+        if [[ ($* == all || $* == backstage) && ${POC_PREBUILT:-0} != 1 ]]; then
+            build_portal "$1"
+        fi
         DOCKER_HOST="$socket" CONTAINER_ENGINE=docker ./start.sh "$@"
-        if [[ ${1:-} != toolbox ]]; then dc cp gateway:/resources/ca.pem "$state/ca.pem"; fi
+        if [[ ${1:-} != toolbox ]]; then copy_gateway_ca; fi
         ;;
     init)
         read_config
@@ -160,6 +164,8 @@ case ${1:-} in
         DOCKER_HOST="$socket" CONTAINER_ENGINE=docker sh test/valkey-acl.sh
         POC_TEST_ROOT=$(prepare_config --tests)
         export POC_TEST_ROOT
+        # The checkout can be reused with a different project or a new gateway volume.
+        copy_gateway_ca
         for protocol in 2:--http2 3:--http3-only; do
             result=$(curl "${protocol#*:}" --noproxy '*' --cacert "$state/ca.pem" --max-time 15 \
                 --resolve httpbun.poc.localhost:8443:127.0.0.1 -fsS -o /dev/null \
@@ -176,6 +182,17 @@ case ${1:-} in
         shift
         dc "$@"
         ;;
+    run)
+        # Host-side tests spawn docker compose themselves. Keep the caller's Docker context intact.
+        read_config
+        shift
+        if [[ $# == 0 ]]; then
+            echo "Usage: $0 run <command> [args...]" >&2
+            exit 2
+        fi
+        export DOCKER_HOST="$socket" CONTAINER_ENGINE=docker
+        exec -- "$@"
+        ;;
     down)
         if outer container inspect "$container" >/dev/null 2>&1; then
             if inner info >/dev/null 2>&1; then
@@ -186,7 +203,7 @@ case ${1:-} in
         fi
         ;;
     *)
-        echo "Usage: $0 {prepare|up [group...]|init|stop [group]|test|compose <args...>|down}" >&2
+        echo "Usage: $0 {prepare|up [group...]|init|stop [group]|test|compose <args...>|run <command> [args...]|down}" >&2
         exit 2
         ;;
 esac

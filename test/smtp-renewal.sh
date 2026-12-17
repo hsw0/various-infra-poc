@@ -4,14 +4,18 @@ cd "$(dirname "$0")/.."
 root=$(mktemp -d)
 trap 'rm -rf "$root"' EXIT
 # Exercise the Toolbox function without mounting or modifying the live credentials.
+# shellcheck source=/dev/null
 source <(awk '/^prepare_smtp\(\)/,/^\)$/' bootstrap/bin/poc-init)
+# Reproduce the Toolbox working directory, where mail/mounts is mounted as mail.
+ln -s "$PWD/mail/mounts" "$root/mail"
+cd "$root"
 prepare_smtp "$root"
 accounts=$(sha256sum "$root"/smtp/{users,keycloak,grouper})
 cert=$root/smtp/mail.crt
 key=$root/smtp/mail.key
 openssl x509 -in "$cert" -noout -checkend $((1824 * 86400))
 chmod 0600 "$cert" "$key"
-openssl req -x509 -newkey rsa:2048 -nodes -days 90 -config mail/mounts/smtp-cert.cnf \
+openssl req -x509 -newkey rsa:2048 -nodes -days 90 -config mail/smtp-cert.cnf \
   -keyout "$key" -out "$cert"
 prepare_smtp "$root"
 openssl x509 -in "$cert" -noout -checkend $((1824 * 86400))

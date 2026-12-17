@@ -1,0 +1,181 @@
+Local changes to Keycloak's Apache-2.0 LDAP federation module.
+The LDAP binary user-attribute mapper already registers mS-DS-ConsistencyGuid
+with JNDI. Use the same GUID codec for import, lookup by ID and mapped claims.
+Refresh an imported AD login after validation by LDAP_ID, including email logins.
+Keep AD group names editable without transferring a Keycloak group's roles.
+
+--- a/org/keycloak/storage/ldap/LDAPConfig.java
++++ b/org/keycloak/storage/ldap/LDAPConfig.java
+@@ -182,3 +182,8 @@
+     public boolean isObjectGUID() {
+-        return getUuidLDAPAttributeName().equalsIgnoreCase(LDAPConstants.OBJECT_GUID);
++        // Local change: both binary AD keys use Microsoft's mixed-endian GUID layout.
++        return getUuidLDAPAttributeName().equalsIgnoreCase(LDAPConstants.OBJECT_GUID) || isAdConsistencyGuid();
++    }
++
++    public boolean isAdConsistencyGuid() {
++        return isActiveDirectory() && "mS-DS-ConsistencyGuid".equalsIgnoreCase(getUuidLDAPAttributeName());
+     }
+--- a/org/keycloak/storage/ldap/LDAPStorageProvider.java
++++ b/org/keycloak/storage/ldap/LDAPStorageProvider.java
+@@ -88,2 +88,3 @@
+ import org.keycloak.storage.ldap.idm.store.ldap.LDAPIdentityStore;
++import org.keycloak.storage.ldap.idm.store.ldap.LDAPUtil;
+ import org.keycloak.storage.ldap.idm.store.ldap.control.PasswordPolicyPasswordChangeException;
+@@ -203,2 +204,16 @@
++        // Email logins use the imported username for Kerberos. Refresh it only after LDAP_ID validation.
++        LDAPConfig config = ldapIdentityStore.getConfig();
++        if (config.isAdConsistencyGuid() && model.isImportEnabled() && model.getId().equals(local.getFederationLink())) {
++            String login = LDAPUtils.getUsername(ldapObject, config);
++            if (!login.equals(local.getUsername())) {
++                UserModel owner = UserStoragePrivateUtil.userLocalStorage(session).getUserByUsername(realm, login);
++                if (owner != null && !owner.getId().equals(local.getId())) {
++                    throw new ModelException("AD login already belongs to another Keycloak user");
++                }
++                local.setUsername(login);
++                UserCache cache = UserStorageUtil.userCache(session);
++                if (cache != null) cache.evict(realm, local);
++            }
++        }
+         return proxy(realm, local, ldapObject, false);
+     }
+@@ -732,2 +747,3 @@
+                 if (existingLocalUser != null) {
++                    confirmAdRename(realm, existingLocalUser, ldapUser);
+                     imported = existingLocalUser;
+@@ -1109,1 +1125,11 @@
++    // An import by name can encounter another DN before validation by LDAP_ID.
++    void confirmAdRename(RealmModel realm, UserModel local, LDAPObject entry) {
++        if (!ldapIdentityStore.getConfig().isAdConsistencyGuid()
++                || entry.getDn().toString().equalsIgnoreCase(local.getFirstAttribute(LDAPConstants.LDAP_ENTRY_DN))) return;
++        LDAPObject unique = loadLDAPUserByUuid(realm, entry.getUuid());
++        if (unique == null || !entry.getDn().equals(unique.getDn())) {
++            throw new ModelException("Cannot confirm AD user rename");
++        }
++    }
++
+     public LDAPObject loadLDAPUserByUuid(RealmModel realm, String uuid) {
+@@ -1116,3 +1142,6 @@
+             String uuidLDAPAttributeName = this.ldapIdentityStore.getConfig().getUuidLDAPAttributeName();
+-            Condition usernameCondition = conditionsBuilder.equal(uuidLDAPAttributeName, uuid);
++            // Keep the normal search filters and let getFirstResult reject duplicate GUIDs.
++            Condition usernameCondition = ldapIdentityStore.getConfig().isAdConsistencyGuid()
++                    ? conditionsBuilder.andCondition(conditionsBuilder.equal(uuidLDAPAttributeName, LDAPUtil.encodeObjectGUID(uuid)))
++                    : conditionsBuilder.equal(uuidLDAPAttributeName, uuid);
+             ldapQuery.addWhereCondition(usernameCondition);
+--- a/org/keycloak/storage/ldap/LDAPStorageProviderFactory.java
++++ b/org/keycloak/storage/ldap/LDAPStorageProviderFactory.java
+@@ -784,2 +784,3 @@
+                                 // Update keycloak user
++                                ldapFedProvider.confirmAdRename(currentRealm, currentUser, ldapUser);
+                                 LDAPMappersComparator ldapMappersComparator = new LDAPMappersComparator(ldapFedProvider.getLdapIdentityStore().getConfig());
+--- a/org/keycloak/storage/ldap/idm/store/ldap/LDAPUtil.java
++++ b/org/keycloak/storage/ldap/idm/store/ldap/LDAPUtil.java
+@@ -227,2 +227,6 @@
+     public static String decodeObjectGUID(byte[] objectGUID) {
++        // Local change: never truncate an invalid consistency key to a valid UUID.
++        if (objectGUID.length != 16) {
++            throw new ModelException("AD GUID must be exactly 16 bytes");
++        }
+         StringBuilder displayStr = new StringBuilder();
+--- a/org/keycloak/storage/ldap/mappers/membership/group/GroupLDAPStorageMapper.java
++++ b/org/keycloak/storage/ldap/mappers/membership/group/GroupLDAPStorageMapper.java
+@@ -145,2 +145,55 @@
+
++    // Local change: bind this flat, read-only AD subtree by its immutable key.
++    // The group ID is unique across the database, so only one realm may own it.
++    private boolean useAdGroupId() {
++        LDAPConfig ldap = ldapProvider.getLdapIdentityStore().getConfig();
++        return ldap.isAdConsistencyGuid()
++                && config.getMode() == LDAPGroupMapperMode.READ_ONLY && !config.isPreserveGroupsInheritance()
++                && "/ldap".equals(config.getGroupsPath()) && "cn".equalsIgnoreCase(config.getGroupNameLdapAttribute());
++    }
++
++    private GroupModel resolveAdGroup(RealmModel realm, GroupModel parent, LDAPObject entry, SynchronizationResult sync) {
++        String id = entry.getUuid();
++        String cn = entry.getAttributeAsString(config.getGroupNameLdapAttribute());
++        if (parent == null || id == null || id.length() != 36 || cn == null || cn.isBlank()) {
++            throw new ModelException("Missing AD group path, GUID or name");
++        }
++        GroupModel group = realm.getGroupById(id);
++        boolean create = group == null;
++        if (!create && (group.getType() != GroupModel.Type.REALM || !parent.getId().equals(group.getParentId()))) {
++            throw new ModelException("AD group ID belongs to a different group path");
++        }
++        if (create || !cn.equals(group.getName())) {
++            // A login only sees this user's memberships. Confirm a rename against the whole OU.
++            if (!create && sync == null) {
++                LDAPObject unique = loadAdGroupById(id);
++                if (unique == null || !cn.equals(unique.getAttributeAsString(config.getGroupNameLdapAttribute()))) {
++                    throw new ModelException("Cannot confirm AD group rename");
++                }
++            }
++            GroupModel sibling = getSession().groups().getGroupByName(realm, parent, cn);
++            if (sibling != null && !id.equals(sibling.getId())) {
++                throw new ModelException("AD group name already belongs to another GUID");
++            }
++            if (create) group = realm.createGroup(id, cn, parent);
++            else group.setName(cn);
++        }
++        if (create || sync != null) updateAttributesOfKCGroup(group, entry);
++        if (sync != null) {
++            if (create) sync.increaseAdded();
++            else sync.increaseUpdated();
++        }
++        return group;
++    }
++
++    private LDAPObject loadAdGroupById(String id) {
++        try (LDAPQuery query = createGroupQuery(true)) {
++            String key = ldapProvider.getLdapIdentityStore().getConfig().getUuidLDAPAttributeName();
++            LDAPQueryConditionsBuilder builder = new LDAPQueryConditionsBuilder();
++            // A bare UUID equality would take the user lookup shortcut, skipping group filters and duplicate checks.
++            query.addWhereCondition(builder.andCondition(builder.equal(key, LDAPUtil.encodeObjectGUID(id))));
++            return query.getFirstResult();
++        }
++    }
++
+     public LDAPObject updateLDAPGroup(LDAPObject ldapObject) {
+@@ -239,4 +292,9 @@
+         for (LDAPObject ldapGroup : ldapGroups) {
++            if (useAdGroupId()) {
++                if (ldapGroupsMap.put(ldapGroup.getUuid(), ldapGroup) != null) {
++                    throw new ModelException("Duplicate AD group GUID");
++                }
++                continue;
++            }
+             String groupName = ldapGroup.getAttributeAsString(groupsRdnAttr);
+-            //String groupName = ldapGroup.getUuid();
+
+@@ -272,2 +330,10 @@
+                 RealmModel currentRealm = session.realms().getRealm(realm.getId());
++                if (useAdGroupId()) {
++                    GroupModel parent = getKcGroupsPathGroup(currentRealm);
++                    for (int i = 0; i < groupsPerTransaction && it.hasNext(); i++) {
++                        GroupModel group = resolveAdGroup(currentRealm, parent, it.next().getValue(), syncResult);
++                        visitedGroupIds.add(group.getId());
++                    }
++                    return;
++                }
+
+@@ -390,2 +456,3 @@
+     protected GroupModel findKcGroupOrSyncFromLDAP(RealmModel realm, GroupModel parent, LDAPObject ldapGroup, UserModel user) {
++        if (useAdGroupId()) return resolveAdGroup(realm, parent, ldapGroup, null);
+         GroupModel kcGroup = findKcGroupByLDAPGroup(realm, parent, ldapGroup);
+@@ -586,3 +653,3 @@
+         // TODO: with ranged search in AD we can improve the search using the specific range (not done for the moment)
+-        LDAPObject ldapGroup = loadLDAPGroupByName(kcGroup.getName());
++        LDAPObject ldapGroup = useAdGroupId() ? loadAdGroupById(kcGroup.getId()) : loadLDAPGroupByName(kcGroup.getName());
+         if (ldapGroup == null) {
+@@ -731,2 +798,5 @@
+         public void joinGroup(GroupModel group) {
++            if (useAdGroupId() && isGroupInGroupPath(realm, group)) {
++                throw new ModelException("AD group membership is read-only");
++            }
+             if (config.getMode() == LDAPGroupMapperMode.LDAP_ONLY && isGroupInGroupPath(realm, group)) {
+@@ -742,2 +812,5 @@
+         public void leaveGroup(GroupModel group) {
++            if (useAdGroupId() && isGroupInGroupPath(realm, group)) {
++                throw new ModelException("AD group membership is read-only");
++            }
+             // if user is leaving group not managed by this mapper, let the call proceed to the next mapper or to the DB.

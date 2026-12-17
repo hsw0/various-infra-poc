@@ -1,0 +1,7 @@
+realm: world
+# Keycloak 26.8은 클라이언트를 만들 때 선택 범위만 지정해도 기본 범위를 비운다. 선택 범위는 생성 후에 연결한다.
+clients:
+  - clientId: backstage
+    optionalClientScopes: [kc-admin-api, grouper-ws]
+  - clientId: grouper
+    optionalClientScopes: [grouper-ws]

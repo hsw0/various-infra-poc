@@ -8,7 +8,7 @@ import httpx2
 
 from .base_routes import BROWSER_ACCEPT, HTTPBUN_CLUSTER, assert_forwarded, assert_html, assert_problem
 from .verify import GATEWAY_CA, eventually
-from .verify_kcp_oidc import CALLBACK, ISSUER, OIDC, LoginPage, password_login
+from .verify_kcp_oidc import CALLBACK, HEADLAMP_BINDING, ISSUER, OIDC, LoginPage, assert_headlamp_admin, password_login
 
 APP = "https://app.poc.localhost:8443"
 ASPIRE = "https://aspire.poc.localhost:8443"
@@ -62,7 +62,7 @@ def verify_headlamp(ctx):
     forged = {"proxy-identity-subject": "admin", "proxy-identity-id-token": "forged",
               "X-Forwarded-User": "admin", "X-Forwarded-Id-Token": "forged",
               "Authorization": "Bearer forged"}
-    for user, expected in (("alice", 200), ("bob", 403)):
+    for user, expected in (("bob", 200), ("alice", 403)):
         with browser(ctx) as client:
             page = client.get(HEADLAMP + "/", headers=forged)
             assert page.url.host == "sso.poc.localhost" and page.url.path == "/realms/world/protocol/openid-connect/auth"
@@ -78,11 +78,14 @@ def verify_headlamp(ctx):
                 assert any(r["metadata"]["name"] == "headlamp" for r in routes.json()["items"])
             quotas = client.get(cluster + "/api/v1/namespaces/kube-system/resourcequotas")
             assert quotas.status_code == expected, quotas.status_code
-            if user == "alice":
+            binding = client.get(cluster + "/" + HEADLAMP_BINDING)
+            assert binding.status_code == expected, binding.status_code
+            if expected == 200:
                 assert quotas.json()["kind"] == "ResourceQuotaList"
+                assert_headlamp_admin(binding.json())
             else:
-                assert "keycloak:bob" in quotas.json()["message"]
-    print("Headlamp: Alice can list HTTPRoutes and kube-system ResourceQuotas, Bob cannot", flush=True)
+                assert "keycloak:alice" in quotas.json()["message"]
+    print("Headlamp verified Bob's workspace admin role and denied Alice access to workspace resources", flush=True)
 
 
 def verify_callback(ctx):
@@ -102,7 +105,7 @@ def login(client, user, path):
     assert page.url.params["client_id"] == "shedding-client"
     for base in ("OauthNonce-app", "CodeVerifier-app"):
         assert any(c.name.startswith(base) and c.path == CALLBACK for c in client.cookies.jar), base
-    if user in ("alice", "bob"):
+    if user in ("alice", "bob", "seojin.yun"):
         response = demo_login(client, page, user)
     else:
         response = password_login(client, page, user, "/run/secrets/demo-accounts")
@@ -256,6 +259,9 @@ def verify_login():
         verify_dashboard(ctx)
         verify_headlamp(ctx)
         verify_static(a, rls_admin)
+        # The contractor has no Employee membership and the gateway client has no signin role.
+        with browser(ctx) as contractor:
+            login(contractor, "seojin.yun", "/ingest")
         alice, _ = login(a, "alice", "/ingest")
         b = stack.enter_context(browser(ctx))
         bob, profile = login(b, "bob", "/profile")

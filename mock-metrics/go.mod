@@ -1,4 +1,4 @@
-module github.com/hsw0/envoygateway-standalone-poc/mock-metrics
+module github.com/hsw0/various-infra-poc/mock-metrics
 
 go 1.27.5
 

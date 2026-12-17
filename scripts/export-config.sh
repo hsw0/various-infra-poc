@@ -10,25 +10,26 @@ if [[ ${1:-} == --tests ]]; then
 else
   files=(
     ad/mounts/{ad.sh,contractors.psv,dc-policy.conf,idmap_init.ldif,service-access.sh,staff.psv}
-    backstage/mounts/{app-config.backend.yaml,examples/entities.yaml,examples/catalog.yaml}
-    bootstrap/{__main__.py,certs.sh,directory.py,kcp.sh,metrics.sh}
+    backstage/mounts/{app-config.backend.yaml,app-config.integrations.yaml,examples/catalog.yaml}
+    bootstrap/{__main__.py,certs.sh,directory.py,kcp.sh,metrics.sh,permissions.py,roster.py,sync_access.py,tool_clients.py,tool_routes.py}
     config/kcp/{access,metrics-endpoint-crd,metrics-export,metrics,workspace}.yaml
-    config/kcp/crds/{gatewayerrorpolicy,network,watch}.yaml
+    config/kcp/crds/{accesspolicies,components,gatewayerrorpolicy,network,watch}.yaml
+    config/{components,permissions,tool-routes}.yaml
     config/resource/{app,aspire,gateway-errors,grouper,headlamp,keycloak,kubernetes-fixed-quota}.yaml
     config/resource/{oidc-local,orca,rls-patch,rls,routes,shared-ip}.yaml
     config/resource/{example-gateway,example-httpbun,example-naver,system}.yml
     config/errors.lua
     gateway/config.yaml
-    grouper/mounts/connections/{grouper,grouper-loader,grouper-ui,subject}.properties
-    grouper/mounts/scripts/{bootstrap,my-resource-access,portal-workflow,seed}.gsh
-    grouper/templates/{scim-provisioner,scim-targets}.properties
-    grouper/mounts/scripts/forms/{expenseDesk,expenseHistory,expenseSubmit}.gsh
+    grouper/mounts/connections/{ad,directory-loader,grouper,grouper-loader,grouper-ui,subject}.properties
+    grouper/mounts/scripts/{ad-consistency-guid,bootstrap,directory-groups,employment,organization,portal-licenses,portal-workflow,scim-accounts,seed}.gsh
+    grouper/templates/scim-{generic,jobs,provisioner,targets}.properties
+    grouper/mounts/scripts/forms/licenseDesk.gsh
     keycloak/mounts/{krb5.conf,reconcile.sh,realms/master/realm.yaml}
-    keycloak/mounts/realms/world/{federation,groups,idp-demo,realm}.yaml
-    keycloak/mounts/realms/world/clients/{backstage,gateway,grouper,scim-ui}.yaml
+    keycloak/mounts/realms/world/{api-scopes,application,authentication,federation,groups,idp-demo,profile,realm}.yaml
+    keycloak/mounts/realms/world/clients/{aspire,backstage,gateway,grouper,headlamp,scim-ui}.yaml
     mail/mounts/smtp-cert.cnf
     mock-idp/mounts/{accounts.html,config.json}
-    postgres/mounts/{backstage,init-db,workflow-notifications}.sql
+    postgres/mounts/{backstage,employment,init-db,licenses,seat-requests,workflow-notifications}.sql
     postgres/mounts/scim/{init.sql,schema/LICENSE}
     postgres/mounts/scim/schema/sql/{V1__init_common_schema,V2__alter_request_path_to_text,V3__add_case_insensitive_user_name_unique_index}.sql
     postgres/mounts/scim/schema/sql/{V4__create_scim_async_events,V5__security_integrity_constraints}.sql

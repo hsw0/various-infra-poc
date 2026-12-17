@@ -1,0 +1,164 @@
+# Backstage에 공개할 앱 정보입니다. owner에는 앱을 유지보수하는 팀을 적습니다.
+# AccessPolicy는 앱의 name을 참조합니다. 사내 앱에서는 이 값을 OIDC 클라이언트 ID로도 씁니다.
+# id, userName, externalId, active는 기본으로 수집합니다.
+# scim.attributes에는 추가로 표시할 항목을 적습니다. 중첩 속성은 JSON Pointer로 지정합니다.
+# 새 서비스의 scim.workspace를 생략하면 서비스 이름으로 로컬 워크스페이스의 고유 UUID를 만듭니다.
+# 기존 워크스페이스를 계속 쓰려면 등록된 UUID를 유지하세요.
+apiVersion: portal.syscall.io/v1alpha1
+kind: Component
+metadata:
+  namespace: poc
+  name: chatgpt
+  annotations:
+    github.com/project-slug: hsw0/various-infra-poc
+spec:
+  type: saas
+  lifecycle: experimental
+  title: ChatGPT Enterprise
+  owner: employees
+  description: 회사 자료를 요약하고 보고서 초안을 작성하세요.
+  keywords: [챗지피티, AI, 인공지능]
+  placeholder: 예) 매주 고객 인터뷰를 요약해 제품팀에 공유합니다.
+  scim:
+    provisioner: chatgptDirectory
+    workspace: 164c630f-4f2a-45e3-914f-e2b77be139a5
+    attributes:
+      - {name: displayName, label: 표시 이름}
+      - {name: email, path: /emails/0/value, label: 이메일}
+---
+apiVersion: portal.syscall.io/v1alpha1
+kind: Component
+metadata:
+  namespace: poc
+  name: figma
+  annotations:
+    github.com/project-slug: hsw0/various-infra-poc
+spec:
+  type: saas
+  lifecycle: experimental
+  title: Figma
+  owner: employees
+  description: 좌석을 선택하고, 함께 작업할 팀에 참여하세요.
+  keywords: [피그마, 디자인, 뷰어, 협업, 개발자, 팀 권한]
+  placeholder: 예) 앱 개편 작업에 필요한 디자인 사양을 확인합니다.
+  scim:
+    provisioner: figmaDirectory
+    workspace: ef2c2c4f-1668-47ac-85a5-b5643fc951bc
+    attributes:
+      - {name: displayName, label: 표시 이름}
+      - {name: email, path: /emails/0/value, label: 이메일}
+---
+apiVersion: portal.syscall.io/v1alpha1
+kind: Component
+metadata:
+  namespace: poc
+  name: aws
+  annotations:
+    github.com/project-slug: hsw0/various-infra-poc
+spec:
+  type: saas
+  lifecycle: experimental
+  title: AWS
+  owner: employees
+  description: 업무에 필요한 클라우드 권한을 선택하세요.
+  keywords: [아마존, 클라우드, 권한, IAM Identity Center]
+  placeholder: 예) 결제 장애의 원인을 찾기 위해 운영 설정을 확인합니다.
+  scim:
+    provisioner: awsIamIdC
+    workspace: c3c2b806-418b-4e41-8643-02427334327c
+    directory: IAM Identity Center
+    attributes:
+      - {name: displayName, label: 표시 이름}
+      - {name: email, path: /emails/0/value, label: 이메일}
+---
+apiVersion: portal.syscall.io/v1alpha1
+kind: Component
+metadata:
+  namespace: poc
+  name: vpn
+  annotations:
+    github.com/project-slug: hsw0/various-infra-poc
+spec:
+  type: website
+  lifecycle: experimental
+  title: 사내망 원격 접속
+  owner: employees
+  description: 재택근무나 출장 중 사내 시스템에 접속합니다.
+  icon: globe-network
+  keywords: [VPN, 재택, 원격 근무]
+  placeholder: 예) 주 2회 재택근무 중 사내 파일 서버에 접속합니다.
+---
+apiVersion: portal.syscall.io/v1alpha1
+kind: Component
+metadata:
+  namespace: poc
+  name: reporting
+  annotations:
+    github.com/project-slug: hsw0/various-infra-poc
+spec:
+  type: website
+  lifecycle: experimental
+  title: 경영 지표 열람
+  owner: employees
+  description: 매출과 제품 이용 지표를 확인합니다.
+  icon: chart
+  keywords: [대시보드, 리포트, 실적]
+  placeholder: 예) 월간 사업 보고서에 지역별 매출을 집계합니다.
+---
+apiVersion: portal.syscall.io/v1alpha1
+kind: Component
+metadata:
+  namespace: poc
+  name: data-research
+  annotations:
+    github.com/project-slug: hsw0/various-infra-poc
+spec:
+  type: website
+  lifecycle: experimental
+  title: 데이터 연구 자료 열람
+  owner: employees
+  description: 데이터 부서에서 연구 자료를 함께 사용합니다.
+  icon: database
+  keywords: [데이터 분석, 리서치]
+  placeholder: 예) 최근 3개월간 고객의 재방문율을 분석합니다.
+---
+apiVersion: portal.syscall.io/v1alpha1
+kind: Component
+metadata:
+  namespace: poc
+  name: slack
+  annotations:
+    github.com/project-slug: hsw0/various-infra-poc
+spec:
+  type: saas
+  lifecycle: experimental
+  title: Slack
+  owner: employees
+  description: 입사 시 자동으로 등록됩니다. 이름과 소속이 바뀌면 프로필도 함께 바뀝니다.
+  keywords: [슬랙, 메신저, 소통, 자동 등록, 프로필]
+  scim:
+    provisioner: slackDirectory
+    workspace: bd1c0add-d379-4390-97ce-7efb2ba359d2
+    attributes:
+      - {name: displayName, label: 표시 이름}
+      - {name: email, path: /emails/0/value, label: 이메일}
+      - {name: title, label: 직책}
+      - name: department
+        path: /urn:ietf:params:scim:schemas:extension:enterprise:2.0:User/department
+        label: 부서
+---
+apiVersion: portal.syscall.io/v1alpha1
+kind: Component
+metadata:
+  namespace: poc
+  name: grouper
+  annotations:
+    github.com/project-slug: hsw0/various-infra-poc
+    backstage.io/source-location: url:https://github.com/hsw0/various-infra-poc/
+spec:
+  type: service
+  lifecycle: experimental
+  providesApis: [grouper-portal]
+  title: Grouper
+  owner: employees
+  description: 업무 도구 신청과 승인, 좌석 변경표를 관리합니다.

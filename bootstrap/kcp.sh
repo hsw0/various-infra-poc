@@ -4,6 +4,7 @@ umask 077
 api=https://kcp.poc.svc.cluster.local/clusters/root
 admin=/var/lib/kcp/admin.kubeconfig
 export KUBECONFIG=/var/lib/poc/kube/admin.kubeconfig
+tools=/var/lib/poc/kube/tools.yaml
 
 for manifest in /run/configmaps/kcp/workspace.yaml /run/configmaps/kcp/access.yaml /run/configmaps/resource/system.yml; do
     if [ ! -f "$manifest" ] || [ ! -r "$manifest" ]; then
@@ -23,15 +24,15 @@ kubectl --kubeconfig="$admin" config view --raw --minify > "$KUBECONFIG"
 kubectl config set-cluster root --server="$api" --tls-server-name=localhost
 kubectl apply -f /run/configmaps/kcp/workspace.yaml
 kubectl wait --for=jsonpath='{.status.phase}'=Ready workspace/gateway --timeout=60s
-cluster=$(kubectl get workspace gateway -o jsonpath='{.spec.cluster}')
-test -n "$cluster"
-kubectl apply -f /run/configmaps/kcp/metrics-endpoint-crd.yaml
-kubectl wait --for=condition=Established crd/metricsendpointslices.extension.envoygateway.syscall.io --timeout=60s
-kubectl apply -f /run/configmaps/kcp/metrics-export.yaml
 kubectl config set-cluster root --server="$api:gateway" --tls-server-name=localhost
 kubectl apply --server-side -f /poc/crds -f /run/configmaps/kcp/crds
 kubectl wait --for=condition=Established crd --all --timeout=60s
 kubectl apply -f /run/configmaps/kcp/access.yaml
+# Only start.sh requests promotion, after Grouper accepts the exact candidate.
+/poc/.venv/bin/python -m bootstrap.sync_access "$@"
+# Older installations may lack a complete inventory. Retire both former demo
+# grants in root:gateway before any unrelated gateway resource can fail to apply.
+kubectl delete --ignore-not-found clusterrolebinding/keycloak-alice-admin clusterrolebinding/mock-alice-admin
 
 # Give EG only its service account, never the toolbox's admin credentials.
 ns=envoy-gateway-system
@@ -44,7 +45,7 @@ kubectl config view --raw --minify --flatten -o jsonpath='{.clusters[0].cluster.
     | base64 -d > /extension-keys/ca.crt
 test -s /extension-keys/ca.crt
 # Headlamp gets the workspace endpoint and CA only. Envoy supplies each user's ID token.
-mkdir -p -m 0750 /resources/headlamp
+install -d -m 0750 /resources/headlamp
 (
     export KUBECONFIG=/resources/headlamp/kubeconfig.tmp
     kubectl config set-cluster gateway --server="$api:gateway" --tls-server-name=localhost \
@@ -55,20 +56,25 @@ mkdir -p -m 0750 /resources/headlamp
     chmod 0640 "$KUBECONFIG"
     mv "$KUBECONFIG" /resources/headlamp/kubeconfig
 )
-sh /poc/bootstrap/metrics.sh "$cluster"
+if [ "${POC_LIMITS:-false}" = true ]; then
+    sh /poc/bootstrap/metrics.sh "$api"
+fi
 kubectl -n poc create configmap gateway-errors --from-file=errors.lua=/run/configmaps/errors.lua \
     --dry-run=client -o yaml > /var/lib/poc/kube/errors.yaml
 kubectl apply --server-side -f /var/lib/poc/kube/errors.yaml
-# Only reconcile routes, their backends and user bindings from this checkout.
+# Only reconcile routes, their backends, tool policies and user bindings from this checkout.
 # Keep the previous inventory until both apply and cleanup succeed.
 inventory=/var/lib/kcp/poc-resources
 yq -N 'select(
   (.metadata.namespace == "poc" and (.kind == "HTTPRoute" or .kind == "Backend" or
-    .kind == "BackendTrafficPolicy" or .kind == "EnvoyExtensionPolicy")) or
+    .kind == "BackendTrafficPolicy" or .kind == "EnvoyExtensionPolicy" or
+    (.kind == "SecurityPolicy" and .metadata.name == "tool-*"))) or
   (.kind == "ClusterRoleBinding" and .subjects[0].kind == "User")
-) | .kind + "/" + .metadata.name' /run/configmaps/kcp/access.yaml /run/configmaps/resource/*.y*ml > "$inventory.tmp"
+) | .kind + "/" + .metadata.name' /run/configmaps/kcp/access.yaml /run/configmaps/resource/*.y*ml "$tools" > "$inventory.tmp"
 sort -u "$inventory.tmp" > "$inventory.new"
-kubectl apply --server-side -f /resources/credentials -f /run/configmaps/resource
+set -- -f /resources/credentials -f /run/configmaps/resource
+if [ -s "$tools" ]; then set -- "$@" -f "$tools"; fi
+kubectl apply --server-side "$@"
 if [ -s "$inventory" ]; then
     comm -23 "$inventory" "$inventory.new" > "$inventory.tmp"
     xargs -r kubectl -n poc delete --ignore-not-found < "$inventory.tmp"
@@ -76,7 +82,6 @@ else
     # An existing standalone workspace predates the inventory.
     kubectl -n poc delete --ignore-not-found httproute/local-idp \
         envoyextensionpolicy/idp-discovery backendtrafficpolicy/local-idp
-    kubectl delete --ignore-not-found clusterrolebinding/mock-alice-admin
 fi
 mv "$inventory.new" "$inventory"
 rm -f "$inventory.tmp"

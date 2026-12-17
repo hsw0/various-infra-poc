@@ -4,6 +4,7 @@ clients:
     name: Grouper
     baseUrl: https://grouper.poc.localhost:8443/grouper/
     alwaysDisplayInConsole: true
+    fullScopeAllowed: false
     secret: '${vault.grouper-oidc}'
     redirectUris:
       - https://grouper.poc.localhost:8443/grouper/callback
@@ -13,4 +14,4 @@ clients:
 roles:
   client:
     grouper:
-      - name: restricted-access
+      - name: signin

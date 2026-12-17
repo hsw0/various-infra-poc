@@ -4,19 +4,15 @@
 +import java.nio.charset.StandardCharsets;
 @@ -11,0 +13 @@
 +import java.util.function.Consumer;
-@@ -34,0 +37,55 @@
+@@ -34,0 +37,46 @@
 +  private static boolean isAwsIdentityCenter(String configId) {
 +    return GrouperLoaderConfig.retrieveConfig().propertyValueBoolean(
 +        "grouper.wsBearerToken." + configId + ".scimAwsIdentityCenter", false);
 +  }
 +
-+  private static int awsPageOrBatchSize(int size) {
-+    return size < 1 ? 100 : Math.min(size, 100);
-+  }
-+
 +  private static void forEachAwsResource(Map<String, Object> debugMap, String configId,
 +      String resourcePath, int pageSize, ScimSettings settings, Consumer<JsonNode> consumer) {
-+    int count = awsPageOrBatchSize(pageSize);
++    int count = pageSize < 1 ? 100 : Math.min(pageSize, 100);
 +    Set<String> seenCursors = new HashSet<String>();
 +    Set<String> seenIds = new HashSet<String>();
 +    String cursor = "";
@@ -55,20 +51,9 @@
 +    } while (!cursor.isEmpty());
 +  }
 +
-+  private static int membershipBatchSize(String configId, ScimSettings settings) {
-+    int size = settings == null ? 100 : settings.getScimMembershipBatchSize();
-+    return isAwsIdentityCenter(configId) ? awsPageOrBatchSize(size) : size;
-+  }
-+
-@@ -1045,0 +1103,4 @@
-+    String contentType = scimSettings == null ? null : scimSettings.getScimContentType();
-+    if ("application/scim+json".equalsIgnoreCase(contentType) || !StringUtils.isBlank(body)) {
-+      grouperHttpClient.addHeader("Content-type", contentType);
-+    }
-@@ -1048 +1109 @@
--        grouperHttpClient.addHeader("Content-type", scimSettings.getScimContentType());
+@@ -1048,0 +1097 @@
 +        grouperHttpClient.assignRequestBodyCharset(StandardCharsets.UTF_8);
-@@ -1469,0 +1531,9 @@
+@@ -1469,0 +1519,9 @@
 +      if (isAwsIdentityCenter(configId)) {
 +        forEachAwsResource(debugMap, configId, "/Users", pageSize, scimSettings, userNode -> {
 +          GrouperScim2User user = GrouperScim2User.fromJson(userNode);
@@ -78,28 +63,14 @@
 +        });
 +        return results;
 +      }
-@@ -1751 +1821,2 @@
+@@ -1751 +1809,2 @@
 -        urlSuffix = "/Groups?startIndex=1&count="+pageSize+"&filter=" + GrouperUtil.escapeUrlEncode(fieldName)
 +        String query = isAwsIdentityCenter(configId) ? "filter=" : "startIndex=1&count=" + pageSize + "&filter=";
 +        urlSuffix = "/Groups?" + query + GrouperUtil.escapeUrlEncode(fieldName)
-@@ -1990 +2061 @@
--    int batchSize = 100;
-+    int batchSize = membershipBatchSize(configId, scimSettings);
-@@ -1992,3 +2062,0 @@
--    if (scimSettings != null) {
--      batchSize = scimSettings.getScimMembershipBatchSize();
--    }
-@@ -2161 +2229 @@
--      int batchSize = 100;
-+      int batchSize = membershipBatchSize(configId, scimSettings);
-@@ -2163,3 +2230,0 @@
--      if (scimSettings != null) {
--        batchSize = scimSettings.getScimMembershipBatchSize();
--      }
-@@ -2259 +2324 @@
+@@ -2259 +2318 @@
 -      for (String userId: userIds) {
 +      if (isAwsIdentityCenter(configId)) {
-@@ -2264,2 +2329,5 @@
+@@ -2264,2 +2323,5 @@
 -        //  members[value eq "89bb1940-b905-4575-9e7f-6f887cfb368e"]
 -        operationNode.put("path", "members[value eq \"" + StringEscapeUtils.escapeJson(userId) + "\"]");
 +        operationNode.put("path", "members");
@@ -107,18 +78,14 @@
 +        for (String userId : userIds) {
 +          values.addObject().put("value", userId);
 +        }
-@@ -2267,0 +2336,6 @@
+@@ -2267,0 +2330,6 @@
 +      } else {
 +        for (String userId : userIds) {
 +          ObjectNode operationNode = operationsNode.addObject();
 +          operationNode.put("op", "remove");
 +          operationNode.put("path", "members[value eq \"" + StringEscapeUtils.escapeJson(userId) + "\"]");
 +        }
-@@ -2305,0 +2380,3 @@
-+    if (isAwsIdentityCenter(configId)) {
-+      throw new IllegalArgumentException("AWS IAM Identity Center does not support replacing group memberships");
-+    }
-@@ -2412,0 +2490,9 @@
+@@ -2412,0 +2481,9 @@
 +      if (isAwsIdentityCenter(configId)) {
 +        forEachAwsResource(debugMap, configId, "/Groups", pageSize, scimSettings, groupNode -> {
 +          GrouperScim2Group group = GrouperScim2Group.fromJson(groupNode);

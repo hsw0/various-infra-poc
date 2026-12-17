@@ -23,7 +23,7 @@ import (
 	"github.com/envoyproxy/ratelimit/src/stats"
 	"github.com/envoyproxy/ratelimit/src/trace"
 	"github.com/envoyproxy/ratelimit/src/utils"
-	"github.com/hsw0/envoygateway-standalone-poc/loadshed/quota"
+	"github.com/hsw0/various-infra-poc/loadshed/quota"
 	"github.com/mediocregopher/radix/v4"
 )
 

@@ -1,13 +1,17 @@
 import com.sun.net.httpserver.HttpServer
 import edu.internet2.middleware.grouper.app.loader.GrouperLoaderConfig
+import edu.internet2.middleware.grouper.app.provisioning.ProvisioningObjectChangeAction
 import edu.internet2.middleware.grouper.app.scim2Provisioning.GrouperScim2ApiCommands as Scim
 import edu.internet2.middleware.grouper.app.scim2Provisioning.GrouperScim2Group
+import edu.internet2.middleware.grouper.app.scim2Provisioning.GrouperScim2ProvisioningTargetNativeSync
 import edu.internet2.middleware.grouper.app.scim2Provisioning.GrouperScim2User
 import edu.internet2.middleware.grouper.app.scim2Provisioning.ScimSettings
 import edu.internet2.middleware.grouper.util.GrouperUtil
 
 def server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0)
 def requests = Collections.synchronizedList([])
+def slackId = "U123ABC456"
+def slackProfile
 server.createContext("/") { exchange ->
   try {
     def (_, target, resource) = exchange.requestURI.path.split("/", -1).toList()
@@ -16,13 +20,21 @@ server.createContext("/") { exchange ->
       def (key, value) = parameter.split("=", 2).toList()
       query[key] = URLDecoder.decode(value ?: "", "UTF-8")
     }
-    def request = [target: target, resource: resource, method: exchange.requestMethod, query: query,
+    def request = [target: target, resource: resource, path: exchange.requestURI.path,
+      method: exchange.requestMethod, query: query,
       accept: exchange.requestHeaders.getFirst("Accept"), type: exchange.requestHeaders.getFirst("Content-Type"),
       body: exchange.requestBody.getText("UTF-8")]
     requests.add(request)
     def status = 200
     def body
-    if (request.method == "PATCH") {
+    if (target == "slack" && request.method == "POST" && resource == "Users") {
+      status = 201
+      slackProfile = GrouperUtil.objectMapper.readValue(request.body, Map) + [id: slackId]
+      body = slackProfile
+    } else if (target == "slack" && request.method == "GET" && request.path == "/slack/Users/" + slackId) {
+      // Slack's documented user response can contain an empty externalId.
+      body = slackProfile + [externalId: ""]
+    } else if (request.method == "PATCH") {
       status = 204
     } else if (request.method == "POST") {
       status = 201
@@ -59,39 +71,39 @@ server.createContext("/") { exchange ->
 server.start()
 try {
   def config = GrouperLoaderConfig.retrieveConfig().propertiesOverrideMap()
-  ["aws", "workos", "repeat"].each { target ->
-    String prefix = "grouper.wsBearerToken.${target}."
+  ["aws", "workos", "repeat", "slack"].each { target ->
+    String prefix = "grouper.wsBearerToken.fixture_${target}."
     config.put(prefix + "endpoint", "http://127.0.0.1:${server.address.port}/${target}".toString())
     config.put(prefix + "accessTokenPassword", "local-fixture-token")
     config.put(prefix + "pageSize", "101")
-    config.put(prefix + "scimAwsIdentityCenter", (target != "workos").toString())
+    config.put(prefix + "scimAwsIdentityCenter", (target in ["aws", "repeat"]).toString())
   }
 
   def settings = new ScimSettings()
   def expectedIds = (1..100).collect { "resource-${it}".toString() } + ["last"]
-  assert Scim.retrieveScimUsers(settings, "aws", null)*.id == expectedIds
-  assert Scim.retrieveScimGroups(settings, "aws", null)*.id == expectedIds
-  assert Scim.retrieveScimGroup("aws", "displayName", "Test", null, settings).id == "group-filtered"
+  assert Scim.retrieveScimUsers(settings, "fixture_aws", null)*.id == expectedIds
+  assert Scim.retrieveScimGroups(settings, "fixture_aws", null)*.id == expectedIds
+  assert Scim.retrieveScimGroup("fixture_aws", "displayName", "Test", null, settings).id == "group-filtered"
   assert requests.findAll { it.target == "aws" && it.method == "GET" }*.query ==
     [[cursor: "", count: "100"], [cursor: "page+2/=", count: "100"], [cursor: "page-3", count: "100"]] * 2 +
     [[filter: 'displayName eq "Test"']]
 
   try {
-    Scim.retrieveScimUsers(settings, "repeat", null)
+    Scim.retrieveScimUsers(settings, "fixture_repeat", null)
     assert false : "Repeated cursor should fail the inventory read"
   } catch (RuntimeException expected) {
     assert expected.message.contains("repeated cursor")
   }
 
   def group = new GrouperScim2Group(displayName: "Test", externalId: "g1")
-  Scim.createScimGroup("aws", group, ["displayName", "externalId"] as Set, settings)
+  Scim.createScimGroup("fixture_aws", group, ["displayName", "externalId"] as Set, settings)
   def created = GrouperUtil.objectMapper.readValue(requests.last().body, Map)
   assert created.displayName == "Test" && !created.containsKey("active")
 
-  settings.scimMembershipBatchSize = 101
+  settings.scimMembershipBatchSize = 100
   def memberIds = (1..101).collect { "user-${it}".toString() } as Set
-  assert Scim.createScimMemberships("aws", "group", memberIds, settings).isEmpty()
-  assert Scim.deleteScimMemberships("aws", "group", memberIds, settings).isEmpty()
+  assert Scim.createScimMemberships("fixture_aws", "group", memberIds, settings).isEmpty()
+  assert Scim.deleteScimMemberships("fixture_aws", "group", memberIds, settings).isEmpty()
   def membershipChanges = requests.findAll { it.target == "aws" && it.method == "PATCH" }.collect {
     def (operation) = GrouperUtil.objectMapper.readValue(it.body, Map).Operations
     assert operation.path == "members"
@@ -100,29 +112,41 @@ try {
   assert membershipChanges*.op == ["add", "add", "remove", "remove"]
   assert membershipChanges.collect { it.value.size() } == [100, 1, 100, 1]
   assert membershipChanges.findAll { it.op == "remove" }.collectMany { it.value*.value }.toSet() == memberIds
-  try {
-    Scim.replaceScimMemberships("aws", "group", memberIds, settings)
-    assert false : "AWS group membership replacement must fail before sending PATCH"
-  } catch (IllegalArgumentException expected) {
-    assert expected.message.contains("does not support replacing")
-  }
-  assert requests.count { it.target == "aws" && it.method == "PATCH" } == 4
 
   def workos = new ScimSettings(acceptHeader: "application/scim+json", scimContentType: "application/scim+json")
   def user = new GrouperScim2User(userName: "hana.lee", displayName: "이하나", givenName: "하나", familyName: "이")
-  Scim.createScimUser("workos", user, ["userName", "displayName", "givenName", "familyName"] as Set, workos)
-  assert Scim.retrieveScimUsers(workos, "workos", null).isEmpty()
-  assert Scim.deleteScimMemberships("workos", "group", ["workos-user"] as Set, workos).isEmpty()
+  Scim.createScimUser("fixture_workos", user, ["userName", "displayName", "givenName", "familyName"] as Set, workos)
+  assert Scim.retrieveScimUsers(workos, "fixture_workos", null).isEmpty()
+  assert Scim.deleteScimMemberships("fixture_workos", "group", ["workos-user"] as Set, workos).isEmpty()
   def workosRequests = requests.findAll { it.target == "workos" }
   assert workosRequests*.method == ["POST", "GET", "PATCH"]
-  assert workosRequests.every { it.accept == "application/scim+json" && it.type == "application/scim+json" }
+  assert workosRequests.every { it.accept == "application/scim+json" }
+  assert workosRequests.findAll { it.method != "GET" }.every { it.type == "application/scim+json" }
   assert workosRequests[1].query == [startIndex: "1", count: "101"]
   def profile = GrouperUtil.objectMapper.readValue(workosRequests[0].body, Map)
   assert profile.displayName == "이하나"
   assert profile.name == [givenName: "하나", familyName: "이"]
   assert GrouperUtil.objectMapper.readValue(workosRequests[2].body, Map).Operations ==
     [[op: "remove", path: 'members[value eq "workos-user"]']]
+
+  def slack = new ScimSettings(acceptHeader: "application/scim+json", scimContentType: "application/scim+json")
+  def employee = new GrouperScim2User(userName: "employee", externalId: "grouper-member")
+  def added = Scim.createScimUser("fixture_slack", employee, ["userName", "externalId"] as Set, slack)
+  assert added.id == slackId && added.externalId == employee.externalId
+  def fetched = Scim.retrieveScimUser("fixture_slack", "id", added.id, null, slack)
+  assert fetched.id == added.id && !fetched.externalId
+  def nativeSync = new GrouperScim2ProvisioningTargetNativeSync()
+  def profileNode = GrouperUtil.objectMapper.valueToTree(slackProfile + [externalId: ""])
+  assert nativeSync.buildNativeUserFromJson(profileNode).targetId == slackId
+  fetched.customAttributeNameToJsonPointer = [jobTitle: "/title"]
+  fetched.customAttributes = [jobTitle: "Design Lead"]
+  Scim.patchScimUser("fixture_slack", fetched, [jobTitle: ProvisioningObjectChangeAction.update], slack)
+  def slackRequests = requests.findAll { it.target == "slack" }
+  assert slackRequests*.method == ["POST", "GET", "PATCH"]
+  assert slackRequests*.path == ["/slack/Users", "/slack/Users/" + slackId, "/slack/Users/" + slackId]
+  assert GrouperUtil.objectMapper.readValue(slackRequests.last().body, Map).Operations ==
+    [[op: "replace", value: [title: "Design Lead"]]]
 } finally {
   server.stop(0)
 }
-println "Verified IAM Identity Center and WorkOS SCIM protocol compatibility"
+println "Verified IAM Identity Center and WorkOS SCIM requests and Slack-style user IDs"

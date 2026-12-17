@@ -1,0 +1,127 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: accesspolicies.portal.syscall.io
+spec:
+  group: portal.syscall.io
+  scope: Namespaced
+  names:
+    kind: AccessPolicy
+    plural: accesspolicies
+    singular: accesspolicy
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      additionalPrinterColumns:
+        - {name: Component, type: string, jsonPath: .spec.targetRef.name}
+      schema:
+        openAPIV3Schema:
+          type: object
+          required: [spec]
+          properties:
+            spec:
+              type: object
+              required: [targetRef]
+              oneOf:
+                - required: [permissions]
+                - required: [seats]
+                - required: [application]
+                - required: [automaticGroup]
+                - required: [licenseOperators]
+              properties:
+                targetRef:
+                  type: object
+                  required: [group, kind, name]
+                  properties:
+                    group: {type: string, enum: [portal.syscall.io]}
+                    kind: {type: string, enum: [Component]}
+                    name:
+                      type: string
+                      pattern: '^[a-z][a-z0-9-]{0,45}[a-z0-9]$'
+                automaticGroup:
+                  type: string
+                  minLength: 1
+                  maxLength: 500
+                  # Go's \w is ASCII-only. HR organization names may contain Korean letters.
+                  pattern: '^access:org:(Employee|(division|department|team)-[\p{L}\p{N}_.-]{1,48})$'
+                licenseOperators: &logins
+                  type: array
+                  minItems: 1
+                  x-kubernetes-list-type: set
+                  items:
+                    type: string
+                    minLength: 3
+                    maxLength: 20
+                    pattern: '^[a-z][a-z0-9.-]{1,18}[a-z0-9]$'
+                    not: {pattern: '\.\.'}
+                permissions:
+                  type: array
+                  minItems: 1
+                  x-kubernetes-list-type: map
+                  x-kubernetes-list-map-keys: [id]
+                  items:
+                    type: object
+                    required: [id, title, description, request]
+                    properties:
+                      id: &identifier
+                        type: string
+                        minLength: 1
+                        maxLength: 48
+                        pattern: '^[A-Za-z][A-Za-z0-9]{0,47}$'
+                      title: &text
+                        type: string
+                        minLength: 1
+                        maxLength: 500
+                        pattern: '^ *[^ <>\x00-\x1f\x7f][^<>\x00-\x1f\x7f]*$'
+                      description: *text
+                      request: &request
+                        type: object
+                        required: [approvers]
+                        properties:
+                          approvers: *logins
+                          eligible:
+                            type: string
+                            minLength: 1
+                            maxLength: 500
+                            pattern: '^access:org:(division|department|team)-[\p{L}\p{N}_.-]{1,48}$'
+                seats:
+                  type: object
+                  required: [fulfillment, request, options]
+                  properties:
+                    fulfillment: {type: string, enum: [groupBudget, manual]}
+                    request:
+                      type: object
+                      required: [approvers]
+                      properties:
+                        approvers: *logins
+                    options:
+                      type: array
+                      minItems: 1
+                      x-kubernetes-list-type: map
+                      x-kubernetes-list-map-keys: [code]
+                      items:
+                        type: object
+                        required: [code, label, description, budget]
+                        properties:
+                          code:
+                            type: string
+                            minLength: 1
+                            maxLength: 32
+                            pattern: '^[A-Za-z][A-Za-z0-9]{0,31}$'
+                            not: {pattern: '(?i)^(return|review)$'}
+                          label: *text
+                          description: *text
+                          budget:
+                            description: Default monthly budget in whole US dollars.
+                            type: integer
+                            minimum: 0
+                            maximum: 21474836
+                application:
+                  type: object
+                  required: [name, request]
+                  properties:
+                    name: *identifier
+                    notifySlack:
+                      type: boolean
+                    request: *request

@@ -1,0 +1,236 @@
+"""Validate the world realm's cross-file references without starting Keycloak."""
+
+from pathlib import Path
+import unittest
+from urllib.parse import urlsplit
+
+import yaml
+
+from bootstrap import permissions, tool_clients
+
+
+ROOT = Path(__file__).resolve().parents[1]
+MOUNTS = ROOT / "keycloak/mounts"
+WORLD = MOUNTS / "realms/world"
+
+
+def settings(path):
+  return yaml.safe_load((WORLD / path).read_text(encoding="utf-8"))
+
+
+class KeycloakConfig(unittest.TestCase):
+  @classmethod
+  def setUpClass(cls):
+    applications = permissions.load(ROOT / "config/permissions.yaml")["applications"]
+    cls.tools = {spec["client"]: name for name, spec in applications.items()}
+    cls.generated = tool_clients.render(applications, MOUNTS)
+
+  def test_profile_enabled_in_same_import(self):
+    profile = settings("profile.yaml")
+    self.assertEqual(profile["attributes"]["userProfileEnabled"], "true")
+    self.assertEqual(profile["userProfile"]["unmanagedAttributePolicy"], "ADMIN_EDIT")
+    (immutable,) = (a for a in profile["userProfile"]["attributes"] if a["name"] == "mS-DS-ConsistencyGuid")
+    self.assertEqual(immutable["permissions"]["edit"], [])
+    self.assertIn("admin", immutable["permissions"]["view"])
+    for path in WORLD.glob("*.yaml"):
+      document = settings(path.name)
+      if document.get("realm") == "world" and path.name != "profile.yaml":
+        self.assertNotIn("attributes", document, path.name)
+
+  def test_login_flows(self):
+    auth = settings("authentication.yaml")
+    flows = {flow["alias"]: flow for flow in auth["authenticationFlows"]}
+    self.assertTrue(flows[auth["browserFlow"]]["topLevel"])
+    for idp in settings("idp-demo.yaml")["identityProviders"]:
+      self.assertTrue(flows[idp["firstBrokerLoginFlowAlias"]]["topLevel"])
+    for flow in flows.values():
+      for step in flow["authenticationExecutions"]:
+        if step["authenticatorFlow"]:
+          self.assertFalse(flows[step["flowAlias"]]["topLevel"])
+
+  def test_client_logins(self):
+    configs = [self.generated]
+    for path in sorted(WORLD.parent.rglob("*.yaml")):
+      config = settings(path)
+      if config.get("clients") and path != WORLD / "api-scopes.yaml":
+        self.assertEqual(path.parent, WORLD / "clients")
+        self.assertEqual(len(config["clients"]), 1)
+        configs.append(config)
+    registered = set()
+    for config in configs:
+      self.assertEqual(config["realm"], "world")
+      restricted = {c["clientId"] for c in config["clients"]} - {"shedding-client"}
+      self.assertEqual(config.get("roles", {}).get("client", {}),
+                       {name: [{"name": "signin"}] for name in restricted})
+      for client in config["clients"]:
+        name = client["clientId"]
+        self.assertNotIn(name, registered)
+        registered.add(name)
+        self.assertEqual(client.get("protocol", "openid-connect"), "openid-connect")
+        self.assertIs(client["alwaysDisplayInConsole"], True)
+        self.assertIs(client["fullScopeAllowed"], False)
+        # Either list overrides both realm defaults when Keycloak creates a client.
+        self.assertNotIn("defaultClientScopes", client)
+        self.assertNotIn("optionalClientScopes", client)
+        self.assertTrue(client["name"].strip())
+        self.assertTrue(client["redirectUris"])
+        home = urlsplit(client["baseUrl"])
+        self.assertEqual(home.scheme, "https")
+        self.assertEqual(home.netloc, urlsplit(client["redirectUris"][0]).netloc)
+        self.assertNotIn("directGrantsOnly", client)
+        # Keycloak 26.8 runs setupClientDefaults only for an explicit protocol.
+        self.assertIs(client.get("directAccessGrantsEnabled", "protocol" in client), False)
+        for field in ("implicitFlowEnabled", "serviceAccountsEnabled"):
+          self.assertIs(client.get(field, False), False, field)
+        self.assertEqual(client["attributes"]["pkce.code.challenge.method"], "S256")
+        for uri in client["redirectUris"]:
+          self.assertTrue(uri.startswith("https://"), uri)
+          self.assertNotIn("*", uri)
+        if client.get("publicClient"):
+          self.assertNotIn("secret", client)
+        else:
+          self.assertRegex(client["secret"], r"^\$\{vault\.[a-z0-9-]+\}$")
+
+    def group_roles(config):
+      (ldap,) = config["groups"]
+      self.assertEqual(ldap["name"], "ldap")
+      roles = {group["name"]: group["clientRoles"] for group in ldap["subGroups"]}
+      self.assertEqual(len(roles), len(ldap["subGroups"]))
+      return roles
+
+    employee_apps = {"backstage", "grouper", "kubernetes", "aspire-dashboard"}
+    self.assertEqual(registered, employee_apps | {"scim-ui", "shedding-client"} | self.tools.keys())
+    self.assertEqual(group_roles(settings("groups.yaml")), {
+      "Employee": {name: ["signin"] for name in employee_apps},
+      "KC Realm Admin": {"realm-management": ["realm-admin"], "scim-ui": ["signin"]},
+    })
+    self.assertEqual(group_roles(self.generated), {
+      "Portal-" + name: {app: ["signin"]} for app, name in self.tools.items()
+    })
+
+  def test_signin_policy(self):
+    role_key = "KC_SPI_RESTRICT_CLIENT_AUTH_ACCESS_PROVIDER__CLIENT_ROLE__CLIENT_ROLE_NAME"
+    dockerfile = (ROOT / "keycloak/Dockerfile").read_text(encoding="utf-8")
+    self.assertIn(f"ENV {role_key}=signin", dockerfile.splitlines())
+    compose = yaml.safe_load((ROOT / "compose.yaml").read_text(encoding="utf-8"))
+    self.assertNotIn(role_key, compose["services"]["keycloak"]["environment"])
+    realm = settings("realm.yaml")
+    (policy,) = realm["clientPolicies"]["policies"]
+    (profile,) = realm["clientProfiles"]["profiles"]
+    self.assertTrue(policy["enabled"])
+    self.assertEqual(policy["conditions"], [{"condition": "any-client", "configuration": {}}])
+    self.assertIn(profile["name"], policy["profiles"])
+    self.assertIn("restrict-client-auth-enforce", {rule["executor"] for rule in profile["executors"]})
+
+  def test_tool_clients(self):
+    clients = {client["clientId"]: client for client in self.generated["clients"]}
+    self.assertEqual(clients.keys(), self.tools.keys())
+    for app, name in self.tools.items():
+      with self.subTest(client=app):
+        client = clients[app]
+        self.assertEqual((client["clientId"], client["name"]), (app, name))
+        origin = f"https://{app}.poc.localhost:8443"
+        self.assertEqual(client["baseUrl"], origin + "/")
+        self.assertEqual(client["redirectUris"], [origin + "/.proxy/oauth2/callback"])
+        self.assertEqual(client["attributes"]["access.token.lifespan"], "60")
+        self.assertEqual(client["attributes"]["post.logout.redirect.uris"], origin + "/signed-out")
+        self.assertEqual(client["webOrigins"], [])
+        self.assertIs(client["publicClient"], False)
+        self.assertEqual(client["secret"], "${vault." + app + "-oidc}")
+        self.assertIs(client["standardFlowEnabled"], True)
+
+  def test_new_application_needs_no_individual_realm_file(self):
+    generated = tool_clients.render({"StaffWiki": {"client": "staff-wiki"}}, MOUNTS)
+    (client,) = generated["clients"]
+    self.assertEqual(client["name"], "StaffWiki")
+    self.assertEqual(client["secret"], "${vault.staff-wiki-oidc}")
+    self.assertEqual(generated["roles"]["client"], {"staff-wiki": [{"name": "signin"}]})
+    self.assertEqual(generated["groups"], [{"name": "ldap", "subGroups": [
+      {"name": "Portal-StaffWiki", "clientRoles": {"staff-wiki": ["signin"]}},
+    ]}])
+
+  def test_read_only_ldap_groups(self):
+    components = settings("federation.yaml")["components"]
+    (provider,) = components["org.keycloak.storage.UserStorageProvider"]
+    self.assertEqual(provider["config"]["editMode"], ["READ_ONLY"])
+    self.assertEqual(provider["config"]["cachePolicy"], ["NO_CACHE"])
+    mappers = provider["subComponents"]["org.keycloak.storage.ldap.mappers.LDAPStorageMapper"]
+    (groups,) = (item["config"] for item in mappers if item["providerId"] == "group-ldap-mapper")
+    self.assertEqual(groups["mode"], ["READ_ONLY"])
+    self.assertEqual(groups["groups.path"], ["/ldap"])
+    self.assertEqual(groups["groups.ldap.filter"], ["(mS-DS-ConsistencyGuid=*)"])
+    self.assertEqual(groups["user.roles.retrieve.strategy"], ["LOAD_GROUPS_BY_MEMBER_ATTRIBUTE"])
+
+  def test_immutable_ldap_id(self):
+    (provider,) = settings("federation.yaml")["components"]["org.keycloak.storage.UserStorageProvider"]
+    config = provider["config"]
+    self.assertEqual(config["importEnabled"], ["true"])
+    self.assertEqual(config["syncRegistrations"], ["false"])
+    self.assertEqual(config["uuidLDAPAttribute"], ["mS-DS-ConsistencyGuid"])
+    self.assertEqual(config["customUserSearchFilter"], ["(mS-DS-ConsistencyGuid=*)"])
+    mappers = provider["subComponents"]["org.keycloak.storage.ldap.mappers.LDAPStorageMapper"]
+    (mapper,) = (m for m in mappers if m["config"].get("user.model.attribute") == config["uuidLDAPAttribute"])
+    self.assertEqual(mapper["name"], "mS-DS-ConsistencyGuid")
+    self.assertEqual(mapper["providerId"], "user-attribute-ldap-mapper")
+    self.assertEqual(mapper["config"]["ldap.attribute"], config["uuidLDAPAttribute"])
+    self.assertEqual(mapper["config"]["binary.attribute.decoder"], ["uuid"])
+    for key in ("read.only", "always.read.value.from.ldap", "is.binary.attribute"):
+      self.assertEqual(mapper["config"][key], ["true"], key)
+
+  def test_immutable_subject(self):
+    realm = settings("realm.yaml")
+    self.assertCountEqual(realm["defaultDefaultClientScopes"], [
+      "acr", "subject-from-ConsistencyGuid", "basic", "email", "profile", "roles", "web-origins",
+      "AuthnContextClassRef", "role_list", "saml_organization",
+    ])
+    self.assertEqual(realm["defaultOptionalClientScopes"], [])
+    scopes = realm["clientScopes"]
+    (scope,) = (s for s in scopes if s["name"] == "subject-from-ConsistencyGuid")
+    (mapper,) = scope["protocolMappers"]
+    self.assertEqual(mapper["name"], "mS-DS-ConsistencyGuid")
+    self.assertEqual(mapper["protocolMapper"], "oidc-usermodel-attribute-mapper")
+    config = mapper["config"]
+    self.assertEqual(config["user.attribute"], "mS-DS-ConsistencyGuid")
+    self.assertEqual(config["claim.name"], "sub")
+    self.assertEqual(config["jsonType.label"], "String")
+    self.assertEqual(config["multivalued"], "false")
+    for key in ("id.token.claim", "access.token.claim", "userinfo.token.claim",
+                "introspection.token.claim", "lightweight.claim"):
+      self.assertEqual(config[key], "true", key)
+
+    # Keycloak's user attribute mapper falls back to a group when the user has no value.
+    def check_groups(groups):
+      for group in groups:
+        self.assertNotIn("mS-DS-ConsistencyGuid", group.get("attributes", {}), group["name"])
+        check_groups(group.get("subGroups", []))
+
+    check_groups(self.generated["groups"])
+    for path in WORLD.rglob("*.yaml"):
+      check_groups(settings(path).get("groups", []))
+
+  def test_backstage_token_exchange(self):
+    config = settings("clients/backstage.yaml")
+    (client,) = config["clients"]
+    self.assertEqual(client["redirectUris"], ["https://backstage.poc.localhost:8443/api/auth/oidc/handler/frame"])
+    self.assertEqual(client["attributes"]["standard.token.exchange.enabled"], "true")
+    self.assertEqual(config["clientScopeMappings"], {
+      "realm-management": [{"client": "backstage", "roles": ["realm-admin"]}],
+    })
+
+  def test_grouper_api_audience_is_optional(self):
+    imports = (MOUNTS / "reconcile.sh").read_text(encoding="utf-8")
+    scopes = imports.index("$world/api-scopes.yaml")
+    self.assertLess(imports.index("$world/clients/*.yaml"), scopes)
+    self.assertLess(imports.index("/run/secrets/vault/applications.yaml"), scopes)
+    self.assertEqual(settings("api-scopes.yaml"), {
+      "realm": "world",
+      "clients": [
+        {"clientId": "backstage", "optionalClientScopes": ["kc-admin-api", "grouper-ws"]},
+        {"clientId": "grouper", "optionalClientScopes": ["grouper-ws"]},
+      ],
+    })
+    (scope,) = (item for item in settings("realm.yaml")["clientScopes"] if item["name"] == "grouper-ws")
+    (mapper,) = scope["protocolMappers"]
+    self.assertEqual(mapper["config"]["included.client.audience"], "grouper")
+    self.assertEqual(mapper["config"]["access.token.claim"], "true")
+    self.assertEqual(mapper["config"]["id.token.claim"], "false")

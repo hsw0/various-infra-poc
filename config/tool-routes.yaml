@@ -1,0 +1,187 @@
+# The renderer adds workspace matches to the first rule and keeps the /ws fallback.
+scim:
+  apiVersion: gateway.networking.k8s.io/v1
+  kind: HTTPRoute
+  metadata:
+    name: scim
+    namespace: poc
+  spec:
+    parentRefs:
+      - {name: example, sectionName: https}
+      - {name: example, sectionName: internal}
+    hostnames: [scim.poc.localhost]
+    rules:
+      - filters:
+          - type: RequestHeaderModifier
+            requestHeaderModifier:
+              set:
+                - name: X-Forwarded-Host
+                  value: "scim.poc.localhost:8443"
+                - name: X-Forwarded-Port
+                  value: "8443"
+                - name: X-Forwarded-Proto
+                  value: https
+                - name: X-Forwarded-For
+                  value: "%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%"
+              remove:
+                - Forwarded
+                - X-Forwarded-Prefix
+                - X-Forwarded-User
+                - X-Forwarded-Email
+                - Cookie
+          - type: ResponseHeaderModifier
+            responseHeaderModifier:
+              set:
+                - name: X-Content-Type-Options
+                  value: nosniff
+                - name: X-Frame-Options
+                  value: SAMEORIGIN
+                - name: Referrer-Policy
+                  value: same-origin
+        backendRefs: [{group: gateway.envoyproxy.io, kind: Backend, name: scim}]
+      - matches:
+          - path: {type: PathPrefix, value: /ws}
+        filters:
+          - type: ExtensionRef
+            extensionRef: {group: gateway.envoyproxy.io, kind: HTTPRouteFilter, name: catch-all-response}
+
+# bootstrap.tool_routes expands one protected route and one policy per application.
+# The filters serve these exact paths locally, without a backend.
+route:
+  apiVersion: gateway.networking.k8s.io/v1
+  kind: HTTPRoute
+  metadata: {namespace: poc}
+  spec:
+    parentRefs: &gateway [{name: example, sectionName: https}]
+    rules:
+      - matches:
+          - path: {type: Exact, value: /}
+          - path: {type: Exact, value: /.proxy/oauth2/callback}
+          - path: {type: Exact, value: /.proxy/oauth2/logout}
+
+policy:
+  apiVersion: gateway.envoyproxy.io/v1alpha1
+  kind: SecurityPolicy
+  metadata: {namespace: poc}
+  spec:
+    oidc:
+      logoutPath: /.proxy/oauth2/logout
+      # Recheck the app-specific role at Keycloak on the next visit after expiry.
+      refreshToken: false
+      scopes: [profile]
+      passThroughAuthHeader: false
+      forwardIDToken: {header: proxy-identity-id-token}
+      cookieNames:
+        accessToken: __Host-Tool-AccessToken
+        idToken: __Host-Tool-IdToken
+        refreshToken: __Host-Tool-RefreshToken
+        oauthHmac: __Host-Tool-HMAC
+        oauthExpires: __Host-Tool-Expires
+      provider:
+        issuer: &issuer https://sso.poc.localhost:8443/realms/world
+        authorizationEndpoint: https://sso.poc.localhost:8443/realms/world/protocol/openid-connect/auth
+        tokenEndpoint: https://sso.poc.localhost:8443/realms/world/protocol/openid-connect/token
+        backendRefs: &idp [{group: gateway.envoyproxy.io, kind: Backend, name: local-idp}]
+        backendSettings: &dns
+          dns: {dnsRefreshRate: 1s, respectDnsTtl: false}
+    jwt:
+      providers:
+        - issuer: *issuer
+          extractFrom:
+            headers: [{name: proxy-identity-id-token}]
+          remoteJWKS:
+            uri: https://sso.poc.localhost:8443/realms/world/protocol/openid-connect/certs
+            backendRefs: *idp
+            backendSettings: *dns
+          claimToHeaders:
+            - {claim: preferred_username, header: proxy-identity-subject}
+
+# Keep the landing page outside every authentication policy.
+signedOut:
+  apiVersion: gateway.networking.k8s.io/v1
+  kind: HTTPRoute
+  metadata: {namespace: poc, name: tool-signed-out}
+  spec:
+    parentRefs: *gateway
+    rules:
+      - matches:
+          - path: {type: Exact, value: /signed-out}
+
+pages:
+  apiVersion: gateway.envoyproxy.io/v1alpha1
+  kind: EnvoyExtensionPolicy
+  metadata: {namespace: poc, name: tool-pages}
+  spec:
+    lua:
+    - type: Inline
+      inline: |
+        local tools = {
+        $tools
+        }
+
+        local page = [[<!doctype html>
+        <html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>%s · 업무 도구</title>
+        <style>
+          body {margin:0; background:#f3f6fa; color:#1c2b42; font:1rem/1.6 system-ui,sans-serif; word-break:keep-all}
+          main {max-width:26rem; margin:12vh auto; padding:2rem; border:1px solid #dde4ed; border-radius:1rem; background:white}
+          h1 {margin:.5rem 0; font-size:1.65rem; letter-spacing:-.04em}
+          p,dt {color:#51637a}
+          strong {color:#05654f; font-size:.9rem}
+          dl {display:grid; grid-template-columns:auto 1fr; gap:.75rem 1rem; background:#f3f6fa; padding:1rem; border-radius:.5rem}
+          dd {margin:0; font-weight:600; overflow-wrap:anywhere}
+          nav {display:flex; flex-wrap:wrap; gap:1.5rem; align-items:center; margin-top:1.5rem}
+          a {color:#14599a; font-weight:600; text-underline-offset:.2em}
+          a:first-child {padding:.6rem 1rem; border-radius:.5rem; background:#14599a; color:white; text-decoration:none}
+          a:hover {text-decoration:underline}
+          @media(max-width:34rem) {main {margin:2rem 1rem; padding:1.25rem}}
+        </style>
+        <main><strong>%s</strong><h1>%s</h1>%s
+        <nav><a href="https://backstage.poc.localhost:8443/grouper">업무 도구로 돌아가기</a>%s</nav></main></html>]]
+
+        local function tool_for(request)
+          return tools[request:get(":authority"):lower():match("^[^:]+")]
+        end
+
+        local function path(request)
+          return request:get(":path"):match("^[^?;]+")
+        end
+
+        local function html(value)
+          return (value:gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;"):gsub('"', "&quot;"):gsub("'", "&#39;"))
+        end
+
+        -- EG runs OAuth2 and JWT before Lua. Only the public landing page omits a principal.
+        function envoy_on_request(h)
+          local request = h:headers()
+          local tool = tool_for(request)
+          if not tool then return h:respond({[":status"]="404"}, "") end
+          local body
+          if path(request) == "/signed-out" then
+            body = page:format(tool.title, "로그아웃 완료", tool.title,
+              "<p>이 도구에서 로그아웃했습니다. 다른 업무 도구는 계속 사용할 수 있습니다.</p>", "")
+          else
+            local user = request:get("proxy-identity-subject")
+            if not user or user == "" then return h:respond({[":status"]="403"}, "") end
+            local details = [[<p>이 계정으로 도구를 사용할 수 있습니다.</p>
+              <dl><dt>로그인 계정</dt><dd id="principal">%s</dd>
+              <dt>도구 ID</dt><dd id="client">%s</dd></dl>]]
+            body = page:format(tool.title, "접근 권한 확인 완료", tool.title,
+              details:format(html(user), tool.id), '<a href="/.proxy/oauth2/logout">로그아웃</a>')
+          end
+          h:respond({
+            [":status"]="200", ["content-type"]="text/html; charset=utf-8", ["cache-control"]="no-store",
+            ["content-security-policy"]="default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
+            ["referrer-policy"]="no-referrer", ["x-content-type-options"]="nosniff",
+          }, body)
+        end
+
+        -- Local OAuth2 logout clears this host's cookies and redirects to / by default.
+        -- Preserve Set-Cookie but stop there instead of immediately restarting SSO.
+        function envoy_on_response(h)
+          if h:headers():get(":status") ~= "302" then return end
+          local request = h:requestHeaders()
+          if not request or path(request) ~= "/.proxy/oauth2/logout" then return end
+          local tool = tool_for(request)
+          if tool then h:headers():replace("location", "https://" .. tool.id .. ".poc.localhost:8443/signed-out") end
+        end

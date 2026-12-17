@@ -44,8 +44,10 @@ services:
       - poc_keycloak:/poc-volumes/keycloak
       - poc_grouper:/poc-volumes/grouper
       - poc_backstage:/poc-volumes/backstage
+      - poc_catalog:/poc-volumes/catalog
       - ${POC_CONFIG_ROOT:-.}/ad/mounts:/opt/poc/ad:ro,z
       - ${POC_CONFIG_ROOT:-.}/grouper/templates:/opt/poc/grouper:ro,z
+      - ${POC_CONFIG_ROOT:-.}/keycloak/mounts:/opt/poc/keycloak:ro,z
       - ${POC_CONFIG_ROOT:-.}/mail/mounts:/opt/poc/mail:ro,z
       - ${POC_CONFIG_ROOT:-.}/bootstrap:/poc/bootstrap:ro,z
       - ${POC_CONFIG_ROOT:-.}/config:/run/configmaps:ro,z
@@ -402,8 +404,9 @@ services:
     volumes:
       - poc_trust:/run/configmaps/trust:ro
       - poc_backstage:/run/secrets:ro
+      - poc_catalog:/run/configmaps/catalog:ro
       - ${POC_CONFIG_ROOT:-.}/backstage/mounts/app-config.backend.yaml:/app/app-config.backend.yaml:ro,z
-      - ${POC_CONFIG_ROOT:-.}/backstage/mounts/examples/entities.yaml:/app/examples/entities.yaml:ro,z
+      - ${POC_CONFIG_ROOT:-.}/backstage/mounts/app-config.integrations.yaml:/app/app-config.integrations.yaml:ro,z
       - ${POC_CONFIG_ROOT:-.}/backstage/mounts/examples/catalog.yaml:/app/examples/api/catalog.yaml:ro,z
     depends_on:
       postgres:
@@ -456,12 +459,11 @@ services:
       <<: *locale
       POSTGRES_PASSWORD: ${POC_POSTGRES_PASSWORD:-}
       GROUPER_DATABASE_PASSWORD: ${POC_GROUPER_DATABASE_PASSWORD:-}
+      LICENSE_DATABASE_PASSWORD: ${POC_LICENSE_DATABASE_PASSWORD:-}
       KC_DB_PASSWORD: ${POC_KC_DB_PASSWORD:-}
       SCIM_DB_PASSWORD: ${POC_SCIM_DB_PASSWORD:-}
-      SCIM_TOKEN_HASH: ${POC_SCIM_TOKEN_HASH:-}
       SCIM_UI_DB_PASSWORD: ${POC_SCIM_UI_DB_PASSWORD:-}
       BACKSTAGE_DB: ${POC_BACKSTAGE_DB:-}
-      SCIM_WORKOS_TOKEN_HASH: ${POC_SCIM_WORKOS_TOKEN_HASH:-}
       POSTGRES_INITDB_ARGS: "--encoding=UTF8 --lc-ctype=C.UTF-8 --lc-collate=C"
     volumes:
       - registry:/var/lib/postgresql/data
@@ -600,6 +602,13 @@ services:
     networks: [default, notifications]
     <<: *rootfs
     build: ./relay
+    volumes:
+      - type: volume
+        source: poc_grouper
+        target: /run/notifications
+        read_only: true
+        volume:
+          subpath: notifications
     environment:
       <<: *locale
       SLACK_BOT_TOKEN: ${SLACK_BOT_TOKEN:-}
@@ -617,8 +626,8 @@ services:
       test:
         - CMD-SHELL
         - >-
-          curl -fsS -o /dev/null http://localhost:8080/grouper/ &&
-          test "$$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/grouper/servicesRest/v7_10_001/subjects)" = 401
+          test "$$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/grouper/servicesRest/v7_10_001/subjects)" = 401 &&
+          test "$$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/grouper/)" = 302
       interval: 10s
       timeout: 5s
       retries: 30
@@ -638,14 +647,13 @@ services:
     environment: &grouper_env
       <<: *locale
       GROUPER_DATABASE_PASSWORD: ${POC_GROUPER_DATABASE_PASSWORD:-}
+      LICENSE_DATABASE_PASSWORD: ${POC_LICENSE_DATABASE_PASSWORD:-}
       GROUPER_LDAP_PASSWORD: ${POC_GROUPER_LDAP_PASSWORD:-}
       AD_DOMAIN: *ad_domain
       LDAP_URL: ${POC_GROUPER_LDAP_URL:-ldaps://dc.directory.poc.test:636}
       LDAP_BIND_USER: ${POC_GROUPER_LDAP_BIND_USER:-svc_grouper@directory.poc.test}
       GROUPER_MORPHSTRING_ENCRYPT_KEY: ${POC_GROUPER_MORPHSTRING_ENCRYPT_KEY:-}
-      SCIM_TOKEN: ${POC_SCIM_TOKEN:-}
       GROUPER_AUTO_DDL_UPTOVERSION: "v7.*.*"
-      SCIM_WORKOS_TOKEN_FILE: /run/secrets/scim-workos-token
       OIDC_CLIENT_SECRET_FILE: /run/secrets/grouper-oidc
       SMTP_PASSWORD_FILE: /run/secrets/grouper-smtp
       JAVA_TOOL_OPTIONS: -Djavax.net.ssl.trustStore=/tmp/grouper-runtime/cacerts -Duser.home=/tmp
@@ -659,6 +667,7 @@ services:
       - poc_grouper:/run/secrets:ro
       - poc_trust:/run/configmaps/trust:ro
       - ${POC_CONFIG_ROOT:-.}/grouper/mounts/connections:/run/configmaps/grouper:ro,z
+      - ${POC_CONFIG_ROOT:-.}/grouper/mounts/connections/grouper-loader.properties:/opt/grouper/grouperWebapp/WEB-INF/classes/grouper-loader.properties:ro,z
       - ${POC_CONFIG_ROOT:-.}/grouper/mounts/scripts:/run/grouper/scripts:ro,z
   grouper-worker:
     <<: *rootfs
@@ -667,7 +676,9 @@ services:
     command: [daemon]
     environment: *grouper_env
     depends_on:
-      grouper-web:
+      postgres:
+        condition: service_healthy
+      ad:
         condition: service_healthy
     healthcheck:
       test:
@@ -684,6 +695,8 @@ services:
       - poc_grouper:/run/secrets:ro
       - poc_trust:/run/configmaps/trust:ro
       - ${POC_CONFIG_ROOT:-.}/grouper/mounts/connections:/run/configmaps/grouper:ro,z
+      - ${POC_CONFIG_ROOT:-.}/grouper/mounts/connections/${POC_GROUPER_LOADER:-grouper}-loader.properties:/opt/grouper/grouperWebapp/WEB-INF/classes/grouper-loader.properties:ro,z
+      - ${POC_CONFIG_ROOT:-.}/grouper/mounts/scripts:/run/grouper/scripts:ro,z
 
 networks:
   notifications:
@@ -708,6 +721,7 @@ volumes:
   poc_keycloak:
   poc_grouper:
   poc_backstage:
+  poc_catalog:
   toolbox_home:
   ad_config:
   ad_data:
