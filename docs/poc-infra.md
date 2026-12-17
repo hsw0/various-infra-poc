@@ -9,7 +9,7 @@
 | 게이트웨이가 `AddressNotAssigned`로 표시됨 | [리스너와 실제 응답](#gateway-준비-상태) |
 | 포털은 열리지만 권한이나 좌석이 보이지 않음 | [로그인 전후의 API 응답과 시간 제한](#업무-도구-목록이-늦게-열릴-때) |
 | 사내 앱을 등록했는데 접속할 수 없음 | [카탈로그에서 생성한 라우트와 로그인 정책](#사내-앱의-라우트와-로그인-정책) |
-| 다른 프로젝트에서 원장과 직원 신청 내역 복구 | 백업과 별도 프로젝트 복원 |
+| 다른 프로젝트에서 원장과 직원 신청 내역 복구 | [백업과 별도 프로젝트 복원](#백업과-별도-프로젝트-복원) |
 | 인증서 오류 또는 30일이 지난 환경 | [인증서와 키 갱신](#인증서와-키-갱신) |
 | 라우트 변경이 적용되지 않음 | [kcp 리소스 적용](#리소스-변경) · [Envoy에 반영된 설정](#호스트에서-관리-화면-보기) |
 | 429와 503의 원인 구분 | [요청 로그](#aspire-대시보드) · [한도 카운터](#valkey-영속화) · [HTTPbun 동시 요청 제한](#httpbun-동시-요청-제한) |
@@ -282,6 +282,108 @@ Gateway가 실제로 조회할 수 있는 리소스를 비교하려면 `envoy-ga
 ```
 
 [kcp 초기화](../bootstrap/kcp.sh) 단계에서 Gateway, Toolbox와 오류 처리 확장에 서로 다른 서비스 계정 토큰을 발급합니다. 각 토큰의 유효기간은 720시간으로 요청합니다. 토큰만 재발급하려면 `docker compose down`을 실행한 뒤 시작 스크립트로 기존 서비스 묶음을 다시 실행하세요. 호스트에서 쓰는 사본도 갱신합니다.
+
+## 백업과 별도 프로젝트 복원
+
+아래 절차는 **로컬 Linux의 표준 Docker Compose 구성**을 기준으로 합니다. Bash, Git, `jq`, `sha256sum`이 필요하며 백업하는 동안 실습 환경을 잠시 중지합니다. 백업에는 계정·신청 기록과 개인 키가 들어 있으므로 저장소 밖의 암호화된 디스크에 보관하세요.
+
+| 보존할 상태 | 복원할 원본 |
+| --- | --- |
+| 파일 원장 | [설정 사본](../scripts/export-config.sh)의 `config/components.yaml`과 `config/permissions.yaml`을 `file`로 적용합니다. |
+| 클러스터 원장 | `kcp-state`에 기록된 Component와 AccessPolicy를 `cluster` 모드로 읽습니다. 빈 볼륨에서 `cluster`로 시작하면 필수 앱이 없습니다. `file`로 시작하면 파일의 설정값이 적용됩니다. |
+| 직원 계정과 그룹 | `ad_config`, `ad_data`, `keytabs`와 `poc_state`를 함께 복원해 SID와 소속 기록, 서비스 암호를 유지합니다. |
+| 신청·결재, 좌석과 서비스 계정 | PostgreSQL의 `registry`에 Grouper, Keycloak, Backstage와 SCIM 데이터가 있습니다. 복원하려면 `poc_state`와 같은 시점에 백업한 사본이 필요합니다. |
+
+### 중지하고 백업하기
+
+서비스를 시작할 때 사용한 커밋과 설정 파일을 준비하고 정책 수정과 신청을 잠시 중단하세요. 동기화가 끝나면 원래 프로젝트의 저장소 루트에서 아래 명령을 실행합니다. 실행 전에 `file`을 실제 사용한 [설정 출처](#리소스-변경)로 바꾸세요. 이 예시는 `POC_CONFIG_ROOT`를 따로 지정하지 않고 이 체크아웃을 마운트한 경우입니다.
+
+```bash
+(
+  set -euo pipefail
+  umask 077
+  source_mode=file
+  backup=$(mktemp -d "$PWD/../portal-backup.XXXXXXXX")
+  printf 'Backup directory: %s\n' "$backup"
+  mkdir "$backup/volumes"
+  project=$(docker compose config --format json | jq -er '.name')
+  image=$(docker compose config --format json | jq -er '.services.toolbox.image')
+  git rev-parse HEAD >"$backup/revision"
+  printf '%s\n' "$source_mode" >"$backup/source"
+  bash scripts/export-config.sh >"$backup/config.tar"
+  docker compose ps --status running --services >"$backup/running"
+  docker compose stop --timeout 120 backstage grouper-worker grouper-web
+  bash scripts/portal-state.sh "$source_mode" >"$backup/before"
+  docker compose stop --timeout 120
+  test -z "$(docker compose ps -q)"
+  docker volume ls -q --filter "label=com.docker.compose.project=$project" |
+    while read -r volume; do
+      key=${volume#"${project}_"}
+      case "$key" in extension-socket|metrics-data) continue ;; esac
+      test -z "$(docker ps -q --filter "volume=$volume")"
+      docker run --rm --network none --mount "type=volume,src=$volume,dst=/data,readonly,volume-nocopy" \
+        --entrypoint tar "$image" --numeric-owner --acls --xattrs --sparse -C /data -cf - . >"$backup/volumes/$key.tar"
+    done
+  cd "$backup"
+  for key in ad_config ad_data keytabs registry poc_state kcp-state gateway-keys; do
+    test -s "volumes/$key.tar"
+  done
+  sha256sum revision source config.tar running before volumes/*.tar >SHA256SUMS.tmp
+  mv SHA256SUMS.tmp SHA256SUMS
+  sha256sum -c SHA256SUMS
+)
+```
+
+백업 스크립트는 임시 소켓과 모의 부하 표본을 저장하는 볼륨을 제외한 나머지 프로젝트 볼륨을 읽습니다. Aspire와 Mailpit이 메모리에 보관하는 기록은 백업에 포함되지 않습니다. 오류가 나면 불완전한 사본을 사용하지 마세요. 백업 후에도 원래 서비스는 중지된 상태로 남습니다.
+
+### 새 프로젝트에서 검증하기
+
+두 프로젝트가 같은 호스트 포트를 사용하므로 원래 프로젝트를 중지한 상태로 복원하거나 별도 머신을 쓰세요. 백업한 커밋이 있는 저장소 루트에서 아래 명령을 실행하되 `backup`에는 앞서 출력된 경로를 지정합니다. 기존 볼륨과 `.local/`을 보존하기 위해 새 디렉터리와 프로젝트에 복원합니다. 복원한 프로젝트에서는 외부 Slack 알림을 끕니다.
+
+```bash
+(
+  set -euo pipefail
+  backup=/absolute/path/to/portal-backup.XXXXXXXX
+  (cd "$backup" && sha256sum -c SHA256SUMS)
+  restore=$(mktemp -d "$PWD/../portal-restore.XXXXXXXX")
+  export COMPOSE_PROJECT_NAME="portal-restore-$(date +%s)"
+  printf 'Restore directory: %s\nProject: %s\n' "$restore" "$COMPOSE_PROJECT_NAME"
+  test -z "$(docker ps -aq --filter "label=com.docker.compose.project=$COMPOSE_PROJECT_NAME")"
+  test -z "$(docker volume ls -q --filter "label=com.docker.compose.project=$COMPOSE_PROJECT_NAME")"
+  git archive "$(cat "$backup/revision")" | tar -xf - -C "$restore"
+  cd "$restore"
+  export POC_CONFIG_ROOT="$restore/mounts"
+  mkdir "$POC_CONFIG_ROOT"
+  tar -xf "$backup/config.tar" -C "$POC_CONFIG_ROOT"
+  chmod -R a+rX "$POC_CONFIG_ROOT"
+  read -r PORTAL_CATALOG_SOURCE <"$backup/source"
+  export PORTAL_CATALOG_SOURCE SLACK_BOT_TOKEN='' SLACK_CHANNEL_ID=''
+  image=$(docker compose config --format json | jq -er '.services.toolbox.image')
+  docker image inspect "$image" >/dev/null 2>&1 || docker compose build toolbox
+  for archive in "$backup"/volumes/*.tar; do
+    key=$(basename "$archive" .tar)
+    volume="${COMPOSE_PROJECT_NAME}_$key"
+    if docker volume inspect "$volume" >/dev/null 2>&1; then
+      echo "Volume already exists: $volume" >&2
+      exit 1
+    fi
+    docker volume create --label "com.docker.compose.project=$COMPOSE_PROJECT_NAME" \
+      --label "com.docker.compose.volume=$key" "$volume"
+    docker run --rm -i --network none --mount "type=volume,src=$volume,dst=/data,volume-nocopy" \
+      --entrypoint tar "$image" --numeric-owner --acls --xattrs -C /data -xpf - <"$archive"
+  done
+  ./start.sh backstage
+  docker compose exec -T toolbox poc-runtime gateway-ca >.local/ca.pem
+  bash scripts/portal-state.sh "$PORTAL_CATALOG_SOURCE" >.local/after
+  diff -u "$backup/before" .local/after
+)
+```
+
+`Ready: backstage`가 표시된 뒤 `diff` 출력이 없으면 [검사 도구](../scripts/portal-state.sh)가 읽은 다섯 항목이 백업 전과 일치합니다. 비교 대상은 원장, AD 사용자와 그룹의 식별자, 신청과 결재, 그룹과 좌석, SCIM 계정과 그룹입니다. AD에서는 두 OU의 로그인 이름, SID, Object GUID, Consistency GUID를 대조합니다. 원장의 경우 `file` 모드에서는 두 YAML 파일의 내용을, `cluster` 모드에서는 리소스의 종류·이름·명세를 비교합니다. 차이가 나면 원본은 그대로 두고 해당 항목의 동기화가 끝났는지 확인하세요.
+
+별도 브라우저 프로필에 복원 디렉터리의 `.local/ca.pem`을 등록한 뒤 [로그인](setup.md#로컬-계정과-tls)하세요. 기존 신청 한 건을 열어 상태와 담당자가 복원 전과 일치하는지 확인합니다. 시험을 마치면 위에서 출력된 복원 디렉터리에서 `docker compose -p 출력된프로젝트명 stop`을 실행합니다.
+
+시험 도중 오류가 나더라도 먼저 복원 프로젝트에서 `docker compose ps -a`로 상태를 확인하고 실행 중인 서비스를 멈춰 공유 포트를 비우세요. 원래 디렉터리와 프로젝트로 돌아가 `xargs docker compose start < /백업경로/running`을 실행하면 이전에 켜 둔 서비스만 다시 시작합니다. [재시작 검사](../test/recovery.py)는 같은 볼륨을 다시 쓰므로 이 복원 검증과 별도로 진행합니다.
 
 ## 인증서와 키 갱신
 

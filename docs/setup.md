@@ -83,7 +83,7 @@ export COMPOSE_PROJECT_NAME=startup-lab
 
 **`docker compose down -v`는 볼륨도 삭제합니다.** 장애가 났다면 원래 프로젝트 이름과 [설정 출처](poc-infra.md#리소스-변경)를 먼저 확인하세요. 다른 이름으로 시작하면 이전 신청 기록이 없는 새 환경이 열립니다.
 
-버전을 바꾸기 전에는 [백업과 별도 프로젝트 복원](poc-infra.md) 절차를 따르세요. 파일 원장을 쓰면 두 YAML 파일을, 클러스터 원장을 쓰면 `kcp-state`와 `PORTAL_CATALOG_SOURCE=cluster` 설정을 보존합니다. 어느 쪽이든 AD, PostgreSQL의 신청·승인 내역과 Toolbox의 서비스 암호를 같은 시점에 백업해야 합니다. 복원한 환경에서 기존 신청과 권한을 확인한 뒤 업데이트를 시험합니다.
+버전을 바꾸기 전에는 [백업과 별도 프로젝트 복원](poc-infra.md#백업과-별도-프로젝트-복원) 절차를 따르세요. 파일 원장을 쓰면 두 YAML 파일을, 클러스터 원장을 쓰면 `kcp-state`와 `PORTAL_CATALOG_SOURCE=cluster` 설정을 보존합니다. 어느 쪽이든 AD, PostgreSQL의 신청·승인 내역과 Toolbox의 서비스 암호를 같은 시점에 백업해야 합니다. 복원한 환경에서 기존 신청과 권한을 확인한 뒤 업데이트를 시험합니다.
 
 ## 시작 로그로 원인 찾기
 

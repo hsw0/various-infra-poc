@@ -45,7 +45,7 @@ docker compose exec -T toolbox poc-runtime gateway-ca > .local/ca.pem
 
 | 목적 | 안내 |
 | --- | --- |
-| 전체 설계와 선택 근거 | 아키텍처 결정 기록 10편 |
+| 전체 설계와 선택 근거 | [아키텍처 결정 기록 10편](docs/adr/README.md) |
 | 직원과 조직 관리 | [도메인 설계](docs/domain.md) · [서비스 계정 권한 위임](docs/ad-delegation.md) · [PC 가입과 복구](docs/domain-join.md) |
 | 계정 식별자와 이름 변경 | [AD 사용자와 그룹의 Consistency GUID](docs/ad-identity.md) · [SID·GUID와 외부 계정 조회](docs/grouper.md) · [Keycloak의 로그인 식별자](keycloak/immutable-id.md) |
 | 신청과 배정 운영 | [신청 절차와 승인자](docs/workflows.md) · [변경표와 재시도](docs/licenses.md) · [SCIM 동기화](docs/scim.md) |
