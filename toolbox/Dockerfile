@@ -5,7 +5,8 @@ ARG KUBERNETES_MINOR=v1.37
 
 FROM scratch AS s6-common
 ARG KUBERNETES_MINOR
-ADD --checksum=sha256:7627818cf7bae52f9008c93e8b1f961f53dea11d40891778de216fb1b43be54d \
+# Kubernetes OBS key DE15B14486CD377B9E876E1A234654DA9A296436, renewed through 2029-02-22.
+ADD --checksum=sha256:63eefeef53f8cdf335fea58407ddfc47b2405eefb470f22ea157f7f1c0822f53 \
   https://pkgs.k8s.io/core:/stable:/${KUBERNETES_MINOR}/rpm/repodata/repomd.xml.key /kubernetes-key
 ARG S6_OVERLAY_VERSION=3.2.3.2
 ADD --checksum=sha256:5379750ed30a84bbd2e2dd74847ba6b5bd29cd0b2e3ea2ec58049b57eb2eda12 \

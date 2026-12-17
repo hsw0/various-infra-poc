@@ -42,6 +42,7 @@ test -s "$KUBECONFIG"
 test -s /var/lib/poc/toolbox/ssh_host_ed25519_key
 test "$(stat -c %U /var/lib/sss/db)" = sssd
 psql --version | grep -F 'PostgreSQL) 17.'
+rpm -qf "$(command -v kubectl)" --queryformat '%{NAME}\n' | grep -Fx kubectl
 kubectl version --client
 if command -v postgres || command -v envoy-gateway; then exit 1; fi
 TOOLBOX
