@@ -35,4 +35,4 @@ Backstage의 기본 `Component`에 정책을 모두 넣으면 별도 리소스�
 
 여러 팀이 동시에 정책을 바꾸거나 재기동을 기다리지 않고 변경을 즉시 반영해야 한다면 서비스별로 적용한 버전을 추적하고 미완료 작업을 다시 처리하는 방식을 검토합니다.
 
-[리소스 정의](../../config/kcp/crds/) · [정책 검사](../../bootstrap/permissions.py) · [설정 생성과 게시](../../bootstrap/sync_access.py) · [Grouper의 변경 검사](../../grouper/mounts/scripts/seed.gsh) · 정책 적용 순서
+[리소스 정의](../../config/kcp/crds/) · [정책 검사](../../bootstrap/permissions.py) · [설정 생성과 게시](../../bootstrap/sync_access.py) · [Grouper의 변경 검사](../../grouper/mounts/scripts/seed.gsh) · [정책 적용 순서](../grouper-configuration.md#설정이-적용되는-순서)

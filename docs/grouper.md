@@ -4,7 +4,7 @@
 
 - 본인 계정과 업무 권한은 Backstage의 [개인 설정 → 일반 → 내 프로필](https://backstage.poc.localhost:8443/settings)에서 확인합니다.
 - 재직 중인 동료는 Backstage의 서비스 목록에서 찾을 수 있습니다. 외주 인력까지 확인하려면 [Grouper](https://grouper.poc.localhost:8443/)에서 사내 아이디나 메일 주소로 검색합니다.
-- 승인 후 접근이 안 되거나 반납이 끝나지 않으면 작업별 확인 순서를 따릅니다.
+- 승인 후 접근이 안 되거나 반납이 끝나지 않으면 [작업별 확인 순서](grouper-configuration.md)를 따릅니다.
 
 ## 프로필에서 확인하는 식별자
 
@@ -34,16 +34,16 @@ Backstage의 **내 서비스 계정**에서는 서비스별로 본인의 로그�
 | --- | --- | --- |
 | Slack | 직원 그룹에 가입하면 자동으로 동기화합니다. | 따로 신청할 필요가 없습니다. 변경한 이름이나 부서는 전체 동기화 후 확인하세요. |
 | AWS IAM Identity Center | 개발 환경 관리, 운영 환경 조회, 비용 분석 중 한 가지 권한을 처음 반영할 때 계정을 만듭니다. | 각 권한을 따로 확인합니다. |
-| Figma | 제품 디자인이나 브랜드 디자인 팀에 처음 참여할 때 계정을 만듭니다. | 팀 참여 여부와 View·Collab·Dev·Full 좌석 배정 여부는 따로 확인합니다. |
-| ChatGPT Enterprise | 좌석을 승인받아 회사 워크스페이스에 처음 가입할 때 계정을 만듭니다. | WorkOS를 모사한 디렉터리에서 가입 상태를 확인하고 사내 월 예산은 따로 확인합니다. |
+| Figma | 제품 디자인이나 브랜드 디자인 팀에 처음 참여할 때 계정을 만듭니다. | 팀 참여 여부와 [View·Collab·Dev·Full 좌석](licenses.md) 배정 여부는 따로 확인합니다. |
+| ChatGPT Enterprise | 좌석을 승인받아 회사 워크스페이스에 처음 가입할 때 계정을 만듭니다. | WorkOS를 모사한 디렉터리에서 가입 상태를 확인하고 [사내 월 예산](licenses.md)은 따로 확인합니다. |
 
 **`—`와 조회 오류를 구분하세요.** 기본 명단에 있는 [외주 인력 윤서진의 프로필][contractor]을 보면 AD 식별자는 표시되지만 서비스 계정은 `—`로 나옵니다. 윤서진은 직원용 Slack 자동 등록 대상에서 제외되며 다른 서비스 계정도 없습니다. **일시적으로 조회할 수 없습니다**라는 메시지가 뜨면 조회에 실패한 것입니다. 서비스가 계정 상태를 보내지 않으면 **활성 여부 미확인**으로 표시됩니다.
 
-신규 가입 직후라면 동기화 주기를 확인하세요. 다음 전체 동기화 후에도 값이 다르면 Grouper에 저장된 응답과 대상 디렉터리를 비교합니다.
+신규 가입 직후라면 [동기화 주기](grouper-configuration.md#작업-주기)를 확인하세요. 다음 전체 동기화 후에도 값이 다르면 [Grouper에 저장된 응답](grouper-configuration.md#서비스-계정-조회)과 대상 디렉터리를 비교합니다.
 
 ## 웹 서비스에서 같은 사람 찾기
 
-Backstage는 로그인한 직원의 토큰을 Grouper용 토큰으로 교환한 뒤 Compose 내부 주소로 요청을 보냅니다. [외부 게이트웨이](../config/resource/grouper.yaml)는 `/grouper/servicesRest` 경로를 공개하지 않습니다.
+Backstage는 로그인한 직원의 토큰을 [Grouper용 토큰으로 교환](grouper-configuration.md#신청서와-결재)한 뒤 Compose 내부 주소로 요청을 보냅니다. [외부 게이트웨이](../config/resource/grouper.yaml)는 `/grouper/servicesRest` 경로를 공개하지 않습니다.
 
 Alice의 사내 아이디로 조회하려면 `POST http://grouper-web:8080/grouper/servicesRest/v7_10_001/subjects?grouperOidcConfigId=world`에 아래 JSON을 보냅니다. 요청 헤더는 `Content-Type: application/json`과 `Authorization: Bearer <교환한 토큰>`입니다.
 

@@ -18,7 +18,7 @@
 3. **Keycloak이 로그인 역할을 연결합니다.** Keycloak은 식별자가 있는 사용자와 그룹을 가져옵니다. 김민지는 `/ldap/Employee`를 통해 [Backstage와 Grouper에 로그인할 역할](../keycloak/mounts/realms/world/groups.yaml)을 받습니다. [그룹별 역할과 로그인 식별자](../keycloak/immutable-id.md)를 확인합니다.
 4. **소속에 따라 신청 자격이 정해집니다.** [Grouper 조직 동기화](../grouper/mounts/scripts/organization.gsh)는 처음 기동할 때와 이후 30초마다 AD의 조직 그룹, `Employee`, `Grouper Admin`을 `access:org`에 반영합니다. 김민지는 `access:org:department-Data` 소속이므로 데이터 연구 자료 열람을 신청할 수 있습니다.
 
-김민지가 [VPN을 신청](workflows.md)하고 Bob이 승인하면 Grouper에서 AD로 권한을 반영합니다. [앱 권한 작업](../grouper/mounts/scripts/directory-groups.gsh)이 30초마다 Grouper의 `access:VPN`과 AD의 `Portal-VPN`을 대조합니다. AD 그룹에 김민지가 추가되면 [새 로그인](oidc.md#업무-도구별-로그인-확인)으로 권한을 확인합니다. ChatGPT와 Figma 좌석은 별도로 배정합니다.
+김민지가 [VPN을 신청](workflows.md)하고 Bob이 승인하면 Grouper에서 AD로 권한을 반영합니다. [앱 권한 작업](../grouper/mounts/scripts/directory-groups.gsh)이 30초마다 Grouper의 `access:VPN`과 AD의 `Portal-VPN`을 대조합니다. AD 그룹에 김민지가 추가되면 [새 로그인](oidc.md#업무-도구별-로그인-확인)으로 권한을 확인합니다. [ChatGPT와 Figma 좌석](licenses.md)은 별도로 배정합니다.
 
 ## 입사부터 퇴사까지 명단 관리
 
@@ -42,7 +42,7 @@ hana.lee|하나|이|이하나|Technology|Data|Pipelines|Data Engineer|선임|개
 - **사번과 로그인 ID**는 직원과 외주 인력을 통틀어 각각 고유해야 합니다. 사번은 영문 대문자·숫자·하이픈으로 최대 16자이며 하이픈으로 시작할 수 없습니다.
 - **로그인 ID**는 이메일 주소와 Backstage 사용자 이름에도 쓰입니다. `minji.kim`처럼 영문 소문자로 시작하고 소문자나 숫자로 끝나는 3~20자로 정합니다. 중간에는 점과 하이픈도 쓸 수 있지만 점은 연속으로 쓸 수 없습니다. 승인자와 좌석 운영자의 ID도 같은 규칙을 따릅니다.
 - **기존 행**의 사번, 로그인 ID, 직원·외주 구분은 그대로 둡니다. `Missing roster row`가 나오면 빠진 행을 복원하고 상태를 명시합니다. AD 계정이 사라졌거나 `objectGUID`·사번이 바뀌었다면 원래 계정과 `poc_state` 볼륨의 `kube/roster.json`, `directory-accounts.json`을 대조하세요. 이름만 같은 새 계정을 만들면 다른 AD 개체가 됩니다.
-- **직속 상사 정보를 바꾸고 결재 업무를 인계합니다.** 예를 들어 Sofia Chen(`sofia.chen`)이 휴직하면 [외주 명단](../ad/mounts/contractors.psv)에서 류현(`hyeon.ryu`)의 `manager`를 박재(`jae.park`)로 바꿉니다. [권한 원장](../config/permissions.yaml)에서도 Sofia가 맡았던 AWS **운영 환경 조회**의 승인자를 변경합니다. 상사·승인자·좌석 운영자에는 재직 중인 직원을 지정하고 [미결 건 인계](workflows.md)도 확인하세요.
+- **직속 상사 정보를 바꾸고 결재 업무를 인계합니다.** 예를 들어 Sofia Chen(`sofia.chen`)이 휴직하면 [외주 명단](../ad/mounts/contractors.psv)에서 류현(`hyeon.ryu`)의 `manager`를 박재(`jae.park`)로 바꿉니다. [권한 원장](../config/permissions.yaml)에서도 Sofia가 맡았던 AWS **운영 환경 조회**의 승인자를 변경합니다. 상사·승인자·좌석 운영자에는 재직 중인 직원을 지정하고 [미결 건 인계](workflows.md#승인자-인계하기)도 확인하세요.
 
 ### 휴직과 복직 실습
 
@@ -55,7 +55,7 @@ docker compose exec -T ad samba-tool user show hana.lee \
 ```
 
 1. 사번은 `E0006`이고 `userAccountControl`에 계정 비활성화 비트(`2`)가 설정돼야 합니다. 기본 계정에서는 이 값이 `512`에서 `514`로 바뀝니다. `memberOf`에서 `Employee`와 이전 소속이 빠집니다. Backstage 직원 명단과 `.local/demo-accounts`에서도 이하나의 계정이 사라집니다.
-2. Grouper에서 미결 신청이 종료되고 권한이 회수됐는지 확인합니다. [연동 서비스](scim.md#휴직과-퇴사-처리-확인)에서는 이하나의 계정이 비활성화됐는지, 해당 계정이 모든 권한 그룹에서 빠졌는지 확인합니다. Figma 좌석과 ChatGPT 예산은 원장에서도 확인합니다. 기존 로그인 세션은 [Keycloak과 각 앱](../keycloak/immutable-id.md)에서 별도로 회수합니다.
+2. [Grouper](grouper-configuration.md#휴직과-퇴사-처리-확인)에서 미결 신청이 종료되고 권한이 회수됐는지 확인합니다. [연동 서비스](scim.md#휴직과-퇴사-처리-확인)에서는 이하나의 계정이 비활성화됐는지, 해당 계정이 모든 권한 그룹에서 빠졌는지 확인합니다. Figma 좌석과 ChatGPT 예산은 [원장](licenses.md)에서도 확인합니다. 기존 로그인 세션은 [Keycloak과 각 앱](../keycloak/immutable-id.md)에서 별도로 회수합니다.
 3. `memberOf`에서 `Portal-VPN` 같은 앱 그룹이 빠지면 같은 행의 마지막 열을 `active`로 되돌리고 위 명령을 다시 실행합니다. 두 GUID가 이전과 같은지, AD와 자동 부여 서비스에서 계정이 다시 활성화됐는지 확인합니다.
 
 | 복직이 멈춘 이유 | 조치 |

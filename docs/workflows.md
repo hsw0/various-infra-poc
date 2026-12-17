@@ -1,116 +1,229 @@
-# 신청과 결재
+# 업무 권한 승인과 담당자 인계
 
-1. Grouper에서 대상 그룹을 이름으로 검색해 열고 **Group actions → Join group**으로 사유를 제출한다.
-    즉시 가입을 허용하는 그룹은 **My groups → Groups I can join**에서도 찾을 수 있다.
-2. 다른 브라우저 프로필에서 승인자 `bob@example.org`로 로그인한다. **Miscellaneous → Forms → Forms waiting for my approval**에서
-    **Actions → View form**을 열어 승인하거나 반려한다.
-3. 승인 후 해당 그룹의 **Members**에서 신청자를 확인한다. 워크플로 데몬은 15초마다 상태를 처리한다. 신청 전에 Bob의 대기 목록을 열어 뒀다면 Grouper의 최대 5분
-    캐시가 만료된 뒤 새로고침한다.
+[승인함][inbox]의 **검토할 신청**에는 접수한 지 오래된 신청부터 표시됩니다. 이름이 같은 직원이 있으면 사내 아이디와 부서를 대조하세요. 신청자가 맡은 일에 필요한 권한의 범위와 월 예산을 확인한 뒤 한 건씩 결정합니다.
 
-부서와 관계없이 같은 계정으로 두 가지 권한을 각각 신청할 수 있다.
+![Bob의 승인함에 도착한 경영 지표 열람 신청. 신청자 Alice의 아이디, 부서, 사유와 반려·승인 버튼이 보입니다.](images/reporting-review.png)
 
-| 신청 그룹 | 승인 후 받는 권한 |
+Alice와 Bob의 화면을 비교하며 신청부터 반납까지 따라 하기
+
+| 결정할 일 | 승인 후 확인할 곳 |
 | --- | --- |
-| `access:VPN` | VPN 사용자 그룹 가입 |
-| `access:Reporting` | 보고서 사용자 그룹 가입 |
+| 사내 앱, AWS 권한, Figma 팀 참여 | 신청자가 [업무 도구][tools]에서 해당 권한이 **사용 중**인지 확인합니다. |
+| ChatGPT Enterprise 좌석과 월 예산 | 신청자가 [내 신청][mine]에서 승인된 금액과 사용 상태를 확인합니다. [예산 원장 반영](licenses.md#chatgpt-enterprise-접근과-월-예산-확인하기)은 별도 일정을 따릅니다. |
+| Figma 좌석 | 신청자가 **현재**와 **예정** 좌석을 대조합니다. 담당자가 [좌석 배정][assignments]에서 배정을 확정하면 신청자는 **사용 중**을 확인합니다. |
 
-## 내 가입 그룹
-
-**My groups → My memberships**에서 가입한 그룹을 확인하고 그룹이나 폴더 이름으로 검색한다.
-승인형 그룹은 구성원에게 자기 그룹의 `READ` 권한을 준다. 예를 들어 VPN 가입이 승인되면 이 목록에 VPN이 나타난다.
-그룹을 열면 다른 VPN 가입자도 볼 수 있다.
-승인 대기 중인 신청은 **Miscellaneous → Forms → My forms**에서 확인한다.
+직원의 첫 신청 · [권한별 담당자](#그룹별-가입-정책) · [담당자 변경](#승인자-인계하기) · [알림](#알림) · [좌석과 월 예산](licenses.md)
 
 ## 그룹별 가입 정책
 
-| 설정하려는 정책 | Grouper 설정 |
-| --- | --- |
-| 누가 그룹을 발견할 수 있는가 | 사용자나 그룹에 `VIEW` 부여. 제한하려면 전체 사용자에게 부여한 권한과 상위 권한도 확인한다. |
-| 누가 신청할 수 있는가 | 승인 워크플로의 `initiate.allowedGroupId`에 신청 자격 그룹을 지정한다. 현재 두 예제는 모든 직원에게 열려 있다. |
-| 본인이 즉시 가입할 수 있는가 | 허용할 사용자나 그룹에 `OPTIN` 부여. 승인 필수 그룹에서는 부여하지 않는다. |
-| 관리자만 멤버를 추가할 수 있는가 | 신청 워크플로와 `OPTIN`을 끄고 담당자에게 `UPDATE`를 위임한다. |
-| 조건을 충족하면 자동으로 가입하는가 | LDAP 로더나 하위 그룹 멤버십을 사용한다. |
+아래 표에는 [기본 정책][policy]에 등록된 승인자의 사내 아이디를 적었습니다. 승인자가 두 명일 때는 **신청자와 다른 한 명**이 결정하면 됩니다. 사내 앱과 팀·환경 권한을 신청할 때는 Grouper의 가입 신청서를 사용합니다. 직원은 승인으로 얻은 권한을 포털에서 추가 결재 없이 반납할 수 있습니다.
 
-| 예제 | 누가 볼 수 있나 | 가입 | 셀프 탈퇴 |
+| 업무 도구 | Grouper 그룹 | 신청 대상 | 승인자 |
 | --- | --- | --- | --- |
-| `access:examples:Community` | 전체 | 즉시 가입 | 가능 |
-| `access:examples:DataLab` | 데이터 부서와 Bob | 데이터 부서만 즉시 가입 | 불가 |
-| `access:DataResearch` | 데이터 부서와 Bob | 데이터 부서 신청, Bob 승인 | 불가 |
-| `access:examples:Equipment` | 전체 | Bob이 직접 지정 | 불가 |
-| `access:examples:IncidentReview` | Bob과 시스템 관리자 | Bob이 직접 지정 | 불가 |
-| `access:org:department-Data` | 조직 그룹 정책에 따름 | AD 로더가 부서 변경을 반영 | AD에서 관리 |
+| 사내망 원격 접속 | `access:VPN` | 전 직원 | `bob` |
+| 경영 지표 열람 | `access:Reporting` | 전 직원 | `bob`, `maya.patel` |
+| 데이터 연구 자료 열람 | `access:DataResearch` | 데이터 부서 | `jisoo.han` |
+| AWS · 개발 환경 관리 | `access:aws:Development` | 전 직원 | `jae.park` |
+| AWS · 운영 환경 조회 | `access:aws:Operations` | 전 직원 | `sofia.chen` |
+| AWS · 비용 분석 | `access:aws:Billing` | 전 직원 | `owen.song` |
+| Figma · 제품 디자인 | `access:figma:ProductDesign` | 전 직원 | `ella.shin` |
+| Figma · 브랜드 디자인 | `access:figma:Brand` | 전 직원 | `ian.yoo` |
 
-데이터 부서 직원은 `access:custom` 폴더에 `CREATE` 권한이 있어 커스텀 그룹을 만들 수 있다.
+[좌석 신청](licenses.md)을 검토할 때는 등급과 월 예산을 함께 확인합니다. 신청자는 승인 전에 신청을 취소할 수 있고 사용 중인 좌석을 반납할 때도 승인을 받습니다.
 
-`./start.sh grouper`는 [디렉터리 초기화](../grouper/mounts/scripts/bootstrap.gsh)를 먼저 실행한 뒤 [예제 데이터](../grouper/mounts/scripts/seed.gsh)를 등록한다. AD 프로필과 조직
-멤버십은 LDAP에서 읽는다.
+| 맡은 일 | Grouper 담당자 그룹 | 기본 구성원 |
+| --- | --- | --- |
+| ChatGPT Enterprise 신청·변경·반납 승인 | `app:approvers:chatgptSeats` | `maya.patel`, `bob` |
+| Figma 좌석 신청·변경·반납 승인 | `app:approvers:figmaSeats` | `ella.shin`, `bob` |
+| Figma 일괄 배정과 서비스별 예산 원장 관리 | `app:license:operators` | `bob`, `jisoo.han` |
+
+신엘라(`ella.shin`)는 Figma 좌석과 제품 디자인 팀 신청을 각각 승인합니다. 한지수(`jisoo.han`)는 Figma 좌석을 일괄 배정할 수 있지만 좌석 신청의 결재 권한은 없습니다. Bob은 좌석 승인과 배정을 겸합니다. 좌석 운영자 권한만으로는 AWS나 Figma 팀 신청을 결재할 수 없습니다.
+
+**포털에서 자기 신청은 승인하거나 반려할 수 없습니다.** 예를 들어 Bob은 VPN의 유일한 승인자여서 본인 화면에 VPN 신청 버튼이 없습니다. 경영 지표 열람은 Maya Patel이 검토할 수 있으므로 Bob도 신청할 수 있습니다. 이미 가진 좌석의 변경·반납에도 다른 승인자가 필요합니다.
+
+## 신청과 결재 실습
+
+[기동과 로그인 준비](setup.md)를 마친 뒤 신청자와 승인자가 로그인 상태를 공유하지 않도록 브라우저 프로필을 나눕니다. 실습에서는 로컬 AD와 SCIM 디렉터리, 로그인 확인 화면을 사용합니다. 실제 VPN에 연결하거나 사내 자료와 AWS 리소스에 접근하지 않습니다.
+
+### 출장에 필요한 권한만 승인하기
+
+김민지(`minji.kim@example.org`)와 Bob(`bob@example.org`)으로 로그인합니다. 김민지가 사내망이나 경영 지표 권한을 이미 받았거나 신청했다면 다른 직원 계정으로 실습하세요. 두 항목 모두 권한이 없고 대기 중인 신청도 없는 직원을 고릅니다.
+
+1. 김민지가 [업무 도구][tools]에서 **사내망 원격 접속**과 **경영 지표 열람**을 각각 신청합니다. 사유는 1~500자로 적습니다. 예를 들어 사내망 접속 사유는 “부산 출장 중 사내 발주 시스템에서 납품 일정을 확인합니다.”라고 씁니다. 경영 지표 열람 사유는 “출장 보고서에 전사 매출 추이를 첨부하려고 합니다.”라고 씁니다.
+2. Bob은 [승인함][inbox]에서 `minji.kim`의 두 건을 찾습니다. 납품 일정 확인에 필요한 사내망 접속 신청에서 **승인 → 승인하기**를 누릅니다.
+3. 전사 매출을 열람하려는 신청에서는 **반려**를 선택하고 “출장 보고서에는 영업팀이 제공하는 부산 지역 매출 요약을 사용해 주세요.”라고 적어 **반려하기**를 누릅니다. 권한과 좌석 모두 반려 사유는 선택 사항이며 입력할 때는 1~500자로 적습니다.
+4. 김민지가 [내 신청][mine]에서 두 결정과 **반려 사유**를 확인합니다. **업무 도구**에서 사내망 접속이 **사용 중**이면 **열기**를 눌러 로그인 계정 `minji.kim`과 도구 ID `vpn`을 확인합니다. 경영 지표에는 열기 버튼이 없어야 합니다.
+5. 출장 후 김민지가 **사내망 원격 접속 → 반납 → 권한 반납**을 누릅니다. **반납 처리 중**이 끝나면 [VPN](https://vpn.poc.localhost:8443/)에서 로그아웃한 뒤 다시 접속해 접근이 거부되는지 확인합니다. 이미 열려 있는 화면은 자동으로 닫히지 않습니다. [도구별 로그인과 세션 만료](oidc.md#업무-도구별-로그인-확인)를 참고하세요.
+
+### AWS 개발·운영·비용 권한 나누기
+
+김민지가 결제 지연을 분석한 뒤 재현 환경을 만듭니다. 다음 달에는 클라우드 비용을 검토합니다. IAM Identity Center에 계정이 처음 생성되는 시점까지 보려면 AWS 권한을 신청한 적이 없는 직원으로 시작하세요.
+
+1. 김민지가 **AWS → 권한 선택 → 운영 환경 조회 → 신청**을 누릅니다. Sofia Chen(`sofia.chen`)이 사유를 확인하고 승인합니다. **사용 중**이 되면 [개인 설정 → 일반 → 내 프로필][profile]을 열고 **내 서비스 계정**에서 IAM Identity Center 사용자 ID를 복사해 둡니다.
+2. 이제 AWS 카드에 **권한 관리**가 표시됩니다. 김민지가 **개발 환경 관리**를 별도로 신청합니다. 박재(`jae.park`)가 승인하면 김민지가 **내 업무 권한**에서 두 항목을 확인합니다.
+3. 원인을 찾으면 **AWS → 권한 관리 → 운영 환경 조회 → 반납 → 권한 반납**을 누릅니다. 개발 권한만 남아야 합니다. 재현 작업이 끝나면 개발 권한도 반납합니다.
+4. 두 권한이 모두 사라져도 **내 서비스 계정**에는 기존 사용자 ID가 남습니다. 김민지가 **비용 분석**을 신청하고 송오웬(`owen.song`)이 승인합니다. 사용자 ID가 처음 복사해 둔 ID와 같은지 확인합니다. **내 업무 권한**의 AWS 항목에는 비용 분석만 있어야 합니다.
+
+관리자는 별도 브라우저에서 `admin@example.org`로 [실습용 SCIM 관리 화면](scim.md)에 로그인해 단계마다 그룹 구성을 대조할 수 있습니다. Figma의 팀 권한도 팀별로 신청하고 반납합니다. 팀을 떠나도 [좌석 등급과 월 예산](licenses.md#figma-두-자리를-한-번에-배정하기)은 유지됩니다.
+
+### 이미 처리한 신청을 바로잡으려면
+
+| 상황 | 처리 방법 |
+| --- | --- |
+| 두 사람이 같은 건을 열었습니다. | 먼저 처리한 결정이 기록됩니다. 뒤에 열린 창에서 처리할 수 없다는 안내가 나오면 **승인함**을 새로 고치세요. |
+| 실수로 반려했습니다. | 신청자에게 사유를 설명하고 새 신청을 요청하세요. 처리가 끝난 건과 새 신청은 별도 이력으로 남습니다. |
+| 다른 권한을 승인했습니다. | 신청자에게 바로 알리고 해당 권한을 반납하도록 안내하세요. 좌석을 잘못 승인했다면 반납 신청도 승인합니다. 접근 권한을 급히 회수해야 한다면 IT 담당자에게 서비스의 기존 로그인 세션까지 확인해 달라고 요청하세요. |
+| Figma 배정을 검토하던 중 금액이 바뀌었습니다. | 확정 전이면 **돌아가기**로 최신 내역을 다시 검토하세요. 일부만 확정됐다는 안내가 나오면 [좌석 배정][assignments]에서 남은 건만 다시 확인하세요. |
+
+## Grouper 기본 화면에서 처리하기
+
+사내 앱이나 AWS·Figma 그룹의 권한을 신청할 때는 포털과 [Grouper][grouper]에서 같은 신청서를 사용합니다. 두 곳 중 한 곳에서만 신청하세요. 좌석 신청은 포털의 승인함에서 처리합니다.
+
+1. 김민지가 Grouper에서 `access:DataResearch`를 찾아 **Group actions → Join group**을 누릅니다. “최근 3개월간 고객 재방문율을 분석합니다.”라고 적고 **Submit**을 누릅니다.
+2. **Miscellaneous → Forms → My forms**에서 대기 중인 신청을 확인합니다.
+3. 한지수가 [Forms waiting for my approval][forms]에서 해당 행의 **Actions → View form**을 열어 처리합니다. Backstage의 [승인함][inbox]에서도 같은 신청을 처리할 수 있습니다.
+4. 승인 후 김민지가 포털에서 **사용 중**을 확인하고 **업무 도구 → 데이터 연구 자료 열람 → 열기**를 누릅니다. 작업을 마치면 포털에서 반납합니다.
+
+**이전 신청만 보이거나 Approve 버튼이 없나요?** Grouper의 기본 승인 목록에는 최대 5분간 같은 결과가 표시됩니다. 반납 직후 다시 신청했다면 이전 건이 남아 있을 수 있습니다. [Backstage 승인함][inbox]에서 **새로 고침**을 누르고 신청 시각과 사유를 대조하거나 5분 뒤 Grouper에서 목록을 다시 여세요.
+
+Grouper의 **My groups → My memberships**에서 가입한 그룹을 찾을 수 있습니다. 승인형 그룹의 구성원은 해당 그룹의 `READ` 권한이 있어 다른 가입자도 조회할 수 있습니다.
+
+Grouper 기본 화면은 자체 승인 규칙과 관리자 권한을 따릅니다. 관리자가 멤버십을 직접 편집하면 포털의 본인 결재 차단과 부서 재확인 절차를 거치지 않습니다.
+
+### 신청서 없이 가입하는 예시
+
+| Grouper 그룹 | 가입과 탈퇴 |
+| --- | --- |
+| `access:examples:Community` | 전 직원이 직접 가입하고 탈퇴할 수 있습니다. |
+| `access:examples:DataLab` | 데이터 부서만 직접 가입할 수 있습니다. 탈퇴는 담당자에게 요청합니다. |
+| `access:examples:Equipment` | 전 직원이 검색할 수 있고 Bob이 구성원을 지정합니다. |
+| `access:examples:IncidentReview` | Bob과 시스템 관리자가 조회하고 구성원을 지정합니다. |
+| `access:org:department-Data` | [조직 동기화 작업](../grouper/mounts/scripts/organization.gsh)이 AD의 부서 이동을 반영합니다. |
+
+**My groups → Groups I can join**에서 직접 가입할 수 있는 그룹을 찾습니다. `OPTIN`은 자율 가입, `OPTOUT`은 자율 탈퇴를 허용합니다. 승인형 그룹에는 `OPTIN`을 주지 않습니다. 데이터 부서 직원은 `access:custom` 폴더의 `CREATE` 권한으로 그룹을 만들 수 있습니다.
+
+자체 직원 명단에 `bob`이 없거나 이 직원이 재직 중이 아니면 예제 그룹의 관리 권한을 다른 직원에게 자동으로 넘기지 않습니다. Data 부서가 없으면 DataLab 가입 권한과 폴더 생성 권한은 부여하지 않습니다. [권한 원장][policy]에서 승인자나 신청 대상으로 지정한 계정과 부서는 반드시 존재해야 합니다.
+
+## 승인자 인계하기
+
+### 어디를 바꿀까?
+
+| 변경할 내용 | 원장과 필드 |
+| --- | --- |
+| 도구 이름, 설명, 검색어, 신청 사유 예시, 서비스 계정 표시 항목 | [Component](../config/components.yaml)의 `spec.title`, `description`, `keywords`, `placeholder`, `scim.attributes` |
+| 사내 앱 또는 팀·환경 권한의 담당자와 신청 대상 | [AccessPolicy][policy]의 `spec.application.request` 또는 `spec.permissions[].request`에서 `approvers`와 선택 항목 `eligible` |
+| 좌석 승인자, 등급별 기본 예산, [승인 후 처리 방식](licenses.md#서비스별-좌석-처리-방식) | [AccessPolicy][policy]의 `spec.seats.request.approvers`, `spec.seats.options[].budget`, `spec.seats.fulfillment` |
+| 좌석 배정과 원장 관리 담당자 | `grouper-operators` 정책의 `spec.licenseOperators` |
+
+Component와 AccessPolicy는 kcp의 `poc` 네임스페이스에 있습니다. `AccessPolicy.spec.targetRef.name`이 같은 네임스페이스의 `Component.metadata.name`을 가리킵니다. Component의 `spec.owner`는 유지보수 팀입니다.
+
+승인자와 배정 담당자는 [직원 명단](../ad/mounts/staff.psv)의 `bob`, `maya.patel`처럼 **사내 아이디**로 지정합니다. 재직 상태가 `active`이고 `access:org:Employee`에 직접 가입한 직원이어야 합니다. [Grouper 초기화](../grouper/mounts/scripts/seed.gsh)는 AD에서 아이디를 조회해 **Consistency GUID**로 담당자를 등록합니다. 신청서와 결정 기록에서도 이 GUID로 직원을 구분합니다. [식별자와 조직 동기화](ad-identity.md)에서 로그인 ID와 GUID의 관계를 확인할 수 있습니다.
+
+예를 들어 `data-research-signin` 정책의 `eligible`은 `access:org:department-Data`입니다. 데이터 부서 직원 김민지는 신청할 수 있고 영업 부서 직원 Maya Patel은 신청할 수 없습니다. 이 조건은 Grouper의 그룹 열람 권한과 신청 단계에 모두 적용됩니다.
+
+기본 설정으로 기동하면 [Toolbox](../bootstrap/sync_access.py)가 YAML을 검증해 kcp에 적용합니다. 이어서 kcp에서 값을 다시 읽어 설정을 만듭니다. Grouper가 담당자 그룹과 신청서를 갱신하고 실제 멤버십을 확인해 신청·결재 자격을 판단합니다. Backstage는 그 결과를 보여 줍니다. [서비스 목록](https://backstage.poc.localhost:8443/catalog)에는 도구 소개와 신청 화면으로 가는 링크를 공개합니다.
+
+### AWS 개발 환경을 엔지니어링 부서만 신청하도록 바꾸기
+
+신청 자격을 좁혀도 이미 받은 권한은 유지됩니다. 기존 사용자 중 누구의 권한을 유지하고 누구의 권한을 회수할지 먼저 정하세요. 아래 실습에는 별도 환경을 사용합니다. 권한 원장은 기본 설정대로 파일에서 읽습니다.
+
+1. 데이터 부서의 김민지가 **AWS → 개발 환경 관리**를 신청하고 박재가 승인합니다. **사용 중**이 되면 [내 서비스 계정](scim.md#반납-뒤에도-계정이-활성으로-보일-때)에서 AWS 사용자 ID를 복사합니다.
+2. 해당 권한의 미결 신청을 모두 처리합니다. [권한 원장][policy]의 `aws-permissions`에서 `id: Development`를 찾습니다. `request` 아래 `approvers`와 같은 깊이에 `eligible: access:org:department-Engineering`을 추가하고 `./start.sh backstage`를 실행합니다.
+3. 김민지가 **AWS → 권한 관리**에서 **개발 환경 관리**를 반납합니다. SCIM에서 김민지가 해당 그룹의 구성원으로 남아 있는 동안 **반납 처리 중**이 표시될 수 있습니다. [회수가 끝나면](scim.md#aws-권한을-두-개-받았다가-반납하기) 김민지의 화면에서 이 권한의 신청 버튼이 사라집니다. AWS 사용자 ID는 그대로 유지됩니다.
+
+다른 실습을 계속하려면 추가한 `eligible` 한 줄을 지우고 같은 명령으로 다시 반영합니다.
+
+### VPN 담당자를 Bob에서 Maya Patel로 바꾸기
+
+1. 실습 환경에서 김민지가 VPN을 신청합니다. Bob은 이 신청을 대기 상태로 둡니다.
+2. [`vpn-signin` 정책][policy]의 `spec.application.request.approvers`를 `[bob, maya.patel]`로 바꿉니다. `./start.sh backstage`를 실행해 두 사람의 승인함에 김민지의 신청이 보이는지 확인합니다.
+3. Maya 본인의 VPN 신청이 대기 중이라면 Bob이 먼저 처리합니다. 이어 승인자를 `[maya.patel]`로 바꾸고 같은 시작 명령을 실행합니다. **새로 고침**을 누르면 김민지의 미결 건은 Maya의 승인함에 남고 Bob의 승인함에서는 사라집니다.
+4. Maya가 결재하고 김민지가 결과를 확인합니다. 기본 실습으로 돌아가려면 VPN 권한을 반납하고 승인자를 `[bob]`으로 복원한 뒤 같은 명령을 실행합니다.
+
+시작 명령을 실행할 때마다 승인자·운영자 그룹을 원장에 맞게 갱신합니다. 일반 직원의 기존 그룹 가입은 유지합니다. Grouper에서 수동으로 추가한 담당자는 다음 기동 때 빠질 수 있습니다. 컨테이너만 재시작하면 원장을 다시 적용하지 않습니다.
+
+```sh
+docker compose exec -T toolbox kubectl -n poc get accesspolicies.portal.syscall.io vpn-signin -o yaml
+docker compose exec -T toolbox sh -c 'poc-runtime permissions | jq ".requests[\"access:VPN\"]"'
+```
+
+첫 명령은 kcp에 저장된 정책을, 두 번째는 Toolbox가 현재 게시한 설정을 보여 줍니다. `[seed]`에서 변경을 거절했다면 두 결과가 다를 수 있습니다. 실제 승인자는 Grouper의 `app:approvers:requestVPN`에서 확인합니다.
+
+[kcp를 원본으로 관리하는 환경](poc-infra.md#리소스-변경)에서는 kcp의 리소스를 바꾸고 `PORTAL_CATALOG_SOURCE=cluster ./start.sh backstage`를 실행합니다. 이 모드는 네임스페이스의 전체 Component와 AccessPolicy를 읽습니다. 기본 모드는 파일에 선언된 리소스만 다시 읽습니다.
+
+### 인계나 정책 변경이 멈췄을 때
+
+같은 작업 폴더에서 기동 명령이 끝나기 전에 다시 실행하면 두 번째 명령은 설정을 읽기 전에 종료됩니다. 서로 다른 체크아웃을 같은 Compose 프로젝트에 연결할 때도 한 번에 한 곳에서만 배포하세요. `flock`이 없는 환경에서 강제 종료로 `.local/start.lock.d`가 남으면 초기화나 배포가 실행 중인지 먼저 확인합니다. 둘 다 실행 중이 아니고 디렉터리가 비어 있을 때만 `rmdir .local/start.lock.d`로 정리합니다.
+
+담당자가 휴직하면 **후임자에게 먼저 인계**하는 편이 안전합니다. 휴직과 정책 변경을 함께 적용했다가 `[seed]`에서 거절되면 AD에는 이미 휴직이 반영됐을 수 있습니다. 설치가 끝난 환경에서는 기존 정책을 유지한 채 휴직자의 미결 신청을 닫고 권한을 회수하며 서비스 계정을 중지합니다. 기동 결과는 실패로 기록됩니다. 로그에서 `[employment]`와 `[accounts]`를 확인하세요. 거절된 변경을 되돌릴 때는 재직 중인 후임자를 남겨 두고 `./start.sh backstage`로 다시 적용하세요. 휴직자를 다시 활성화해서 처리하지 마세요.
+
+| 상황 | 처리 순서 |
+| --- | --- |
+| `Keep another reviewer` | 미결 신청의 승인자 명단에 신청자 본인만 남습니다. 다른 승인자를 유지하고 해당 건을 처리한 뒤 교체합니다. 좌석 신청에도 적용됩니다. |
+| `eligible` 변경 | 승인 대기 중인 신청과 승인 후 그룹 가입 절차가 진행 중인 신청을 먼저 처리합니다. 신청 대상을 줄여도 기존 권한은 남으므로 회수할 대상은 별도로 확인합니다. |
+| 담당 부서 이동 | 포털은 승인할 때 신청 자격을 다시 확인합니다. 데이터 부서를 떠난 직원의 연구 자료 신청은 반려하고 새 소속에서 필요한 권한을 확인합니다. |
+| 사내 아이디가 비어 있거나 **계정 조회 불가**가 보임 | 신청자의 Consistency GUID로 현재 AD 계정을 찾지 못했습니다. 좌석 신청에는 접수 당시 이름이 남을 수 있습니다. 이름만 보고 승인하지 마세요. [재직 상태](domain.md#입사부터-퇴사까지-명단-관리)를 확인하고 더 이상 필요 없는 신청은 반려합니다. |
+| `AD identity changed` | 같은 이름의 사내 앱 그룹이 예전과 다른 GUID를 사용합니다. 이전 AD 그룹과 현재 그룹을 대조하세요. 계정·그룹을 복구하거나 옮길 때는 [식별자 관리 절차](ad-identity.md)를 따릅니다. |
+| 권한 삭제, 그룹·신청서·전송 대상 변경 | 이전 설정을 유지한 채 미결 신청을 처리하고 그룹을 비웁니다. AD 또는 SCIM에서도 이전 가입이 사라진 뒤 다시 적용합니다. 중간에 기동이 멈췄다면 이전 원장을 복원하고 기동해 반납 경로부터 확인합니다. |
+
+**사내 앱을 폐기할 때**는 반납을 마친 뒤에도 AD의 `Portal-*` 그룹과 `svc_grouper`의 쓰기 위임, [Keycloak 클라이언트와 역할](../keycloak/README.md#적용과-확인), kcp의 앱 전용 Secret이 남아 있는지 확인하세요. 정책에서 항목을 지워도 이 리소스가 모두 자동으로 삭제되지는 않습니다. 같은 이름을 다른 앱에 다시 쓰기 전에 이전 앱의 설정을 정리합니다.
 
 ## 알림
 
-Grouper 결재 메일과 Keycloak 계정 메일은 Mailpit에서 확인한다.
-Grouper의 ESB 소비자는 AD 사용자가 위 두 신청 그룹의 유효 멤버가 되거나
-멤버십을 잃으면 relay로 직접 POST한다. 수동으로 멤버십을 바꿔도 같은 알림이 발생한다. `docker compose logs relay`에서
-Change Log 순번, 그룹명, 사용자 ID를 확인할 수 있다.
+| 확인할 곳 | 수신자와 시점 |
+| --- | --- |
+| [Backstage 알림][notifications] | 승인자는 **승인 요청**에서 승인함으로, 신청자는 **신청 승인** 또는 **신청 반려**에서 내 신청으로 이동합니다. 좌석 신청도 포함합니다. |
+| [Mailpit 공유 메일함](https://mail.poc.localhost:8443/) | Grouper 기본 신청서의 결재 요청과 결과 메일을 받습니다. 직원의 이메일 주소로 필터링해 확인합니다. |
+| `docker compose logs --tail 50 relay` | 알림을 켠 사내 앱에서 실제 가입·탈퇴가 발생하면 그룹명과 `subjectId`를 기록합니다. 이름과 사내 아이디는 조회할 수 있는 항목만 표시합니다. 반려만으로는 기록이 생기지 않습니다. |
 
-Slack 전송을 사용하려면 `chat:write` 권한으로 앱을 워크스페이스에 설치하고 대상 채널에 봇을 초대한다.
-Git에서 제외된 `.env`에 두 값을 넣고 `docker compose up -d relay`를 실행한다.
+[Backstage 알림 작업](../backstage/src/plugins/grouper-backend/src/notifications.ts)은 15초마다 [전송 대상](../postgres/mounts/workflow-notifications.sql)을 조회해 한 번에 최대 50건을 처리합니다. 승인 요청과 처리 결과 모두 **보내기 직전**에 신청 상태와 수신자를 다시 확인합니다.
 
-```dotenv
-SLACK_BOT_TOKEN=xoxb-...
-SLACK_CHANNEL_ID=C0123456789
+- **승인 대기 중**이면 신청자 본인을 제외한 현재 승인자에게 보냅니다. VPN 담당자를 Bob에서 Maya로 바꿨다면 아직 처리하지 않은 신청은 Maya에게 안내합니다.
+- **다음 조회 전에 승인하거나 반려**하면 신청자에게 결과만 보냅니다. 직원이 좌석 신청을 취소하면 승인 요청도 전송 대상에서 빠집니다.
+- **이미 보냈거나 전송 중인 알림**은 담당자가 바뀌거나 신청이 끝나도 남을 수 있습니다. 알림을 눌렀는데 신청이 안 보이면 [승인함][inbox]을 새로 고쳐 지금 처리할 건을 확인합니다.
+
+**알림이 오지 않으면 먼저 승인함과 내 신청을 확인하세요.** 현재 직원의 Consistency GUID와 사내 아이디가 일대일로 연결되지 않으면 발송을 보류합니다. 운영자는 알림 저장 위치와 재시도를 확인하세요. 발송 후 이력 저장에 실패하면 같은 알림을 다시 받을 수 있습니다.
+
+### Slack 채널로 전달하려면
+
+**Slack 계정 자동 등록**은 `slack-roster`의 `spec.automaticGroup`을 따릅니다. 기본값은 `access:org:Employee`입니다. [SCIM 동기화](scim.md)로 직원 프로필을 반영합니다.
+
+**사내 앱 가입·탈퇴 알림**은 앱마다 `spec.application.notifySlack: true`로 켭니다. 기본 설정에서는 VPN과 경영 지표 열람 두 앱의 알림이 켜져 있습니다. [Grouper 이벤트 필터](../grouper/src/rootfs/opt/grouper/grouperWebapp/WEB-INF/classes/grouper-portal-jobs.properties)와 [중계기](../relay/src/main.go)가 같은 목록을 사용합니다. 담당자가 직접 처리한 가입·탈퇴도 알림 대상입니다.
+
+기본 설정에서는 중계기에 로그만 남습니다. Slack을 켜면 채널에 “access:VPN 그룹에 김민지 (minji.kim) 추가”처럼 그룹명과 직원 정보가 전달됩니다. 이름과 사내 아이디를 모두 조회할 수 없으면 **조회할 수 없는 사용자**로 표시합니다.
+
+그룹명과 직원 정보를 외부 채널에 전달해도 되는 경우에만 Slack 앱에 `chat:write`를 부여하고 봇을 채널에 초대합니다. Git에서 제외된 `.env`에 `SLACK_BOT_TOKEN`과 `SLACK_CHANNEL_ID`를 함께 설정하고 `docker compose up -d relay`를 실행합니다. Slack 알림을 끌 때는 두 값을 모두 비우고 같은 명령을 실행합니다. 중계기는 마지막으로 전송에 성공한 메시지의 순번을 메모리에 보관하므로 재시작하거나 전송을 재시도할 때 메시지가 중복될 수 있습니다.
+
+## 상태가 바뀌지 않을 때
+
+- **담당자 전용 메뉴입니다.** 승인함에서 이 문구를 보면 현재 로그인한 직원이 [승인자 그룹](#그룹별-가입-정책)에 등록됐는지 확인합니다. 좌석 배정 화면에서 이 문구가 보이면 로그인한 직원이 배정 담당자인지 확인합니다.
+- **검토할 신청이 없습니다.** 대상 그룹, 실제 승인자, 본인 신청 여부를 먼저 확인합니다. [워크플로 데몬](../grouper/src/rootfs/opt/grouper/grouperWebapp/WEB-INF/classes/grouper-portal-jobs.properties)은 15초마다 동작합니다. Grouper 기본 목록은 갱신에 몇 분이 걸릴 수 있습니다.
+- **승인 후 계속 반영 중입니다.** Grouper가 가입 처리를 마쳤는지 먼저 봅니다. 사내 앱은 [30초 주기의 AD 반영 작업](../grouper/mounts/scripts/directory-groups.gsh)과 `Portal-` 그룹, Keycloak의 `signin` 역할을 확인합니다. AWS와 Figma 팀은 [SCIM 디렉터리](scim.md), Figma 좌석은 [배정 내역](licenses.md)을 확인합니다.
+- **승인받은 권한에 반납 버튼이 없습니다.** Grouper가 그룹 가입과 완료 메일 처리를 모두 기록할 때까지 기다립니다. 메일 전송이 반복해서 실패하면 워크플로 작업과 [메일 설정](setup.md#keycloak-로그인과-접근-정책)을 확인합니다. 그룹 가입과 완료 메일 처리가 끝나면 AD·SCIM에 반영되기 전에도 반납할 수 있습니다.
+- **반납 처리 중으로 남아 있습니다.** 서비스 계정이 비활성 상태여도 그룹에 남아 있으면 화면에는 반납 처리 중으로 표시됩니다. 관리 화면에서 해당 그룹의 구성원을 확인합니다. Figma 좌석은 [배정 담당자의 반납 확정](licenses.md#연속-반납과-마지막-한-자리)도 필요합니다.
+- **제출 직후 오류가 났습니다.** 처리 결과를 확인할 수 없다는 안내가 뜨면 **다시 조회**를 누릅니다. 상태가 바뀌었다면 창을 닫고 [내 신청][mine] 또는 [승인함][inbox]에서 처리 여부를 확인합니다. **반영 상태 확인 불가**는 대상 조회에 실패했을 때 표시됩니다. 요청과 응답은 [업무 도구 신청·승인 API](../backstage/src/examples/api/grouper.yaml)에서 확인합니다.
+
+## 브라우저로 전 과정 검사하기
+
+[브라우저 준비](testing.md#브라우저)를 마친 뒤 기본 환경에서 김민지의 권한과 신청 내역을 확인합니다. 사내 앱 세 개 모두 권한이 없고 대기 중인 신청도 없을 때 검사를 시작합니다. 포털 검사는 VPN 신청을 한 번 반려한 뒤 새 신청을 승인합니다. 앱 로그인 검사는 승인 전후와 반납 뒤의 접근 결과를 대조합니다.
+
+```sh
+node test/tool-access.ts minji.kim before
+node test/backstage.ts minji.kim access:VPN reject
+node test/backstage.ts minji.kim access:VPN approve
+node test/tool-access.ts minji.kim after vpn --logout
+node test/backstage.ts minji.kim access:VPN return
+node test/tool-access.ts minji.kim returned
 ```
 
-relay는 `chat.postMessage`가 성공하면 Grouper에 HTTP 200을 반환한다. 두 값을 모두 비워 두면 로그만 기록한다.
-실패한 이벤트는 Grouper가 재시도한다. relay는 실행 중에 마지막 성공 순번을 기억한다. 재시작이나 Slack 응답 유실 시 중복 알림이 생길 수 있다.
+기존 탭의 세션이 만료되는지도 확인하려면 승인 직후 위 명령의 마지막 세 줄 대신 `node test/tool-access.ts minji.kim --return-active vpn`을 실행합니다. Grouper 기본 신청서의 경우 `node test/workflow.ts minji.kim DataResearch`로 신청하고 `node test/workflow.ts jisoo.han DataResearch minji.kim`으로 승인합니다. 검사 후 `node test/backstage.ts minji.kim access:DataResearch return`으로 반납합니다. 반납 후에도 신청 이력과 이미 받은 알림은 남습니다.
 
-## Backstage에서 신청하고 승인하기
-
-[Backstage](https://backstage.poc.localhost:8443/)를 열면 Keycloak으로 이동한다.
-같은 브라우저에 유효한 `world` 세션이 있으면 바로 Catalog가 열린다. 사이드바에서 **Grouper**를 선택한다.
-`world`의 `backstage` 클라이언트는
-AD `Employee` 그룹에 열려 있다. 브라우저는 Authorization Code와 S256 PKCE로 로그인한다.
-
-1. Alice로 로그인한다. **내 소속 그룹**에서 자신의 조직도 소속과 읽기 권한이 있는 PoC 그룹을 확인한다.
-2. **가입 신청**에서 `access:VPN`을 선택하고 사유를 입력한다. 이미 가입했거나 신청이 진행 중이면 목록에서 빠진다.
-3. 다른 브라우저 프로필에서 `bob@example.org`로 로그인하고 **Grouper → 승인 대기**를 연다.
-   화면을 이미 열어 두었다면 **새로 고침**을 누른다. Alice의 신청 사유와 대상 그룹을 확인하고 **승인**을 누른다.
-   대기 건수에는 로그인한 사용자가 현재 단계에서 승인할 수 있는 신청만 포함한다.
-4. Grouper가 멤버십을 부여하면 Alice의 화면에서 **새로 고침**을 눌러 결과를 확인한다.
-
-Backstage의 Grouper 플러그인은 VPN, Reporting 및 DataResearch 가입 양식을 제공한다.
-Backstage의 Node.js 백엔드가 Catalog, Search, Settings와 OIDC 세션을 제공한다. 카탈로그 항목은 설정 파일에서 등록한다.
-Backstage는 [플러그인별 DB 설정](../backstage/mounts/app-config.backend.yaml)에 따라 `backstage` DB에 플러그인마다 별도 스키마를 만든다. 결재 플러그인은 `grouper` DB의 `groups` 스키마에 알림 처리 이력을 저장한다. 직원의 검증된 이메일로 Catalog 사용자를 찾는다.
-Envoy Gateway의 [HTTPRoute](../config/resource/grouper.yaml)는 `/api/groups`를 포함한 Backstage 요청을 `backstage:8080`으로 전달한다.
-Backstage 백엔드는 Keycloak에서 사용자 액세스 토큰을 `grouper` 대상 토큰으로 교환한다.
-내부 Grouper WS는 토큰과 UserInfo의 이메일로 AD 사용자를 식별한다. 백엔드는
-`getGroups`로 멤버십을 조회하고 `portalWorkflow` GSH 템플릿으로 신청과 결재를 처리한다.
-신청과 승인은 Grouper 워크플로에 기록된다. DataResearch의 신청 자격과 각 단계의 승인자는 Grouper가 판정한다.
-**내 조직도 그룹**에는 자신이 속한 부문·부서·팀이 표시된다. ADMIN 또는 UPDATE 권한이 있으면 **내가 관리하는 그룹**에 해당
-PoC 그룹이 나타난다. **내 신청·결재 이력**에서는 내가 신청·승인·반려한 시각과 해당 신청의 현재 상태를 확인할 수 있다.
-
-**Notifications → Grouper**에서 결재 알림을 확인할 수 있다. Backstage는 15초마다 Grouper 워크플로를
-조회한다. 현재 승인 대기 중인 건은 해당 단계의 그룹 관리자에게 알리고 승인·반려 결과는 신청자에게 보낸다.
-알림을 열면 Grouper 페이지로 이동한다. Grouper 기본 UI에서 처리한 건도 포함된다.
-승인 단계가 시작되면 PostgreSQL이 수신자를 기록한다. Backstage 재기동 중에 처리된 요청도 이 기록을 바탕으로 전달된다.
-
-### API 명세
-
-[APIs](https://backstage.poc.localhost:8443/api-docs)에서 API를 열면 Scalar로 요청·응답 형식을 볼 수 있다.
-Grouper 가입·결재 API는 이 PoC의 `/api/groups`를 설명한다. 별도 항목인 Grouper Web Services는
-7.10.1 배포본의 Swagger 원본이다. 이 PoC에서는 WS 서버를 공개하지 않아 참조용으로 제공한다.
-Keycloak Admin REST API는 26.8.3 배포 명세에 관리자 호스트와 Bearer 인증을 지정했다.
-Scalar의 **Test Request**는 Backstage 백엔드를 통해 호출한다. Grouper 가입·결재와 Keycloak Admin은
-**Bearer Token**을 비워 두면 로그인한 사용자의 Keycloak 액세스 토큰을 가져온다. 다른 권한으로 시험하려면
-해당 API의 토큰을 직접 입력한다. SCIM은 워크스페이스에서 발급한 Bearer 토큰을 입력한다.
-백엔드는 각 명세의 API 경로로 요청을 보내고 브라우저 쿠키는 전달하지 않는다.
-대상 서비스는 `X-Forwarded-For`와 `Forwarded`에서 Envoy가 확인한 클라이언트 IP와 프록시 경로를 볼 수 있다.
-프록시 대상은 `backstage/mounts/examples/catalog.yaml`의 API 엔티티에 선언한다. `test-server`는 외부 URL과
-허용 경로, `test-upstream`은 내부 서비스 주소, `token-scopes`는 자동 인증에 사용할 Keycloak 스코프다.
-OpenAPI 3.2의 `QUERY`도 요청 본문을 포함해 전달할 수 있다.
-
-SCIM 2.0은 RFC 7643·7644에 기반한 API Commons의 OpenAPI 프로필(CC BY-NC-SA 4.0)을 사용한다.
-원본의 경로와 스키마를 유지하고 서버 주소와 인증만 PoC 워크스페이스에 맞췄다. 서버가 지원하는 기능은
-`ServiceProviderConfig`에서 확인할 수 있다. [SCIM 프로필 원본][scim-profile] · [RFC 7644][scim-rfc]
-
-[scim-profile]: https://github.com/api-commons/identity/tree/3887bac66113926820d1352516fd90bb095fd0d0/standard/scim-2.0
-[scim-rfc]: https://www.rfc-editor.org/rfc/rfc7644
+[policy]: ../config/permissions.yaml
+[tools]: https://backstage.poc.localhost:8443/grouper
+[profile]: https://backstage.poc.localhost:8443/settings
+[assignments]: https://backstage.poc.localhost:8443/seat-assignments
+[mine]: https://backstage.poc.localhost:8443/my-requests
+[inbox]: https://backstage.poc.localhost:8443/approvals
+[notifications]: https://backstage.poc.localhost:8443/notifications
+[grouper]: https://grouper.poc.localhost:8443/
+[forms]: https://grouper.poc.localhost:8443/grouper/grouperUi/app/UiV2Main.index?operation=UiV2GrouperWorkflow.formsWaitingForApproval

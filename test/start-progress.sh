@@ -30,6 +30,9 @@ case "$*" in
   'compose exec -T toolbox poc-runtime env')
     printf 'POSTGRES_PASSWORD=fixture-password\n'
     ;;
+  'compose exec -T toolbox poc-runtime catalog-pending')
+    printf '%s\n' "${candidate:-false}"
+    ;;
   'compose exec -T toolbox poc-runtime scim-directories.json')
     if grep -q -- '--promote' "$calls"; then printf 'published\n'; else printf 'active\n'; fi
     ;;
@@ -39,6 +42,27 @@ case "$*" in
     else
       test "$SCIM_DIRECTORIES" = active
     fi
+    ;;
+  'compose exec -T toolbox poc-runtime inactive')
+    printf '%s\n' "${inactive_status:-false}"
+    ;;
+  *'/opt/poc/employment.sql')
+    printf '%s\n' "${paused_status:-f}"
+    ;;
+  *"to_regclass('ext.portal_workflow_applications')"*)
+    printf '%s\n' "${installed:-f}"
+    ;;
+  *'/run/grouper/scripts/employment.gsh'*)
+    grep -qx 'compose stop grouper-worker' "$calls" || exit 50
+    ;;
+  *'/run/grouper/scripts/scim-accounts.gsh'*)
+    grep -q 'up -d .*grouper-worker scim-ui' "$calls" || exit 51
+    ;;
+  *'/run/grouper/scripts/seed.gsh'*)
+    exit "${seed_status:-0}"
+    ;;
+  *'/poc/bootstrap/kcp.sh --promote')
+    grep -q '/run/grouper/scripts/seed.gsh' "$calls" || exit 49
     ;;
   'compose up -d --wait --wait-timeout 240 gateway httpbun'*)
     test "$POC_POSTGRES_PASSWORD" = fixture-password
@@ -144,11 +168,43 @@ run_group grouper
 check_bootstrap false true
 test "$(grep -cx 'compose build grouper-web' "$calls")" = 1
 if grep -qE 'run .*grouper-web|ad-consistency-guid[.]gsh' "$calls"; then exit 1; fi
-grep -q '/run/grouper/scripts/seed.gsh$' "$calls"
+grep -q 'gsh.sh -lightWeightProfile -runarg .*scripts/bootstrap.gsh.*scripts/seed.gsh' "$calls"
 grep -q '/opt/poc/licenses.sql$' "$calls"
 if grep -Eq 'valkey|rls|backstage' "$calls"; then exit 1; fi
 run_group backstage
 check_bootstrap false true
+if grep -Eq 'employment.gsh|scim-accounts.gsh' "$calls"; then exit 1; fi
+inactive_status=true run_group backstage
+grep -q 'employment.gsh' "$calls"
+grep -q 'scim-accounts.gsh' "$calls"
+paused_status=t run_group backstage
+if grep -q 'stop grouper-worker' "$calls"; then exit 1; fi
+grep -q 'scim-accounts.gsh' "$calls"
+if grep -q -- '--promote' "$calls"; then exit 1; fi
+candidate=true run_group backstage
+test "$(grep -c -- '--promote' "$calls")" = 1
+test "$(grep -c '/opt/poc/scim/init.sql' "$calls")" = 2
+test "$(grep -c 'keycloak/reconcile.sh' "$calls")" = 2
+: >"$calls"
+status=0
+candidate=true seed_status=45 "$fixture/start.sh" backstage >"$fixture/out" 2>"$fixture/err" || status=$?
+test "$status" = 45
+test "$(grep -c '/opt/poc/scim/init.sql' "$calls")" = 1
+if grep -q -- '--promote' "$calls"; then exit 1; fi
+test "$(grep -c 'keycloak/reconcile.sh' "$calls")" = 1
+for installed in t f; do
+  : >"$calls"
+  status=0
+  candidate=true installed="$installed" inactive_status=true seed_status=45 "$fixture/start.sh" backstage \
+    >"$fixture/out" 2>"$fixture/err" || status=$?
+  test "$status" = 45
+  if grep -q -- '--promote' "$calls"; then exit 1; fi
+  if [[ $installed == t ]]; then
+    grep -q 'employment.gsh' "$calls"
+    grep -q 'scim-accounts.gsh' "$calls"
+  elif grep -Eq 'employment.gsh|scim-accounts.gsh' "$calls"; then exit 1
+  fi
+done
 run_group gateway-tests
 check_bootstrap true false
 grep -q 'headlamp aspire$' "$calls"

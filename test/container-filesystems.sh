@@ -71,6 +71,7 @@ set -- "$GROUPER_HOME"/lib/byte-buddy-[0-9]*.jar
 test "$#" -eq 1
 test "$1" = "$GROUPER_HOME/lib/byte-buddy-1.14.15.jar"
 test -r /run/grouper/scripts/portal-workflow.gsh
+test -r /run/grouper/scripts/portal-licenses.gsh
 test "$(id -u)" -ne 0
 test "$(stat -c %a /tmp/grouper-runtime)" = 700
 test -r /tmp/grouper-runtime/cacerts

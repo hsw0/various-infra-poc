@@ -33,4 +33,4 @@ Figma에서는 팀 가입과 디자인 좌석 배정의 승인자와 처리 시�
 
 실제 서비스를 연결할 때는 소속 그룹이 없는 계정으로도 로그인할 수 있는지, 언제 요금이 부과되는지 확인합니다. 기존 사용자 ID가 유지되는지, 비활성 계정의 소속 그룹도 조회할 수 있는지 함께 점검합니다. 공급사가 좌석이나 개인별 한도를 변경하고 결과를 조회하는 API를 제공하면 해당 항목의 자동 반영 범위를 다시 정합니다.
 
-[SCIM 매핑](../../grouper/templates/scim-provisioner.properties) · [계정 중지와 복구](../../grouper/mounts/scripts/scim-accounts.gsh) · [공급사별 확인 범위](../scim.md#실제-서비스로-전환할-때) · 좌석과 월 예산
+[SCIM 매핑](../../grouper/templates/scim-provisioner.properties) · [계정 중지와 복구](../../grouper/mounts/scripts/scim-accounts.gsh) · [공급사별 확인 범위](../scim.md#실제-서비스로-전환할-때) · [좌석과 월 예산](../licenses.md#서비스별-좌석-처리-방식)

@@ -6,8 +6,8 @@
 
 | 할 일 | 확인 방법 |
 | --- | --- |
-| 포털에 로그인한 뒤 업무 도구 목록이 뜨지 않음 | [Backstage와 Grouper 응답 확인](poc-infra.md) |
-| 새로 등록한 사내 앱의 주소와 로그인 정책 확인 | [앱별 라우트와 OIDC 정책](poc-infra.md) |
+| 포털에 로그인한 뒤 업무 도구 목록이 뜨지 않음 | [Backstage와 Grouper 응답 확인](poc-infra.md#업무-도구-목록이-늦게-열릴-때) |
+| 새로 등록한 사내 앱의 주소와 로그인 정책 확인 | [앱별 라우트와 OIDC 정책](poc-infra.md#사내-앱의-라우트와-로그인-정책) |
 | 로그인한 직원의 정보와 소속이 백엔드까지 전달되는지 확인 | [Keycloak 로그인과 앱 헤더](oidc.md#브라우저에서-로그인하기) |
 | 여러 직원이 같은 사무실 IP를 쓸 때 요청 한도 확인 | [공유 IP 한도](oidc.md#공유-ip-한도) |
 | 관리자와 일반 직원이 볼 수 있는 kcp 리소스 비교 | [Headlamp에서 kcp 보기](oidc.md#headlamp에서-kcp-보기) |
@@ -28,7 +28,7 @@ curl --noproxy '*' --cacert .local/ca.pem --resolve sso.poc.localhost:8443:127.0
   -fsS https://sso.poc.localhost:8443/realms/world/.well-known/openid-configuration
 ```
 
-`Ready: gateway-tests`가 뜨면 마지막 요청의 JSON 응답에서 `issuer` 값을 찾아 아래 표와 대조하세요. 연결에 실패하면 [Gateway 준비 상태](poc-infra.md)에 따라 리스너, 라우트와 HTTPbun 응답을 순서대로 확인합니다.
+`Ready: gateway-tests`가 뜨면 마지막 요청의 JSON 응답에서 `issuer` 값을 찾아 아래 표와 대조하세요. 연결에 실패하면 [Gateway 준비 상태](poc-infra.md#gateway-준비-상태)에 따라 리스너, 라우트와 HTTPbun 응답을 순서대로 확인합니다.
 
 브라우저에서는 **테스트 전용 프로필**에만 [공개 CA 인증서를 등록](setup.md#로컬-계정과-tls)하세요. 데모 계정으로 로그인하면 관리자 권한을 얻을 수 있으므로 이 환경을 외부에 공개하면 안 됩니다. [인증서 갱신](poc-infra.md#인증서와-키-갱신)
 

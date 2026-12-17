@@ -72,7 +72,7 @@
 | [경영 지표 열람](https://reporting.poc.localhost:8443/) | `reporting` | `Portal-Reporting` |
 | [데이터 연구 자료 열람](https://data-research.poc.localhost:8443/) | `data-research` | `Portal-DataResearch` |
 
-직원과 관리자의 역할은 [groups.yaml](mounts/realms/world/groups.yaml)에 연결합니다. VPN, Reporting, DataResearch는 [권한 원장](../config/permissions.yaml)에서 설정을 생성합니다. 예를 들어 Bob이 김민지의 VPN 신청을 승인하면 Grouper가 AD 그룹을 갱신합니다. 김민지는 다음에 로그인할 때 `/ldap/Portal-VPN` 그룹을 통해 `vpn`의 `signin` 역할을 받습니다.
+직원과 관리자의 역할은 [groups.yaml](mounts/realms/world/groups.yaml)에 연결합니다. VPN, Reporting, DataResearch는 [권한 원장](../config/permissions.yaml)에서 설정을 생성합니다. 예를 들어 Bob이 김민지의 VPN 신청을 승인하면 [Grouper가 AD 그룹을 갱신](../docs/grouper-configuration.md#사내-앱-권한을-ad에-반영하는-과정)합니다. 김민지는 다음에 로그인할 때 `/ldap/Portal-VPN` 그룹을 통해 `vpn`의 `signin` 역할을 받습니다.
 
 **요청 한도 데모**는 외주 직원도 사용할 수 있습니다. 이 앱도 [OIDC 로그인과 테넌트 검증](../docs/oidc.md#인증-코드-교환과-jwt-검증)을 거칩니다. 기존 환경에서 역할을 없앨 때는 그룹 연결과 앱의 역할 정의를 모두 지우세요. [설정 적용 스크립트](mounts/reconcile.sh)가 기존 역할을 보존하므로 관리 콘솔의 **Clients → shedding-client → Roles**에 `signin`이 남아 있다면 이 앱의 역할만 삭제합니다.
 
@@ -82,7 +82,7 @@
 
 **직원이 포털에서 신청할 사내 앱**을 연결하려면 [components.yaml](../config/components.yaml)에 앱을 등록하고 [permissions.yaml](../config/permissions.yaml)에 `AccessPolicy`를 추가합니다. VPN을 예로 들면 `spec.targetRef.name`은 클라이언트 ID `vpn`이고 `spec.application.name`은 `VPN`입니다. 이 앱 이름에 따라 AD 그룹 이름이 `Portal-VPN`으로 정해집니다.
 
-[초기화 코드](../bootstrap/sync_access.py)는 같은 원장을 읽어 [Gateway 경로와 정책](../docs/poc-infra.md)을 만들고 [공통 템플릿](mounts/realms/world/application.yaml)에 앱 이름과 ID를 채웁니다. [생성기](../bootstrap/tool_clients.py)가 만든 클라이언트, `signin` 역할, 그룹 연결 정보는 Keycloak의 `/run/secrets/vault/applications.yaml`에 들어갑니다. 생성 결과를 직접 편집하거나 `clients/`와 `groups.yaml`에 중복 등록하지 마세요.
+[초기화 코드](../bootstrap/sync_access.py)는 같은 원장을 읽어 [Gateway 경로와 정책](../docs/poc-infra.md#사내-앱의-라우트와-로그인-정책)을 만들고 [공통 템플릿](mounts/realms/world/application.yaml)에 앱 이름과 ID를 채웁니다. [생성기](../bootstrap/tool_clients.py)가 만든 클라이언트, `signin` 역할, 그룹 연결 정보는 Keycloak의 `/run/secrets/vault/applications.yaml`에 들어갑니다. 생성 결과를 직접 편집하거나 `clients/`와 `groups.yaml`에 중복 등록하지 마세요.
 
 **별도 로그인 연동이 필요한 앱**은 다음 순서로 등록합니다.
 

@@ -7,12 +7,17 @@ if printf '%s\n' "$members" | grep -Fxq 'S-1-5-11'; then
   echo 'Authenticated Users is in the AD compatibility group' >&2
   exit 1
 fi
-"$engine" compose exec -T -e "STAFF=$(<ad/mounts/staff.psv)" -e "CONTRACTORS=$(<ad/mounts/contractors.psv)" ad python3 - <<'PY'
+identifiers=$("$engine" compose exec -T -e "STAFF=$(<ad/mounts/staff.psv)" \
+  -e "CONTRACTORS=$(<ad/mounts/contractors.psv)" ad python3 - <<'PY'
 import csv
 import io
+import json
 import os
+import uuid
 import ldb
 from samba.auth import system_session
+from samba.dcerpc.security import dom_sid
+from samba.ndr import ndr_unpack
 from samba.param import LoadParm
 from samba.samdb import SamDB
 
@@ -25,56 +30,52 @@ assert str(domain["ms-DS-MachineAccountQuota"]) == "0"
 partitions = "CN=Partitions," + str(db.get_config_basedn())
 (entry,) = db.search(base=partitions, scope=ldb.SCOPE_BASE, attrs=["uPNSuffixes"])
 assert {b"example.org", b"xwf.example.org"} <= set(entry["uPNSuffixes"])
-with io.StringIO(os.environ["STAFF"]) as roster:
-  people = {"alice", "bob", "admin"} | {
-    row["login"] for row in csv.DictReader(roster, delimiter="|")
-  }
-entries = db.search(
-  base=db.domain_dn(),
-  expression="(userPrincipalName=*@example.org)",
-  attrs=["sAMAccountName", "userPrincipalName", "mail"],
-)
-assert {str(entry["sAMAccountName"]) for entry in entries} == people
-for entry in entries:
-  assert (
-    str(entry["userPrincipalName"])
-    == str(entry["mail"])
-    == str(entry["sAMAccountName"]) + "@example.org"
-  )
-(employee,) = db.search(base=db.domain_dn(), expression="(sAMAccountName=Employee)", attrs=["member"])
-assert set(employee["member"]) == {str(entry.dn).encode() for entry in entries}
-with io.StringIO(os.environ["CONTRACTORS"]) as roster:
-  contractors = {row["login"] + "@xwf.example.org" for row in csv.DictReader(roster, delimiter="|")}
-entries = db.search(
-  base=db.domain_dn(), expression="(userPrincipalName=*@xwf.example.org)", attrs=["userPrincipalName", "mail"]
-)
-assert {str(entry["userPrincipalName"]) for entry in entries} == contractors
-assert all(str(entry["userPrincipalName"]) == str(entry["mail"]) for entry in entries)
+people = {}
+for name, suffix in (("STAFF", "example.org"), ("CONTRACTORS", "xwf.example.org")):
+  with io.StringIO(os.environ[name]) as roster:
+    for row in csv.DictReader(roster, delimiter="|"):
+      assert row["login"] not in people
+      people[row["login"]] = dict(row, suffix=suffix)
 entries = db.search(
   base="OU=Users,OU=World," + str(db.domain_dn()), expression="(objectCategory=person)",
-  attrs=["sAMAccountName", "department", "personalTitle", "businessCategory", "manager", "directReports"],
+  attrs=["sAMAccountName", "department", "personalTitle", "businessCategory", "manager", "directReports",
+         "mail", "userPrincipalName", "employeeID", "userAccountControl", "objectSid", "objectGUID", "mS-DS-ConsistencyGuid"],
 )
 by_login = {str(entry["sAMAccountName"]): entry for entry in entries}
-assert set(by_login) == people | {email.split("@")[0] for email in contractors}
-def check_profile(login, department, grade, family, manager):
+assert by_login.keys() == people.keys()
+employees = set()
+for login, row in people.items():
   entry = by_login[login]
+  active = row["status"] == "active"
+  if active and row["suffix"] == "example.org":
+    employees.add(str(entry.dn).encode())
+  assert str(entry["userPrincipalName"]) == str(entry["mail"]) == login + "@" + row["suffix"], login
+  assert str(entry["employeeID"]) == row["employee_id"], login
+  assert bool(int(str(entry["userAccountControl"])) & 2) != active, login
   actual = [str(entry[attr]) for attr in ("department", "personalTitle", "businessCategory")]
-  assert actual == [department, grade, family], login
+  assert actual == [row["department"], row["grade"], row["job_family"]], login
+  manager = row["manager"]
   if manager:
     boss = by_login[manager]
     assert str(entry["manager"]) == str(boss.dn), login
     assert str(entry.dn).encode() in boss["directReports"], login
   else:
     assert "manager" not in entry, login
-for name in ("STAFF", "CONTRACTORS"):
-  with io.StringIO(os.environ[name]) as roster:
-    for row in csv.DictReader(roster, delimiter="|"):
-      check_profile(row["login"], row["department"], row["grade"], row["job_family"], row["manager"])
-check_profile("alice", "Engineering", "대리", "개발자", "jae.park")
-check_profile("admin", "Engineering", "책임", "정보 보안", "bob")
-check_profile("bob", "Operations", "본부장", "경영", "")
-print("Forest, UPN suffixes, contractor profiles and Employee membership verified")
+  sid = ndr_unpack(dom_sid, entry["objectSid"][0])
+  guid = uuid.UUID(bytes_le=entry["objectGUID"][0])
+  consistency_guid = uuid.UUID(bytes_le=entry["mS-DS-ConsistencyGuid"][0])
+  print(login, str(entry["mail"]), sid, guid, consistency_guid)
+(employee,) = db.search(base=db.domain_dn(), expression="(sAMAccountName=Employee)", attrs=["member"])
+assert set(employee["member"]) == employees
+groups = db.search(base="OU=Groups,OU=World," + str(db.domain_dn()), scope=ldb.SCOPE_ONELEVEL,
+                   expression="(objectClass=group)", attrs=["cn", "mS-DS-ConsistencyGuid"])
+print(json.dumps({str(group["cn"]): str(uuid.UUID(bytes_le=group["mS-DS-ConsistencyGuid"][0])) for group in groups}))
 PY
+)
+group_ids=${identifiers##*$'\n'}
+identifiers=${identifiers%$'\n'*}
+test -n "$identifiers"
+echo 'Forest, UPN suffixes, contractor profiles and Employee membership verified'
 "$engine" compose exec -T toolbox /poc/.venv/bin/python - <<'PY' |
 import json
 from pathlib import Path
@@ -85,14 +86,15 @@ print(json.dumps([accounts["alice@example.org"], env["DOMAIN_ADMIN_PASSWORD"],
                   (root / "keycloak-ldap").read_text(), env["GROUPER_LDAP_PASSWORD"]]))
 PY
   "$engine" compose exec -T ad python3 -c "$(<test/machine-account.py)"
-python3 test/keycloak-directory.py
-"$engine" compose exec -T grouper-web sh -c 'cat > /tmp/staff.psv' <ad/mounts/staff.psv
-"$engine" compose exec -T grouper-web sh -c 'cat > /tmp/verify-directory.gsh' <test/grouper-directory.gsh
+AD_IDENTIFIERS="$identifiers" AD_GROUP_IDS="$group_ids" python3 test/keycloak-directory.py
+python3 -c 'import csv, json, sys; json.dump(list(csv.DictReader(sys.stdin, delimiter="|")), sys.stdout)' \
+  <ad/mounts/staff.psv | "$engine" compose exec -T grouper-web sh -c 'cat > /tmp/staff.json'
 log=$(mktemp)
 trap 'rm -f "$log"' EXIT
 gsh=/opt/grouper/grouperWebapp/WEB-INF/bin/gsh.sh
-"$engine" compose exec -T grouper-web "$gsh" /tmp/verify-directory.gsh >"$log" 2>&1 || {
+"$engine" compose exec -T -e "AD_IDENTIFIERS=$identifiers" -e "VERIFY_DIRECTORY=$(<test/grouper-directory.gsh)" \
+  grouper-web "$gsh" -lightWeightProfile -runarg 'evaluate(System.getenv("VERIFY_DIRECTORY"))' >"$log" 2>&1 || {
   tail -40 "$log" >&2
   exit 1
 }
-grep -Fx 'Verified Grouper directory profiles, organization memberships and wheel privileges' "$log"
+grep -oE 'Verified Grouper directory profiles, organization memberships and wheel privileges$' "$log"

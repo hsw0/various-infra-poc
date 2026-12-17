@@ -28,4 +28,4 @@ AD의 `Pre-Windows 2000 Compatible Access`에서 `Authenticated Users`를 제거
 
 Entra Connect 등 다른 제품이 같은 속성을 채우거나 여러 도메인 컨트롤러에서 동시에 쓰기 시작하면 작성 주체와 복제 지연을 다시 검토합니다. Windows AD DS로 전환할 때는 시험 OU에서 위임 범위와 감사 기록을 별도로 검증합니다.
 
-관련 문서 · [직원 명단과 소속](../domain.md) · [AD 권한 위임](../ad-delegation.md) · [식별자 초기화와 이관](../ad-identity.md) · 그룹 동기화와 회수
+관련 문서 · [직원 명단과 소속](../domain.md) · [AD 권한 위임](../ad-delegation.md) · [식별자 초기화와 이관](../ad-identity.md) · [그룹 동기화와 회수](../grouper-configuration.md#사내-앱-권한을-ad에-반영하는-과정)

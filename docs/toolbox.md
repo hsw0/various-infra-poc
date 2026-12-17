@@ -11,7 +11,7 @@ Toolbox는 관리 도구를 모아 둔 AlmaLinux 10.3 컨테이너입니다. 호
 | 요청 한도 확인 | `./start.sh limits` | [Valkey 점검](poc-infra.md#valkey-영속화) |
 | 업무 도구와 로그인 확인 | `./start.sh backstage` | [Backstage와 Keycloak 점검](#서비스-점검) |
 
-아래 명령은 저장소 루트에서 실행합니다. Podman을 쓸 때는 [설치 안내](setup.md)에 따라 `CONTAINER_ENGINE`을 설정하고 `podman compose`를 사용합니다. [Codex Cloud](poc-infra.md#codex-cloud)에서는 `./start.sh` 대신 `bash scripts/codex-cloud.sh up`, `docker compose` 대신 `bash scripts/codex-cloud.sh compose`를 씁니다.
+아래 명령은 저장소 루트에서 실행합니다. Podman을 쓸 때는 [설치 안내](setup.md#첫-실행)에 따라 `CONTAINER_ENGINE`을 설정하고 `podman compose`를 사용합니다. [Codex Cloud](poc-infra.md#codex-cloud)에서는 `./start.sh` 대신 `bash scripts/codex-cloud.sh up`, `docker compose` 대신 `bash scripts/codex-cloud.sh compose`를 씁니다.
 
 ## 일반 계정으로 셸 열기
 
@@ -69,7 +69,7 @@ SSH 호스트 키와 머신 keytab은 `poc_state`에, 홈 디렉터리는 `toolb
 
 아래 `exec` 명령은 Toolbox의 기본 사용자로 실행합니다. 이 사용자는 `root:gateway` 워크스페이스의 관리자이며 서비스 키 볼륨에도 접근할 수 있습니다. **신뢰하는 로컬 환경에서만 실행하세요. 콘솔 출력에 인증 정보가 포함돼 있으면 공유하지 마세요.**
 
-`core` 이상에서는 [kcp 워크스페이스](poc-infra.md#kcp-워크스페이스)의 기본 네임스페이스 `poc`에서 리소스를 확인합니다. [호스트용 kubeconfig](poc-infra.md#호스트에서-kcp-kubeconfig-꺼내기)를 복사하지 않고도 [사내 앱과 로그인 정책](poc-infra.md) 목록을 볼 수 있습니다.
+`core` 이상에서는 [kcp 워크스페이스](poc-infra.md#kcp-워크스페이스)의 기본 네임스페이스 `poc`에서 리소스를 확인합니다. [호스트용 kubeconfig](poc-infra.md#호스트에서-kcp-kubeconfig-꺼내기)를 복사하지 않고도 [사내 앱과 로그인 정책](poc-infra.md#사내-앱의-라우트와-로그인-정책) 목록을 볼 수 있습니다.
 
 ```sh
 docker compose exec -T toolbox kubectl get components.portal.syscall.io,accesspolicies.portal.syscall.io -o name

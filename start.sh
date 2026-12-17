@@ -44,6 +44,27 @@ sync_directories() {
   export SCIM_DIRECTORIES
   dc exec -T -e SCIM_DIRECTORIES postgres psql -X -U postgres -v ON_ERROR_STOP=1 -f /opt/poc/scim/init.sql
 }
+reconcile_employment() {
+  local paused
+  paused=$(dc exec -T postgres psql -XqAt -U postgres -v ON_ERROR_STOP=1 -f /opt/poc/employment.sql)
+  if [[ $inactive == true ]]; then
+    progress employment 'Close pending requests and return employee access'
+    # A worker may already hold a completed approval in memory. Do not let
+    # it reapply that membership after the employee has left.
+    dc stop grouper-worker
+    dc exec -T grouper-web "$gsh" -lightWeightProfile -runarg \
+      'evaluate(new File("/run/grouper/scripts/employment.gsh"))'
+  fi
+  up -d --wait --wait-timeout 300 grouper-worker scim-ui
+  toolbox wait-scim-ui
+  if [[ $inactive == true || $paused == t ]]; then
+    # Keep provisioning running so a delayed group removal can finish even
+    # if the account cannot yet be reactivated.
+    progress accounts 'Reconcile service accounts for leave, departure and return'
+    dc exec -T grouper-web "$gsh" -lightWeightProfile -runarg \
+      'evaluate(new File("/run/grouper/scripts/scim-accounts.gsh"))'
+  fi
+}
 progress() {
   task=$1
   printf '\n[%s] %s\n' "$1" "$2" >&2
@@ -127,19 +148,46 @@ if $grouper; then
   progress grouper 'Start Grouper, SCIM and relay'
   sync_directories
   build relay
+  # Provisioning jobs need the groups and license tables created below.
   # Let one local health check initialize pac4j before the Gateway starts polling the login redirect.
   up -d --wait --wait-timeout 300 scim relay grouper-web scim-ui
   progress seed 'Load directory groups, permissions and approval workflows'
   gsh=/opt/grouper/grouperWebapp/WEB-INF/bin/gsh.sh
   toolbox wait-grouper
-  dc exec -T postgres psql -XqAt -U postgres -v ON_ERROR_STOP=1 -f /opt/poc/employment.sql >/dev/null
-  dc exec -T grouper-web "$gsh" /run/grouper/scripts/bootstrap.gsh
-  dc exec -T grouper-web "$gsh" /run/grouper/scripts/seed.gsh
+  catalog_pending=$(toolbox catalog-pending)
+  inactive=$(toolbox inactive)
+  seed_exit=0
+  # Start Grouper once and compile each script as a unit, avoiding per-line shell evaluation.
+  dc exec -T grouper-web "$gsh" -lightWeightProfile -runarg \
+    'evaluate(new File("/run/grouper/scripts/bootstrap.gsh")); evaluate(new File("/run/grouper/scripts/seed.gsh"))' || seed_exit=$?
+  if ((seed_exit)); then
+    # AD may already have suspended staff. A rejected policy must not prevent
+    # revocation against the last published catalog of an existing installation.
+    if [[ $catalog_pending == true && $inactive == true ]]; then
+      installed=$(dc exec -T postgres psql -XqAt -U postgres -d grouper -v ON_ERROR_STOP=1 -c \
+        "select to_regclass('ext.portal_workflow_applications') is not null
+          and to_regclass('ext.portal_seat_requests') is not null
+          and to_regclass('license.comparison') is not null")
+      if [[ $installed == t ]]; then
+        echo 'Keeping the deployed catalog for employment changes. Check reviewer handover before retrying.' >&2
+        reconcile_employment
+      fi
+    fi
+    task=seed
+    exit "$seed_exit"
+  fi
   dc exec -T postgres psql -X -U postgres -v ON_ERROR_STOP=1 -f /opt/poc/licenses.sql
   dc exec -T postgres psql -X -U postgres -v ON_ERROR_STOP=1 -f /opt/poc/seat-requests.sql
   dc exec -T postgres psql -X -U postgres -v ON_ERROR_STOP=1 -f /opt/poc/workflow-notifications.sql
-  up -d --wait --wait-timeout 300 grouper-worker scim-ui
-  toolbox wait-scim-ui
+  if [[ $catalog_pending == true ]]; then
+    progress publish 'Publish the approved application routes, clients and catalog'
+    dc exec -T --user 10001:10001 toolbox sh /poc/bootstrap/kcp.sh --promote
+    dc exec -T toolbox poc-init
+    sync_directories
+    dc exec -T keycloak bash /run/configmaps/keycloak/reconcile.sh
+    toolbox verify-issuers
+  fi
+  reconcile_employment
 fi
 if $backstage; then
   progress backstage 'Start Backstage'

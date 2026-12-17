@@ -21,8 +21,9 @@ else
     config/errors.lua
     gateway/config.yaml
     grouper/mounts/connections/{ad,directory-loader,grouper,grouper-loader,grouper-ui,subject}.properties
-    grouper/mounts/scripts/{ad-consistency-guid,bootstrap,directory-groups,employment,organization,portal-workflow,scim-accounts,seed}.gsh
+    grouper/mounts/scripts/{ad-consistency-guid,bootstrap,directory-groups,employment,organization,portal-licenses,portal-workflow,scim-accounts,seed}.gsh
     grouper/templates/scim-{generic,jobs,provisioner,targets}.properties
+    grouper/mounts/scripts/forms/licenseDesk.gsh
     keycloak/mounts/{krb5.conf,reconcile.sh,realms/master/realm.yaml}
     keycloak/mounts/realms/world/{api-scopes,application,authentication,federation,groups,idp-demo,profile,realm}.yaml
     keycloak/mounts/realms/world/clients/{aspire,backstage,gateway,grouper,headlamp,scim-ui}.yaml

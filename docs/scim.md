@@ -28,7 +28,7 @@ Slack에 동기화할 직원은 [AD 직원 그룹](domain.md)과 [자동 등록 
 
 ### AWS 권한을 두 개 받았다가 반납하기
 
-AWS를 사용한 적이 없는 직원 계정으로 시작합니다. [권한별 승인자와 신청 방법](workflows.md)을 참고해 아래 순서로 진행하세요. 기존 사용자 ID를 다시 쓰는지 확인하려면 **비용 분석은 두 권한을 모두 반납한 뒤** 신청합니다. 각 단계에서 동기화가 끝나면 다음 단계로 넘어가세요.
+AWS를 사용한 적이 없는 직원 계정으로 시작합니다. [권한별 승인자와 신청 방법](workflows.md#aws-개발운영비용-권한-나누기)을 참고해 아래 순서로 진행하세요. 기존 사용자 ID를 다시 쓰는지 확인하려면 **비용 분석은 두 권한을 모두 반납한 뒤** 신청합니다. 각 단계에서 동기화가 끝나면 다음 단계로 넘어가세요.
 
 | 직원이 한 일 | [IAM Identity Center](https://scim.poc.localhost:8443/workspaces/c3c2b806-418b-4e41-8643-02427334327c)에서 확인할 결과 |
 | --- | --- |
@@ -46,11 +46,11 @@ AWS를 사용한 적이 없는 직원 계정으로 시작합니다. [권한별 �
 
 | 신청 | 디렉터리에서 확인할 정보 | 별도로 확인할 정보 |
 | --- | --- | --- |
-| ChatGPT Enterprise 좌석 | [ChatGPT Enterprise](https://scim.poc.localhost:8443/workspaces/164c630f-4f2a-45e3-914f-e2b77be139a5)의 `app:chatgpt:users` 가입 | 월 예산과 자동 반영 설정 |
+| ChatGPT Enterprise 좌석 | [ChatGPT Enterprise](https://scim.poc.localhost:8443/workspaces/164c630f-4f2a-45e3-914f-e2b77be139a5)의 `app:chatgpt:users` 가입 | [월 예산과 자동 반영 설정](licenses.md#chatgpt-enterprise-접근과-월-예산-확인하기) |
 | Figma 제품 디자인 또는 브랜드 디자인 | [Figma](https://scim.poc.localhost:8443/workspaces/ef2c2c4f-1668-47ac-85a5-b5643fc951bc)의 `access:figma:ProductDesign` 또는 `access:figma:Brand` 가입 | 두 팀의 승인자가 다릅니다. 한 팀의 권한만 따로 반납할 수 있습니다. |
-| Figma View, Collab, Dev, Full | 좌석만 승인하면 SCIM 계정을 만들지 않습니다. 팀 권한을 처음 받을 때 계정을 만듭니다. | `app:figma:users`의 멤버십별 속성과 좌석 배정 변경표 |
+| Figma View, Collab, Dev, Full | 좌석만 승인하면 SCIM 계정을 만들지 않습니다. 팀 권한을 처음 받을 때 계정을 만듭니다. | `app:figma:users`의 멤버십별 속성과 [좌석 배정 변경표](licenses.md#figma-두-자리를-한-번에-배정하기) |
 
-좌석 처리 방식이 `groupBudget`인 서비스는 좌석 등급과 관계없이 `app:<서비스 ID>:users` 그룹 하나에 가입 정보를 동기화합니다. 등급과 월 예산은 Grouper 멤버십에 저장합니다. 별도 작업이 이 두 값을 사내 원장과 대조합니다. SCIM으로는 등급이나 예산을 전송하지 않습니다.
+[좌석 처리 방식](licenses.md#서비스별-좌석-처리-방식)이 `groupBudget`인 서비스는 좌석 등급과 관계없이 `app:<서비스 ID>:users` 그룹 하나에 가입 정보를 동기화합니다. 등급과 월 예산은 Grouper 멤버십에 저장합니다. [별도 작업](licenses.md#예약-작업과-쓰기-전환)이 이 두 값을 사내 원장과 대조합니다. SCIM으로는 등급이나 예산을 전송하지 않습니다.
 
 VPN, Reporting, DataResearch는 [사내 앱별 AD 그룹](oidc.md#업무-도구별-로그인-확인)으로 관리합니다. 이 그룹과 전체 조직도는 SCIM으로 보내지 않습니다.
 
@@ -77,7 +77,7 @@ IT 담당자는 [Backstage의 김민지 프로필](https://backstage.poc.localho
 
 어느 좌석이든 실적 파일을 내려받으려면 **실적 내보내기** 권한을 따로 신청합니다.
 
-이전 버전의 실습 환경이 있다면 [새 프로젝트와 볼륨](setup.md)을 준비합니다. 현재 버전으로 기동한 프로젝트에 서비스를 추가할 때는 기존 볼륨과 프로젝트 이름을 유지합니다. 아래 절차는 파일을 원본으로 관리할 때 따릅니다. [kcp가 원본인 경우](poc-infra.md#리소스-변경)에는 같은 리소스를 `poc` 네임스페이스에 적용하고 기동할 때마다 `PORTAL_CATALOG_SOURCE=cluster`를 지정합니다.
+이전 버전의 실습 환경이 있다면 [새 프로젝트와 볼륨](setup.md#기존-실습-데이터를-보존하고-새-프로젝트로-시작하기)을 준비합니다. 현재 버전으로 기동한 프로젝트에 서비스를 추가할 때는 기존 볼륨과 프로젝트 이름을 유지합니다. 아래 절차는 파일을 원본으로 관리할 때 따릅니다. [kcp가 원본인 경우](poc-infra.md#리소스-변경)에는 같은 리소스를 `poc` 네임스페이스에 적용하고 기동할 때마다 `PORTAL_CATALOG_SOURCE=cluster`를 지정합니다.
 
 ### 1. 서비스와 디렉터리 등록
 
@@ -106,7 +106,7 @@ spec:
 | `provisioner` | 필수 항목인 연결 ID입니다. 영문자로 시작하고 영문자와 숫자만 사용해 48자 이내로 정합니다. 다른 연결 ID와 `membershipBudget`은 대소문자만 바꿔도 쓸 수 없습니다. 기본 네 서비스의 연결 ID는 유지합니다. |
 | `directory` | 포털에 표시하고 워크스페이스를 처음 만들 때 쓰는 이름입니다. 생략하면 `spec.title`을 사용합니다. 다른 디렉터리와 구분되는 이름을 씁니다. |
 | `workspace` | 소문자 UUID입니다. 생략하면 `metadata.name`을 기준으로 매번 같은 UUID를 생성합니다. 기본 네 서비스는 기존 UUID를 파일에 명시합니다. |
-| `attributes` | 포털에서 사용자 ID와 함께 표시할 항목을 지정합니다. 생략할 수 있습니다. 수집하는 값과 경로는 서비스 계정 조회를 참고하세요. |
+| `attributes` | 포털에서 사용자 ID와 함께 표시할 항목을 지정합니다. 생략할 수 있습니다. 수집하는 값과 경로는 [서비스 계정 조회](grouper-configuration.md#서비스-계정-조회)를 참고하세요. |
 
 ### 2. 좌석과 개별 권한 등록
 
@@ -140,13 +140,13 @@ spec:
 
 다른 서비스에 적용할 때는 두 정책의 `targetRef.name`을 새 서비스의 `metadata.name`으로 맞춥니다. 정책 하나에는 `seats`와 `permissions` 중 하나만 넣습니다.
 
-- **좌석**은 서비스별로 한 정책에 등급과 기본 예산을 모아 둡니다. 모든 등급의 신청·변경·반납을 같은 승인자가 담당합니다.
+- **좌석**은 서비스별로 한 정책에 [등급과 기본 예산](licenses.md#서비스별-좌석-처리-방식)을 모아 둡니다. 모든 등급의 신청·변경·반납을 같은 승인자가 담당합니다.
 - **개별 권한**은 `permissions`에 항목을 추가하거나 담당 팀마다 별도 정책으로 나눌 수 있습니다. 권한마다 `id`를 다르게 정하면 `access:<서비스 ID>:<권한 ID>` 그룹이 하나씩 생깁니다. 각 항목의 `request.approvers`에는 담당자의 AD 로그인 ID를 적습니다.
 - **승인자**는 재직 중인 직원으로 지정합니다. 한 명만 지정하면 그 직원은 자신의 신청을 처리할 수 없습니다. 담당자도 해당 권한이 필요하면 두 명 이상을 지정하세요.
 
 ### 3. 적용하고 확인
 
-처음 설치할 때는 `./start.sh backstage`를 실행합니다. 실행 중인 프로젝트에서 SCIM 연결을 추가하거나 바꿀 때는 [설정 반영 절차](setup.md)에 따라 Grouper가 새 작업 설정을 읽도록 합니다.
+처음 설치할 때는 `./start.sh backstage`를 실행합니다. 실행 중인 프로젝트에서 SCIM 연결을 추가하거나 바꿀 때는 [설정 반영 절차](setup.md#설정을-바꾼-뒤-반영하기)에 따라 Grouper가 새 작업 설정을 읽도록 합니다.
 
 ```sh
 docker compose stop grouper-worker grouper-web
@@ -156,9 +156,9 @@ docker compose exec -T toolbox sh -c 'poc-runtime permissions | jq ".directories
 
 1. 출력의 `service`가 `test-forecast`, `workspace`가 `047b7480-a321-5ead-8472-f2d61c024491`인지 확인합니다. 관리자가 [매출 예측 워크스페이스](https://scim.poc.localhost:8443/workspaces/047b7480-a321-5ead-8472-f2d61c024491)를 엽니다. 서비스 등록만으로 직원 계정이 생기지는 않습니다.
 2. 김민지가 [매출 예측](https://backstage.poc.localhost:8443/grouper?system=test-forecast)에서 **좌석 선택 → 실적 보기**를 신청하고 Maya Patel(`maya.patel`)이 승인합니다. 관리자는 **Users**에서 사용자 ID를 복사한 뒤 **Groups**에서 `app:test-forecast:users`에 같은 ID가 있는지 확인합니다. 사용자 생성과 그룹 가입은 두 번의 동기화에 걸쳐 반영될 수 있습니다.
-3. 관리자가 공통 예산 작업을 실행하면 변경표에 월 예산 5달러가 표시됩니다. 김민지가 **좌석 변경 → 매출 예측**을 신청하고 Maya가 승인합니다. 관리자가 같은 작업을 다시 실행하면 월 예산이 35달러로 바뀝니다. 그룹과 사용자 ID는 그대로입니다. 기본 설정에서는 원장에 쓰지 않으므로 두 번째 변경표에도 **추가**가 표시됩니다. 처음에 5달러를 원장에 기록했다면 **변경**으로 나옵니다.
+3. 관리자가 [공통 예산 작업](licenses.md#예약-작업과-쓰기-전환)을 실행하면 변경표에 월 예산 5달러가 표시됩니다. 김민지가 **좌석 변경 → 매출 예측**을 신청하고 Maya가 승인합니다. 관리자가 같은 작업을 다시 실행하면 월 예산이 35달러로 바뀝니다. 그룹과 사용자 ID는 그대로입니다. 기본 설정에서는 원장에 쓰지 않으므로 두 번째 변경표에도 **추가**가 표시됩니다. 처음에 5달러를 원장에 기록했다면 **변경**으로 나옵니다.
 4. 김민지가 **권한 → 실적 내보내기**를 신청하고 이하나(`hana.lee`)가 승인합니다. **Groups**에서 같은 사용자 ID가 `access:test-forecast:Export`에도 있는지 확인합니다.
-5. 내보내기 권한만 반납하면 김민지는 좌석 그룹에 그대로 남습니다. 좌석도 반납 신청해 승인을 받으면 두 그룹에서 모두 빠지지만 계정은 남습니다. 원장 쓰기를 켰다면 마지막 예산 해제에서 **마지막 예산 해제 확인 · test-forecast**를 선택합니다.
+5. 내보내기 권한만 반납하면 김민지는 좌석 그룹에 그대로 남습니다. 좌석도 반납 신청해 승인을 받으면 두 그룹에서 모두 빠지지만 계정은 남습니다. 원장 쓰기를 켰다면 [마지막 예산 해제](licenses.md#연속-반납과-마지막-한-자리)에서 **마지막 예산 해제 확인 · test-forecast**를 선택합니다.
 
 ### 등록된 서비스 변경하기
 
@@ -174,7 +174,7 @@ docker compose exec -T postgres psql -Xw -U postgres -d scim -v ON_ERROR_STOP=1 
       ORDER BY d.service"
 ```
 
-- **승인자·좌석 코드·그룹을 변경할 때**는 진행 중인 신청과 기존 권한을 먼저 확인합니다. `[seed]`에서 멈추면 기존 정책으로 다시 기동해 반납과 결재를 마친 뒤 변경합니다.
+- **승인자·좌석 코드·그룹을 변경할 때**는 [진행 중인 신청과 기존 권한](grouper-configuration.md#기존-서비스의-정책을-바꾸기-전)을 먼저 확인합니다. `[seed]`에서 멈추면 기존 정책으로 다시 기동해 반납과 결재를 마친 뒤 변경합니다.
 - **휴직·퇴사자가 있을 때**는 서비스 연결이 남아 있는 동안 [계정 중지와 그룹 회수](#휴직과-퇴사-처리-확인)를 확인합니다. 휴직 처리로 일시 중지한 계정이 남아 있으면 해당 연결을 제거하거나 바꿀 수 없습니다.
 - **추가한 서비스의 연결을 교체하거나 종료할 때**는 미결 신청을 정리하고 모든 권한과 좌석을 반납합니다. 그룹 권한 회수와 예산 해제를 확인한 뒤 해당 서비스의 SCIM 계정을 비활성화합니다. 활성 계정이 하나라도 남아 있으면 `[seed]`가 연결 ID 변경과 제거를 거절합니다. 연결을 제거해도 비활성 계정과 워크스페이스는 남습니다.
 
@@ -190,9 +190,9 @@ docker compose exec -T postgres psql -Xw -U postgres -d scim -v ON_ERROR_STOP=1 
 
 ## 휴직과 퇴사 처리 확인
 
-**매출 예측 예시를 등록했다면** 실적 내보내기 권한의 승인자는 이하나입니다. [승인자 인계](workflows.md)에 따라 `forecast-export`의 `request.approvers`를 다른 재직자로 변경합니다. 변경 사항을 적용한 뒤 이하나의 휴직을 처리합니다. 휴직자가 승인자 목록에 남아 있으면 명단 검사 단계에서 기동이 중단됩니다.
+**매출 예측 예시를 등록했다면** 실적 내보내기 권한의 승인자는 이하나입니다. [승인자 인계](workflows.md#승인자-인계하기)에 따라 `forecast-export`의 `request.approvers`를 다른 재직자로 변경합니다. 변경 사항을 적용한 뒤 이하나의 휴직을 처리합니다. 휴직자가 승인자 목록에 남아 있으면 명단 검사 단계에서 기동이 중단됩니다.
 
-[이하나의 휴직 실습](domain.md#휴직과-복직-실습)에서 `./start.sh backstage`를 실행하면 미결 신청과 그룹 권한 정리에 이어 [서비스 계정 처리](../grouper/mounts/scripts/scim-accounts.gsh)가 시작됩니다. 퇴사자도 같은 방법으로 결과를 확인합니다.
+[이하나의 휴직 실습](domain.md#휴직과-복직-실습)에서 `./start.sh backstage`를 실행하면 [미결 신청과 그룹 권한 정리](grouper-configuration.md#휴직과-퇴사-처리-확인)에 이어 [서비스 계정 처리](../grouper/mounts/scripts/scim-accounts.gsh)가 시작됩니다. 퇴사자도 같은 방법으로 결과를 확인합니다.
 
 실행 로그의 `[accounts]` 단계에서 `hana.lee`를 찾습니다. 계정 중지와 그룹 권한 회수는 별도 작업입니다.
 
@@ -214,7 +214,7 @@ docker compose exec -T postgres psql -Xw -U postgres -d scim -v ON_ERROR_STOP=1 
 
 **각 계정의 `active`가 `f`이고 `group_names`가 빈 배열 `[]`인지 확인합니다.** 처음부터 계정이 없던 서비스는 조회 결과에 나타나지 않습니다. 그룹 이름이 남아 있으면 워커가 그룹 권한을 회수한 뒤 다시 조회하세요.
 
-사내 앱의 경우 해당 직원이 AD의 `Portal-*` 그룹에서 빠졌는지 확인합니다. Figma 좌석과 서비스별 월 예산은 원장에서 해제됐는지 따로 확인합니다. 수동으로 부여한 권한과 기존 세션도 서비스별로 점검하세요.
+사내 앱의 경우 해당 직원이 AD의 `Portal-*` 그룹에서 빠졌는지 확인합니다. Figma 좌석과 서비스별 월 예산은 [원장에서 해제됐는지](licenses.md#신청과-원장-기록-추적하기) 따로 확인합니다. 수동으로 부여한 권한과 기존 세션도 서비스별로 점검하세요.
 
 ### 복직하거나 적용이 중단됐을 때
 
@@ -304,7 +304,7 @@ Backstage의 동료 프로필과 [Grouper 상세 화면·웹 서비스](grouper.
 
 - [Gateway 설정 생성기](../bootstrap/tool_routes.py)가 워크스페이스별 `/ws/<UUID>/scim/v2` 경로를 등록합니다. [Toolbox](../bootstrap/bin/poc-init)는 서비스마다 `scim-<서비스 ID>-token`을 한 번 생성해 Grouper에 전달합니다. [DB 초기화](../postgres/mounts/scim/init.sql)는 워크스페이스와 토큰 해시를 등록합니다. 관리자가 폐기한 토큰은 재기동해도 다시 활성화되지 않습니다.
 - [설정 생성기](../bootstrap/sync_access.py)가 [연결 주소와 작업](../grouper/templates/scim-jobs.properties), [공통 SCIM 설정](../grouper/templates/scim-generic.properties)과 [AWS·Slack 예외 설정](../grouper/templates/scim-targets.properties)을 조합합니다. Grouper 7.10.1은 기본 설정에서 사용자 정보 응답의 직책을 읽지 않으므로 `/title`을 직접 매핑합니다.
-- 대상 서비스의 사용자 ID는 `grouper.grouper_sync_member`의 `member_from_id2`에 보관합니다. [ScimAttributes](../grouper/src/java/io/syscall/identity/grouper/ScimAttributes.java)는 Grouper 내장 뷰 `grouper.grouper_prov_user_attr_v`에서 직원 한 명의 디렉터리별 계정 정보를 한 번에 읽습니다. 직원 프로필을 열 때마다 외부 서비스를 호출하지 않습니다. 조회 SQL과 표시 항목을 참고하세요.
+- 대상 서비스의 사용자 ID는 `grouper.grouper_sync_member`의 `member_from_id2`에 보관합니다. [ScimAttributes](../grouper/src/java/io/syscall/identity/grouper/ScimAttributes.java)는 Grouper 내장 뷰 `grouper.grouper_prov_user_attr_v`에서 직원 한 명의 디렉터리별 계정 정보를 한 번에 읽습니다. 직원 프로필을 열 때마다 외부 서비스를 호출하지 않습니다. [조회 SQL과 표시 항목](grouper-configuration.md#서비스-계정-조회)을 참고하세요.
 - 포털은 [실습 서버의 조회용 뷰](../postgres/mounts/scim/init.sql) `ext.portal_access`에서 Grouper 멤버 ID로 그룹을 찾습니다. AD 로그인 이름을 바꾼 뒤 SCIM에 이전 이름이 남아 있어도 멤버십은 유지됩니다. 포털은 활성 계정의 멤버십만 사용 중으로 표시합니다. 비활성 계정도 그룹에서 빠져야 반납이 완료됩니다.
 
 예를 들어 김민지가 실제로 속한 그룹을 확인하려면 아래 명령을 실행합니다. Slack 직원 명단과 Figma 좌석은 이 결과에 포함되지 않습니다.
@@ -319,7 +319,7 @@ docker compose exec -T postgres psql -Xw -U postgres -d scim -v ON_ERROR_STOP=1 
 
 ## 동기화가 늦거나 결과가 다를 때
 
-Grouper 예약 작업에서 `spec.scim.provisioner`에 적은 연결 ID를 검색하세요. **변경분 동기화는 15초마다, 전체 동기화는 5분마다** 시작합니다. 여러 단계가 이어지거나 전체 동기화와 승인이 겹치면 다음 주기에 변경 사항이 반영될 수 있습니다. 좌석·예산 작업은 따로 실행됩니다.
+[Grouper 예약 작업](grouper-configuration.md#작업-주기)에서 `spec.scim.provisioner`에 적은 연결 ID를 검색하세요. **변경분 동기화는 15초마다, 전체 동기화는 5분마다** 시작합니다. 여러 단계가 이어지거나 전체 동기화와 승인이 겹치면 다음 주기에 변경 사항이 반영될 수 있습니다. [좌석·예산 작업](licenses.md#예약-작업과-쓰기-전환)은 따로 실행됩니다.
 
 서비스별로 [전체 동기화 시작 시각](../bootstrap/sync_access.py)을 다르게 설정합니다. 예를 들어 10시 5분에는 AWS가 6초, Figma가 20초, ChatGPT가 37초, Slack이 40초에 시작하도록 예약돼 있습니다.
 
@@ -341,7 +341,7 @@ Grouper 예약 작업에서 `spec.scim.provisioner`에 적은 연결 ID를 검�
 아래 두 검사는 **전용 실습 환경**에서 실행합니다.
 
 - `scim-protocol`은 로컬 HTTP 응답으로 AWS 페이지 처리, WorkOS 요청 형식과 Slack 사용자 ID를 확인합니다.
-- `scim-membership`은 이하나(`hana.lee`)에게 ChatGPT 그룹 멤버십과 등록된 서비스의 개별 권한을 직접 부여하고 회수합니다. 기존에 해당 그룹 권한이 없을 때만 실행하세요. 마지막 권한을 반납한 뒤 같은 ID로 재가입하는지 확인합니다. 검사에서 생성한 계정과 동기화 이력은 남깁니다. 추가한 서비스의 좌석과 승인 과정은 포털 검사로 확인합니다.
+- `scim-membership`은 이하나(`hana.lee`)에게 ChatGPT 그룹 멤버십과 등록된 서비스의 개별 권한을 직접 부여하고 회수합니다. 기존에 해당 그룹 권한이 없을 때만 실행하세요. 마지막 권한을 반납한 뒤 같은 ID로 재가입하는지 확인합니다. 검사에서 생성한 계정과 동기화 이력은 남깁니다. 추가한 서비스의 좌석과 승인 과정은 [포털 검사](licenses.md#브라우저-검사와-재실행)로 확인합니다.
 
 ```sh
 gsh=/opt/grouper/grouperWebapp/WEB-INF/bin/gsh.sh
