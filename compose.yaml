@@ -404,8 +404,9 @@ services:
     volumes:
       - poc_trust:/run/configmaps/trust:ro
       - poc_backstage:/run/secrets:ro
+      - poc_catalog:/run/configmaps/catalog:ro
       - ${POC_CONFIG_ROOT:-.}/backstage/mounts/app-config.backend.yaml:/app/app-config.backend.yaml:ro,z
-      - ${POC_CONFIG_ROOT:-.}/backstage/mounts/examples/entities.yaml:/app/examples/entities.yaml:ro,z
+      - ${POC_CONFIG_ROOT:-.}/backstage/mounts/app-config.integrations.yaml:/app/app-config.integrations.yaml:ro,z
       - ${POC_CONFIG_ROOT:-.}/backstage/mounts/examples/catalog.yaml:/app/examples/api/catalog.yaml:ro,z
     depends_on:
       postgres:

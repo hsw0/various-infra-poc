@@ -50,7 +50,7 @@
 
 ### 전환 결과 확인하기
 
-인증 방식을 바꿔도 앱은 Keycloak `world`에서 발급한 토큰을 받습니다. Backstage는 직원 명단에서 이메일로 사용자를 찾고 [사내 앱](../config/tool-routes.yaml)은 `preferred_username`으로 사용자를 표시합니다. 시험 환경에서 직원 한 명을 골라 두 값을 AD와 대조하고 [앱별 로그인 권한](#앱-로그인-권한-변경)이 유지되는지 확인합니다. 외주 계정으로는 직원 전용 앱이 열리지 않아야 합니다.
+인증 방식을 바꿔도 앱은 Keycloak `world`에서 발급한 토큰을 받습니다. [Backstage](../backstage/mounts/app-config.integrations.yaml)는 직원 명단에서 이메일로 사용자를 찾고 [사내 앱](../config/tool-routes.yaml)은 `preferred_username`으로 사용자를 표시합니다. 시험 환경에서 직원 한 명을 골라 두 값을 AD와 대조하고 [앱별 로그인 권한](#앱-로그인-권한-변경)이 유지되는지 확인합니다. 외주 계정으로는 직원 전용 앱이 열리지 않아야 합니다.
 
 로그인 검사와 [realm 검사](../test/keycloak-world.py)는 데모 공급자가 있다고 가정합니다. 인증 방식을 바꿨다면 검사 코드의 공급자 이름과 로그인 단계를 새 환경에 맞춘 뒤 실행하세요. SaaS 사용자 생성과 회수는 [SCIM 전환 절차](../docs/scim.md#실제-서비스로-전환할-때)에서 따로 확인합니다.
 
@@ -100,7 +100,7 @@ Keycloak 26.8.3은 [클라이언트를 만들 때](https://github.com/keycloak/k
 
 [Backstage](mounts/realms/world/clients/backstage.yaml)에만 `clientScopeMappings`로 `realm-management`의 `realm-admin`을 연결합니다. 이 설정을 적용하면 사용자가 이미 가진 역할을 토큰에 담을 수 있습니다. 사용자는 [`KC Realm Admin` 그룹](mounts/realms/world/groups.yaml)을 통해 이 역할을 받습니다.
 
-- Backstage 로그인은 `kc-admin-api` 범위를 요청합니다. [Keycloak API 문서](https://backstage.poc.localhost:8443/catalog/default/api/keycloak-admin/definition)에서 `GET /admin/realms/world/users/count`를 호출하면 일반 직원 `alice`는 403, 관리자 `admin`은 200을 받습니다.
+- [Backstage 로그인](../backstage/mounts/app-config.integrations.yaml)은 `kc-admin-api` 범위를 요청합니다. [Keycloak API 문서](https://backstage.poc.localhost:8443/catalog/default/api/keycloak-admin/definition)에서 `GET /admin/realms/world/users/count`를 호출하면 일반 직원 `alice`는 403, 관리자 `admin`은 200을 받습니다.
 - [Grouper API 호출](../backstage/src/plugins/grouper-backend/src/index.ts)에는 `grouper-ws` 범위를 요청해 대상이 `grouper`인 액세스 토큰으로 교환합니다. [Grouper가 직접 토큰 상태를 조회](immutable-id.md#grouper에서-토큰-상태를-조회할-때)할 때도 같은 선택 범위를 사용합니다.
 - Backstage는 UserInfo의 표준 `name`을 계정 메뉴에 표시합니다. [이름 매퍼](oidc/DirectoryFullNameMapper.java)는 `world`에서 AD 직원의 `displayName`을 우선합니다. 값이 비어 있거나 로컬 계정이면 Keycloak이 기존 방식대로 이름과 성을 조합합니다.
 

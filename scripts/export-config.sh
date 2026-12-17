@@ -10,7 +10,7 @@ if [[ ${1:-} == --tests ]]; then
 else
   files=(
     ad/mounts/{ad.sh,contractors.psv,dc-policy.conf,idmap_init.ldif,service-access.sh,staff.psv}
-    backstage/mounts/{app-config.backend.yaml,examples/entities.yaml,examples/catalog.yaml}
+    backstage/mounts/{app-config.backend.yaml,app-config.integrations.yaml,examples/catalog.yaml}
     bootstrap/{__main__.py,certs.sh,directory.py,kcp.sh,metrics.sh,permissions.py,roster.py,sync_access.py,tool_clients.py,tool_routes.py}
     config/kcp/{access,metrics-endpoint-crd,metrics-export,metrics,workspace}.yaml
     config/kcp/crds/{accesspolicies,components,gatewayerrorpolicy,network,watch}.yaml

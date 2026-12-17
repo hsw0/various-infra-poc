@@ -168,4 +168,3 @@ install -d -m 0755 /poc-volumes/grouper/notifications
 publish 0444 "$state/kube/notifications.json" grouper/notifications/groups.json
 publish 0444 "$state/kube/applications.yaml" keycloak/applications.yaml
 publish 0444 "$state/kube/components.yaml" catalog/components.yaml
-publish 0444 "$root/backstage-people.yaml" backstage/people.yaml

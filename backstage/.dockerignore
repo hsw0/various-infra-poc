@@ -1,4 +1,6 @@
-mounts/
+mounts/*
+!mounts/app-config.backend.yaml
+!mounts/app-config.integrations.yaml
 **/node_modules
 **/dist
 **/dist-types

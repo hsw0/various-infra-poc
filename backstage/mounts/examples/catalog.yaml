@@ -2,7 +2,7 @@ apiVersion: backstage.io/v1alpha1
 kind: API
 metadata:
   name: grouper-portal
-  title: Grouper 가입·결재 API
+  title: 업무 도구 신청·승인 API
   annotations:
     portal.example.org/test-server: https://backstage.poc.localhost:8443/api/groups
     portal.example.org/test-upstream: http://backstage:8080
@@ -48,10 +48,40 @@ spec:
 apiVersion: backstage.io/v1alpha1
 kind: API
 metadata:
-  name: scim-workos
-  title: SCIM 2.0 (WorkOS)
+  name: scim-chatgpt
+  title: SCIM 2.0 (ChatGPT Enterprise)
   annotations:
     portal.example.org/test-server: https://scim.poc.localhost:8443/ws/164c630f-4f2a-45e3-914f-e2b77be139a5/scim/v2
+    portal.example.org/test-upstream: http://scim:8080
+spec:
+  type: openapi
+  lifecycle: experimental
+  owner: employees
+  definition:
+    $text: scim.yaml
+---
+apiVersion: backstage.io/v1alpha1
+kind: API
+metadata:
+  name: scim-slack
+  title: SCIM 2.0 (Slack)
+  annotations:
+    portal.example.org/test-server: https://scim.poc.localhost:8443/ws/bd1c0add-d379-4390-97ce-7efb2ba359d2/scim/v2
+    portal.example.org/test-upstream: http://scim:8080
+spec:
+  type: openapi
+  lifecycle: experimental
+  owner: employees
+  definition:
+    $text: scim.yaml
+---
+apiVersion: backstage.io/v1alpha1
+kind: API
+metadata:
+  name: scim-figma
+  title: SCIM 2.0 (Figma)
+  annotations:
+    portal.example.org/test-server: https://scim.poc.localhost:8443/ws/ef2c2c4f-1668-47ac-85a5-b5643fc951bc/scim/v2
     portal.example.org/test-upstream: http://scim:8080
 spec:
   type: openapi

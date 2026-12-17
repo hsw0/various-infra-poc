@@ -40,7 +40,7 @@
 2. `LDAP_ID`와 `mS-DS-ConsistencyGuid`가 변경 전의 Consistency GUID와 같은지 확인합니다. 이전 이름으로 검색하면 결과가 없고 새 이름으로 검색하면 기존 `id`가 보여야 합니다. 다른 Keycloak 계정이 이미 새 이름을 쓰고 있다면 갱신을 중단합니다. 두 계정의 `LDAP_ID`와 AD 원본을 대조한 뒤 충돌을 해결하세요.
 3. 새 브라우저 프로필에서 메일 주소로 로그인하고 새 ID 토큰을 확인합니다. `sub`는 그대로이고 `preferred_username`은 새 로그인 이름이어야 합니다.
 
-실습용 [직원 명단](../docs/domain.md#시작-전에-확인할-사항)에는 로그인 ID가 고정돼 있습니다. 이름 변경을 시험하려면 아래의 임시 계정 검사를 사용하세요. Backstage는 이메일로 사용자를 직원 카탈로그에 연결하고 [kcp](../compose.yaml)는 `preferred_username`으로 사용자를 구분합니다. 실제 이관 때는 카탈로그와 역할 바인딩도 점검해야 합니다.
+실습용 [직원 명단](../docs/domain.md#시작-전에-확인할-사항)에는 로그인 ID가 고정돼 있습니다. 이름 변경을 시험하려면 아래의 임시 계정 검사를 사용하세요. [Backstage](../backstage/mounts/app-config.integrations.yaml)는 이메일로 사용자를 직원 카탈로그에 연결하고 [kcp](../compose.yaml)는 `preferred_username`으로 사용자를 구분합니다. 실제 이관 때는 카탈로그와 역할 바인딩도 점검해야 합니다.
 
 **AD 그룹의 `cn`을 바꿔도** 그룹 GUID가 같으면 Keycloak은 기존 그룹의 이름을 갱신합니다. 연결된 역할도 해당 그룹에 남습니다. 같은 이름이 다른 GUID에 이미 연결돼 있으면 매퍼가 변경을 거절합니다.
 

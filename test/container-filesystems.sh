@@ -24,7 +24,8 @@ expected = {
   "grouper-worker": {"/run/grouper/scripts", "/run/configmaps/grouper"},
   "mock-idp": {"/config"},
   "postgres": {"/opt/poc"},
-  "backstage": {"/app/app-config.backend.yaml", "/app/examples/entities.yaml", "/app/examples/api/catalog.yaml"},
+  "backstage": {"/app/app-config.backend.yaml", "/app/app-config.integrations.yaml",
+                "/app/examples/api/catalog.yaml"},
 }.get(service, set())
 assert expected <= mounted, (service, expected - mounted)
 if service == "relay":

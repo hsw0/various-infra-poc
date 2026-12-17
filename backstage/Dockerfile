@@ -101,6 +101,18 @@ COPY --parents src/./packages/backend/src src/./plugins/*-backend/src ./
 RUN --network=none node_modules/.bin/tsc --noEmit && \
     mkdir /server-src && cp -R --parents packages/backend/src plugins/*-backend/src /server-src/
 
+# Optional target for validating the deployed settings against the locked plugins.
+# Runtime credentials and volumes are never needed for a schema check.
+FROM frontend AS config-check
+RUN --network=none --mount=type=bind,source=mounts,target=/settings \
+    --mount=type=tmpfs,target=/run/secrets <<'RUNEOF'
+set -eu
+printf '%s' schema-check > /run/secrets/backstage-oidc
+export BACKSTAGE_BASE_URL=https://backstage.poc.localhost:8443 BACKSTAGE_DB=schema-check BACKSTAGE_SESSION=schema-check
+node_modules/.bin/backstage-cli config:check --strict --config app-config.yaml \
+  --config /settings/app-config.backend.yaml --config /settings/app-config.integrations.yaml
+RUNEOF
+
 FROM frontend AS build
 RUN --network=none BACKSTAGE_BASE_URL=http://localhost:3000 pnpm --filter app build
 
@@ -142,4 +154,4 @@ FROM server
 COPY --link --from=assets --chmod=u=rwX,go=rX / /
 USER 1000:1000
 ENTRYPOINT ["/usr/local/bin/tini", "-s", "-v", "-g", "--"]
-CMD ["sh", "-ec", "node plugins/api-test-backend/api-catalog.mjs && exec node packages/backend/src/index.ts --config app-config.yaml --config app-config.backend.yaml"]
+CMD ["sh", "-ec", "node plugins/api-test-backend/api-catalog.mjs && exec node packages/backend/src/index.ts --config app-config.yaml --config app-config.backend.yaml --config app-config.integrations.yaml"]

@@ -8,6 +8,16 @@
     "role": "backend-plugin",
     "pluginId": "api-test"
   },
+  "configSchema": {
+    "type": "object",
+    "properties": {
+      "apiTest": {
+        "type": "object",
+        "required": ["catalog"],
+        "properties": { "catalog": { "type": "string", "minLength": 1 } }
+      }
+    }
+  },
   "dependencies": {
     "@backstage/backend-plugin-api": "^1.12.0",
     "undici": "8.14.1",
