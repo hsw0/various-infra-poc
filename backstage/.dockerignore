@@ -1,1 +1,10 @@
 mounts/
+**/node_modules
+**/dist
+**/dist-types
+**/.cache
+**/.pnpm-store
+**/coverage
+**/*.tsbuildinfo
+**/.env*
+**/app-config.local.yaml
