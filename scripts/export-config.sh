@@ -19,9 +19,9 @@ else
     config/resource/{example-gateway,example-httpbun,example-naver,system}.yml
     config/errors.lua
     gateway/config.yaml
-    grouper/mounts/connections/{grouper,grouper-loader,grouper-ui,subject}.properties
-    grouper/mounts/scripts/{bootstrap,portal-workflow,seed}.gsh
-    grouper/templates/{scim-provisioner,scim-targets}.properties
+    grouper/mounts/connections/{ad,directory-loader,grouper,grouper-loader,grouper-ui,subject}.properties
+    grouper/mounts/scripts/{ad-consistency-guid,bootstrap,portal-workflow,seed}.gsh
+    grouper/templates/scim-{provisioner,targets}.properties
     keycloak/mounts/{krb5.conf,reconcile.sh,realms/master/realm.yaml}
     keycloak/mounts/realms/world/{federation,groups,idp-demo,realm}.yaml
     keycloak/mounts/realms/world/clients/{backstage,gateway,grouper,scim-ui}.yaml

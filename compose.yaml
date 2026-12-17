@@ -617,8 +617,8 @@ services:
       test:
         - CMD-SHELL
         - >-
-          curl -fsS -o /dev/null http://localhost:8080/grouper/ &&
-          test "$$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/grouper/servicesRest/v7_10_001/subjects)" = 401
+          test "$$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/grouper/servicesRest/v7_10_001/subjects)" = 401 &&
+          test "$$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/grouper/)" = 302
       interval: 10s
       timeout: 5s
       retries: 30
@@ -659,6 +659,7 @@ services:
       - poc_grouper:/run/secrets:ro
       - poc_trust:/run/configmaps/trust:ro
       - ${POC_CONFIG_ROOT:-.}/grouper/mounts/connections:/run/configmaps/grouper:ro,z
+      - ${POC_CONFIG_ROOT:-.}/grouper/mounts/connections/grouper-loader.properties:/opt/grouper/grouperWebapp/WEB-INF/classes/grouper-loader.properties:ro,z
       - ${POC_CONFIG_ROOT:-.}/grouper/mounts/scripts:/run/grouper/scripts:ro,z
   grouper-worker:
     <<: *rootfs
@@ -667,7 +668,9 @@ services:
     command: [daemon]
     environment: *grouper_env
     depends_on:
-      grouper-web:
+      postgres:
+        condition: service_healthy
+      ad:
         condition: service_healthy
     healthcheck:
       test:
@@ -684,6 +687,8 @@ services:
       - poc_grouper:/run/secrets:ro
       - poc_trust:/run/configmaps/trust:ro
       - ${POC_CONFIG_ROOT:-.}/grouper/mounts/connections:/run/configmaps/grouper:ro,z
+      - ${POC_CONFIG_ROOT:-.}/grouper/mounts/connections/${POC_GROUPER_LOADER:-grouper}-loader.properties:/opt/grouper/grouperWebapp/WEB-INF/classes/grouper-loader.properties:ro,z
+      - ${POC_CONFIG_ROOT:-.}/grouper/mounts/scripts:/run/grouper/scripts:ro,z
 
 networks:
   notifications:

@@ -21,7 +21,7 @@ expected = {
   "toolbox": {"/poc/bootstrap", "/opt/poc/ad", "/run/configmaps"},
   "keycloak": {"/run/configmaps/keycloak"},
   "grouper-web": {"/run/grouper/scripts", "/run/configmaps/grouper"},
-  "grouper-worker": {"/run/configmaps/grouper"},
+  "grouper-worker": {"/run/grouper/scripts", "/run/configmaps/grouper"},
   "mock-idp": {"/config"},
   "postgres": {"/opt/poc"},
   "backstage": {"/app/app-config.backend.yaml", "/app/examples/entities.yaml", "/app/examples/api/catalog.yaml"},

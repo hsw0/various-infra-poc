@@ -33,19 +33,48 @@ case "$*" in
   'compose up -d --wait --wait-timeout 240 gateway httpbun'*)
     test "$POC_POSTGRES_PASSWORD" = fixture-password
     ;;
-  'compose up -d --build --no-deps keycloak mock-idp')
+  'compose up -d --no-build --no-deps --wait --wait-timeout 300 grouper-worker')
+    [ "$POC_GROUPER_LOADER" = directory ] || exit 56
     grep -q 'python -m bootstrap.directory$' "$calls" || exit 44
     grep -q 'exec -T ad sh -eu$' "$calls" || exit 45
+    grep -q '/opt/poc/init-db.sql$' "$calls" || exit 52
+    if [ "${POC_PREBUILT:-0}" != 1 ]; then
+      grep -Fxq 'compose build grouper-web' "$calls" || exit 53
+    fi
+    ;;
+  'compose exec -T postgres psql -XqAt -U postgres -d grouper -v ON_ERROR_STOP=1 -v since='*)
+    grep -q 'OTHER_JOB_adConsistencyGuidInitializer'
+    printf '%s\n' "${identity_status:-SUCCESS}"
+    ;;
+  'compose up -d --build --no-deps keycloak mock-idp'|'compose up -d --no-build --no-deps keycloak mock-idp')
+    grep -q 'compose up .*--no-deps --wait --wait-timeout 300 grouper-worker' "$calls" || exit 54
+    grep -q -- '-v since=' "$calls" || exit 57
     exit "${kc_status:-0}"
     ;;
+  'compose exec -T toolbox poc-runtime wait-grouper')
+    grep -q 'up .*--wait --wait-timeout 300 scim relay grouper-web scim-ui$' "$calls" || exit 58
+    ;;
   'compose exec -T toolbox poc-runtime wait-scim-ui')
-    grep -q '/run/grouper/scripts/seed.gsh$' "$calls"
+    grep -q '/run/grouper/scripts/seed.gsh' "$calls"
     ;;
 esac
 ENGINE
 chmod +x "$fixture/bin/engine"
 export CONTAINER_ENGINE="$fixture/bin/engine"
 export calls="$fixture/calls"
+
+if command -v flock >/dev/null; then
+  mkdir -p "$fixture/.local"
+  (
+    exec 9<"$fixture/.local"
+    flock -n 9
+    for script in start.sh init-local.sh; do
+      if "$fixture/$script" >"$fixture/out" 2>"$fixture/err"; then exit 1; fi
+      grep -q 'Another deployment' "$fixture/err"
+      test ! -s "$calls"
+    done
+  )
+fi
 
 export init_status=42
 status=0
@@ -59,6 +88,13 @@ status=0
 certgen_status=47 "$fixture/start.sh" >"$fixture/out" 2>"$fixture/err" || status=$?
 test "$status" = 47
 if grep -q 'bootstrap/certs.sh' "$calls"; then exit 1; fi
+
+: >"$calls"
+status=0
+identity_status=ERROR "$fixture/start.sh" sso >"$fixture/out" 2>"$fixture/err" || status=$?
+test "$status" = 1
+if grep -q 'keycloak mock-idp' "$calls"; then exit 1; fi
+grep -Fx 'Startup stopped at [identity] (exit 1)' "$fixture/err"
 
 export kc_status=43
 status=0
@@ -95,8 +131,13 @@ check_bootstrap true false
 grep -q 'mock-metrics rls$' "$calls"
 if grep -Eq 'postgres|mock-idp|backstage' "$calls"; then exit 1; fi
 run_group grouper
+check_bootstrap false true
+test "$(grep -cx 'compose build grouper-web' "$calls")" = 1
+if grep -qE 'run .*grouper-web|ad-consistency-guid[.]gsh' "$calls"; then exit 1; fi
 grep -q '/run/grouper/scripts/seed.gsh$' "$calls"
 if grep -Eq 'valkey|rls|backstage' "$calls"; then exit 1; fi
+run_group backstage
+check_bootstrap false true
 run_group gateway-tests
 check_bootstrap true false
 grep -q 'headlamp aspire$' "$calls"

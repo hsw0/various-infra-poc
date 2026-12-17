@@ -10,12 +10,41 @@ up() {
   if [[ $build_flag == --no-build ]]; then dc up --no-build "$@"; else dc up "$@"; fi
 }
 toolbox() { dc exec -T toolbox poc-runtime "$@"; }
+wait_for_directory() {
+  # Never assign GUIDs during setup. Wait for a scheduled pass after AD provisioning.
+  local since status deadline
+  since=$(dc exec -T postgres psql -XqAt -U postgres -c 'select now()')
+  if [[ -z $(dc ps --status running -q grouper-worker) || -z $(dc ps --status running -q grouper-web) ]]; then
+    POC_GROUPER_LOADER=directory dc up -d --no-build --no-deps --wait --wait-timeout 300 grouper-worker
+  fi
+  deadline=$((SECONDS + 180))
+  while ((SECONDS < deadline)); do
+    status=$(dc exec -T postgres psql -XqAt -U postgres -d grouper -v ON_ERROR_STOP=1 -v since="$since" <<'SQL'
+SELECT to_regclass('grouper.grouper_loader_log') IS NOT NULL AS ready \gset
+\if :ready
+SELECT status FROM grouper.grouper_loader_log
+ WHERE job_name = 'OTHER_JOB_adConsistencyGuidInitializer'
+   AND started_time >= (:'since'::timestamptz AT TIME ZONE 'UTC') AND ended_time IS NOT NULL
+ ORDER BY started_time DESC LIMIT 1;
+\endif
+SQL
+)
+    case "$status" in
+      SUCCESS) return ;;
+      ''|WARNING|STARTED) sleep 3 ;;
+      *) echo "AD GUID job ended with $status. Check the Grouper daemon log." >&2; return 1 ;;
+    esac
+  done
+  echo 'Waiting for the scheduled AD GUID job timed out. Check its cron, scope and change limit.' >&2
+  return 1
+}
 progress() {
   task=$1
   printf '\n[%s] %s\n' "$1" "$2" >&2
 }
 report_exit() {
   status=$?
+  if [[ -n $deployment_lock_dir ]]; then rmdir "$deployment_lock_dir"; fi
   if ((status)); then printf "Startup stopped at [%s] (exit %s)\n" "$task" "$status" >&2; fi
 }
 
@@ -42,9 +71,10 @@ if $backstage; then grouper=true; fi
 if $grouper || $dashboards; then sso=true; fi
 if $sso; then ad=true; fi
 
+deployment_lock_dir=
 trap report_exit EXIT
 progress init 'Prepare Toolbox and kcp'
-POC_LIMITS="$limits" POC_GROUPER="$grouper" ./init-local.sh
+POC_LIMITS="$limits" POC_GROUPER="$grouper" source ./init-local.sh
 runtime_env=$(toolbox env)
 while IFS='=' read -r key value; do
   export "POC_$key=$value"
@@ -73,6 +103,9 @@ fi
 if $sso; then
   progress database 'Prepare missing roles and databases'
   dc exec -T postgres psql -X -U postgres -v ON_ERROR_STOP=1 -f /opt/poc/init-db.sql
+  progress identity 'Wait for the scheduled AD identity check'
+  build grouper-web
+  wait_for_directory
   progress sso 'Start Keycloak and its demo login provider'
   dc up -d "$build_flag" --no-deps keycloak mock-idp
   toolbox wait-keycloak
@@ -86,8 +119,9 @@ fi
 if $grouper; then
   progress grouper 'Start Grouper, SCIM and relay'
   dc exec -T postgres psql -X -U postgres -v ON_ERROR_STOP=1 -f /opt/poc/scim/init.sql
-  build grouper-web relay
-  up -d scim relay grouper-web grouper-worker scim-ui
+  build relay
+  # Let one local health check initialize pac4j before the Gateway starts polling the login redirect.
+  up -d --wait --wait-timeout 300 scim relay grouper-web scim-ui
   progress seed 'Load directory groups, permissions and approval workflows'
   gsh=/opt/grouper/grouperWebapp/WEB-INF/bin/gsh.sh
   toolbox wait-grouper
