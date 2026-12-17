@@ -23,11 +23,6 @@ kubectl --kubeconfig="$admin" config view --raw --minify > "$KUBECONFIG"
 kubectl config set-cluster root --server="$api" --tls-server-name=localhost
 kubectl apply -f /run/configmaps/kcp/workspace.yaml
 kubectl wait --for=jsonpath='{.status.phase}'=Ready workspace/gateway --timeout=60s
-cluster=$(kubectl get workspace gateway -o jsonpath='{.spec.cluster}')
-test -n "$cluster"
-kubectl apply -f /run/configmaps/kcp/metrics-endpoint-crd.yaml
-kubectl wait --for=condition=Established crd/metricsendpointslices.extension.envoygateway.syscall.io --timeout=60s
-kubectl apply -f /run/configmaps/kcp/metrics-export.yaml
 kubectl config set-cluster root --server="$api:gateway" --tls-server-name=localhost
 kubectl apply --server-side -f /poc/crds -f /run/configmaps/kcp/crds
 kubectl wait --for=condition=Established crd --all --timeout=60s
@@ -55,7 +50,9 @@ install -d -m 0750 /resources/headlamp
     chmod 0640 "$KUBECONFIG"
     mv "$KUBECONFIG" /resources/headlamp/kubeconfig
 )
-sh /poc/bootstrap/metrics.sh "$cluster"
+if [ "${POC_LIMITS:-false}" = true ]; then
+    sh /poc/bootstrap/metrics.sh "$api"
+fi
 kubectl -n poc create configmap gateway-errors --from-file=errors.lua=/run/configmaps/errors.lua \
     --dry-run=client -o yaml > /var/lib/poc/kube/errors.yaml
 kubectl apply --server-side -f /var/lib/poc/kube/errors.yaml

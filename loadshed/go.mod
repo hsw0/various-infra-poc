@@ -1,4 +1,4 @@
-module github.com/hsw0/envoygateway-standalone-poc/loadshed
+module github.com/hsw0/various-infra-poc/loadshed
 
 go 1.27.5
 

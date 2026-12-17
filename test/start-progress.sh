@@ -79,24 +79,31 @@ run_group() {
   : >"$calls"
   "$fixture/start.sh" "$@" >"$fixture/out" 2>"$fixture/err"
 }
+check_bootstrap() {
+  grep 'python -m bootstrap$' "$calls" | grep -Fq " -e POC_LIMITS=$1 -e POC_GROUPER=$2 "
+}
 run_group toolbox
 test "$(wc -l <"$calls")" -eq 1
 run_group
+check_bootstrap false false
 test "$(grep -cx 'compose build gateway' "$calls")" = 1
 grep -q 'toolbox sh /poc/bootstrap/certs.sh$' "$calls"
 grep -q 'gateway httpbun$' "$calls"
 if grep -Ev 'poc-runtime' "$calls" | grep -Eq 'valkey|rls|keycloak|postgres|backstage'; then exit 1; fi
 run_group limits
+check_bootstrap true false
 grep -q 'mock-metrics rls$' "$calls"
 if grep -Eq 'postgres|mock-idp|backstage' "$calls"; then exit 1; fi
 run_group grouper
 grep -q '/run/grouper/scripts/seed.gsh$' "$calls"
 if grep -Eq 'valkey|rls|backstage' "$calls"; then exit 1; fi
 run_group gateway-tests
+check_bootstrap true false
 grep -q 'headlamp aspire$' "$calls"
 grep -q 'mock-metrics rls$' "$calls"
 if grep -Eq 'seed.gsh|backstage' "$calls"; then exit 1; fi
 POC_PREBUILT=1 run_group all
+check_bootstrap true true
 grep -q 'gateway certgen --disable-topology-injector$' "$calls"
 if grep -Eq 'compose build | --build ' "$calls"; then exit 1; fi
 grep -q 'up -d --no-build --wait --wait-timeout 240 toolbox$' "$calls"

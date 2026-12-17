@@ -1,4 +1,4 @@
-module github.com/hsw0/envoygateway-standalone-poc/extension
+module github.com/hsw0/various-infra-poc/extension
 
 go 1.27.5
 

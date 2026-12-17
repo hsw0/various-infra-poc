@@ -10,7 +10,9 @@ if [[ ${POC_PREBUILT:-0} == 1 ]]; then build_flag=--no-build; fi
 if [[ $build_flag == --build ]]; then "$engine" compose build gateway; fi
 "$engine" compose up -d kcp
 # Reconcile the workspace even if a previous attempt left a kubeconfig behind.
-"$engine" compose exec -T toolbox /usr/bin/setpriv --bounding-set=-all,+chown,+setgid,+setuid \
+"$engine" compose exec -T -e "PORTAL_CATALOG_SOURCE=${PORTAL_CATALOG_SOURCE:-file}" \
+  -e "POC_LIMITS=${POC_LIMITS:-false}" -e "POC_GROUPER=${POC_GROUPER:-false}" \
+  toolbox /usr/bin/setpriv --bounding-set=-all,+chown,+setgid,+setuid \
   /poc/.venv/bin/python -m bootstrap
 # Only the one-shot certgen process gets the workspace kubeconfig on stdin.
 # The running Gateway keeps its own read-only access to Secrets.

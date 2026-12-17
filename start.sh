@@ -44,7 +44,7 @@ if $sso; then ad=true; fi
 
 trap report_exit EXIT
 progress init 'Prepare Toolbox and kcp'
-./init-local.sh
+POC_LIMITS="$limits" POC_GROUPER="$grouper" ./init-local.sh
 runtime_env=$(toolbox env)
 while IFS='=' read -r key value; do
   export "POC_$key=$value"
