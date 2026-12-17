@@ -135,6 +135,7 @@ check_bootstrap false true
 test "$(grep -cx 'compose build grouper-web' "$calls")" = 1
 if grep -qE 'run .*grouper-web|ad-consistency-guid[.]gsh' "$calls"; then exit 1; fi
 grep -q '/run/grouper/scripts/seed.gsh$' "$calls"
+grep -q '/opt/poc/licenses.sql$' "$calls"
 if grep -Eq 'valkey|rls|backstage' "$calls"; then exit 1; fi
 run_group backstage
 check_bootstrap false true

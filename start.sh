@@ -125,8 +125,11 @@ if $grouper; then
   progress seed 'Load directory groups, permissions and approval workflows'
   gsh=/opt/grouper/grouperWebapp/WEB-INF/bin/gsh.sh
   toolbox wait-grouper
+  dc exec -T postgres psql -XqAt -U postgres -v ON_ERROR_STOP=1 -f /opt/poc/employment.sql >/dev/null
   dc exec -T grouper-web "$gsh" /run/grouper/scripts/bootstrap.gsh
   dc exec -T grouper-web "$gsh" /run/grouper/scripts/seed.gsh
+  dc exec -T postgres psql -X -U postgres -v ON_ERROR_STOP=1 -f /opt/poc/licenses.sql
+  dc exec -T postgres psql -X -U postgres -v ON_ERROR_STOP=1 -f /opt/poc/seat-requests.sql
   dc exec -T postgres psql -X -U postgres -v ON_ERROR_STOP=1 -f /opt/poc/workflow-notifications.sql
   up -d --wait --wait-timeout 300 grouper-worker scim-ui
   toolbox wait-scim-ui

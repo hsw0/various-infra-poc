@@ -133,6 +133,7 @@ generate_credentials() (
     "KC_DB_PASSWORD=$keycloak_db" "SCIM_DB_PASSWORD=$scim_db" "SCIM_TOKEN_HASH=$scim_hash" >"$stage/postgres.env"
   printf '%s\n' "GROUPER_DATABASE_PASSWORD=$database" "GROUPER_LDAP_PASSWORD=$grouper_ldap" \
     "GROUPER_MORPHSTRING_ENCRYPT_KEY=$(openssl rand -hex 16)" >"$stage/grouper.env"
+  printf 'LICENSE_DATABASE_PASSWORD=%s\n' "$(secret)" >"$stage/license.env"
   printf 'KC_DB_PASSWORD=%s\n' "$keycloak_db" >"$stage/keycloak.env"
   printf 'KC_BOOTSTRAP_ADMIN_PASSWORD=%s\n' "$kc_admin" >>"$stage/keycloak.env"
   printf 'SCIM_UI_DB_PASSWORD=%s\n' "$scim_ui_db" >>"$stage/postgres.env"

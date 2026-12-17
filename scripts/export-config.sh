@@ -27,7 +27,7 @@ else
     keycloak/mounts/realms/world/clients/{backstage,gateway,grouper,scim-ui}.yaml
     mail/mounts/smtp-cert.cnf
     mock-idp/mounts/{accounts.html,config.json}
-    postgres/mounts/{backstage,init-db,workflow-notifications}.sql
+    postgres/mounts/{backstage,employment,init-db,licenses,seat-requests,workflow-notifications}.sql
     postgres/mounts/scim/{init.sql,schema/LICENSE}
     postgres/mounts/scim/schema/sql/{V1__init_common_schema,V2__alter_request_path_to_text,V3__add_case_insensitive_user_name_unique_index}.sql
     postgres/mounts/scim/schema/sql/{V4__create_scim_async_events,V5__security_integrity_constraints}.sql

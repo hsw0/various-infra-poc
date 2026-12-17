@@ -47,7 +47,7 @@ kubectl version --client
 if command -v postgres || command -v envoy-gateway; then exit 1; fi
 TOOLBOX
 "$engine" compose exec -T postgres sh -es <<'POSTGRES'
-for file in init-db.sql scim/init.sql workflow-notifications.sql backstage.sql; do
+for file in init-db.sql scim/init.sql employment.sql workflow-notifications.sql licenses.sql seat-requests.sql backstage.sql; do
   test -s "/opt/poc/$file" || { echo "Missing SQL file: /opt/poc/$file" >&2; exit 1; }
 done
 POSTGRES

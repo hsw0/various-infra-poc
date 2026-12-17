@@ -1,59 +1,111 @@
 \connect grouper
-SET ROLE svc_grouper;
 BEGIN;
-CREATE OR REPLACE VIEW grouper.portal_current_workflow_notifications AS
+SET LOCAL ROLE svc_grouper;
+-- Use the same Grouper records for the inbox, personal history and notifications.
+-- Only the notification projection is readable by Backstage.
+CREATE OR REPLACE VIEW ext.portal_workflow_applications AS
 WITH workflow AS (
   SELECT group_name, attribute_assign_id1 AS id,
     max(value_string) FILTER (WHERE attribute_def_name_name2 = 'etc:workflow:workflowInstanceLog')::jsonb AS log,
+    max(value_string) FILTER (WHERE attribute_def_name_name2 = 'etc:workflow:workflowInstanceParamValue0')::jsonb->>'paramValue' AS reason,
+    max(value_string) FILTER (WHERE attribute_def_name_name2 = 'etc:workflow:workflowInstanceParamValue1')::jsonb->>'paramValue' AS decision_reason,
     max(value_string) FILTER (WHERE attribute_def_name_name2 = 'etc:workflow:workflowInstanceState') AS state,
+    max(value_string) FILTER (WHERE attribute_def_name_name2 = 'etc:workflow:workflowInstanceLastEmailedState') AS mailed,
     max(value_string) FILTER (WHERE attribute_def_name_name2 = 'etc:workflow:workflowInstanceConfigMarkerAssignmentId') AS config
   FROM grouper.grouper_aval_asn_asn_group_v
   WHERE enabled2 = 'T' AND group_name LIKE 'access:%'
     AND attribute_def_name_name2 IN ('etc:workflow:workflowInstanceLog', 'etc:workflow:workflowInstanceState',
-      'etc:workflow:workflowInstanceConfigMarkerAssignmentId')
+      'etc:workflow:workflowInstanceParamValue0', 'etc:workflow:workflowInstanceParamValue1',
+      'etc:workflow:workflowInstanceLastEmailedState', 'etc:workflow:workflowInstanceConfigMarkerAssignmentId')
   GROUP BY group_name, attribute_assign_id1
-), applications AS (
-  SELECT w.*, submitted->>'subjectId' AS applicant
-  FROM workflow w, jsonb_array_elements(w.log->'logEntries') submitted
-  WHERE submitted->>'action' = 'initiate' AND submitted->>'subjectSourceId' = 'ad'
 )
-SELECT DISTINCT a.id, a.group_name, 'request'::text AS action, m.subject_id AS recipient
-FROM applications a
-JOIN grouper.grouper_aval_asn_asn_group_v c ON c.attribute_assign_id1 = a.config
-  AND c.attribute_def_name_name2 = 'etc:workflow:workflowConfigApprovals' AND c.enabled2 = 'T'
-CROSS JOIN LATERAL jsonb_array_elements(c.value_string::jsonb->'states') stage
-JOIN grouper.grouper_memberships_lw_v m ON m.group_id = stage->>'approverManagersOfGroupId'
-  AND m.list_name IN ('admins', 'updaters') AND m.subject_source = 'ad'
-WHERE a.state = 'groupManager' AND stage->>'stateName' = a.state AND m.subject_id <> a.applicant
-UNION
-SELECT a.id, a.group_name, event->>'action', a.applicant
-FROM applications a, jsonb_array_elements(a.log->'logEntries') event
-WHERE event->>'action' IN ('approve', 'disapprove') AND event->>'subjectSourceId' = 'ad';
+SELECT w.group_name, w.id, w.log, w.reason, w.decision_reason, w.state, w.config,
+  submitted->>'subjectId' AS applicant,
+  state = 'complete' AND (mailed IS DISTINCT FROM 'complete'
+    OR NOT (w.log->'logEntries' @> '[{"action":"addedSubjectToGroup"}]')) AS applying,
+  (submitted->>'millisSince1970')::bigint AS submitted_at
+FROM workflow w, jsonb_array_elements(w.log->'logEntries') submitted
+WHERE submitted->>'action' = 'initiate' AND submitted->>'subjectSourceId' = 'ad';
 
--- Capture the approvers while this step is pending, including decisions between polls.
-CREATE TABLE IF NOT EXISTS grouper.portal_approval_requests (
-  id text NOT NULL, group_name text NOT NULL, recipient text NOT NULL, PRIMARY KEY (id, recipient)
-);
-CREATE OR REPLACE FUNCTION grouper.portal_record_approval_request() RETURNS trigger
-LANGUAGE plpgsql SET search_path = pg_catalog AS $$
-BEGIN
-  INSERT INTO grouper.portal_approval_requests
-  SELECT e.id, e.group_name, e.recipient FROM grouper.grouper_attribute_assign a
-  JOIN grouper.portal_current_workflow_notifications e ON e.id = a.owner_attribute_assign_id
-  WHERE a.id = NEW.attribute_assign_id AND e.action = 'request'
-  ON CONFLICT DO NOTHING;
-  RETURN NULL;
-END;
-$$;
-DROP TRIGGER IF EXISTS portal_approval_request ON grouper.grouper_attribute_assign_value;
-CREATE CONSTRAINT TRIGGER portal_approval_request
-AFTER INSERT OR UPDATE ON grouper.grouper_attribute_assign_value
-DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (NEW.value_string = 'groupManager')
-EXECUTE FUNCTION grouper.portal_record_approval_request();
-INSERT INTO grouper.portal_approval_requests
-SELECT id, group_name, recipient FROM grouper.portal_current_workflow_notifications WHERE action = 'request'
-ON CONFLICT DO NOTHING;
-CREATE OR REPLACE VIEW grouper.portal_workflow_notifications AS
-SELECT id, group_name, 'request'::text AS action, recipient FROM grouper.portal_approval_requests
-UNION SELECT * FROM grouper.portal_current_workflow_notifications;
+-- The list API and notifications need the same live settings. Never pick a value
+-- from conflicting assignments. Writes use Grouper's complete workflow configuration.
+CREATE OR REPLACE VIEW ext.portal_workflow_forms AS
+SELECT attribute_assign_id1 AS config, group_name,
+  max(value_string) FILTER (WHERE attribute_def_name_name2 = 'etc:workflow:workflowConfigId') AS form_id,
+  max(value_string) FILTER (WHERE attribute_def_name_name2 = 'etc:workflow:workflowConfigName') AS workflow_name,
+  max(value_string) FILTER (WHERE attribute_def_name_name2 = 'etc:workflow:workflowConfigDescription') AS description,
+  max(value_string) FILTER (WHERE attribute_def_name_name2 = 'etc:workflow:workflowConfigEnabled') AS enabled,
+  max(value_string) FILTER (WHERE attribute_def_name_name2 = 'etc:workflow:workflowConfigApprovals') AS approvals
+FROM grouper.grouper_aval_asn_asn_group_v
+WHERE enabled2 = 'T' AND attribute_def_name_name1 = 'etc:workflow:workflowConfigMarker'
+  AND attribute_def_name_name2 IN (
+    'etc:workflow:workflowConfigId', 'etc:workflow:workflowConfigName', 'etc:workflow:workflowConfigDescription',
+    'etc:workflow:workflowConfigEnabled', 'etc:workflow:workflowConfigApprovals')
+GROUP BY attribute_assign_id1, group_name
+HAVING count(*) = count(DISTINCT attribute_def_name_name2);
+
+-- Only open requests follow the current reviewers. A decision between polls
+-- produces a result for the applicant without sending an obsolete request.
+CREATE OR REPLACE VIEW ext.portal_current_workflow_notifications AS
+SELECT a.id, a.group_name, e.action, e.recipient, a.config
+FROM ext.portal_workflow_applications a
+-- Keep the application ID filterable when Backstage checks a single request before delivery.
+CROSS JOIN LATERAL (
+  SELECT 'request'::text AS action, m.subject_id AS recipient
+  FROM ext.portal_workflow_forms c
+  CROSS JOIN LATERAL jsonb_array_elements(c.approvals::jsonb->'states') stage
+  JOIN grouper.grouper_memberships_lw_v m ON m.subject_source = 'ad' AND (
+    (m.group_id = stage->>'approverManagersOfGroupId' AND m.list_name IN ('admins', 'updaters'))
+    OR (m.group_id = stage->>'approverGroupId' AND m.list_name = 'members'))
+  WHERE a.state = 'groupManager' AND stage->>'stateName' = a.state AND m.subject_id <> a.applicant
+    AND c.config = a.config AND c.group_name = a.group_name
+  UNION
+  SELECT event->>'action', a.applicant
+  FROM jsonb_array_elements(a.log->'logEntries') event
+  WHERE event->>'subjectSourceId' = 'ad'
+    AND (a.state, event->>'action') IN (('complete', 'approve'), ('rejected', 'disapprove'))
+) e;
+
+-- A role can outlive an employee's departure. Portal forms and seats use only
+-- current employees, then resolve their immutable IDs against AD before accepting a request.
+CREATE OR REPLACE VIEW ext.portal_reviewers AS
+SELECT DISTINCT m.group_id, m.group_name, m.subject_id
+FROM grouper.grouper_memberships_lw_v m
+JOIN ext.portal_employees e USING (subject_id)
+WHERE m.group_name LIKE 'app:approvers:%' AND m.subject_source = 'ad' AND m.list_name = 'members';
+
+-- The inbox, decisions and notifications share the current approvers for each seat request.
+-- Membership in app:license:operators only grants access to assignment tools.
+CREATE OR REPLACE VIEW ext.portal_pending_seat_approvers AS
+SELECT DISTINCT r.id, r.service, m.subject_id AS approver
+FROM ext.portal_seat_requests r
+JOIN ext.portal_reviewers m ON m.group_name = 'app:approvers:' || r.service || 'Seats'
+  AND m.subject_id <> r.applicant
+WHERE r.state = 'pending';
+
+CREATE OR REPLACE VIEW ext.portal_pending_seat_notifications AS
+SELECT id, 'app:' || service || ':users' AS group_name, 'request'::text AS action, approver AS recipient
+FROM ext.portal_pending_seat_approvers;
+
+CREATE OR REPLACE VIEW ext.portal_workflow_notifications AS
+WITH seat_events AS (
+  SELECT * FROM ext.portal_pending_seat_notifications
+  UNION ALL
+  SELECT id, 'app:' || service || ':users',
+    CASE state WHEN 'approved' THEN 'approve' ELSE 'disapprove' END, applicant
+  FROM ext.portal_seat_requests WHERE state IN ('approved', 'rejected')
+), events AS (
+  SELECT e.id, e.group_name, e.action, e.recipient, n.workflow_name
+  FROM ext.portal_current_workflow_notifications e LEFT JOIN ext.portal_workflow_forms n USING (config, group_name)
+  UNION ALL
+  SELECT e.*, s.title FROM seat_events e LEFT JOIN ext.portal_seat_products s USING (group_name)
+), employees AS (
+  -- A delivery needs exactly one current employee in both directions.
+  SELECT subject_id, login, count(*) OVER (PARTITION BY subject_id) AS logins,
+    count(*) OVER (PARTITION BY login) AS owners
+  FROM ext.portal_employees
+)
+SELECT e.*, p.login AS recipient_login
+FROM events e JOIN employees p ON p.subject_id = e.recipient
+WHERE p.logins = 1 AND p.owners = 1 AND nullif(btrim(p.login), '') IS NOT NULL;
 COMMIT;

@@ -1,8 +1,12 @@
 import type { DatabaseService, LoggerService, SchedulerService } from '@backstage/backend-plugin-api';
 import type { NotificationService } from '@backstage/plugin-notifications-node';
 
-const titles = { request: '가입 승인 요청', approve: '가입 신청 승인', disapprove: '가입 신청 반려' };
-type Event = { id: string; recipient: string; group_name: string; action: keyof typeof titles };
+const titles = { request: '승인 요청', approve: '신청 승인', disapprove: '신청 반려' };
+type Event = {
+  id: string;
+  recipient: string;
+  action: keyof typeof titles;
+};
 
 export async function scheduleNotifications(
   database: DatabaseService,
@@ -12,7 +16,8 @@ export async function scheduleNotifications(
 ) {
   const db = await database.getClient();
   await db.raw(`CREATE TABLE IF NOT EXISTS groups.notification_receipts (
-    id text NOT NULL, action text NOT NULL, recipient text NOT NULL, PRIMARY KEY (id, action, recipient)
+    id varchar(126) NOT NULL, action varchar(32) NOT NULL, recipient varchar(126) NOT NULL,
+    PRIMARY KEY (id, action, recipient)
   )`);
   const batchSize = 50;
   let cursor: Event | undefined;
@@ -20,11 +25,11 @@ export async function scheduleNotifications(
     id: 'workflow-notifications', frequency: { seconds: 15 }, timeout: { minutes: 2 },
     fn: async (signal: AbortSignal) => {
       // On an empty registry the workflow view appears after Grouper creates its tables.
-      const ready = await db.raw("SELECT to_regclass('grouper.portal_workflow_notifications') AS view");
+      const ready = await db.raw("SELECT to_regclass('ext.portal_workflow_notifications') AS view");
       if (!ready.rows[0].view) return;
       const afterCursor = cursor ? 'AND (e.id, e.action, e.recipient) > (?, ?, ?)' : '';
       const bindings = cursor ? [cursor.id, cursor.action, cursor.recipient] : [];
-      const pending = await db.raw(`SELECT e.* FROM grouper.portal_workflow_notifications e
+      const pending = await db.raw(`SELECT e.id, e.action, e.recipient FROM ext.portal_workflow_notifications e
         LEFT JOIN groups.notification_receipts r USING (id, action, recipient)
         WHERE r.id IS NULL ${afterCursor}
         ORDER BY e.id, e.action, e.recipient LIMIT ?`, [...bindings, batchSize + 1]);
@@ -33,14 +38,24 @@ export async function scheduleNotifications(
         if (signal.aborted) return;
         // Advance past failed sends too. They remain pending for the next pass.
         cursor = event;
-        const { id, recipient, group_name, action } = event;
+        const { id, recipient, action } = event;
         try {
+          // A decision, handover or account rename can happen after polling. Keep
+          // the GUID in the receipt and resolve the current login only for delivery.
+          const current = await db.raw(`SELECT recipient_login, workflow_name FROM ext.portal_workflow_notifications
+            WHERE id = ? AND action = ? AND recipient = ?`, [id, action, recipient]);
+          if (current.rows.length !== 1 || signal.aborted) continue;
+          const { recipient_login: login, workflow_name: title } = current.rows[0] as {
+            recipient_login: string; workflow_name: string | null;
+          };
+          if (!login) continue;
+          const name = title?.trim() || '업무 도구';
           await notifications.send({
-            recipients: { type: 'entity', entityRef: 'user:default/' + recipient.toLowerCase() },
+            recipients: { type: 'entity', entityRef: 'user:default/' + login },
             payload: {
-              title: titles[action] + ' · ' + group_name,
-              link: '/grouper',
-              topic: 'Grouper',
+              title: titles[action] + ' · ' + name,
+              link: action === 'request' ? '/approvals' : '/my-requests',
+              topic: '업무 도구',
               scope: `workflow:${id}:${action}`,
               severity: 'normal',
             },

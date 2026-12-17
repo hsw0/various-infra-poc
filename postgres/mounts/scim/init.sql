@@ -5,11 +5,18 @@ SET LOCAL search_path = scim;
 -- The five migrations below are committed as one transaction.
 SELECT to_regclass('scim.workspaces') IS NULL AS new_schema \gset
 \if :new_schema
-\i /opt/poc/scim/schema/sql/V1__init_common_schema.sql
-\i /opt/poc/scim/schema/sql/V2__alter_request_path_to_text.sql
-\i /opt/poc/scim/schema/sql/V3__add_case_insensitive_user_name_unique_index.sql
-\i /opt/poc/scim/schema/sql/V4__create_scim_async_events.sql
-\i /opt/poc/scim/schema/sql/V5__security_integrity_constraints.sql
+\ir schema/sql/V1__init_common_schema.sql
+\ir schema/sql/V2__alter_request_path_to_text.sql
+\ir schema/sql/V3__add_case_insensitive_user_name_unique_index.sql
+\ir schema/sql/V4__create_scim_async_events.sql
+\ir schema/sql/V5__security_integrity_constraints.sql
+-- Keep the upstream migration files intact and bound the local simulator's
+-- request and event columns after applying the pinned release.
+ALTER TABLE scim_request_logs
+  ALTER COLUMN request_path TYPE varchar(65536),
+  ALTER COLUMN request_body TYPE varchar(10485760),
+  ALTER COLUMN response_body TYPE varchar(10485760);
+ALTER TABLE scim_async_events ALTER COLUMN set_payload TYPE varchar(10485760);
 \endif
 \getenv token_hash SCIM_TOKEN_HASH
 \getenv workos_token_hash SCIM_WORKOS_TOKEN_HASH

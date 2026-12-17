@@ -8,5 +8,5 @@ WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'backstage') \gexec
 CREATE SCHEMA IF NOT EXISTS backstage AUTHORIZATION svc_backstage;
 \connect grouper
 CREATE SCHEMA IF NOT EXISTS groups AUTHORIZATION svc_backstage;
-GRANT USAGE ON SCHEMA grouper TO svc_backstage;
-GRANT SELECT ON grouper.portal_workflow_notifications TO svc_backstage;
+GRANT USAGE ON SCHEMA ext TO svc_backstage;
+GRANT SELECT ON ext.portal_workflow_notifications TO svc_backstage;
