@@ -57,9 +57,9 @@ RUNEOF
 # Package the API contracts with the versions of the services they describe.
 FROM tools AS catalog
 COPY src/examples/api examples/api
-ADD --checksum=sha256:3281c4cf0543a8249ccabd13dc4f9d233f84b976f7d06e47106a38fa0971f50e \
-  https://repo.maven.apache.org/maven2/org/keycloak/keycloak-api-docs-dist/26.8.2/keycloak-api-docs-dist-26.8.2.zip /tmp/keycloak-docs.zip
-RUN --network=none unzip -p /tmp/keycloak-docs.zip keycloak-api-docs-26.8.2/rest-api/openapi.json >examples/api/keycloak.json
+ADD --checksum=sha256:e9af9d3ee4bfc41bcf82569ef3527a0facbe23e5c958c4f672d09c3fa29259d3 \
+  https://repo.maven.apache.org/maven2/org/keycloak/keycloak-api-docs-dist/26.8.3/keycloak-api-docs-dist-26.8.3.zip /tmp/keycloak-docs.zip
+RUN --network=none unzip -p /tmp/keycloak-docs.zip keycloak-api-docs-26.8.3/rest-api/openapi.json >examples/api/keycloak.json
 ARG GROUPER_SOURCE=https://raw.githubusercontent.com/Internet2/grouper/d42091e940f433106ceb8621cce734b195e7468f
 ADD --checksum=sha256:8a8046d02e05fd9d8025e6c6f497683b1b671e16a1c24db645eff3672e4f9c10 \
   ${GROUPER_SOURCE}/grouper-ws/grouper-ws/webapp/docs/index.json /app/examples/api/grouper-ws.json

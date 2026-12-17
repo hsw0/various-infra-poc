@@ -98,7 +98,7 @@ PoC 그룹이 나타난다. **내 신청·결재 이력**에서는 내가 신청
 [APIs](https://backstage.poc.localhost:8443/api-docs)에서 API를 열면 Scalar로 요청·응답 형식을 볼 수 있다.
 Grouper 가입·결재 API는 이 PoC의 `/api/groups`를 설명한다. 별도 항목인 Grouper Web Services는
 7.10.1 배포본의 Swagger 원본이다. 이 PoC에서는 WS 서버를 공개하지 않아 참조용으로 제공한다.
-Keycloak Admin REST API는 26.8.2 배포 명세에 관리자 호스트와 Bearer 인증을 지정했다.
+Keycloak Admin REST API는 26.8.3 배포 명세에 관리자 호스트와 Bearer 인증을 지정했다.
 Scalar의 **Test Request**는 Backstage 백엔드를 통해 호출한다. Grouper 가입·결재와 Keycloak Admin은
 **Bearer Token**을 비워 두면 로그인한 사용자의 Keycloak 액세스 토큰을 가져온다. 다른 권한으로 시험하려면
 해당 API의 토큰을 직접 입력한다. SCIM은 워크스페이스에서 발급한 Bearer 토큰을 입력한다.

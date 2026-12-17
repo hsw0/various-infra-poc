@@ -163,7 +163,7 @@ docker compose exec -T grouper-web /opt/grouper/grouperWebapp/WEB-INF/bin/gsh.sh
 디렉터리·DB 서비스의 로캘은 `LANG=C`, `LC_CTYPE=C.UTF8`, `LC_COLLATE=C`로 설정하고 시간대는 `TZ=:/etc/localtime`을 따른다. PostgreSQL은 새
 데이터 볼륨을 초기화할 때 UTF-8 인코딩과 이 문자 분류·정렬 기준을 적용한다. 기존 데이터베이스는 생성 당시의 로캘을 유지한다.
 
-Keycloak 26.8.2에서 클라이언트 관리 API v2(`client-admin-api:v2`, 프리뷰), 외부 IdP 토큰 조회 API
+Keycloak 26.8.3에서 클라이언트 관리 API v2(`client-admin-api:v2`, 프리뷰), 외부 IdP 토큰 조회 API
 v2(`identity-brokering-api:v2`), `stateless`를 활성화한다. Keycloak은 인증 세션, 액션 토큰 사용 기록, 로그인 실패 기록을 PostgreSQL에
 저장한다. 사용자 계정 콘솔 v3(`account:v3`)는 기본 활성화된다.
 

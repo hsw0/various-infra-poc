@@ -1,7 +1,8 @@
 # syntax=docker.io/docker/dockerfile:1.29.0@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 
 ARG CONFIG_CLI_DIGEST=sha256:1fafe0823820981c5d33d0e7682a27a817f4a178ab6933387a5c2fca366f92f2
-ARG KEYCLOAK_DIGEST=sha256:8671e6d0c04be1cbad611282a4f01180c548af08a2b028686b00245e90c24406
+ARG KEYCLOAK_VERSION=26.8.3
+ARG KEYCLOAK_DIGEST=sha256:d4b6ba7b426d96b94d4b47d631d6eaa435c86a4857785491522aec92c51bc222
 ARG ALMA_DIGEST=sha256:37494fde965664316a6ce8579baec3bd9830ce150278ac1d39a94a06fbd35243
 FROM scratch AS tini-amd64
 ADD --chmod=0555 --checksum=sha256:93dcc18adc78c65a028a84799ecf8ad40c936fdfc5f2a57b1acda5a8117fa82c \
@@ -14,7 +15,7 @@ ADD --chmod=0555 --checksum=sha256:07952557df20bfd2a95f9bef198b445e006171969499a
 FROM tini-${TARGETARCH} AS tini
 
 FROM docker.io/adorsys/keycloak-config-cli:6.6.0-26.8.1@${CONFIG_CLI_DIGEST} AS config-cli
-FROM quay.io/keycloak/keycloak:26.8.2@${KEYCLOAK_DIGEST} AS distribution
+FROM quay.io/keycloak/keycloak:${KEYCLOAK_VERSION}@${KEYCLOAK_DIGEST} AS distribution
 FROM docker.io/almalinux/10-minimal:10.3@${ALMA_DIGEST} AS base
 
 FROM base AS runtime
