@@ -27,6 +27,9 @@ kubectl config set-cluster root --server="$api:gateway" --tls-server-name=localh
 kubectl apply --server-side -f /poc/crds -f /run/configmaps/kcp/crds
 kubectl wait --for=condition=Established crd --all --timeout=60s
 kubectl apply -f /run/configmaps/kcp/access.yaml
+# Older installations may lack a complete inventory. Retire both former demo
+# grants in root:gateway before any unrelated gateway resource can fail to apply.
+kubectl delete --ignore-not-found clusterrolebinding/keycloak-alice-admin clusterrolebinding/mock-alice-admin
 
 # Give EG only its service account, never the toolbox's admin credentials.
 ns=envoy-gateway-system
@@ -73,7 +76,6 @@ else
     # An existing standalone workspace predates the inventory.
     kubectl -n poc delete --ignore-not-found httproute/local-idp \
         envoyextensionpolicy/idp-discovery backendtrafficpolicy/local-idp
-    kubectl delete --ignore-not-found clusterrolebinding/mock-alice-admin
 fi
 mv "$inventory.new" "$inventory"
 rm -f "$inventory.tmp"

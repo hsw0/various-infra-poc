@@ -1,40 +1,70 @@
-# Kubernetes로 옮길 때
+# 직원 포털을 Kubernetes로 옮기기 전에
 
-Codex Cloud에서는 Compose가 컨테이너를 실행하고 kcp는 Kubernetes API와 워크스페이스를 제공한다. kcp에는 kubelet이 없으므로 Pod를 등록해도 프로세스가 실행되지 않는다. 이 문서는 실제 Kubernetes로 옮길 때 유지할 부분과 교체할 부분을 구분한다. 현재 실행과 테스트 대상은 Compose다.
+현재 스타터킷은 [Docker Compose](../compose.yaml) 환경에서 실행하고 통합 테스트도 같은 환경에서 수행합니다. 로컬과 Codex Cloud 모두 Compose가 컨테이너를 띄웁니다. [kcp](poc-infra.md#kcp-워크스페이스)는 Gateway 설정과 포털의 카탈로그·권한 정책을 저장하는 Kubernetes API를 제공합니다. kcp에는 kubelet이 없어 Pod를 등록해도 프로세스가 실행되지 않습니다.
 
-## 이미지 선택
+플랫폼 담당자는 이 문서를 참고해 실제 클러스터로 옮길 작업을 나누고 검증 순서를 정할 수 있습니다. `config/resource/`에는 로컬 DNS와 포트 설정, 테스트용 정책이 들어 있습니다. 디렉터리 전체를 운영 클러스터에 적용하면 안 됩니다.
 
-| 구성 요소 | Kubernetes로 옮길 때 |
+## 먼저 정할 세 가지
+
+| 검토 항목 | 로컬 구성 | 배포 전에 결정할 내용 |
+| --- | --- | --- |
+| 누가 로그인하나요 | Samba AD 명단과 데모 계정 선택 화면을 사용합니다. | 회사 디렉터리와 인증 제공자, 직원·외주·관리자별 접근 범위, 퇴사자의 권한 회수 절차를 정합니다. |
+| 무엇을 승인하나요 | Backstage의 **업무 도구**에서 신청하고 Grouper가 결재와 멤버십을 관리합니다. | 도구별 담당자, 본인 승인 제한, 비용 한도와 좌석 반납 권한을 실제 조직에 맞춥니다. |
+| 어디까지 반영하나요 | ChatGPT Enterprise, Figma, AWS IAM Identity Center와 Slack의 계정·그룹은 로컬 SCIM 디렉터리에서 확인합니다. Figma 좌석과 ChatGPT 월 예산은 사내 원장에서 관리합니다. | 실제 서비스의 계약과 지원 API, 그룹 매핑, 라이선스 과금 시점, 실패 시 처리 방법을 확인합니다. |
+
+로컬에서 신청을 승인해도 실제 ChatGPT Enterprise·Figma 좌석이나 AWS 권한이 생기지는 않습니다. 운영 환경으로 옮기기 전에 **승인 기록**, **대상 그룹에 반영된 내역**, **최종 서비스에서 사용할 수 있는 권한**을 각각 어떻게 확인할지 정하세요.
+
+## 카탈로그와 권한 정책을 옮길 때
+
+1. [Component](../config/kcp/crds/components.yaml)와 [AccessPolicy](../config/kcp/crds/accesspolicies.yaml) CRD를 설치합니다. [앱 목록](../config/components.yaml)과 [신청 정책](../config/permissions.yaml)은 모두 `poc` 네임스페이스에 있습니다. 이름을 바꾼다면 [조회 범위](../bootstrap/sync_access.py), [정책 검증과 카탈로그 참조](../bootstrap/permissions.py), [Secret·ConfigMap 생성 위치](../bootstrap/__main__.py)와 [앱 라우트](../config/tool-routes.yaml)의 네임스페이스를 함께 바꿉니다.
+2. [설정 출처](poc-infra.md#리소스-변경)를 정합니다. `PORTAL_CATALOG_SOURCE=cluster`를 지정하면 이미 저장된 리소스를 읽습니다. 이 옵션만으로 로컬 실행 대상이 외부 Kubernetes 클러스터로 바뀌지는 않습니다.
+3. [설정 생성](../bootstrap/sync_access.py)을 배포 과정에 넣고 생성한 라우트와 앱별 로그인 설정이 함께 반영되는지 확인합니다. 이 코드는 시작할 때 한 번만 실행되므로 정책을 편집한 뒤 누가 언제 다시 적용할지 정합니다.
+
+권한 정책을 바꾸면 승인자와 신청 대상도 바뀝니다. 포털에서 신청을 처리하는 사람과 클러스터에서 정책을 편집하는 사람을 구분해 권한을 부여합니다.
+
+## 이미지와 배포 방식 선택
+
+| 구성 요소 | 권장하는 전환 방법 |
 | --- | --- |
-| [Gateway](../gateway/Dockerfile) | 로컬에서는 Host infrastructure provider가 Envoy를 직접 실행하도록 한 이미지에 묶었다. 클러스터에서는 Envoy Gateway의 Kubernetes infrastructure provider와 공식 Envoy 이미지를 사용한다. 로컬 Gateway 이미지는 배포하지 않는다. |
-| kcp | Kubernetes API 서버가 있으므로 kcp와 워크스페이스 준비 단계는 제외한다. |
-| [Keycloak](../keycloak/Dockerfile) | 확장 설치와 `kc.sh build` 최적화가 필요하면 커스텀 이미지를 유지한다. realm과 클라이언트 설정은 별도로 적용한다. |
-| [Grouper](../grouper/Dockerfile) | UI와 WS용 최적화 이미지를 빌드한다. 조직·권한·워크플로 초기화 코드는 이미지 릴리스와 독립적으로 바꿀 수 있게 Job에 마운트한다. |
-| [Backstage](../backstage/Dockerfile) | 플러그인과 프런트엔드를 함께 빌드하는 커스텀 이미지를 사용할 수 있다. 실행 환경별 설정과 데모 사용자는 배포할 때 주입한다. |
-| Valkey | 표준 이미지를 쓰고 Operator 또는 Helm 차트로 관리한다. RLS의 주소와 연결 설정은 배포 환경에 맞춘다. |
-| PostgreSQL | 표준 이미지를 사용한다. 서비스별 역할·DB 준비 SQL은 별도 작업으로 실행한다. |
+| [Gateway](../gateway/Dockerfile)와 kcp | 클러스터의 Kubernetes API를 사용합니다. Envoy Gateway의 Kubernetes infrastructure provider와 공식 Envoy 이미지를 사용하고 로컬의 Host provider와 kcp 초기화는 제외합니다. |
+| [Keycloak](../keycloak/Dockerfile) | 현재 앱별 로그인 정책을 유지하려면 이미지에 `keycloak-restrict-client-auth` 제공자를 포함하고 `signin` 역할을 검사하도록 설정합니다. 환경별 realm과 클라이언트 설정은 배포 단계에서 적용합니다. |
+| [Grouper](../grouper/Dockerfile) | 웹(`ui-ws`)과 워커(`daemon`)에 같은 버전의 이미지를 사용합니다. 초기화 스크립트는 별도 Job으로 관리합니다. |
+| [Backstage](../backstage/Dockerfile) | 화면과 플러그인을 함께 빌드합니다. 카탈로그와 사용자 데이터, 백엔드 설정은 배포 대상에 맞춰 주입합니다. |
+| PostgreSQL | 관리형 DB를 쓰거나 표준 이미지에 영속 스토리지를 연결하는 방안을 검토합니다. 서비스별 역할과 스키마를 미리 만듭니다. |
+| [RLS](../loadshed/)와 Valkey | 요청 제한이 필요한 경로에만 연결합니다. 표준 Valkey 이미지, Operator 또는 Helm 차트를 검토하고 환경에 맞는 TLS와 인증을 설정합니다. |
+| [Toolbox](toolbox.md) | 필요할 때만 실행하는 점검용 Pod와 초기화 Job으로 역할을 나눕니다. SSH가 필요하면 호스트 키와 도메인 가입 정보를 인스턴스별로 보관합니다. |
+
+## 배포 순서와 확인 기준
+
+[시작 스크립트](../start.sh)가 로컬에서 실행하던 작업을 아래 순서로 나눕니다. 초기화 작업은 별도 Job으로 분리해 Pod를 재시작할 때마다 계정을 다시 만들거나 예제 신청서를 등록하지 않도록 합니다. 같은 초기화 작업이 동시에 실행되지 않도록 하고 중간에 멈췄을 때 어느 단계부터 다시 실행할 수 있는지 확인하세요.
+
+| 순서 | 준비할 작업 | 다음 단계로 넘어갈 기준 |
+| --- | --- | --- |
+| 1. 클러스터와 네트워크 | Gateway API와 Envoy Gateway CRD, [포털 CRD](#카탈로그와-권한-정책을-옮길-때), 컨트롤러, ServiceAccount와 RBAC를 준비합니다. | Gateway가 주소를 받고 테스트 호스트의 HTTPS 요청을 전달합니다. 카탈로그와 정책을 적용하고 다시 읽을 수 있습니다. |
+| 2. 데이터와 디렉터리 | [DB 초기화](../postgres/mounts/init-db.sql)를 환경에 맞춰 적용하고 AD·메일 서버의 접속 정보와 CA를 배포합니다. | 서비스별 DB 연결, LDAPS 사용자 조회와 메일 발송이 각각 성공합니다. |
+| 3. 로그인 | Keycloak을 시작한 뒤 관리 API가 응답하면 [realm과 클라이언트](../keycloak/README.md)를 적용합니다. | 브라우저와 Pod에서 확인한 `issuer`가 같습니다. 직원은 Grouper에 접속할 수 있습니다. 외주 인력은 Keycloak의 개인 계정 화면에 로그인해도 Grouper에 접속하면 403을 받습니다. |
+| 4. 신청과 승인 | Grouper 웹의 초기 스키마가 준비되면 [조직 로더](../grouper/mounts/scripts/bootstrap.gsh)와 업무 정책을 적용합니다. 워커와 예약 작업을 확인합니다. | 실제 조직에 맞춘 신청 항목이 보이고 직원의 신청과 다른 담당자의 승인이 기록됩니다. |
+| 5. 직원 포털 | [Backstage DB 권한](../postgres/mounts/backstage.sql), 인증 클라이언트와 Grouper API 주소를 설정합니다. | 직원 계정으로 **업무 도구**를 열어 [재시작 직후 첫 조회](poc-infra.md)까지 확인합니다. 목록 조회 제한 시간은 75초입니다. 앞단 프록시의 제한 시간이 더 짧으면 조회가 도중에 끊길 수 있습니다. |
+| 6. 외부 연동 | [SCIM](scim.md)과 라이선스의 대상을 전용 테스트 조직으로 한정해 추가·변경·회수를 검증합니다. | 같은 변경을 다시 처리해도 좌석이 중복 배정되지 않고 반납 결과가 실제 대상에 반영됩니다. |
+
+[직원 명단 등록 코드](../bootstrap/directory.py)와 [예제 데이터](../grouper/mounts/scripts/seed.gsh)는 실습 전용입니다. 별도 실습 클러스터에서 재현할 때는 다음 순서를 따릅니다.
+
+1. Toolbox에 초기화 코드, 명단, 실습용 자격 증명과 도메인 컨트롤러(DC)의 CA를 제공합니다. Toolbox가 앱별 AD 그룹 목록을 읽을 수 있도록 미리 생성한 `/var/lib/poc/kube/permissions.json`도 준비합니다. 명단 변경 이력을 기록하는 `/var/lib/poc`에는 쓰기 권한이 필요합니다.
+2. DC가 준비되면 `python -m bootstrap.directory`로 계정과 그룹을 만듭니다. [시작 스크립트](../start.sh)처럼 `poc-runtime application-groups`의 출력을 `PORTAL_GROUPS`로 DC에 전달합니다. 이어서 [그룹 권한 위임과 keytab 내보내기](../ad/mounts/service-access.sh)를 실행하고 서비스 계정별 권한을 확인합니다.
+3. Grouper를 초기화하고 예제를 등록할 때는 실행 중인 Grouper 웹과 같은 버전의 GSH를 사용합니다.
 
 ## 라우팅과 이름 해석
 
-- [HTTPRoute](../config/resource/)의 호스트, 경로, 로그인 콜백과 헤더 정책을 유지한다. Envoy Gateway와 Gateway API의 버전 및 실험용 CRD는 [공통 실행 환경](poc-infra.md#kcp-워크스페이스)을 참고한다.
-- Compose의 `<서비스>.poc.svc.cluster.local` 별칭은 `poc` 네임스페이스의 Service에 해당한다. 워크로드를 옮긴 뒤에는 주소를 직접 지정한 Backend와 ExternalName을 가능한 한 Service의 `backendRefs`와 포트로 바꾼다. Pod IP를 매니페스트에 기록하지 않는다.
-- 브라우저와 클러스터 내부의 Keycloak 발급자 주소는 같아야 한다. 현재는 호스트의 8443을 공개 리스너 443에 연결하고 내부 DNS에서는 동일한 호스트의 8443을 별도 내부 리스너에 연결한다. 실제 클러스터에서는 외부 DNS와 내부 DNS, Service, 인증서 SAN 및 리다이렉트 URI를 함께 설정한다. Mock IdP의 토큰 교환과 JWKS 경로는 Keycloak에서만 접근하도록 내부 리스너와 NetworkPolicy로 제한한다.
-- Envoy Gateway의 Kubernetes 배포에서는 Host provider, 로컬 바이너리 경로, 리스너 이름에 의존하는 [EnvoyPatchPolicy](../config/resource/rls-patch.yaml)를 다시 검토한다. [오류 처리 확장](gateway-errors.md)의 Unix 소켓은 같은 Pod에서 공유하거나 별도 서비스의 인증된 gRPC 연결로 대체한다.
-- kcp의 `root:gateway`용 OIDC와 RBAC는 해당 워크스페이스 전용이다. 클러스터 인증과 권한은 별도로 설정한다. 공개 데모 로그인과 Alice의 관리자 권한은 운영 클러스터에 배포하지 않는다.
+- [HTTPRoute](../config/resource/)의 호스트, 경로, 로그인 콜백과 헤더 정책을 새 도메인에 맞춥니다. Compose의 `<서비스>.poc.svc.cluster.local` 별칭은 `poc` 네임스페이스의 Service에 대응합니다. 가능하면 `backendRefs`에서 Service 이름과 포트를 지정하고 EndpointSlice 관리는 클러스터에 맡깁니다.
+- [사내 앱별 라우트](poc-infra.md)는 로컬에서 로그인 결과만 표시합니다. 실제 보고서 앱을 연결하려면 [공통 템플릿](../config/tool-routes.yaml)의 응답용 Lua를 검토하고 앱의 요청 경로와 백엔드를 지정합니다. 콜백과 로그아웃도 새 주소로 검증합니다.
+- [로컬의 두 HTTPS 리스너](poc-infra.md#https-리스너와-http2)를 쓰는 환경에서는 같은 Keycloak 발급자 주소가 외부와 내부에서 다르게 해석됩니다. 클러스터에서는 DNS, Service, TLS 인증서 SAN, OIDC 리다이렉트 URI를 함께 설정합니다.
+- [EnvoyPatchPolicy](../config/resource/rls-patch.yaml)는 로컬 리스너와 클러스터 이름에 의존할 수 있습니다. 변환된 xDS에서 실제 이름을 확인하세요. [오류 처리 확장](gateway-errors.md)은 같은 Pod에서 Unix 소켓을 공유하거나 인증된 gRPC 서비스로 분리합니다.
+- [부하 차단 실험](load-shedding.md)에 쓰는 `mock-metrics`와 고정 Pod 정보는 실제 Pod의 메트릭과 EndpointSlice로 바꿉니다. 메트릭 수집 주기와 누락 시 처리 방식, 복구 시점을 다시 검증합니다.
 
-## 워크로드와 초기화
+## 외부에 열기 전 확인할 항목
 
-Compose에서는 모든 서비스가 하나의 내부망에서 서비스 이름으로 통신한다. Kubernetes에서는 기본 Pod 간 통신과 Service DNS를 가정한다. 현재 공유하는 내부망 자체에는 워크로드별 접근 제한이 없다. 서비스가 프록시에서 인증한 사용자 정보를 신뢰한다면 이식할 때 NetworkPolicy로 수신 경로를 제한한다. 외부 통신이 필요한 relay와 테스트 환경의 관리 포트 공개는 클러스터의 egress 정책과 포트 포워딩 등으로 따로 설정한다.
-
-| 현재 구성 | 옮길 대상과 확인 사항 |
-| --- | --- |
-| [Toolbox](toolbox.md) | 대화형 도구용 Pod. SSH 호스트 키와 도메인 가입 정보는 인스턴스별로 보관한다. 초기화 성공 여부로 SSH 준비 상태를 판정하지 않는다. |
-| [kcp 초기화](../bootstrap/kcp.sh) | 클러스터에 설치된 CRD와 컨트롤러를 먼저 확인하고 매니페스트를 적용한다. kcp 생성, 로컬 관리자 kubeconfig 복사, 고정 토큰 발급은 클러스터의 ServiceAccount와 RBAC로 교체한다. |
-| [디렉터리 초기화](../bootstrap/directory.py) | Toolbox 이미지에 코드와 명단을 읽기 전용으로 마운트한 Job에서 `python -m bootstrap.directory`를 실행한다. DC가 LDAPS로 응답하고 CA가 준비된 뒤 실행한다. DC 내부 키 자료가 필요한 [keytab 내보내기](../ad/mounts/service-access.sh)는 DC 쪽에 남긴다. |
-| [Keycloak](../keycloak/mounts/reconcile.sh) | DB와 AD, 메일 서비스가 준비되면 Keycloak을 시작한다. 관리 API가 준비된 뒤 별도 Job에서 realm 설정을 적용한다. |
-| [Grouper](../grouper/mounts/scripts/bootstrap.gsh)와 [예제 데이터](../grouper/mounts/scripts/seed.gsh) | DB와 디렉터리가 준비된 뒤 같은 버전의 Grouper 이미지로 GSH를 순서대로 실행한다. 동시 실행을 막고 실패한 Job을 다시 실행한다. |
-| [RLS](../loadshed/)와 Valkey | 요청 제한이 필요한 구성에서만 시작한다. 실제 Pod의 메트릭과 EndpointSlice를 사용하면 테스트용 mock-metrics와 고정 Pod 정보는 제거한다. |
-
-[시작 스크립트](../start.sh)는 로컬에서 이 순서를 조정한다. 클러스터에서는 각 Job이 필요한 서비스의 준비 상태를 확인한다. Pod가 재시작될 때마다 사용자나 결재 데이터를 다시 등록하지 않는다.
-
-서비스별 설정과 작은 스크립트는 ConfigMap, 암호와 개인 키는 Secret, AD·DB 등 지속 데이터는 PVC에 둔다. 공개 CA 번들은 ConfigMap으로 배포할 수 있다. 여러 서비스가 같은 Compose 볼륨을 공유하는 경로는 필요한 파일만 서비스별로 나눠 마운트한다. 키와 인증서를 갱신할 때는 발급자와 신뢰 저장소가 일치하도록 소비자의 재시작 순서를 정한다.
+- [ ] 데모 IdP와 예제 사용자, [Bob과 Toolbox에 부여한 워크스페이스 관리자 권한](../config/kcp/access.yaml), 로컬 관리자 kubeconfig를 배포 대상에서 제외했습니다.
+- [ ] 프록시가 전달하는 사용자 정보를 신뢰하는 서비스는 NetworkPolicy로 수신 경로를 제한했습니다. 메일과 알림 중계기처럼 외부 연결이 필요한 서비스는 송신 범위를 별도로 정했습니다.
+- [ ] 설정과 공개 CA는 ConfigMap에, 암호와 개인 키는 Secret 또는 조직의 비밀 관리 시스템에 분리해 저장했습니다. 서비스마다 필요한 파일만 마운트하고 인증서를 교체할 때 사용할 신뢰 저장소와 서비스 재시작 순서를 확인했습니다.
+- [ ] 영속 데이터의 저장 위치를 정하고 AD, PostgreSQL과 관련 설정을 함께 복구해 봤습니다. [연결 풀 크기](setup.md)에 웹·워커 복제 수와 초기화 Job을 반영했습니다.
+- [ ] 결재 도중 앱을 재시작하거나 동기화가 지연됐을 때 신청 내역을 다시 조회할 수 있습니다. [재시작과 복구 실험](testing.md)을 참고해 중복 신청과 중복 반영이 없는지 검증했습니다.
