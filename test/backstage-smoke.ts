@@ -241,10 +241,10 @@ async function verifyColleague(page: Page, name: string) {
 
 async function verifyAuthExtensions(page: Page) {
   await page.goto(origin + '/visualizer/tree');
-  for (const name of ['world', 'oauth-request', 'fetch', 'scm-integrations']) {
+  for (const name of ['oauth-request', 'fetch', 'scm-integrations']) {
     await page.getByText('api:app/' + name, { exact: true }).waitFor();
   }
-  assert.deepEqual(await page.getByText(/^api:app\/.*-auth$/).allTextContents(), []);
+  assert.deepEqual(await page.getByText(/^api:app\/.*-auth$/).allTextContents(), ['api:app/sso-auth']);
 }
 
 // Grouper's session keeps SSO available. Signing out must not automatically start OIDC again.

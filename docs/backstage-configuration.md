@@ -114,7 +114,7 @@ DB 암호와 세션 키는 Backstage를 시작할 때 환경 변수로 전달합
 
 ## 포털 구성도에서 인증 API 확인하기
 
-[포털 구성도](https://backstage.poc.localhost:8443/visualizer/tree)의 **Tree**에서 `api:app/world`와 `api:app/oauth-request`를 확인하세요. [Keycloak 로그인 모듈](../backstage/src/plugins/app-module-keycloak/src/index.tsx)이 `world`를 등록하고 Backstage의 `oauth-request`를 사용합니다.
+[포털 구성도](https://backstage.poc.localhost:8443/visualizer/tree)의 **Tree**에서 `api:app/sso-auth`와 `api:app/oauth-request`를 확인하세요. [Keycloak 로그인 모듈](../backstage/src/plugins/app-module-keycloak/src/index.tsx)은 `sso-auth`를 등록하고 Backstage의 `oauth-request`를 사용합니다. `world`는 Keycloak의 realm 이름입니다.
 
 [공통 설정](../backstage/src/app-config.yaml)의 `app.extensions`에서 외부 인증 API 11개와 `api:app/scm-auth`를 껐습니다. 이 항목들은 **Tree**에서 사라지지만 **Copy as JSON**으로 내보낸 구성도에는 `disabled: true`로 남습니다.
 
