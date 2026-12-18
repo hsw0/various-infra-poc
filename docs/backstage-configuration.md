@@ -112,6 +112,14 @@ DB 암호와 세션 키는 Backstage를 시작할 때 환경 변수로 전달합
 
 **처리 내역을 더 보려면** [내 신청](https://backstage.poc.localhost:8443/my-requests)에서 **더 보기**를 누릅니다. 처음에는 `historyLimit=20`으로 조회하고 버튼을 누를 때마다 조회 한도를 20건씩 늘립니다. [이력 병합](../backstage/src/plugins/grouper-backend/src/history.ts) 단계에서 권한과 좌석의 완료 건을 합쳐 최신순으로 정렬한 뒤 조회 한도를 적용합니다. 검토할 신청과 아직 반영 중인 가입은 건수에 포함하지 않습니다. 다른 메뉴의 조회 범위는 20건으로 유지합니다.
 
+## 포털 구성도에서 인증 API 확인하기
+
+[포털 구성도](https://backstage.poc.localhost:8443/visualizer/tree)의 **Tree**에서 `api:app/world`와 `api:app/oauth-request`를 확인하세요. [Keycloak 로그인 모듈](../backstage/src/plugins/app-module-keycloak/src/index.tsx)이 `world`를 등록하고 Backstage의 `oauth-request`를 사용합니다.
+
+[공통 설정](../backstage/src/app-config.yaml)의 `app.extensions`에서 외부 인증 API 11개와 `api:app/scm-auth`를 껐습니다. 이 항목들은 **Tree**에서 사라지지만 **Copy as JSON**으로 내보낸 구성도에는 `disabled: true`로 남습니다.
+
+카탈로그에서 저장소 링크를 표시할 때 쓰는 `api:app/scm-integrations`는 그대로 둡니다. 나중에 [기본 scm-auth](https://github.com/backstage/backstage/blob/v1.57.4/packages/integration-react/src/api/ScmAuth.ts#L93-L108)를 다시 사용하려면 GitHub, GitLab, Microsoft, Bitbucket 인증 API 네 개도 함께 켜야 합니다.
+
 ## 로그인이나 신청이 안 될 때
 
 1. `auth.environment`와 `auth.providers.oidc` 아래의 환경 이름이 일치하는지 확인합니다.

@@ -239,6 +239,14 @@ async function verifyColleague(page: Page, name: string) {
   await page.setViewportSize({ width: 1280, height: 800 });
 }
 
+async function verifyAuthExtensions(page: Page) {
+  await page.goto(origin + '/visualizer/tree');
+  for (const name of ['world', 'oauth-request', 'fetch', 'scm-integrations']) {
+    await page.getByText('api:app/' + name, { exact: true }).waitFor();
+  }
+  assert.deepEqual(await page.getByText(/^api:app\/.*-auth$/).allTextContents(), []);
+}
+
 // Grouper's session keeps SSO available. Signing out must not automatically start OIDC again.
 async function verifySignOut(page: Page) {
   const other = await page.context().newPage();
@@ -354,6 +362,7 @@ async function main() {
     await nextTab.close();
     await verifyProfile(user, data, name);
     await verifyColleague(user, name);
+    await verifyAuthExtensions(user);
     await verifySignOut(user);
     if (name !== 'bob') {
       const reviewer = await login(browser, 'bob');
