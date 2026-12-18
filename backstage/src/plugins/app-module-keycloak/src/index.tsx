@@ -9,11 +9,11 @@ import { Button, Callout, Card, H1, Icon, Spinner } from '@blueprintjs/core';
 import { useEffect, useState } from 'react';
 import './signIn.css';
 
-export const keycloakApi = createApiRef<OAuth2>({ id: 'auth.world' });
-const keycloak = ApiBlueprint.make({
-  name: 'world',
+export const ssoAuthApiRef = createApiRef<OAuth2>({ id: 'auth.sso' });
+const ssoAuth = ApiBlueprint.make({
+  name: 'sso-auth',
   params: define => define({
-    api: keycloakApi,
+    api: ssoAuthApiRef,
     deps: { configApi: configApiRef, discoveryApi: discoveryApiRef, oauthRequestApi: oauthRequestApiRef },
     factory: deps => OAuth2.create({
       ...deps,
@@ -38,7 +38,7 @@ function retrySignIn() {
 }
 
 function EmployeeSignIn({ onSignInSuccess }: SignInPageProps) {
-  const authApi = useApi(keycloakApi);
+  const authApi = useApi(ssoAuthApiRef);
   const config = useApi(configApiRef);
   const analytics = useAnalytics();
   const [status, setStatus] = useState<'checking' | 'redirecting' | 'signedOut' | 'failed'>('checking');
@@ -117,4 +117,4 @@ function EmployeeSignIn({ onSignInSuccess }: SignInPageProps) {
 }
 
 const signIn = SignInPageBlueprint.make({ params: { loader: async () => EmployeeSignIn } });
-export default createFrontendModule({ pluginId: 'app', extensions: [keycloak, signIn] });
+export default createFrontendModule({ pluginId: 'app', extensions: [ssoAuth, signIn] });

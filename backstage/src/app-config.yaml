@@ -3,6 +3,20 @@ app:
   baseUrl: ${BACKSTAGE_BASE_URL}
   packages: all
   extensions:
+    # 직원 로그인은 Keycloak OIDC를 쓰는 api:app/sso-auth가 담당합니다.
+    - api:app/google-auth: false
+    - api:app/okta-auth: false
+    - api:app/onelogin-auth: false
+    - api:app/bitbucket-server-auth: false
+    - api:app/atlassian-auth: false
+    - api:app/vmware-cloud-auth: false
+    - api:app/openshift-auth: false
+    # 기본 scm-auth는 아래 네 공급자의 인증 API를 모두 사용합니다.
+    - api:app/scm-auth: false
+    - api:app/github-auth: false
+    - api:app/gitlab-auth: false
+    - api:app/microsoft-auth: false
+    - api:app/bitbucket-auth: false
     - page:api-docs:
         config:
           title: API 문서

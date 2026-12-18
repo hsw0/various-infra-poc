@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import { identityApiRef, useApi } from '@backstage/frontend-plugin-api';
-import { keycloakApi } from '@portal/plugin-app-module-keycloak';
+import { ssoAuthApiRef } from '@portal/plugin-app-module-keycloak';
 import { refreshStats } from './services.mjs';
 
 type Access = { subjectId: string; canReview: boolean; licenses: { operator: boolean } };
@@ -62,7 +62,7 @@ const sessions = new WeakMap<object, ReturnType<typeof session>>();
 
 export function usePortalClient() {
   const identity = useApi(identityApiRef);
-  const auth = useApi(keycloakApi);
+  const auth = useApi(ssoAuthApiRef);
   if (!sessions.has(identity)) sessions.set(identity, session(auth));
   return sessions.get(identity)!;
 }

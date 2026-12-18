@@ -1,15 +1,15 @@
 import { apiDocsConfigRef, defaultDefinitionWidgets } from '@backstage/plugin-api-docs';
 import apiDocsPlugin from '@backstage/plugin-api-docs/alpha';
 import { createFrontendModule, identityApiRef } from '@backstage/frontend-plugin-api';
-import { keycloakApi } from '@portal/plugin-app-module-keycloak';
+import { ssoAuthApiRef } from '@portal/plugin-app-module-keycloak';
 
 export default createFrontendModule({
   pluginId: 'api-docs',
   extensions: [apiDocsPlugin.getExtension('api:api-docs/config').override({
     params: define => define({
       api: apiDocsConfigRef,
-      deps: { identity: identityApiRef, world: keycloakApi },
-      factory: ({ identity, world }) => {
+      deps: { identity: identityApiRef, sso: ssoAuthApiRef },
+      factory: ({ identity, sso }) => {
         const widgets = defaultDefinitionWidgets();
         return {
           getApiDefinitionWidget(entity) {
@@ -30,7 +30,7 @@ export default createFrontendModule({
               const headers = new Headers(request.headers);
               let upstream = headers.get('authorization')?.trim();
               if (!upstream || /^Bearer$/i.test(upstream)) {
-                upstream = scopes ? 'Bearer ' + await world.getAccessToken(scopes) : undefined;
+                upstream = scopes ? 'Bearer ' + await sso.getAccessToken(scopes) : undefined;
               }
               headers.delete('x-api-authorization');
               if (upstream) headers.set('x-api-authorization', upstream);
