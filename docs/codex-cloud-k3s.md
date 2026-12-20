@@ -35,3 +35,14 @@
 빌드마다 `image/`에 있는 Dockerfile과 제외 규칙을 함께 사용합니다. 기본 컨텍스트는 각 서비스의 `image/`이며 `.dockerignore`로 입력을 제한합니다. [Backstage](../backstage/image/Dockerfile.dockerignore)는 설정 검사를 위해 `backstage/`를, [Toolbox](../toolbox/image/Dockerfile.dockerignore)는 `uv.lock`을 읽기 위해 저장소 루트를 컨텍스트로 씁니다. 이 두 서비스에서는 [Dockerfile 전용 제외 파일](https://docs.docker.com/build/concepts/context/#filename-and-location)인 `image/Dockerfile.dockerignore`에 빌드 컨텍스트를 기준으로 제외할 경로를 적습니다.
 
 [빌드 클라이언트](../scripts/k3s/build.py)는 `type=image,unpack=true`로 이미지를 등록합니다. 이때 kubelet과 같은 containerd의 `k8s.io` 네임스페이스와 `fuse-overlayfs` 스냅샷을 사용합니다. 로컬 태그는 kubelet이 회수하지 않도록 고정합니다.
+
+## HTTP/3 응답 확인
+
+`./scripts/codex-cloud.sh test`는 호스트에서 HTTP/2와 HTTP/3로 접속해 각각 200 응답을 확인합니다. `curl -V`의 Features를 확인하세요. Codex Cloud 기본 curl로 HTTP/3 단독 연결에서 408이 간헐적으로 발생하면 [비교용 curl](../scripts/codex-cloud-curl.sh)을 사용할 수 있습니다. 공개 릴리스의 체크섬을 확인하고 체크아웃 내부에 설치합니다.
+
+```sh
+bash scripts/codex-cloud-curl.sh
+PATH="$PWD/local/codex-cloud/http3/bin:$PATH" ./scripts/codex-cloud.sh test
+```
+
+통합 검사에서는 부하를 의도적으로 올려 차단과 복구를 확인합니다. 다른 빌드나 부하 시험과 병행하면 RLS의 100ms 제한을 초과할 수 있습니다. [단계별 확인](gateway.md#자동-검증과-종료)을 참고하세요.
