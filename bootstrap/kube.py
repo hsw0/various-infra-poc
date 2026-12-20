@@ -1,7 +1,6 @@
 """Kubernetes resources shared by the unprivileged Toolbox bootstrap steps."""
 
 import base64
-import hashlib
 import json
 import os
 import subprocess
@@ -66,20 +65,11 @@ def oidc_secret(client):
 
 def valkey_credentials():
     keys = generated("runtime-keys")
-    rules = ["user default reset on nopass +ping"]
-    for user, permissions in (
-        ("rls", "~poc:rls:* +ping +get +incrby +expire"),
-        ("quota", "~poc:quota:* +ping +evalsha +eval +get +set +time"),
-        ("fault", "+client|pause"),
-        ("admin", "~* &* +@all"),
-    ):
-        password = keys[f"valkey-{user}"]
-        if not password:
-            raise ValueError(f"Empty Valkey password for {user}")
-        digest = hashlib.sha256(password).hexdigest()
-        rules.append(f"user {user} on #{digest} {permissions}")
-    secret("poc-gateway", "valkey-acl", {"users.acl": ("\n".join(rules) + "\n").encode()})
+    users = {name: keys[f"valkey-{name}"] for name in ("default", "rls", "quota", "fault", "admin")}
+    if not all(users.values()):
+        raise ValueError("Missing Valkey user password")
+    secret("poc-gateway", "valkey-users", users)
     secret(
         "envoygateway-system", "rls-valkey",
-        {"redis-auth": b"rls:" + keys["valkey-rls"], "quota": keys["valkey-quota"]},
+        {"redis-auth": b"rls:" + users["rls"], "quota": users["quota"]},
     )

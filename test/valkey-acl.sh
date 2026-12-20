@@ -17,14 +17,21 @@ denied() {
     exit 1
   fi
 }
-test "$(kv PING)" = PONG
-denied GET poc:rls:probe
-denied SET poc:quota:probe 1 EX 1
-denied CONFIG GET maxmemory
-denied ACL WHOAMI
-denied CLIENT PAUSE 1
+if output=$(kv PING 2>&1) || ! printf '%s' "$output" | grep -q NOAUTH; then
+  echo "Expected NOAUTH for an anonymous PING" >&2
+  exit 1
+fi
+test "$(kv --user default PING)" = PONG
+denied --user default GET poc:rls:probe
+denied --user default SET poc:quota:probe 1 EX 1
+denied --user default CONFIG GET maxmemory
+denied --user default ACL WHOAMI
+denied --user default CLIENT PAUSE 1
 test "$(poc-runtime valkey-admin --raw ACL WHOAMI)" = admin
 test "$(poc-runtime valkey-admin --raw CONFIG GET maxmemory-policy | tail -1)" = noeviction
+test "$(kv --user admin ACL DRYRUN fault CLIENT PAUSE 1)" = OK
+denied --user fault GET poc:rls:probe
+denied --user fault CONFIG GET maxmemory
 
 kv --user rls GET poc:rls:probe >/dev/null
 denied --user rls INCRBY poc:quota:probe 0

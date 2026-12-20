@@ -17,7 +17,7 @@
 | Headlamp | [Helm values](../headlamp/config/values.yaml) · [사용자별 조회 권한](../headlamp/config/access.yaml) |
 | 인증서 | [cert-manager values](../cert-manager/config/values.yaml) · [실습용 CA](../cert-manager/config/ca.yaml) · [외부 HTTPS](../gateway/config/infrastructure/certificate.yml) · [모의 메트릭](../mock-metrics/config/certificate.yaml) · [AD CA](../ad/config/issuer.yaml)와 [LDAPS](../ad/config/certificate.yaml) |
 | 공유 키와 OIDC 클라이언트 비밀값 | [External Secrets Operator values](../external-secrets/config/values.yaml) · [Password와 ExternalSecret](../external-secrets/config/generators.yaml) |
-| Valkey와 ACL 마운트 | [Valkey values](../valkey/config/values.yaml) |
+| Valkey와 사용자별 ACL | [Valkey values](../valkey/config/values.yaml) |
 | 포털의 앱 목록과 권한 | [CRD](../portal/config/crds/) · [Component](../portal/config/components.yaml) · [AccessPolicy](../portal/config/permissions.yaml) · [앱별 라우트 규칙](../portal/config/tool-routes.yaml) |
 | 부하 실험 | [실험용 Pod](../mock-metrics/config/origins.yaml) · [집계 API](../mock-metrics/config/api.yaml) · [모의 메트릭 서버](../mock-metrics/config/deployment.yaml) |
 
@@ -71,7 +71,7 @@ Valkey는 공식 차트의 단일 노드 기본값을 따릅니다.
 
 - [Password 생성기](../external-secrets/config/generators.yaml)가 서로 다른 비밀값 11개를 발급합니다. Backstage와 Grouper의 OIDC 클라이언트, Backstage 세션, SCIM 커서, SMTP 계정 두 개와 Valkey 계정 다섯 개에 하나씩 씁니다. `ExternalSecret/runtime-keys`의 `CreatedOnce` 정책으로 다시 기동해도 같은 Secret을 사용합니다.
 - [Toolbox](../bootstrap/kube.py)는 Gateway의 로컬 앱과 카탈로그에 등록한 앱마다 `OnChange` 정책의 ExternalSecret을 만듭니다. OIDC 클라이언트 비밀값은 [명시적으로 갱신](../docs/poc-infra.md#인증서와-키-갱신)할 수 있습니다. 아직 심사 중인 앱은 승인 후에만 Keycloak에 게시합니다.
-- [초기화 스크립트](../bootstrap/bin/poc-init)가 각 네임스페이스에 필요한 항목만 전달합니다. 예를 들어 Keycloak의 파일 Vault와 Backstage에는 같은 OIDC 비밀값을 전달합니다. Valkey는 암호 해시가 담긴 ACL을 받습니다. 전체 `runtime-keys`를 앱 Pod에 마운트하지 않습니다.
+- [초기화 스크립트](../bootstrap/bin/poc-init)가 각 네임스페이스에 필요한 항목만 전달합니다. 예를 들어 Keycloak의 파일 Vault와 Backstage에는 같은 OIDC 비밀값을 전달합니다. Valkey 공식 차트는 [사용자별 암호와 권한](../docs/poc-infra.md#valkey-영속화)으로 ACL을 만듭니다. 전체 `runtime-keys`를 앱 Pod에 마운트하지 않습니다.
 - DB·AD 계정, Grouper 암호화 키와 SCIM 디렉터리 토큰은 저장된 데이터와 함께 보존합니다. Gateway의 쿠키 HMAC 키와 내부 인증서는 Envoy Gateway가 관리합니다. Headlamp와 워크로드 인증에는 별도 클라이언트 비밀값을 두지 않습니다.
 
 Toolbox가 만든 설정과 비밀값은 각각 ConfigMap과 Secret으로 배포합니다. [실행기](../scripts/k8s/engine.py)는 배포 시점의 `resourceVersion`을 Pod 템플릿에 기록합니다. 설정이나 비밀값이 바뀌면 새 Pod가 준비될 때까지 기다립니다. 그래야 초기화 직후에 실행하는 명령도 새 파일을 읽습니다.

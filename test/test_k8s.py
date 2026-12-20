@@ -753,6 +753,28 @@ class KubernetesLab(unittest.TestCase):
         self.assertEqual(client["spec"]["secretKeys"], ["client-secret"])
         self.assertEqual(len(set(common["spec"]["secretKeys"])), 11)
 
+    def test_valkey_chart_prepares_its_acl_from_the_existing_secret(self):
+        common = next(yaml.safe_load_all((ROOT / "external-secrets/config/generators.yaml").read_bytes()))
+        auth = manifests.values_file("valkey")["auth"]
+        self.assertTrue(auth["enabled"])
+        self.assertEqual(auth["usersExistingSecret"], "valkey-users")
+        self.assertEqual(
+            {f"valkey-{name}" for name in auth["aclUsers"]},
+            {key for key in common["spec"]["secretKeys"] if key.startswith("valkey-")},
+        )
+        for user in auth["aclUsers"].values():
+            self.assertEqual(set(user), {"permissions"})
+        self.assertFalse(any(kind == "Secret" for kind, _ in self.charts["valkey"]))
+        pod = self.pod_spec("valkey")
+        secret, = [v["name"] for v in pod["volumes"] if v.get("secret", {}).get("secretName") == "valkey-users"]
+        self.assertIn(secret, {m["name"] for c in pod["initContainers"] for m in c["volumeMounts"] if m.get("readOnly")})
+        server, = pod["containers"]
+        self.assertNotIn(secret, {m["name"] for m in server["volumeMounts"]})
+        self.assertEqual(
+            [e["valueFrom"]["secretKeyRef"] for e in server["env"] if "secretKeyRef" in e.get("valueFrom", {})],
+            [{"name": "valkey-users", "key": "default"}],
+        )
+
     def test_cert_manager_chart_keeps_metrics_and_separate_crds(self):
         chart = self.charts["cert-manager"]
         self.assertNotIn("CustomResourceDefinition", {kind for kind, _ in chart})

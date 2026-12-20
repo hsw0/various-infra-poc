@@ -241,14 +241,16 @@ curl -sS --noproxy '*' --cacert local/codex-cloud/ca.pem -o /dev/null -w '%{http
 백그라운드 저장과 전체 복제 동기화에는 [forkless 모드](https://valkey.io/topics/forkless/)를 우선 사용합니다. 이 모드를 지원하지 않는 환경이거나 AOF를 재작성할 때는 `fork()`를 쓸 수 있습니다. Valkey의 `maxmemory`는 32 MiB입니다. AOF 버퍼와 메모리 단편화로 인해 실제 메모리 사용량은 이 값보다 클 수 있습니다. `noeviction`을 설정했으므로 공간이 부족해도 만료 전 카운터를 밀어내지 않습니다.
 
 ```sh
-./poc exec valkey valkey-cli PING
+./poc exec toolbox poc-runtime valkey-default PING
 ./poc exec toolbox poc-runtime valkey-admin CONFIG GET maxmemory maxmemory-policy
 ./poc exec toolbox poc-runtime valkey-admin CONFIG GET 'forkless-*' save appendonly appendfsync dir
 ./poc exec toolbox poc-runtime valkey-admin INFO persistence
 sh test/valkey-acl.sh
 ```
 
-기본 계정에는 `PING`만 허용하므로 첫 번째 명령으로는 쓰기 권한을 검증할 수 없습니다. [ESO](../external-secrets/config/generators.yaml)가 계정마다 암호를 하나씩 발급합니다. [초기화 코드](../bootstrap/kube.py)는 서버용 ACL에 SHA-256 해시만 쓰고 RLS용 Secret에는 두 계정의 암호만 담습니다. 공식 RLS는 `poc:rls:*` 키를, 공유 IP 정책은 `poc:quota:*` 키를 사용합니다. [ACL 테스트](../test/valkey-acl.sh)로 권한이 분리됐는지 확인하세요. 관리 도구인 `poc-runtime valkey-admin`으로는 모든 명령을 실행할 수 있습니다. 인자를 생략하면 대화형 셸이 열립니다.
+[공식 차트의 `auth.aclUsers`](../valkey/config/values.yaml)에 명령과 키 범위를 지정합니다. [ESO](../external-secrets/config/generators.yaml)가 발급한 계정별 암호를 [Toolbox](../bootstrap/kube.py)가 `poc-gateway/valkey-users`에 전달합니다. 차트는 `auth.usersExistingSecret`으로 이 Secret을 참조하고 초기화 컨테이너가 메모리 볼륨에 암호 해시가 담긴 ACL을 만듭니다.
+
+인증 없이 `PING`을 보내면 `NOAUTH`가 반환됩니다. 차트의 상태 검사는 `PING`만 허용한 `default` 계정으로 실행됩니다. RLS용 Secret에는 `poc:rls:*`를 쓰는 `rls`와 `poc:quota:*`를 쓰는 `quota`의 암호만 전달합니다. 장애 실험용 `fault`는 `CLIENT PAUSE`만 실행할 수 있고 `admin`은 모든 명령을 쓸 수 있습니다. [ACL 테스트](../test/valkey-acl.sh)로 권한을 확인하세요.
 
 RLS는 `envoy-gateway.envoygateway-system.svc.cluster.local:18001`에서 mTLS로 설정을 받으며 서버 이름을 `envoy-gateway`로 검증합니다. Envoy는 `envoy-ratelimit` Service의 EndpointSlice를 통해 RLS의 gRPC 포트 8081로 접속합니다. 진단용 `rls` Service는 포트 6070을 사용합니다.
 

@@ -8,7 +8,6 @@ from scripts.k8s.manifests import GROUPS, by_namespace
 expected = {
   "envoy-gateway": {"/config", "/certs", "/eg-extension"},
   "envoy": {"/certs"},
-  "valkey": {"/run/secrets/valkey"},
   "rls": {"/run/secrets/rls", "/run/secrets/valkey"},
   "mock-metrics": {"/run/secrets/mock-metrics", "/run/configmaps/metrics-proxy"},
   "headlamp": {"/run/secrets/kubernetes.io/serviceaccount", "/run/configmaps/trust"},
@@ -55,6 +54,10 @@ for pod in json.load(sys.stdin)["items"]:
       assert {"/tmp", "/run"} <= tmpfs, (service, tmpfs)
     if service == "toolbox":
       assert "/var/lib/sss" in tmpfs, tmpfs
+    if service == "valkey":
+      secrets = {v["name"] for v in volumes.values() if v.get("secret", {}).get("secretName") == "valkey-users"}
+      assert len(secrets) == 1 and not any(m["name"] in secrets for m in mounts.values())
+      assert any(m["name"] in secrets and m["readOnly"] for c in pod["spec"]["initContainers"] for m in c["volumeMounts"])
     readonly = {p for p, m in mounts.items() if m.get("readOnly")}
     assert expected.get(service, set()) <= readonly, (service, readonly)
     if service == "relay":

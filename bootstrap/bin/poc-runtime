@@ -60,7 +60,7 @@ case "$1" in
   catalog-pending)
     if [[ -s /var/lib/poc/kube/candidate/permissions.json ]]; then echo true; else echo false; fi
     ;;
-  valkey-admin|valkey-fault|valkey-rls|valkey-quota)
+  valkey-admin|valkey-default|valkey-fault|valkey-rls|valkey-quota)
     user=${1#valkey-}
     VALKEYCLI_AUTH=$(kubectl -n external-secrets get secret/runtime-keys -o "jsonpath={.data.$1}" | base64 -d)
     test -n "$VALKEYCLI_AUTH"

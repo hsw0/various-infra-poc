@@ -1,6 +1,5 @@
 """Exercise shared-key distribution without reading or changing a live cluster."""
 
-import hashlib
 import os
 import unittest
 from unittest.mock import patch
@@ -9,14 +8,14 @@ from bootstrap import kube
 
 
 class SharedKeys(unittest.TestCase):
-    def test_valkey_gets_hashes_and_rls_only_its_two_passwords(self):
-        keys = {f"valkey-{name}": name.encode() for name in ("rls", "quota", "admin", "fault")}
+    def test_valkey_chart_gets_only_its_users_and_rls_only_its_two_passwords(self):
+        users = {name: name.encode() for name in ("default", "rls", "quota", "admin", "fault")}
+        keys = {f"valkey-{name}": password for name, password in users.items()}
+        keys["smtp-keycloak"] = b"unrelated"
         with patch.object(kube, "generated", return_value=keys), patch.object(kube, "secret") as publish:
             kube.valkey_credentials()
         acl, rls = [call.args for call in publish.call_args_list]
-        self.assertEqual(acl[:2], ("poc-gateway", "valkey-acl"))
-        for key in keys.values():
-            self.assertIn(b"#" + hashlib.sha256(key).hexdigest().encode(), acl[2]["users.acl"])
+        self.assertEqual(acl, ("poc-gateway", "valkey-users", users))
         self.assertEqual(rls, ("envoygateway-system", "rls-valkey", {"redis-auth": b"rls:rls", "quota": b"quota"}))
 
     def test_oidc_clients_use_independent_generators_and_do_not_rotate_on_apply(self):

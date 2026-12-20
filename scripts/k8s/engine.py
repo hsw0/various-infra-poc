@@ -196,8 +196,8 @@ def install_chart(name):
             sys.exit("Initialize the lab with ./poc up dashboards first.")
         lab = json.loads(STATE.read_bytes())
     elif name == "valkey":
-        if not output([*GATEWAY, "get", "secret/valkey-acl", "--ignore-not-found", "-o", "name"]):
-            sys.exit("Missing valkey-acl. Initialize the lab with ./poc up limits first.")
+        if not output([*GATEWAY, "get", "secret/valkey-users", "--ignore-not-found", "-o", "name"]):
+            sys.exit("Missing valkey-users. Initialize the lab with ./poc up limits first.")
         # hostPath is not managed by fsGroup. Never change the contents or ownership of an existing database.
         run(
             [
