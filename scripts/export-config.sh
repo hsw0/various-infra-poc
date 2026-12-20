@@ -6,6 +6,7 @@ set -euo pipefail
 files=(
   ad/mounts/{ad.sh,contractors.psv,dc-policy.conf,idmap_init.ldif,service-access.sh,staff.psv}
   backstage/mounts/{app-config.backend.yaml,app-config.integrations.yaml,examples/catalog.yaml}
+  backstage/mounts/postgres/init.sql
   bootstrap/{__main__.py,directory.py,kube.py,policies.sh,permissions.py,roster.py,sync_access.py,tool_clients.py,tool_routes.py}
   toolbox/config/kubeconfig.yaml
   portal/config/{components,permissions,tool-routes}.yaml
@@ -16,18 +17,20 @@ files=(
   gateway/config/errors/gateway-errors.yml
   gateway/mounts/errors.lua
   grouper/mounts/connections/{ad,directory-loader,grouper,grouper-loader,grouper-ui,subject}.properties
+  grouper/mounts/postgres/{employment,init,licenses,seat-requests,workflow-notifications}.sql
   grouper/mounts/scripts/{ad-consistency-guid,bootstrap,directory-groups,employment,organization,portal-licenses,portal-workflow,scim-accounts,seed}.gsh
   grouper/templates/scim-{generic,jobs,provisioner,targets}.properties
   grouper/mounts/scripts/forms/licenseDesk.gsh
   keycloak/mounts/{krb5.conf,reconcile.sh,realms/master/realm.yaml}
+  keycloak/mounts/postgres/init.sql
   keycloak/mounts/realms/world/{api-scopes,application,authentication,federation,groups,identity-providers,profile,realm,workloads}.yaml
   keycloak/mounts/realms/world/clients/{aspire,backstage,gateway,grouper,kubernetes,scim-ui}.yaml
   mailpit/mounts/smtp-cert.cnf
   mock-idp/mounts/{accounts.html,config.json}
-  postgres/mounts/{backstage,employment,init-db,licenses,seat-requests,workflow-notifications}.sql
-  postgres/mounts/scim/{check,init}.sql
-  postgres/mounts/scim/schema/sql/{V1__init_common_schema,V2__alter_request_path_to_text,V3__add_case_insensitive_user_name_unique_index}.sql
-  postgres/mounts/scim/schema/sql/{V4__create_scim_async_events,V5__security_integrity_constraints}.sql
+  postgres/mounts/init-toolbox.sql
+  scim/mounts/postgres/{check,init}.sql
+  scim/mounts/postgres/schema/sql/{V1__init_common_schema,V2__alter_request_path_to_text,V3__add_case_insensitive_user_name_unique_index}.sql
+  scim/mounts/postgres/schema/sql/{V4__create_scim_async_events,V5__security_integrity_constraints}.sql
   bootstrap/bin/{poc-init,poc-runtime}
   tests/{__init__,base_routes,verify,verify_oidc,verify_workload,verify_login,verify_metrics,verify_reload}.py
 )

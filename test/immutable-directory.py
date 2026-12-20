@@ -35,7 +35,7 @@ def last_run():
              WHERE job_name = 'OTHER_JOB_adConsistencyGuidInitializer' AND ended_time IS NOT NULL
              ORDER BY ended_time DESC LIMIT 1"""
     return subprocess.check_output(
-        pod_exec + ["postgres", "psql", "-XqAt", "-U", "postgres", "-d", "grouper", "-c", sql], cwd=root, text=True,
+        pod_exec + ["toolbox", "poc-runtime", "psql", "-qAt", "-d", "grouper", "-c", sql], cwd=root, text=True,
     ).strip().split("|")
 
 

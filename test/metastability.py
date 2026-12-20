@@ -3,17 +3,14 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 import math
-import os
 import ssl
-import subprocess
 import time
 
 import httpx2
 
-from poc_runtime import root, runtime
+from poc_runtime import runtime
 from recovery import check_running, stack_pods
 
-POD_EXEC = [os.environ.get("CONTAINER_ENGINE", "./scripts/k8s/engine.py"), "exec", "-T"]
 ROUTES = {
     "valkey": ("app.poc.localhost", "/quota"),
     "postgres": ("scim.poc.localhost", "/ws/c3c2b806-418b-4e41-8643-02427334327c/scim/v2/Users?count=1"),
@@ -24,12 +21,8 @@ SAMPLES = 20
 TRANSITION = 10
 
 
-def execute(*args):
-    return subprocess.check_output([*POD_EXEC, *args], cwd=root, text=True, timeout=15).strip()
-
-
 def sql(query):
-    return execute("postgres", "psql", "-XqAt", "-v", "ON_ERROR_STOP=1", "-U", "postgres", "-d", "scim", "-c", query)
+    return runtime("psql", "-qAt", "-d", "scim", "-c", query, timeout=15).decode()
 
 
 def connections():
@@ -127,7 +120,8 @@ def main():
             for fault in ("valkey", "postgres"):
                 print(f"Cycle {cycle}, delaying {fault} for 8s", flush=True)
                 if fault == "valkey":
-                    if execute("toolbox", "poc-runtime", "valkey-fault", "-e", "CLIENT", "PAUSE", "8000", "ALL") != "OK":
+                    result = runtime("valkey-fault", "-e", "CLIENT", "PAUSE", "8000", "ALL", timeout=15)
+                    if result.strip() != b"OK":
                         raise RuntimeError("CLIENT PAUSE failed")
                 rows = sample(pool, clients, fault)
                 # Discard the first second for fault activation. Observe the

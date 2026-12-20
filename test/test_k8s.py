@@ -535,12 +535,38 @@ class KubernetesLab(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Missing generated credential"):
             workload(name, self.lab, ROOT, credentials={})
         env = credentials_for(name)
-        _, secret, dep = workload(name, self.lab, ROOT, credentials=env)
+        init, secret, dep = workload(name, self.lab, ROOT, credentials=env)
+        self.assertEqual(set(init["data"]), {"init-toolbox.sql"})
+        self.assertEqual(set(secret["data"]), {"POSTGRES_PASSWORD", "TOOLBOX_DB_PASSWORD"})
         self.assertEqual(base64.b64decode(secret["data"]["POSTGRES_PASSWORD"]), b"test-sentinel")
         self.assertNotIn("test-sentinel", json.dumps(dep))
         env["POC_POSTGRES_PASSWORD"] = "changed"
         updated = workload(name, self.lab, ROOT, credentials=env)[-1]
         self.assertNotEqual(dep["spec"]["template"]["metadata"], updated["spec"]["template"]["metadata"])
+
+    def test_only_toolbox_mounts_the_per_service_database_scripts(self):
+        expected = {f"{name}-sql": name for name in ("backstage", "grouper", "keycloak", "scim")}
+        *resources, deployment = workload("toolbox", self.lab, ROOT, credentials={})
+        maps = {o["metadata"]["name"]: o for o in resources if o["metadata"]["name"].endswith("-sql")}
+        self.assertEqual(maps.keys(), expected.keys())
+        pod = deployment["spec"]["template"]["spec"]
+        paths = {m["name"]: m["mountPath"] for m in pod["containers"][0]["volumeMounts"] if m.get("readOnly")}
+        for volume in pod["volumes"]:
+            name = volume.get("configMap", {}).get("name")
+            if name in expected:
+                self.assertEqual(paths[volume["name"]], "/run/configmaps/postgres/" + expected[name])
+                self.assertEqual(maps[name]["metadata"]["namespace"], "toolbox")
+                self.assertIn("init.sql", maps[name]["data"])
+                self.assertTrue(all(key.endswith(".sql") for key in maps[name]["data"]))
+                source = ROOT / expected[name] / "mounts/postgres"
+                mounted = {item["path"]: maps[name]["data"][item["key"]] for item in volume["configMap"]["items"]}
+                self.assertEqual(mounted, {
+                    path.relative_to(source).as_posix(): path.read_text(encoding="utf-8")
+                    for path in source.rglob("*.sql")
+                })
+        for name in sorted(manifests.WORKLOAD_FILES.keys() - {"toolbox"}):
+            for volume in manifests.template(name)["spec"]["template"]["spec"]["volumes"]:
+                self.assertNotIn(volume.get("configMap", {}).get("name"), maps)
 
     def test_backstage_config_is_projected_and_rolled_out_without_host_mounts(self):
         name = "backstage"

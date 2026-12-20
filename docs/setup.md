@@ -94,7 +94,7 @@ Codex Cloud에서는 저장소 루트에서 아래 명령으로 [실행기](code
 
 ### 설정 파일을 찾지 못할 때
 
-[공개 파일 목록](../scripts/export-config.sh)에 해당 파일이 있는지 확인한 뒤 같은 서비스 묶음을 다시 시작합니다. `./poc exec postgres ls -l /opt/poc/init-db.sql`처럼 실제 마운트된 경로를 점검합니다. `.local/`이나 인증 정보를 내보내기 목록에 추가하지 마세요.
+[공개 파일 목록](../scripts/export-config.sh)에 해당 파일이 있는지 확인한 뒤 같은 서비스 묶음을 다시 시작합니다. `./poc exec toolbox ls -l /run/configmaps/postgres/grouper/init.sql`처럼 실제 마운트된 경로를 점검합니다. `.local/`이나 인증 정보를 내보내기 목록에 추가하지 마세요.
 
 ### 브라우저가 주소를 찾지 못할 때
 
@@ -155,8 +155,10 @@ Mailpit은 `mailpit.mailpit.svc.cluster.local:1025`에 연결하는 시점부터
 
 PostgreSQL 17 인스턴스 하나에 서비스별 DB와 역할을 만듭니다. 새 DB는 UTF-8 인코딩, `LC_CTYPE=C.UTF-8`, `LC_COLLATE=C`를 사용합니다. 기존 DB는 생성할 때 지정한 로캘을 유지합니다.
 
-- [기본 SQL](../postgres/mounts/init-db.sql)이 Keycloak, Grouper, SCIM용 DB와 역할을 준비합니다. [SCIM 초기화](../postgres/mounts/scim/init.sql)는 새 스키마에 필요한 마이그레이션을 하나의 트랜잭션으로 실행합니다. 클라이언트별 스키마는 JDBC의 `currentSchema`, pgx의 `search_path`로 정합니다.
-- [Backstage SQL](../postgres/mounts/backstage.sql)이 별도 DB와 `svc_backstage`를 준비합니다. [백엔드 설정](../backstage/mounts/app-config.backend.yaml)은 플러그인별로 스키마를 나누고 `groups` 플러그인은 `grouper` DB에 연결합니다.
+- PostgreSQL 공식 이미지는 **데이터 디렉터리가 비어 있을 때만** [`init-toolbox.sql`](../postgres/mounts/init-toolbox.sql)을 실행합니다. `svc_toolbox`는 DB와 역할을 만들 수 있습니다. 직접 만든 역할의 권한을 상속받으며 해당 역할로 전환할 수도 있습니다. 슈퍼유저 권한은 없습니다.
+- [시작 스크립트](../start.sh)는 [Toolbox](../toolbox/config/deployment.yaml)의 `poc-runtime psql`로 PostgreSQL Service에 접속합니다. `/run/configmaps/postgres/<서비스>/`에 마운트된 SQL을 읽어 서비스별 역할과 DB, 스키마를 준비합니다. PostgreSQL Pod에는 `postgres`와 `svc_toolbox`의 암호만 전달합니다.
+- SSO를 시작하면 [Grouper](../grouper/mounts/postgres/init.sql)와 [Keycloak](../keycloak/mounts/postgres/init.sql)의 DB를 만듭니다. Grouper 웹을 함께 실행하면 [SCIM 초기화](../scim/mounts/postgres/init.sql)가 새 스키마에 필요한 마이그레이션을 하나의 트랜잭션으로 실행합니다. 클라이언트별 스키마는 JDBC의 `currentSchema`, pgx의 `search_path`로 정합니다.
+- [Backstage SQL](../backstage/mounts/postgres/init.sql)이 별도 DB와 `svc_backstage`를 준비합니다. [백엔드 설정](../backstage/mounts/app-config.backend.yaml)은 플러그인별로 스키마를 나누고 `groups` 플러그인은 `grouper` DB에 연결합니다.
 - DB에 연결할 때는 최대 2초까지 기다립니다. 유휴 연결을 정리하는 기준은 55초지만 실제 정리 시점은 풀마다 다릅니다. Keycloak은 55초마다 검사합니다. SCIM 서버 0.2.4는 자체 풀의 유휴 시간이 30분으로 고정돼 있어 URL에 `idle_session_timeout=55s`를 지정합니다.
 
 Grouper 웹과 워커는 JVM마다 연결 풀을 따로 만듭니다. 기본 설정에서 두 프로세스가 아래 두 풀을 모두 쓰면 PostgreSQL에 최대 **68개**까지 연결합니다. 별도로 실행한 GSH와 Keycloak, Backstage 등 다른 서비스의 연결은 따로 계산하세요.

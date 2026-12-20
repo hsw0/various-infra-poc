@@ -44,6 +44,18 @@ spec:
             - name: poc-bootstrap
               mountPath: /poc/bootstrap
               readOnly: true
+            - name: backstage-sql
+              mountPath: /run/configmaps/postgres/backstage
+              readOnly: true
+            - name: grouper-sql
+              mountPath: /run/configmaps/postgres/grouper
+              readOnly: true
+            - name: keycloak-sql
+              mountPath: /run/configmaps/postgres/keycloak
+              readOnly: true
+            - name: scim-sql
+              mountPath: /run/configmaps/postgres/scim
+              readOnly: true
             - name: portal
               mountPath: /run/configmaps/portal
               readOnly: true
@@ -136,6 +148,50 @@ spec:
             items:
               - key: smtp-cert.cnf
                 path: smtp-cert.cnf
+        - name: backstage-sql
+          configMap:
+            name: backstage-sql
+            items:
+              - key: init.sql
+                path: init.sql
+        - name: grouper-sql
+          configMap:
+            name: grouper-sql
+            items:
+              - key: init.sql
+                path: init.sql
+              - key: employment.sql
+                path: employment.sql
+              - key: licenses.sql
+                path: licenses.sql
+              - key: seat-requests.sql
+                path: seat-requests.sql
+              - key: workflow-notifications.sql
+                path: workflow-notifications.sql
+        - name: keycloak-sql
+          configMap:
+            name: keycloak-sql
+            items:
+              - key: init.sql
+                path: init.sql
+        - name: scim-sql
+          configMap:
+            name: scim-sql
+            items:
+              - key: init.sql
+                path: init.sql
+              - key: check.sql
+                path: check.sql
+              - key: V1__init_common_schema.sql
+                path: schema/sql/V1__init_common_schema.sql
+              - key: V2__alter_request_path_to_text.sql
+                path: schema/sql/V2__alter_request_path_to_text.sql
+              - key: V3__add_case_insensitive_user_name_unique_index.sql
+                path: schema/sql/V3__add_case_insensitive_user_name_unique_index.sql
+              - key: V4__create_scim_async_events.sql
+                path: schema/sql/V4__create_scim_async_events.sql
+              - key: V5__security_integrity_constraints.sql
+                path: schema/sql/V5__security_integrity_constraints.sql
         - name: poc-bootstrap
           configMap:
             name: toolbox-bootstrap

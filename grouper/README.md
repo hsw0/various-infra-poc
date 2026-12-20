@@ -33,7 +33,7 @@
 
 [출처 검사](../test/grouper-java.gsh)는 실행 중인 컨테이너의 Grouper Shell(GSH)에서 각 클래스를 어느 JAR이나 디렉터리에서 불러왔는지 확인합니다. 검사에 성공하면 `Verified Grouper extension JAR and class overrides`가 출력됩니다. 이미지만 빌드하려면 `./poc build grouper-worker`를 실행합니다.
 
-[시작 스크립트](../start.sh)를 처음 실행하면 워커가 [디렉터리 전용](mounts/connections/directory-loader.properties) 설정으로 먼저 기동합니다. `[identity]` 단계에서 [AD 식별자 작업](../docs/ad-identity.md)이 끝나면 Keycloak과 웹을 시작합니다. `[seed]` 단계에서는 경량 GSH를 한 번 실행해 [조직과 관리자 그룹](mounts/scripts/bootstrap.gsh), [권한과 신청서](mounts/scripts/seed.gsh)를 차례로 준비합니다. [좌석 원장](../postgres/mounts/licenses.sql)과 신청·알림 테이블까지 준비되면 워커가 [전체 작업](mounts/connections/grouper-loader.properties)을 맡습니다. 포털까지 확인할 때는 `./start.sh backstage`를 사용합니다.
+[시작 스크립트](../start.sh)를 처음 실행하면 워커가 [디렉터리 전용](mounts/connections/directory-loader.properties) 설정으로 먼저 기동합니다. `[identity]` 단계에서 [AD 식별자 작업](../docs/ad-identity.md)이 끝나면 Keycloak과 웹을 시작합니다. `[seed]` 단계에서는 경량 GSH를 한 번 실행해 [조직과 관리자 그룹](mounts/scripts/bootstrap.gsh), [권한과 신청서](mounts/scripts/seed.gsh)를 차례로 준비합니다. [좌석 원장](../grouper/mounts/postgres/licenses.sql)과 신청·알림 테이블까지 준비되면 워커가 [전체 작업](mounts/connections/grouper-loader.properties)을 맡습니다. 포털까지 확인할 때는 `./start.sh backstage`를 사용합니다.
 
 ### 변경한 기능 검증하기
 

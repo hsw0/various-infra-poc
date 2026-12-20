@@ -25,8 +25,8 @@ spec:
           volumeMounts:
             - name: var-lib-postgresql-data
               mountPath: /var/lib/postgresql/data
-            - name: opt-poc
-              mountPath: /opt/poc
+            - name: initdb
+              mountPath: /docker-entrypoint-initdb.d
               readOnly: true
             - name: tmp
               mountPath: /tmp
@@ -36,6 +36,8 @@ spec:
             exec:
               command:
                 - pg_isready
+                - -h
+                - 127.0.0.1
                 - -U
                 - postgres
             periodSeconds: 3
@@ -45,32 +47,12 @@ spec:
           env:
             - name: PGDATA
               value: /var/lib/postgresql/data/pgdata
-            - name: BACKSTAGE_DB
-              valueFrom:
-                secretKeyRef:
-                  name: postgres-env
-                  key: BACKSTAGE_DB
-            - name: GROUPER_DATABASE_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: postgres-env
-                  key: GROUPER_DATABASE_PASSWORD
-            - name: KC_DB_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: postgres-env
-                  key: KC_DB_PASSWORD
             - name: LANG
               value: C
             - name: LC_COLLATE
               value: C
             - name: LC_CTYPE
               value: C.UTF8
-            - name: LICENSE_DATABASE_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: postgres-env
-                  key: LICENSE_DATABASE_PASSWORD
             - name: POSTGRES_INITDB_ARGS
               value: --encoding=UTF8 --lc-ctype=C.UTF-8 --lc-collate=C
             - name: POSTGRES_PASSWORD
@@ -78,52 +60,23 @@ spec:
                 secretKeyRef:
                   name: postgres-env
                   key: POSTGRES_PASSWORD
-            - name: SCIM_DB_PASSWORD
+            - name: TOOLBOX_DB_PASSWORD
               valueFrom:
                 secretKeyRef:
                   name: postgres-env
-                  key: SCIM_DB_PASSWORD
-            - name: SCIM_UI_DB_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: postgres-env
-                  key: SCIM_UI_DB_PASSWORD
+                  key: TOOLBOX_DB_PASSWORD
             - name: TZ
               value: :/etc/localtime
       volumes:
         - name: var-lib-postgresql-data
           persistentVolumeClaim:
             claimName: postgres-data
-        - name: opt-poc
+        - name: initdb
           configMap:
             name: postgres-init
             items:
-              - key: backstage.sql
-                path: backstage.sql
-              - key: employment.sql
-                path: employment.sql
-              - key: init-db.sql
-                path: init-db.sql
-              - key: licenses.sql
-                path: licenses.sql
-              - key: check.sql
-                path: scim/check.sql
-              - key: init.sql
-                path: scim/init.sql
-              - key: V1__init_common_schema.sql
-                path: scim/schema/sql/V1__init_common_schema.sql
-              - key: V2__alter_request_path_to_text.sql
-                path: scim/schema/sql/V2__alter_request_path_to_text.sql
-              - key: V3__add_case_insensitive_user_name_unique_index.sql
-                path: scim/schema/sql/V3__add_case_insensitive_user_name_unique_index.sql
-              - key: V4__create_scim_async_events.sql
-                path: scim/schema/sql/V4__create_scim_async_events.sql
-              - key: V5__security_integrity_constraints.sql
-                path: scim/schema/sql/V5__security_integrity_constraints.sql
-              - key: seat-requests.sql
-                path: seat-requests.sql
-              - key: workflow-notifications.sql
-                path: workflow-notifications.sql
+              - key: init-toolbox.sql
+                path: init-toolbox.sql
         - name: tmp
           emptyDir:
             medium: Memory

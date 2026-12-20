@@ -7,7 +7,7 @@ if [[ $# != 1 || ($1 != file && $1 != cluster) ]]; then
   exit 2
 fi
 read_service() { "${CONTAINER_ENGINE:-./scripts/k8s/engine.py}" exec -T "$@"; }
-query() { read_service postgres psql -XqAt -v ON_ERROR_STOP=1 -U postgres -d "$1"; }
+query() { read_service toolbox poc-runtime psql -qAt -d "$1"; }
 digest() {
   local hash
   hash=$(sha256sum)

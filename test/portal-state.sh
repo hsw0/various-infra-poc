@@ -21,7 +21,7 @@ fixture_engine() {
         printf 'sAMAccountName: sample-user\nmS-DS-ConsistencyGuid:: %s\n' "${person:-sample-user-id}"
       fi
       ;;
-    'postgres psql '*)
+    'toolbox poc-runtime psql '*)
       [[ ${failed:-} != yes ]] || return 1
       grep -q 'portal_seat_requests' && echo "${seat:-sample-seat}"
       return 0

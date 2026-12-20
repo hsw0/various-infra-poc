@@ -9,7 +9,7 @@ wait_and_check() {
   # The independent GUID initializer runs every minute. The import then has a 30s cycle.
   for ((attempt = 0; attempt < 75; attempt++)); do
     present=$(
-      "$engine" exec -T postgres psql -XAt -U postgres -d grouper -v team="$team" <<'SQL'
+      "$engine" exec -T toolbox poc-runtime psql -At -d grouper -v team="$team" <<'SQL'
 select exists (select 1 from grouper.grouper_memberships_lw_v
                where group_name = 'access:org:' || :'team' and list_name = 'members' and subject_source = 'ad'),
        exists (select 1 from grouper.grouper_memberships_lw_v

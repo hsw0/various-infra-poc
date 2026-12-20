@@ -15,13 +15,14 @@ expected = {
   "aspire-dashboard": {"/run/configmaps/trust"},
   "ad": {"/run/configmaps/trust", "/run/secrets/ldaps"},
   "toolbox": {"/poc/bootstrap", "/opt/poc/ad", "/opt/poc/grouper", "/opt/poc/keycloak",
+              *("/run/configmaps/postgres/" + service for service in ("backstage", "grouper", "keycloak", "scim")),
               "/run/configmaps/portal", "/run/configmaps/gateway", "/run/configmaps/errors.lua",
               "/run/configmaps/kubeconfig.yaml", "/run/configmaps/trust"},
   "keycloak": {"/run/configmaps/keycloak", "/run/configmaps/catalog", "/run/secrets/kubernetes.io/serviceaccount"},
   "grouper-web": {"/run/grouper/scripts", "/run/configmaps/grouper", "/run/configmaps/catalog", "/run/secrets"},
   "grouper-worker": {"/run/grouper/scripts", "/run/configmaps/grouper", "/run/configmaps/catalog", "/run/secrets"},
   "mock-idp": {"/run/configmaps/mock-idp"},
-  "postgres": {"/opt/poc"},
+  "postgres": {"/docker-entrypoint-initdb.d"},
   "relay": {"/run/configmaps/notifications"},
   "mailpit": {"/run/secrets"},
   "backstage": {"/run/configmaps/backstage", "/run/configmaps/catalog", "/run/secrets"},
@@ -98,12 +99,20 @@ psql --version | grep -F 'PostgreSQL) 17.'
 rpm -qf "$(command -v kubectl)" --queryformat '%{NAME}\n' | grep -Fx kubectl
 kubectl version --client
 if command -v postgres || command -v envoy-gateway; then exit 1; fi
+test ! -e /run/configmaps/postgres/scim/schema/LICENSE
+for file in grouper/init.sql keycloak/init.sql scim/check.sql scim/init.sql backstage/init.sql grouper/employment.sql \
+    grouper/workflow-notifications.sql grouper/licenses.sql grouper/seat-requests.sql; do
+  test -s "/run/configmaps/postgres/$file" || { echo "Missing SQL file: $file" >&2; exit 1; }
+done
+test "$(poc-runtime psql -qAt -c 'SELECT current_user, rolsuper, rolcreatedb, rolcreaterole FROM pg_roles WHERE rolname = current_user')" = 'svc_toolbox|f|t|t'
 TOOLBOX
 "$engine" exec postgres sh -es <<'POSTGRES'
-test ! -e /opt/poc/scim/schema/LICENSE
-for file in init-db.sql scim/init.sql scim/check.sql employment.sql workflow-notifications.sql licenses.sql seat-requests.sql backstage.sql; do
-  test -s "/opt/poc/$file" || { echo "Missing SQL file: /opt/poc/$file" >&2; exit 1; }
-done
+test "$(ls /docker-entrypoint-initdb.d)" = init-toolbox.sql
+test ! -e /opt/poc/init-db.sql
+if env | cut -d= -f1 | grep -Eq '^(BACKSTAGE_DB|GROUPER_DATABASE_PASSWORD|LICENSE_DATABASE_PASSWORD|KC_DB_PASSWORD|SCIM(_UI)?_DB_PASSWORD)$'; then
+  echo "Application passwords reached PostgreSQL" >&2
+  exit 1
+fi
 POSTGRES
 "$engine" exec keycloak sh -es <<'KEYCLOAK'
 test "$(id -u)" -ne 0

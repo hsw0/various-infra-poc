@@ -34,4 +34,4 @@ Grouper가 자체적으로 관리하는 테이블과 구분하기 위해 신청�
 
 실제 공급사의 과금 API를 연결하거나 여러 운영자가 배정을 나눠 처리할 때는 부분 실패 후 같은 요청을 재전송해도 안전한지, 외부 처리 번호와 정산 결과를 어떻게 보관할지 먼저 정합니다.
 
-[신청과 승인](../workflows.md) · [좌석 변경표](../licenses.md) · [신청 테이블](../../postgres/mounts/seat-requests.sql) · [원장과 뷰](../../postgres/mounts/licenses.sql) · [배정 처리](../../grouper/image/src/java/io/syscall/identity/grouper/SeatLedger.java)
+[신청과 승인](../workflows.md) · [좌석 변경표](../licenses.md) · [신청 테이블](../../grouper/mounts/postgres/seat-requests.sql) · [원장과 뷰](../../grouper/mounts/postgres/licenses.sql) · [배정 처리](../../grouper/image/src/java/io/syscall/identity/grouper/SeatLedger.java)

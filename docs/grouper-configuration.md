@@ -29,7 +29,7 @@
 
 ```sh
 ./poc kubectl -n grouper logs --tail=80 deploy/grouper-worker
-./poc exec postgres psql -X -U postgres -d grouper -v ON_ERROR_STOP=1 \
+./poc exec toolbox poc-runtime psql -d grouper \
   -c "SELECT job_name, status, started_time, ended_time, insert_count, delete_count
       FROM grouper.grouper_loader_log
       WHERE job_name IN ('OTHER_JOB_adConsistencyGuidInitializer', 'OTHER_JOB_organization',
@@ -54,7 +54,7 @@
 
 [Keycloak 직원 그룹](../keycloak/mounts/realms/world/groups.yaml)이 Backstage와 Grouper의 `signin` 역할을 받습니다. Grouper 웹에서는 [인증 플러그인][auth]이 [UserInfo에서 받은 `sub`](../grouper/image/src/rootfs/opt/grouper/grouperWebapp/WEB-INF/classes/grouper-ui.properties)를 AD 사용자 ID로 사용합니다. Backstage는 직원 토큰을 Grouper용 토큰으로 교환합니다. [웹 서비스](../grouper/image/src/rootfs/opt/grouper/grouperWebapp/WEB-INF/classes/grouper-ws.properties)는 토큰의 [발급자·서명·대상](../grouper/image/src/rootfs/opt/grouper/grouperWebapp/WEB-INF/classes/grouper-oidc.properties)과 [호출자 `backstage`](../grouper/mounts/connections/grouper.properties)를 확인하고 같은 `sub`로 직원을 찾습니다.
 
-**승인자는 사내 아이디로 지정하고 신청·승인 이력에는 각 직원의 Consistency GUID를 기록합니다.** [포털의 두 GSH 템플릿](../grouper/image/src/rootfs/opt/grouper/grouperWebapp/WEB-INF/classes/grouper-portal.properties)은 로그인한 직원의 권한으로 실행합니다. 신청을 받으면 [`ext.portal_reviewers`](../postgres/mounts/workflow-notifications.sql)에서 재직 중인 승인자를 찾고 AD에서 GUID로 다시 조회합니다. 재직 중인 승인자가 한 명이면 본인 신청도 결재할 수 있습니다. 두 명 이상이면 신청자를 제외합니다. 삭제된 계정만 남았다면 새 담당자를 지정하세요.
+**승인자는 사내 아이디로 지정하고 신청·승인 이력에는 각 직원의 Consistency GUID를 기록합니다.** [포털의 두 GSH 템플릿](../grouper/image/src/rootfs/opt/grouper/grouperWebapp/WEB-INF/classes/grouper-portal.properties)은 로그인한 직원의 권한으로 실행합니다. 신청을 받으면 [`ext.portal_reviewers`](../grouper/mounts/postgres/workflow-notifications.sql)에서 재직 중인 승인자를 찾고 AD에서 GUID로 다시 조회합니다. 재직 중인 승인자가 한 명이면 본인 신청도 결재할 수 있습니다. 두 명 이상이면 신청자를 제외합니다. 삭제된 계정만 남았다면 새 담당자를 지정하세요.
 
 | 신청 종류 | 확인할 그룹 | 결재할 때 확인하는 내용 |
 | --- | --- | --- |
@@ -62,7 +62,7 @@
 | [좌석·월 예산](../grouper/mounts/scripts/portal-licenses.gsh) | `app:approvers:<서비스 ID>Seats` | `ext.portal_pending_seat_approvers`에서 결재 시점의 담당자를 확인합니다. 승인과 멤버십 변경은 같은 트랜잭션에서 처리합니다. |
 | 좌석 변경표 반영 | `app:license:operators` | `licenseOperators`로 지정합니다. 다른 직원의 좌석 신청을 승인하려면 해당 서비스의 승인 그룹에도 속해야 합니다. |
 
-**그룹은 있는데 신청서가 안 보이나요?** [신청서 조회 뷰](../postgres/mounts/workflow-notifications.sql) `ext.portal_workflow_forms`에서 그룹 이름과 신청서 ID를 함께 대조하세요. 같은 신청서에서 이름이나 승인 규칙처럼 하나만 있어야 하는 속성에 활성 값이 두 개 있으면 목록에 표시되지 않습니다. Grouper의 원본 양식과 [권한 원장](../portal/config/permissions.yaml)을 대조한 뒤 [디렉터리 검사](testing.md#디렉터리와-관리자-권한)로 기본 API와 뷰의 조회 결과가 같은지 확인합니다.
+**그룹은 있는데 신청서가 안 보이나요?** [신청서 조회 뷰](../grouper/mounts/postgres/workflow-notifications.sql) `ext.portal_workflow_forms`에서 그룹 이름과 신청서 ID를 함께 대조하세요. 같은 신청서에서 이름이나 승인 규칙처럼 하나만 있어야 하는 속성에 활성 값이 두 개 있으면 목록에 표시되지 않습니다. Grouper의 원본 양식과 [권한 원장](../portal/config/permissions.yaml)을 대조한 뒤 [디렉터리 검사](testing.md#디렉터리와-관리자-권한)로 기본 API와 뷰의 조회 결과가 같은지 확인합니다.
 
 [Backstage 알림](workflows.md#알림)은 `ext.portal_workflow_notifications`에서 결재 대기 중인 신청의 담당자와 결재 결과를 받을 신청자를 찾습니다. [전송 작업](../backstage/image/src/plugins/grouper-backend/src/notifications.ts)은 수신자를 GUID로 기록하고 전송 직전에 사내 아이디를 조회합니다.
 
@@ -128,7 +128,7 @@ Grouper에 `access:Reporting`을 처음 등록할 때는 AD 그룹 `Portal-Repor
 
 워커가 다시 시작되면 `[accounts]` 단계에서 [서비스 계정](../grouper/mounts/scripts/scim-accounts.gsh)을 처리합니다. `group removal pending`이 보이면 계정은 비활성 상태여도 그룹 권한은 아직 남아 있습니다. [SCIM 조회](scim.md#휴직과-퇴사-처리-확인)에서 비활성 계정에 남은 그룹이 없는지 확인한 뒤 복직을 적용합니다.
 
-복직자는 `Employee`에 다시 가입돼 있어야 합니다. 서비스 계정은 휴직 처리로 중지한 경우에만 다시 활성화합니다. Grouper DB의 [`ext.portal_paused_accounts`](../postgres/mounts/employment.sql)에 기록된 멤버 ID와 서비스 사용자 ID가 모두 일치해야 합니다. 복직할 때 계정에 남아 있어도 되는 그룹은 Slack의 `spec.automaticGroup`(기본값 `access:org:Employee`)뿐입니다. 다른 그룹이 남아 있으면 [계정별 복구 절차](scim.md#복직하거나-적용이-중단됐을-때)에 따라 권한 회수를 확인한 뒤 같은 명단으로 다시 실행합니다.
+복직자는 `Employee`에 다시 가입돼 있어야 합니다. 서비스 계정은 휴직 처리로 중지한 경우에만 다시 활성화합니다. Grouper DB의 [`ext.portal_paused_accounts`](../grouper/mounts/postgres/employment.sql)에 기록된 멤버 ID와 서비스 사용자 ID가 모두 일치해야 합니다. 복직할 때 계정에 남아 있어도 되는 그룹은 Slack의 `spec.automaticGroup`(기본값 `access:org:Employee`)뿐입니다. 다른 그룹이 남아 있으면 [계정별 복구 절차](scim.md#복직하거나-적용이-중단됐을-때)에 따라 권한 회수를 확인한 뒤 같은 명단으로 다시 실행합니다.
 
 ## 서비스 계정 조회
 
@@ -150,7 +150,7 @@ AD 사용자의 `subjectId`는 소문자 UUID로 표기한 Consistency GUID입�
 ```sh
 printf 'AD Consistency GUID > '
 read -r guid
-./poc exec postgres psql -X -U postgres -d grouper -v ON_ERROR_STOP=1 -v guid="$guid" <<'SQL'
+./poc exec toolbox poc-runtime psql -d grouper -v guid="$guid" <<'SQL'
 SELECT provisioner_name, member_id, target_user_id, provisionable, in_target,
        max(value_integer) FILTER (WHERE attribute_name = 'active') AS active
 FROM grouper.grouper_prov_user_attr_v
@@ -168,8 +168,8 @@ Grouper와 포털에서 같은 로그인 이름이 보여도 과거 신청을 �
 | PostgreSQL DB | 스키마 | 먼저 확인할 데이터 |
 | --- | --- | --- |
 | `grouper` | `grouper` | Grouper 본체의 사용자·그룹·멤버십, 워크플로, 설정, 동기화 결과, 작업 로그 |
-| `grouper` | `ext` | [신청·알림 조회](../postgres/mounts/workflow-notifications.sql), [좌석 신청](../postgres/mounts/seat-requests.sql), [휴직 계정 기록](../postgres/mounts/employment.sql) |
-| `grouper` | `license` | [서비스별 좌석·예산 원장과 변경표](../postgres/mounts/licenses.sql) |
+| `grouper` | `ext` | [신청·알림 조회](../grouper/mounts/postgres/workflow-notifications.sql), [좌석 신청](../grouper/mounts/postgres/seat-requests.sql), [휴직 계정 기록](../grouper/mounts/postgres/employment.sql) |
+| `grouper` | `license` | [서비스별 좌석·예산 원장과 변경표](../grouper/mounts/postgres/licenses.sql) |
 | `grouper` | `groups` | Backstage가 알림을 전송한 기록(`notification_receipts`) |
 
 ### 공통 예산 작업
@@ -180,9 +180,9 @@ Grouper와 포털에서 같은 로그인 이름이 보여도 과거 신청을 �
 
 ### 원장 연결과 쓰기 권한
 
-좌석 신청을 승인했는데 [변경표](licenses.md#grouper에서-변경표-조회와-재시도)를 만들 수 없다면 원장 전용 연결을 확인합니다. [GrouperDataSource](../grouper/image/src/java/io/syscall/identity/grouper/GrouperDataSource.java)는 `GROUPER_DATABASE_URL`에 지정한 Grouper DB에 `svc_license`로 접속합니다. [Toolbox](../bootstrap/bin/poc-init)가 만든 `LICENSE_DATABASE_PASSWORD`는 [PostgreSQL 초기화](../postgres/mounts/init-db.sql)와 Grouper 웹·워커에서 함께 사용합니다. [연결 풀 검사](setup.md#postgresql과-연결-풀)로 두 역할의 연결이 분리됐는지 확인할 수 있습니다.
+좌석 신청을 승인했는데 [변경표](licenses.md#grouper에서-변경표-조회와-재시도)를 만들 수 없다면 원장 전용 연결을 확인합니다. [GrouperDataSource](../grouper/image/src/java/io/syscall/identity/grouper/GrouperDataSource.java)는 `GROUPER_DATABASE_URL`에 지정한 Grouper DB에 `svc_license`로 접속합니다. [Toolbox](../bootstrap/bin/poc-init)가 만든 `LICENSE_DATABASE_PASSWORD`는 [Grouper DB 초기화](../grouper/mounts/postgres/init.sql)와 Grouper 웹·워커에서 함께 사용합니다. [연결 풀 검사](setup.md#postgresql과-연결-풀)로 두 역할의 연결이 분리됐는지 확인할 수 있습니다.
 
-| [DB 역할](../postgres/mounts/licenses.sql) | 권한 범위 |
+| [DB 역할](../grouper/mounts/postgres/licenses.sql) | 권한 범위 |
 | --- | --- |
 | `svc_grouper` | 신청과 멤버십을 처리합니다. `license`에서는 변경표와 대조 결과 등을 조회합니다. |
 | `svc_license` | 변경표와 반영 결과를 기록합니다. 좌석은 `license.managed_seats` 뷰를 통해서만 추가·수정·회수합니다. 외부에서 관리하는 좌석은 검토 대상으로 남습니다. |

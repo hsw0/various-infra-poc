@@ -1,6 +1,18 @@
+\getenv scim_password SCIM_DB_PASSWORD
+SELECT format('CREATE ROLE svc_scim LOGIN PASSWORD %L', :'scim_password')
+WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'svc_scim') \gexec
+SELECT 'CREATE DATABASE scim OWNER svc_scim TEMPLATE template0
+  ENCODING ''UTF8'' LC_CTYPE ''C.UTF-8'' LC_COLLATE ''C'''
+WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'scim') \gexec
+\getenv scim_ui_password SCIM_UI_DB_PASSWORD
+SELECT format('CREATE ROLE svc_scim_ui LOGIN PASSWORD %L', :'scim_ui_password')
+WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'svc_scim_ui') \gexec
+
 \connect scim
 REVOKE CONNECT ON DATABASE scim FROM PUBLIC;
 GRANT CONNECT ON DATABASE scim TO svc_scim, svc_scim_ui;
+CREATE SCHEMA IF NOT EXISTS scim AUTHORIZATION svc_scim;
+CREATE SCHEMA IF NOT EXISTS ext AUTHORIZATION svc_scim;
 
 SET ROLE svc_scim;
 BEGIN;

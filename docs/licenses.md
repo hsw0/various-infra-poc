@@ -207,7 +207,7 @@ ChatGPT Enterprise의 기본 정책은 `Enterprise` 등급만 허용합니다. �
 정책을 적용한 뒤 아래 명령으로 게시된 처리 방식과 등급을 확인합니다. 기본 구성에서는 `chatgpt`가 `groupBudget`, `figma`가 `manual`입니다. 실습 서비스를 추가했다면 `test-forecast`에 `groupBudget`이 두 줄 표시됩니다.
 
 ```sh
-./poc exec postgres psql -Xw -U postgres -d grouper -v ON_ERROR_STOP=1 \
+./poc exec toolbox poc-runtime psql -d grouper \
   -c "SET ROLE svc_grouper" \
   -c "SELECT service, group_name, fulfillment, jsonb_object_keys(seats) AS code
       FROM ext.portal_seat_products ORDER BY service, code"
@@ -220,7 +220,7 @@ ChatGPT Enterprise의 기본 정책은 `Enterprise` 등급만 허용합니다. �
 3. 아래 두 쿼리의 결과가 모두 `0`이면 정책에서 이전 코드를 빼고 다시 적용합니다. 매출 예측 도구의 `Planner2`를 교체하는 예입니다.
 
 ```sh
-./poc exec postgres psql -Xw -U postgres -d grouper -v ON_ERROR_STOP=1 \
+./poc exec toolbox poc-runtime psql -d grouper \
   -c "SET ROLE svc_grouper" \
   -c "SELECT count(*) AS pending FROM ext.portal_seat_requests
       WHERE service = 'test-forecast' AND state = 'pending' AND 'Planner2' IN (seat, previous->>'seat')" \
@@ -249,8 +249,8 @@ ChatGPT Enterprise의 기본 정책은 `Enterprise` 등급만 허용합니다. �
 
 | `grouper` 데이터베이스 | 확인할 내용 |
 | --- | --- |
-| [`ext.portal_seat_requests`](../postgres/mounts/seat-requests.sql) | 신청·반려 사유, 신청 당시의 멤버십과 값, 처리자·시각 |
-| [`license.comparison`](../postgres/mounts/licenses.sql) | 유효한 직접 멤버십에 기록된 좌석(`desired_seats`)과 원장에 기록된 좌석(`observed_seats`)의 차이. 기존 행은 `managed=true`일 때만 수정·회수합니다. |
+| [`ext.portal_seat_requests`](../grouper/mounts/postgres/seat-requests.sql) | 신청·반려 사유, 신청 당시의 멤버십과 값, 처리자·시각 |
+| [`license.comparison`](../grouper/mounts/postgres/licenses.sql) | 유효한 직접 멤버십에 기록된 좌석(`desired_seats`)과 원장에 기록된 좌석(`observed_seats`)의 차이. 기존 행은 `managed=true`일 때만 수정·회수합니다. |
 | `license.change_plan`과 `license.change_plan_item` | 변경표 번호, 수집·만료 시각, 해시와 승인자, 수집 당시의 멤버십과 원장 사본. 변경이 없는 행도 포함합니다. 개별 반납(`recovery=true`)은 확인한 한 행만 담습니다. |
 | `license.worklist` | 차이가 있는 행의 작업, 상태, 시도 횟수, 확인 시각과 오류. 미처리 내용이 같으면 다음 표에서도 티켓 번호를 유지합니다. |
 
@@ -259,7 +259,7 @@ ChatGPT Enterprise의 기본 정책은 `Enterprise` 등급만 허용합니다. �
 DB 관리자가 결과를 CSV로 확인할 때는 아래 `1`을 실제 변경표 번호로 바꿉니다. CSV에는 사용자 ID와 예산이 들어 있으므로 운영 담당자에게만 공유하세요.
 
 ```sh
-./poc exec postgres psql -X -U postgres -d grouper -v ON_ERROR_STOP=1 -c \
+./poc exec toolbox poc-runtime psql -d grouper -c \
   "COPY (SELECT * FROM license.worklist WHERE plan_id = 1 ORDER BY subject_id) TO STDOUT WITH CSV HEADER"
 ```
 

@@ -132,9 +132,9 @@ export CHROMIUM="$(cd test && node -p "require('playwright').chromium.executable
 
 ### 원장과 승인 규칙만 검증하기
 
-`./poc up grouper`로 시작하거나 Grouper가 포함된 구성을 실행한 뒤 `bash test/postgres-init.sh`를 실행합니다. PostgreSQL과 Java를 하나의 임시 Pod에서 실행하고, 종료될 때 이 Pod를 삭제합니다. 앱 데이터와 계정은 마운트하지 않습니다.
+`./poc up grouper`로 시작하거나 Grouper가 포함된 구성을 실행한 뒤 `bash test/postgres-init.sh`를 실행합니다. 임시 Pod에서 PostgreSQL이 `svc_toolbox` 계정을 준비합니다. Toolbox가 이 계정으로 앱별 DB를 만들면 Java 코드가 좌석 원장을 검사합니다. 실습 DB와 계정은 사용하지 않습니다. 검사 후 임시 Pod와 초기화용 ConfigMap을 삭제합니다.
 
-- DB와 스키마의 소유자, UTF-8 인코딩, 문자 분류와 정렬을 확인합니다. 초기화 SQL을 다시 적용해도 SCIM 워크스페이스 네 개(IAM Identity Center, ChatGPT Enterprise, Figma, Slack)가 유지돼야 합니다.
+- DB와 스키마의 소유자, UTF-8 인코딩, 문자 분류와 정렬을 확인합니다. 초기화 SQL을 다시 적용해도 기본 SCIM 워크스페이스 네 개와 추가 검사용 워크스페이스 한 개가 유지돼야 합니다.
 - [스키마 검사](../test/licenses.sql)는 원장 계정의 쓰기 범위, 좌석 속성과 반납 한도를 검사합니다. 초기화한 스키마에 사용자 정의 함수·프로시저·트리거가 없고 Backstage가 결재 알림 뷰를 읽을 수 있어야 합니다.
 - [원장 검사](../test/seat-ledger.groovy)는 Grouper 이미지에 포함된 Java 코드를 호출해 같은 직원에게 두 서비스의 예산을 배정합니다. 이어서 동시 승인, 외부 변경, 만료된 승인, 부분 실패와 재시도, 마지막 한 명의 반납을 검증합니다.
 

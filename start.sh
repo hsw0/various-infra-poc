@@ -10,13 +10,13 @@ toolbox() { lab exec -T toolbox poc-runtime "$@"; }
 wait_for_directory() {
   # Never assign GUIDs during setup. Wait for a scheduled pass after AD provisioning.
   local since status deadline
-  since=$(lab exec -T postgres psql -XqAt -U postgres -c 'select now()')
+  since=$(toolbox psql -qAt -c 'select now()')
   if [[ -z $(lab running grouper-worker) || -z $(lab running grouper-web) ]]; then
     POC_GROUPER_LOADER=directory deploy --wait --timeout 300 grouper-worker
   fi
   deadline=$((SECONDS + 180))
   while ((SECONDS < deadline)); do
-    status=$(lab exec -T postgres psql -XqAt -U postgres -d grouper -v ON_ERROR_STOP=1 -v since="$since" <<'SQL'
+    status=$(toolbox psql -qAt -d grouper -v since="$since" <<'SQL'
 SELECT to_regclass('grouper.grouper_loader_log') IS NOT NULL AS ready \gset
 \if :ready
 SELECT status FROM grouper.grouper_loader_log
@@ -35,15 +35,9 @@ SQL
   echo 'Waiting for the scheduled AD GUID job timed out. Check its cron, scope and change limit.' >&2
   return 1
 }
-sync_directories() {
-  local SCIM_DIRECTORIES
-  SCIM_DIRECTORIES=$(toolbox scim-directories.json)
-  export SCIM_DIRECTORIES
-  lab exec -T -e SCIM_DIRECTORIES postgres psql -X -U postgres -v ON_ERROR_STOP=1 -f /opt/poc/scim/init.sql
-}
 reconcile_employment() {
   local paused
-  paused=$(lab exec -T postgres psql -XqAt -U postgres -v ON_ERROR_STOP=1 -f /opt/poc/employment.sql)
+  paused=$(toolbox psql -f grouper/employment.sql -qAt)
   if [[ $inactive == true ]]; then
     progress employment 'Close pending requests and return employee access'
     # A worker may already hold a completed approval in memory. Do not let
@@ -132,8 +126,9 @@ if $sso; then
     lab exec -T toolbox kubectl -n keycloak create secret generic keycloak-keytab \
       --from-file=keycloak.keytab=/dev/stdin --dry-run=client -o json |
     lab exec -T toolbox kubectl apply --server-side -f -
-  progress database 'Prepare missing roles and databases'
-  lab exec -T postgres psql -X -U postgres -v ON_ERROR_STOP=1 -f /opt/poc/init-db.sql
+  progress database 'Prepare application roles and databases from Toolbox'
+  toolbox psql -f grouper/init.sql
+  toolbox psql -f keycloak/init.sql
   progress identity 'Wait for the scheduled AD identity check'
 
   wait_for_directory
@@ -149,7 +144,7 @@ if $dashboards; then
 fi
 if $grouper; then
   progress grouper 'Start Grouper, SCIM and relay'
-  sync_directories
+  toolbox psql -f scim/init.sql
 
   # Provisioning jobs need the groups and license tables created below.
   # Let one local health check initialize pac4j before the Gateway starts polling the login redirect.
@@ -160,9 +155,7 @@ if $grouper; then
   catalog_pending=$(toolbox catalog-pending)
   inactive=$(toolbox inactive)
   seed_exit=0
-  export SCIM_PROPOSAL
-  SCIM_PROPOSAL=$(toolbox scim-proposal) &&
-    lab exec -T -e SCIM_PROPOSAL postgres psql -X -U postgres -v ON_ERROR_STOP=1 -f /opt/poc/scim/check.sql || seed_exit=$?
+  toolbox psql -f scim/check.sql || seed_exit=$?
   if ((seed_exit == 0)); then
     # Compile the scripts together in one Grouper session.
     lab exec -T grouper-web "$gsh" -lightWeightProfile -runarg \
@@ -172,7 +165,7 @@ if $grouper; then
     # AD may already have suspended staff. A rejected policy must not prevent
     # revocation against the last published catalog of an existing installation.
     if [[ $catalog_pending == true && $inactive == true ]]; then
-      installed=$(lab exec -T postgres psql -XqAt -U postgres -d grouper -v ON_ERROR_STOP=1 -c \
+      installed=$(toolbox psql -qAt -d grouper -c \
         "select to_regclass('ext.portal_workflow_applications') is not null
           and to_regclass('ext.portal_seat_requests') is not null
           and to_regclass('license.comparison') is not null")
@@ -184,14 +177,14 @@ if $grouper; then
     task=seed
     exit "$seed_exit"
   fi
-  lab exec -T postgres psql -X -U postgres -v ON_ERROR_STOP=1 -f /opt/poc/licenses.sql
-  lab exec -T postgres psql -X -U postgres -v ON_ERROR_STOP=1 -f /opt/poc/seat-requests.sql
-  lab exec -T postgres psql -X -U postgres -v ON_ERROR_STOP=1 -f /opt/poc/workflow-notifications.sql
+  toolbox psql -f grouper/licenses.sql
+  toolbox psql -f grouper/seat-requests.sql
+  toolbox psql -f grouper/workflow-notifications.sql
   if [[ $catalog_pending == true ]]; then
     progress publish 'Publish the approved application routes, clients and catalog'
     lab exec -T --user 10001:10001 toolbox sh /poc/bootstrap/policies.sh --promote
     lab exec -T toolbox poc-init
-    sync_directories
+    toolbox psql -f scim/init.sql
     deploy --wait --timeout 300 keycloak grouper-web relay
     lab exec -T keycloak bash /run/configmaps/keycloak/reconcile.sh
     toolbox verify-issuers
@@ -200,7 +193,7 @@ if $grouper; then
 fi
 if $backstage; then
   progress backstage 'Start Backstage'
-  lab exec -T postgres psql -X -U postgres -v ON_ERROR_STOP=1 -f /opt/poc/backstage.sql
+  toolbox psql -f backstage/init.sql
   deploy backstage
   toolbox wait-backstage
 fi

@@ -45,7 +45,6 @@ class DelayTest(unittest.TestCase):
             return {name: [("503" if name == fault else "200", 5)] * 30 for name in clients}
 
         self.enterContext(patch.object(delay, "runtime", return_value=b"OK"))
-        self.enterContext(patch.object(delay, "execute", return_value="OK"))
         self.enterContext(patch.object(delay.ssl, "create_default_context"))
         self.enterContext(patch.object(delay, "sample", sample))
         self.enterContext(patch.object(delay, "connections", return_value=(3, 0)))

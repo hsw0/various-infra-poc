@@ -57,7 +57,7 @@ AD에는 **원본 16바이트**를 기록합니다. 예를 들어 `00 84 0e 55 9
 아래 쿼리로 Grouper가 기록한 처리 건수와 최근 실행 메시지를 확인합니다. 오류 메시지에는 해당 객체의 DN이 포함될 수 있으므로 외부에 공유하기 전에 내용을 확인합니다.
 
 ```sh
-./poc exec postgres psql -X -U postgres -d grouper -c "
+./poc exec toolbox poc-runtime psql -d grouper -c "
   SELECT started_time, ended_time, status, total_count, update_count, left(job_message, 1600)
   FROM grouper.grouper_loader_log
   WHERE job_name = 'OTHER_JOB_adConsistencyGuidInitializer'

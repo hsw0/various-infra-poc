@@ -48,8 +48,8 @@ function directoryAccounts(logins: string[]) {
     directories: Record<string, { service: string; name: string; directory: string }>;
   };
   const workspaces = JSON.parse(execFileSync(engine, [
-    'exec', '-T', 'postgres', 'psql', '-U', 'postgres', '-d', 'scim', '-XqAtw',
-    '-v', 'ON_ERROR_STOP=1', '-v', 'logins=' + logins.join(','),
+    'exec', '-T', 'toolbox', 'poc-runtime', 'psql', '-qAt', '-d', 'scim',
+    '-v', 'logins=' + logins.join(','),
   ], {
     encoding: 'utf8',
     input: `select json_agg(json_build_object('name', w.name, 'ids', (

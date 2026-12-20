@@ -43,7 +43,7 @@ Codex Cloud 노드가 이미 실행 중이면 `./poc down`으로 종료한 뒤 `
 | --- | --- |
 | `envoygateway-system` | Envoy Gateway, 오류 확장 서버(`custom-extension`), `EnvoyProxy/envoy-defaults`, EG 내부 Secret, 선택 기능인 RLS와 CPU 조회용 ServiceAccount |
 | `poc-gateway` | Gateway와 Envoy, HTTPRoute와 라우트별 트래픽·인증 정책, 외부 HTTPS 인증서, RLS 전용 Valkey |
-| `poc-datastore` | PostgreSQL과 초기화 SQL |
+| `poc-datastore` | PostgreSQL과 Toolbox DB 계정 초기화 |
 | `portal` | Backstage, 카탈로그, Component와 AccessPolicy |
 | `grouper` | Grouper 웹과 워커 |
 | `httpbun` | HTTPbun과 [Service에 연결하는 공통 요청 한도](../httpbun/config/traffic-policy.yaml) |
@@ -108,9 +108,9 @@ Codex Cloud 노드가 이미 실행 중이면 `./poc down`으로 종료한 뒤 `
 
 ### Codex Cloud에서 측정한 사용량
 
-빈 `v4` 노드 볼륨으로 `./poc up all`을 실행해 앱 워크로드 22개가 준비될 때까지 **13분 53초** 걸렸습니다. 호스트에 있던 노드 이미지, 실행 파일과 Helm 차트를 재사용했고 노드의 containerd가 앱 이미지 20종을 새로 받았습니다.
+빈 `v5` 노드 볼륨으로 `./poc up all`을 실행해 앱 워크로드 22개가 준비될 때까지 **13분 23초** 걸렸습니다. 호스트에 있던 노드 이미지, 실행 파일과 Helm 차트를 재사용했고 노드의 containerd가 앱 이미지 20종을 새로 받았습니다.
 
-`./poc down` 후 같은 볼륨으로 `./poc up all`을 다시 실행하니 **5분 12초** 걸렸습니다. 두 측정 사이에 Toolbox의 파일 권한과 호스트 이름 설정을 바꿔 새 이미지는 재기동 전에 받아 두었습니다. 재기동 시간에는 종료 시간이 포함되지 않습니다. 이미지 다운로드 속도와 AD, Keycloak, Grouper 초기화 시간에 따라 결과가 달라집니다.
+`./poc down` 후 같은 볼륨으로 `./poc up all`을 다시 실행하니 **5분 16초** 걸렸습니다. 종료에 걸린 33초는 별도입니다. 앱 이미지를 다시 받지 않았고 PVC와 PV 6쌍, PostgreSQL의 DB 식별자와 소유자, SCIM 워크스페이스, 두 CA와 ESO가 생성한 키가 유지됐습니다. 실제 소요 시간은 이미지 다운로드 속도와 AD, Keycloak, Grouper 초기화 시간에 따라 달라집니다.
 
 | 첫 기동 직후 측정 대상 | 사용량 |
 | --- | ---: |
@@ -120,7 +120,7 @@ Codex Cloud 노드가 이미 실행 중이면 `./poc down`으로 종료한 뒤 `
 | **노드 데이터 볼륨 합계** | **6.28 GiB** |
 | 별도로 보관한 호스트 실행 파일과 차트 등 | 0.15 GiB |
 
-첫 기동 직후 PVC의 요청 용량은 총 3.89 GiB였고 실제로 사용한 공간은 약 205 MiB였습니다. containerd의 압축 콘텐츠 디렉터리에는 424 KiB가 남았습니다. 앱 이미지는 노드의 containerd에서만 보관했고 로컬 BuildKit 캐시는 만들지 않았습니다. 실행 중인 노드 컨테이너 등을 포함한 호스트 전체의 `df` 증가분은 약 6.97 GiB였습니다.
+첫 기동 직후 PVC의 요청 용량은 총 3.89 GiB였고 실제로 사용한 공간은 약 203 MiB였습니다. containerd 사용량의 99% 이상은 `fuse-overlayfs` 스냅샷이 차지했습니다. 압축 콘텐츠 디렉터리에는 424 KiB가 남았습니다. 앱 이미지는 노드의 containerd에서만 보관했고 로컬 BuildKit 캐시는 만들지 않았습니다. 실행 중인 노드 컨테이너 등을 포함한 호스트 전체의 `df` 증가분은 약 6.97 GiB였습니다.
 
 ### 프로젝트 이미지 갱신
 
@@ -173,11 +173,11 @@ PATH="$PWD/local/codex-cloud/http3/bin:$PATH" ./poc test
 ./poc down
 ```
 
-노드 이름은 `envoygateway-cloud-<체크아웃 절대 경로 SHA-256 앞 12자>-k3s`입니다. 같은 이름에 `-data-v4`를 붙인 볼륨을 `/var/lib/poc`에 마운트합니다. k3s와 이미지 저장소는 `k3s/`, 노드 인증 설정은 `node/`, 로컬 빌드를 선택했을 때 생기는 캐시는 `buildkit/`에 남습니다. 기본 StorageClass `local-path`의 프로비저너는 [노드 설정](../scripts/k3s/node.sh)에 따라 `storage/` 아래에 PVC별 디렉터리를 만듭니다. 이 클래스는 `WaitForFirstConsumer`를 사용하므로 첫 Pod가 배치되기 전까지 PVC가 `Pending`이어도 정상입니다.
+노드 이름은 `envoygateway-cloud-<체크아웃 절대 경로 SHA-256 앞 12자>-k3s`입니다. 같은 이름에 `-data-v5`를 붙인 볼륨을 `/var/lib/poc`에 마운트합니다. k3s와 이미지 저장소는 `k3s/`, 노드 인증 설정은 `node/`, 로컬 빌드를 선택했을 때 생기는 캐시는 `buildkit/`에 남습니다. 기본 StorageClass `local-path`의 프로비저너는 [노드 설정](../scripts/k3s/node.sh)에 따라 `storage/` 아래에 PVC별 디렉터리를 만듭니다. 이 클래스는 `WaitForFirstConsumer`를 사용하므로 첫 Pod가 배치되기 전까지 PVC가 `Pending`이어도 정상입니다.
 
 `./poc storage`에서 PVC의 연결 상태, 할당 용량과 디렉터리별 실제 사용량을 확인합니다. 이 노드에서는 PV 6개가 모두 `spec.local`을 사용합니다. 데이터는 해당 노드에 묶이며 로컬 프로비저너는 요청한 크기만큼 디스크를 미리 점유하거나 그 크기로 사용량을 제한하지 않습니다. `./poc down`은 PVC를 유지합니다. **PVC 자체를 삭제하면** 기본 회수 정책 `Delete`에 따라 해당 PV와 데이터가 삭제됩니다.
 
-**기존 볼륨과 호환되지 않습니다.** 기존 `v3`까지의 볼륨은 그대로 보존하고 새 볼륨을 처음부터 초기화합니다. 이전 버전이 실행 중이면 업데이트 전에 `./poc down`으로 종료하세요. 새 볼륨에서 발급된 [공개 CA를 다시 등록](setup.md#로컬-계정과-tls)해야 합니다.
+**이전 볼륨과 호환되지 않습니다.** `v5`부터 첫 기동 때 PostgreSQL에 `svc_toolbox`를 만들고 ESO가 Valkey 상태 검사용 암호를 발급합니다. `v4`까지의 볼륨은 보존하고 새 볼륨을 처음부터 초기화합니다. 이전 버전이 실행 중이면 업데이트 전에 `./poc down`으로 종료하세요. 새 볼륨에서 발급된 [공개 CA를 다시 등록](setup.md#로컬-계정과-tls)해야 합니다.
 
 Samba AD를 처음 구성할 때는 POSIX ACL을 지원하는 파일시스템이 필요합니다. 기본 디스크 볼륨을 사용하세요. Codex Cloud에서 노드 볼륨 전체를 `tmpfs`로 바꾸면 도메인 생성 중 ACL 설정이 실패하고 재시작 후 `NT_STATUS_CANT_ACCESS_DOMAIN_INFO`가 나타날 수 있습니다.
 

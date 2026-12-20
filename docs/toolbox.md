@@ -66,6 +66,17 @@ awk '$1 == "alice@example.org" {print $2}' .local/demo-accounts | bash test/tool
 
 SSH 호스트 키와 머신 keytab은 [`toolbox-state` PVC](../toolbox/config/storage.yaml)에, 홈 디렉터리는 `toolbox-home` PVC에 남습니다. SSSD 캐시는 `/var/lib/sss`의 tmpfs에 있어 Toolbox를 재시작하면 비워집니다.
 
+## 앱 DB 확인
+
+[Toolbox는 선택한 서비스에 맞춰 앱별 SQL을 실행](../k8s/README.md#db-초기화)합니다. `poc-runtime psql`은 `svc_toolbox`로 PostgreSQL에 접속합니다. DB를 지정하지 않으면 `postgres`에 연결합니다. SQL 오류가 나면 실행을 중단합니다. 다음 명령으로 접속 계정과 각 DB의 소유자를 확인합니다.
+
+```sh
+./poc exec toolbox poc-runtime psql -c 'SELECT current_user, current_database()'
+./poc exec toolbox poc-runtime psql -c 'SELECT datname, pg_get_userbyid(datdba) AS owner FROM pg_database WHERE NOT datistemplate ORDER BY 1'
+```
+
+`svc_toolbox`는 새 DB와 역할을 만들 수 있습니다. 앱에서는 각자 할당된 역할로 접속하세요.
+
 ## 서비스 점검
 
 **Toolbox는 실습 클러스터의 관리자입니다.** [서비스 계정](../toolbox/config/access.yaml)에 `cluster-admin`을 부여했습니다. Toolbox 안에서 `kubectl`의 기본 네임스페이스는 `poc-gateway`입니다. 다른 네임스페이스를 조회하려면 `-n`으로 이름을 지정합니다. 셸과 명령 출력에 토큰이나 개인 키를 노출하지 마세요. 공용 클러스터에는 이 바인딩을 설치하지 않습니다.

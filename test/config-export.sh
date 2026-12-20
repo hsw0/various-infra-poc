@@ -25,11 +25,14 @@ exported = {p.relative_to(config) for p in (config / gateway).rglob("*") if p.is
 assert policies == exported, policies ^ exported
 assert not (config / "portal/config/crds").exists()
 assert not (config / "k8s").exists()
-sql = config / "postgres/mounts"
-assert all(p.suffix == ".sql" for p in sql.rglob("*") if p.is_file())
+assert {p.name for p in (config / "postgres/mounts").iterdir()} == {"init-toolbox.sql"}
+for app in ("backstage", "grouper", "keycloak", "scim"):
+    sql = config / app / "mounts/postgres"
+    assert (sql / "init.sql").is_file()
+    assert all(p.suffix == ".sql" for p in sql.rglob("*") if p.is_file())
 settings = config / "backstage/mounts"
 assert {str(p.relative_to(settings)) for p in settings.rglob("*") if p.is_file()} == {
-    "app-config.backend.yaml", "app-config.integrations.yaml", "examples/catalog.yaml"
+    "app-config.backend.yaml", "app-config.integrations.yaml", "examples/catalog.yaml", "postgres/init.sql"
 }
 checked = set()
 for name in manifests.WORKLOAD_FILES:
@@ -43,10 +46,10 @@ for name in manifests.WORKLOAD_FILES:
         ref = volume.get("configMap", {})
         if ref.get("name") in maps:
             assert maps[ref["name"]].keys() == {item["key"] for item in ref["items"]}
-        if ref.get("name") == "postgres-init":
-            init = maps["postgres-init"]["init.sql"]
-            includes = {"scim/" + line.split()[1] for line in init.splitlines() if line.startswith("\\ir ")}
-            mounted = {item["path"] for item in ref["items"] if item["path"].startswith("scim/schema/")}
+        if ref.get("name") == "scim-sql":
+            init = maps["scim-sql"]["init.sql"]
+            includes = {line.split()[1] for line in init.splitlines() if line.startswith("\\ir ")}
+            mounted = {item["path"] for item in ref["items"] if item["path"].startswith("schema/")}
             assert includes == mounted, includes ^ mounted
 assert checked == manifests.CONFIG_SOURCES.keys()
 PY

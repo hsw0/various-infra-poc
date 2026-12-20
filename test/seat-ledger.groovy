@@ -48,7 +48,7 @@ def race = { String rejection, Closure operation ->
 }
 
 // Only the fixture connection can simulate Grouper edits and external seat changes.
-source('postgres', 'TEST_DB_ADMIN_PASSWORD').connection.withCloseable { admin ->
+source('svc_toolbox', 'TOOLBOX_DB_PASSWORD').connection.withCloseable { admin ->
   def exec = { String sql -> admin.createStatement().withCloseable { it.execute(sql) } }
   def one = { String sql ->
     admin.createStatement().withCloseable { statement ->

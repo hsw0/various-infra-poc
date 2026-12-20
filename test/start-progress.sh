@@ -26,20 +26,14 @@ case "$*" in
   'exec -T toolbox poc-runtime catalog-pending')
     printf '%s\n' "${candidate:-false}"
     ;;
-  'exec -T toolbox poc-runtime scim-directories.json')
-    if grep -q -- '--promote' "$calls"; then printf 'published\n'; else printf 'active\n'; fi
-    ;;
-  *'/opt/poc/scim/init.sql')
-    if grep -q -- '--promote' "$calls"; then
-      test "$SCIM_DIRECTORIES" = published
-    else
-      test "$SCIM_DIRECTORIES" = active
-    fi
+  'exec -T postgres '*)
+    echo "Application initialization must run in Toolbox" >&2
+    exit 58
     ;;
   'exec -T toolbox poc-runtime inactive')
     printf '%s\n' "${inactive_status:-false}"
     ;;
-  *'/opt/poc/employment.sql')
+  'exec -T toolbox poc-runtime psql -f grouper/employment.sql -qAt')
     printf '%s\n' "${paused_status:-f}"
     ;;
   *"to_regclass('ext.portal_workflow_applications')"*)
@@ -64,10 +58,11 @@ case "$*" in
     [ "$POC_GROUPER_LOADER" = directory ] || exit 56
     grep -q 'python -m bootstrap.directory$' "$calls" || exit 44
     grep -q 'exec -T -e PORTAL_GROUPS=.* ad sh -eu$' "$calls" || exit 45
-    grep -q '/opt/poc/init-db.sql$' "$calls" || exit 52
+    grep -Fxq 'exec -T toolbox poc-runtime psql -f grouper/init.sql' "$calls" || exit 52
+    grep -Fxq 'exec -T toolbox poc-runtime psql -f keycloak/init.sql' "$calls" || exit 53
 
     ;;
-  'exec -T postgres psql -XqAt -U postgres -d grouper -v ON_ERROR_STOP=1 -v since='*)
+  'exec -T toolbox poc-runtime psql -qAt -d grouper -v since='*)
     grep -q 'OTHER_JOB_adConsistencyGuidInitializer'
     printf '%s\n' "${identity_status:-SUCCESS}"
     ;;
@@ -159,10 +154,11 @@ check_bootstrap false true
 test "$(grep -cx 'deploy --wait --timeout 300 grouper-worker' "$calls")" = 1
 if grep -qE 'run .*grouper-web|ad-consistency-guid[.]gsh' "$calls"; then exit 1; fi
 grep -q 'gsh.sh -lightWeightProfile -runarg .*scripts/bootstrap.gsh.*scripts/seed.gsh' "$calls"
-grep -q '/opt/poc/licenses.sql$' "$calls"
+grep -Fxq 'exec -T toolbox poc-runtime psql -f grouper/licenses.sql' "$calls"
 if grep -Eq 'valkey|rls|backstage' "$calls"; then exit 1; fi
 run_group backstage
 check_bootstrap false true
+grep -Fxq 'exec -T toolbox poc-runtime psql -f backstage/init.sql' "$calls"
 if grep -Eq 'employment.gsh|scim-accounts.gsh' "$calls"; then exit 1; fi
 inactive_status=true run_group backstage
 grep -q 'employment.gsh' "$calls"
@@ -173,13 +169,15 @@ grep -q 'scim-accounts.gsh' "$calls"
 if grep -q -- '--promote' "$calls"; then exit 1; fi
 candidate=true run_group backstage
 test "$(grep -c -- '--promote' "$calls")" = 1
-test "$(grep -c '/opt/poc/scim/init.sql' "$calls")" = 2
+test "$(grep -Fxc 'exec -T toolbox poc-runtime psql -f scim/init.sql' "$calls")" = 2
+awk '/--promote/ {published=1} /psql -f scim\/init.sql/ {if (published) after++; else before++}
+     END {exit !(before == 1 && after == 1)}' "$calls"
 test "$(grep -c 'keycloak/reconcile.sh' "$calls")" = 2
 : >"$calls"
 status=0
 candidate=true seed_status=45 "$fixture/start.sh" backstage >"$fixture/out" 2>"$fixture/err" || status=$?
 test "$status" = 45
-test "$(grep -c '/opt/poc/scim/init.sql' "$calls")" = 1
+test "$(grep -Fxc 'exec -T toolbox poc-runtime psql -f scim/init.sql' "$calls")" = 1
 if grep -q -- '--promote' "$calls"; then exit 1; fi
 test "$(grep -c 'keycloak/reconcile.sh' "$calls")" = 1
 for installed in t f; do

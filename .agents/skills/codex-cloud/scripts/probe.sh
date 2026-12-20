@@ -47,7 +47,7 @@ if command -v docker >/dev/null; then
   docker info --format 'storage={{.Driver}} cgroup={{.CgroupDriver}} version={{.CgroupVersion}} security={{.SecurityOptions}}' ||
     echo 'Docker daemon unavailable'
   engine="envoygateway-cloud-$(printf '%s' "$PWD" | sha256sum | cut -c1-12)"
-  volume="$engine-k3s-data-v4"
+  volume="$engine-k3s-data-v5"
   echo "Expected k3s node=$engine-k3s data=$volume"
   docker ps -a --filter name="$engine-k3s" --format '{{.Names}} {{.Status}} {{.Ports}}'
   if [[ $(docker container inspect -f '{{.State.Running}}' "$engine-k3s" 2>/dev/null) == true ]]; then

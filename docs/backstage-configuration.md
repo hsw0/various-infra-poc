@@ -107,7 +107,7 @@ DB 암호와 세션 키는 Backstage를 시작할 때 환경 변수로 전달합
 | 확인할 내용 | 판정에 쓰는 값 |
 | --- | --- |
 | [권한 신청과 승인](../grouper/mounts/scripts/portal-workflow.gsh) | 지금 신청할 수 있는 그룹은 `available`에, 현재 소속과 권한은 `memberships`에 나옵니다. 실제 반영 여부는 `memberships`와 각 서비스의 값을 대조해 확인합니다. 사내 앱은 AD에서 읽은 `appAccess`, AWS·Figma 팀 권한은 실습용 SCIM에서 읽은 `provisioned`를 봅니다. |
-| [좌석과 예산](../grouper/mounts/scripts/portal-licenses.gsh) | [신청 이력](../postgres/mounts/seat-requests.sql)과 승인한 멤버십을 관리합니다. [처리 방식](licenses.md#서비스별-좌석-처리-방식)은 카탈로그의 `product.fulfillment`로 구분합니다. `groupBudget`이면 `provisioned`에서 SCIM 그룹 가입 여부를 확인합니다. `manual`이면 Figma 담당자가 확정한 배정 내역과 대조합니다. |
+| [좌석과 예산](../grouper/mounts/scripts/portal-licenses.gsh) | [신청 이력](../grouper/mounts/postgres/seat-requests.sql)과 승인한 멤버십을 관리합니다. [처리 방식](licenses.md#서비스별-좌석-처리-방식)은 카탈로그의 `product.fulfillment`로 구분합니다. `groupBudget`이면 `provisioned`에서 SCIM 그룹 가입 여부를 확인합니다. `manual`이면 Figma 담당자가 확정한 배정 내역과 대조합니다. |
 | [내 서비스 계정](../grouper/image/src/java/io/syscall/identity/grouper/ScimAttributes.java) | `portalWorkflow`는 Grouper의 최근 동기화 결과에서 로그인한 직원의 서비스별 사용자 ID를 읽습니다. [설정에 지정한 추가 속성](scim.md#어떤-프로필을-주고받나요)도 함께 읽어 본인의 `accounts`로 반환합니다. 권한을 모두 반납한 뒤에도 계정은 남을 수 있습니다. |
 
 **AWS 권한이나 Figma 팀 권한을 반납했는데 계정이 남아 있다면** `retainedGroups`를 확인하세요. `provisioned`에는 활성 계정이 속한 그룹만 표시됩니다. `retainedGroups`에는 비활성 계정이 여전히 속한 그룹도 표시됩니다. 서비스 계정이 남아 있어도 Grouper와 SCIM 양쪽에서 해당 그룹을 탈퇴했다면 반납이 끝난 것입니다. `accounts`, `appAccess`, `provisioned`, `retainedGroups`에서 빈 배열은 조회된 항목이 없다는 뜻이고 `null`은 조회 실패입니다.
@@ -146,13 +146,13 @@ DB 암호와 세션 키는 Backstage를 시작할 때 환경 변수로 전달합
 
 일반 플러그인은 `backstage` DB에서 스키마를 나눠 사용합니다. 신청 알림을 만드는 `groups` 플러그인은 `grouper` DB에 연결합니다.
 
-1. [알림 작업](../backstage/image/src/plugins/grouper-backend/src/notifications.ts)이 15초마다 [조회용 뷰](../postgres/mounts/workflow-notifications.sql) `ext.portal_workflow_notifications`에서 미발송 건을 최대 50개씩 처리합니다. 승인 대기 중에는 결재할 수 있는 담당자에게 알림을 보냅니다. 단독 승인자라면 본인 신청 알림도 받습니다. 승인·반려 후에는 신청자에게만 보냅니다.
+1. [알림 작업](../backstage/image/src/plugins/grouper-backend/src/notifications.ts)이 15초마다 [조회용 뷰](../grouper/mounts/postgres/workflow-notifications.sql) `ext.portal_workflow_notifications`에서 미발송 건을 최대 50개씩 처리합니다. 승인 대기 중에는 결재할 수 있는 담당자에게 알림을 보냅니다. 단독 승인자라면 본인 신청 알림도 받습니다. 승인·반려 후에는 신청자에게만 보냅니다.
 2. 발송 직전에 신청 번호·동작·수신자 GUID로 다시 조회합니다. 재직자 명단에서 수신자의 GUID와 사내 아이디가 일대일로 대응할 때만 알림을 보냅니다. 이때 `recipient_login`을 사용해 Backstage의 `user:default/<사내 아이디>`로 전달합니다. 소속이나 담당자가 바뀌었다면 [인계 후 확인 순서](workflows.md#알림)를 따릅니다.
 3. 발송에 성공하면 `groups.notification_receipts`에 신청 번호·동작·수신자 GUID를 기록합니다. 로그인 이름이 바뀌어도 이미 보낸 건은 다시 발송하지 않습니다. 기록에 실패하면 다음 처리 주기에 같은 알림을 다시 보낼 수 있습니다.
 
 | 현상 | 현재 동작과 조치 |
 | --- | --- |
-| 신청 내역은 보이는데 알림이 안 옵니다 | `backend.database.plugin.groups`의 [자동 생성](https://github.com/backstage/backstage/blob/v1.58.0/packages/backend-defaults/src/entrypoints/database/connectors/postgres.ts#L1053-L1078)을 `ensureExists: false`로 껐습니다. [초기화 SQL](../postgres/mounts/backstage.sql)이 `groups` 스키마와 뷰 조회 권한을 준비했는지 확인합니다. 특정 직원만 알림을 받지 못하면 Grouper 관리자가 `ext.portal_employees`에서 해당 직원의 사내 아이디가 중복되거나 비어 있는지 확인합니다. |
+| 신청 내역은 보이는데 알림이 안 옵니다 | `backend.database.plugin.groups`의 [자동 생성](https://github.com/backstage/backstage/blob/v1.58.0/packages/backend-defaults/src/entrypoints/database/connectors/postgres.ts#L1053-L1078)을 `ensureExists: false`로 껐습니다. [초기화 SQL](../backstage/mounts/postgres/init.sql)이 `groups` 스키마와 뷰 조회 권한을 준비했는지 확인합니다. 특정 직원만 알림을 받지 못하면 Grouper 관리자가 `ext.portal_employees`에서 해당 직원의 사내 아이디가 중복되거나 비어 있는지 확인합니다. |
 | 서버를 늘린 뒤 일부 직원만 실시간 알림을 받습니다 | 단일 서버에서는 `events.useEventBus: never`로 같은 프로세스에 이벤트를 전달합니다. [기본값 `auto`](https://github.com/backstage/backstage/blob/v1.58.0/plugins/events-node/src/api/DefaultEventsService.ts#L295-L304)는 이벤트 서버가 없으면 404를 기록하고 로컬 전달로 전환합니다. 서버가 여러 대라면 `@backstage/plugin-events-backend`를 등록하고 인스턴스 간 전달을 검증합니다. |
 | 새 서비스가 카탈로그나 검색에 늦게 나타납니다 | `catalog.readonly: true` 상태에서도 등록된 파일을 읽습니다. [카탈로그 재처리](https://github.com/backstage/backstage/blob/v1.58.0/plugins/catalog-backend/src/service/CatalogBuilder.ts#L773-L805)는 기본적으로 100~150초마다 실행합니다. [검색 색인](https://github.com/backstage/backstage/blob/v1.58.0/plugins/search-backend-module-catalog/src/collators/config.ts#L25-L32)은 서버 기동 3초 후에 시작해 10분마다 갱신합니다. 주기를 바꾸려면 각각 `catalog.processingInterval`과 `search.collators.catalog.schedule`을 설정합니다. |
 

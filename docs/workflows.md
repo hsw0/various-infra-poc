@@ -175,7 +175,7 @@ Component와 AccessPolicy는 `portal` 네임스페이스에 있습니다. `Acces
 | [Mailpit 공유 메일함](https://mail.poc.localhost:8443/) | Grouper 기본 신청서의 결재 요청과 결과 메일을 받습니다. 직원의 이메일 주소로 필터링해 확인합니다. |
 | `./poc kubectl -n relay logs --tail=50 deploy/relay` | 알림을 켠 사내 앱에서 실제 가입·탈퇴가 발생하면 그룹명과 `subjectId`를 기록합니다. 이름과 사내 아이디는 조회할 수 있는 항목만 표시합니다. 반려만으로는 기록이 생기지 않습니다. |
 
-[Backstage 알림 작업](../backstage/image/src/plugins/grouper-backend/src/notifications.ts)은 15초마다 [전송 대상](../postgres/mounts/workflow-notifications.sql)을 조회해 한 번에 최대 50건을 처리합니다. 승인 요청과 처리 결과 모두 **보내기 직전**에 신청 상태와 수신자를 다시 확인합니다.
+[Backstage 알림 작업](../backstage/image/src/plugins/grouper-backend/src/notifications.ts)은 15초마다 [전송 대상](../grouper/mounts/postgres/workflow-notifications.sql)을 조회해 한 번에 최대 50건을 처리합니다. 승인 요청과 처리 결과 모두 **보내기 직전**에 신청 상태와 수신자를 다시 확인합니다.
 
 - **승인 대기 중**이면 현재 결재할 수 있는 담당자에게 보냅니다. 본인이 단독 승인자라면 본인에게 보냅니다. VPN 담당자를 Bob에서 Maya로 바꿨다면 아직 처리하지 않은 신청은 Maya에게 안내합니다.
 - **다음 조회 전에 승인하거나 반려**하면 신청자에게 결과만 보냅니다. 직원이 좌석 신청을 취소하면 승인 요청도 전송 대상에서 빠집니다.

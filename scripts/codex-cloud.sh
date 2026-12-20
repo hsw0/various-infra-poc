@@ -6,7 +6,7 @@ cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 state="$PWD/local/codex-cloud"
 checkout_id=$(printf '%s' "$PWD" | sha256sum | cut -c1-12)
 node="envoygateway-cloud-$checkout_id-k3s"
-volume="$node-data-v4"
+volume="$node-data-v5"
 assets="$state/k3s"
 image=docker.io/library/docker:29.10.2-dind-rootless@sha256:e56c5ebc87cf108b571f65b11955793eeeda593c7ef40565e368a222c28f9ad9
 export CONTAINER_ENGINE="$PWD/scripts/k8s/engine.py"

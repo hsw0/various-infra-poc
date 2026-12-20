@@ -79,6 +79,17 @@ Valkey는 공식 차트의 단일 노드 기본값을 따릅니다.
 
 Toolbox가 만든 설정과 비밀값은 각각 ConfigMap과 Secret으로 배포합니다. [실행기](../scripts/k8s/engine.py)는 배포 시점의 `resourceVersion`을 Pod 템플릿에 기록합니다. 설정이나 비밀값이 바뀌면 새 Pod가 준비될 때까지 기다립니다. 그래야 초기화 직후에 실행하는 명령도 새 파일을 읽습니다.
 
+## DB 초기화
+
+[PostgreSQL](../postgres/config/statefulset.yaml)은 빈 데이터 디렉터리에 서버를 초기화하면서 [Toolbox용 DB 계정](../postgres/mounts/init-toolbox.sql)을 만듭니다. [Toolbox](../toolbox/config/deployment.yaml)는 `svc_toolbox`로 접속해 각 앱의 `mounts/postgres/`에서 가져온 SQL을 실행합니다. 앱 SQL만 변경하면 PostgreSQL Pod는 교체되지 않습니다.
+
+| 원본 | Toolbox 네임스페이스의 ConfigMap |
+| --- | --- |
+| [Grouper와 좌석 원장](../grouper/mounts/postgres/) | `grouper-sql` |
+| [Keycloak](../keycloak/mounts/postgres/) | `keycloak-sql` |
+| [SCIM과 UI](../scim/mounts/postgres/) | `scim-sql` |
+| [Backstage](../backstage/mounts/postgres/) | `backstage-sql` |
+
 ## 영속 데이터
 
 각 서비스의 `config/storage.yaml`에 PersistentVolumeClaim(PVC)을 선언합니다. 선택한 서비스에 필요한 PVC만 생성합니다. 모두 `ReadWriteOnce`이며 클러스터의 기본 StorageClass를 사용합니다. 새 클러스터에서는 먼저 기본 StorageClass와 동적 프로비저닝 지원 여부를 확인하세요.
