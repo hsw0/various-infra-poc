@@ -1,5 +1,5 @@
 realm: world
-# keycloak-config-cli는 같은 파일의 userProfileEnabled를 확인한다.
+# keycloak-config-cli는 userProfile과 같은 파일에서 userProfileEnabled 값을 확인한다.
 # Keycloak은 attributes를 한 번에 교체하므로 다른 realm 속성도 여기에 모은다.
 attributes:
   frontendUrl: https://sso.poc.localhost:8443

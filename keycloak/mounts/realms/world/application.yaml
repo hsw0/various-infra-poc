@@ -1,5 +1,5 @@
-# bootstrap/tool_clients.py가 권한 원장의 앱 이름과 클라이언트 ID를 채운다.
-# Keycloak이 Vault 참조를 읽을 수 있도록 달러 기호를 두 번 쓴다.
+# bootstrap/tool_clients.py가 권한 원장에서 앱 이름과 클라이언트 ID를 읽어 이 템플릿에 채운다.
+# Keycloak이 Vault 참조를 읽을 수 있도록 템플릿에는 달러 기호를 두 번 쓴다. 치환 후에는 하나만 남는다.
 clientId: '$client'
 name: '$name'
 baseUrl: https://$client.poc.localhost:8443/
