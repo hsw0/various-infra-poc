@@ -137,7 +137,7 @@ descriptors[0].entries = [(route_id, route_id), (rule-0-match-0, flash)]
 
 ## EG 기본 설정과 패치 범위
 
-[EnvoyGateway.rateLimit](../gateway/config.yaml)이 HTTP 필터, 라우트별 descriptor와 RLS 설정을 만듭니다. Envoy는 `ratelimit_cluster` 하나로 연결합니다. [RLS 서버](../loadshed/server.go)가 [공식 Go 패키지](https://github.com/envoyproxy/ratelimit/tree/a7a61514108a/src)와 로컬 정책을 한 프로세스에서 실행하며 [분기 코드](../loadshed/dispatch.go)가 적용할 정책을 고릅니다.
+[EnvoyGateway.rateLimit](../gateway/config.yaml)이 HTTP 필터, 라우트별 descriptor와 RLS 설정을 만듭니다. Envoy는 `ratelimit_cluster` 하나로 연결합니다. [RLS 서버](../loadshed/server.go)가 [공식 Go 패키지](https://github.com/envoyproxy/ratelimit/tree/1a27121a9a93/src)와 로컬 정책을 한 프로세스에서 실행하며 [분기 코드](../loadshed/dispatch.go)가 적용할 정책을 고릅니다.
 
 | 요청 | 정책과 상태 저장 위치 | 별도 설정 |
 | --- | --- | --- |
