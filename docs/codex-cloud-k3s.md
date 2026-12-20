@@ -36,6 +36,11 @@
 
 [빌드 클라이언트](../scripts/k3s/build.py)는 `type=image,unpack=true`로 이미지를 등록합니다. 이때 kubelet과 같은 containerd의 `k8s.io` 네임스페이스와 `fuse-overlayfs` 스냅샷을 사용합니다. 로컬 태그는 kubelet이 회수하지 않도록 고정합니다.
 
+## CRD와 Helm 릴리스
+
+- [고정한 원본](../k8s/upstream.yaml)에서 Gateway API v1.7.1의 실험 채널 CRD 14개와 검증 정책 2개와 Envoy Gateway v1.10.1의 CRD 8개를 각각 적용합니다. 각 명령은 해당 묶음이 `Established`가 될 때까지 기다립니다.
+- [gateway-helm](../gateway/config/controller/values.yml)은 `crds.enabled: false`와 `--skip-crds`로 컨트롤러를 설치합니다. 실습을 시작하면 오류 확장을 연결합니다. 부하 시험이 포함된 묶음에는 [RLS 설정](../gateway/config/controller/values-limits.yml)도 적용합니다.
+
 ## HTTP/3 응답 확인
 
 `./scripts/codex-cloud.sh test`는 호스트에서 HTTP/2와 HTTP/3로 접속해 각각 200 응답을 확인합니다. `curl -V`의 Features를 확인하세요. Codex Cloud 기본 curl로 HTTP/3 단독 연결에서 408이 간헐적으로 발생하면 [비교용 curl](../scripts/codex-cloud-curl.sh)을 사용할 수 있습니다. 공개 릴리스의 체크섬을 확인하고 체크아웃 내부에 설치합니다.

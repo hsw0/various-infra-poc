@@ -9,7 +9,7 @@ from cryptography.hazmat.primitives import serialization
 import yaml
 
 from bootstrap import __main__ as bootstrap
-from scripts.k8s import manifests
+from scripts.k8s import engine, manifests
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -57,6 +57,27 @@ class GatewayTLS(unittest.TestCase):
         self.assertEqual(set(consumers), {"ad"})
         self.assertEqual(consumers["ad"]["defaultMode"], 0o600)
         self.assertEqual({item["key"] for item in consumers["ad"]["items"]}, {"tls.crt", "tls.key"})
+
+    def test_only_the_public_root_is_published(self):
+        pem = b"-----BEGIN CERTIFICATE-----\nY2E=\n-----END CERTIFICATE-----\n"
+        with (
+            patch.object(engine, "apply_bytes"),
+            patch.object(engine, "run"),
+            patch.object(engine, "output", return_value=base64.b64encode(pem)) as get,
+            patch.object(engine, "apply") as publish,
+        ):
+            engine.install_ca("cert-manager/config/ca.yaml", "poc-ca", "gateway")
+            self.assertEqual(get.call_args.args[0][-1], r"jsonpath={.data.tls\.crt}")
+            (bundle,) = publish.call_args.args[0]
+            self.assertEqual(bundle["apiVersion"], "certificates.k8s.io/v1")
+            self.assertEqual(bundle["kind"], "ClusterTrustBundle")
+            self.assertEqual(bundle["metadata"], {"name": "gateway"})
+            self.assertEqual(bundle["spec"], {"trustBundle": pem.decode()})
+            for invalid in (b"invalid", pem + b"extra", pem + pem):
+                get.return_value = base64.b64encode(invalid)
+                with self.assertRaises(ValueError):
+                    engine.install_ca("cert-manager/config/ca.yaml", "poc-ca", "gateway")
+            publish.assert_called_once()
 
     def test_projected_trust_has_only_the_certificates_each_app_needs(self):
         directory_apps = {"keycloak", "grouper-web", "grouper-worker"}

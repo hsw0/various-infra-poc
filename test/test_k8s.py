@@ -1,17 +1,19 @@
 """Check native Kubernetes resources, official Helm charts and their runtime bindings."""
 
 import base64
+import io
 import json
 import os
 import subprocess
 import tempfile
 import unittest
+from argparse import Namespace
 from pathlib import Path
 from unittest.mock import patch
 
 import yaml
 
-from scripts.k8s import images, manifests, upstream
+from scripts.k8s import engine, images, manifests, upstream
 from scripts.k3s.build import CONTEXTS, build
 from scripts.k8s.manifests import GROUPS, image_refs, services, workload
 
@@ -91,8 +93,101 @@ class NativeResources(unittest.TestCase):
             }.get(name, name)
             self.assertEqual(namespace, expected, name)
 
+    def test_api_authentication_uses_the_gateway_service_and_public_ca(self):
+        ips = {"gateway": "192.0.2.1", "ad": "192.0.2.2", "toolbox": "192.0.2.3"}
+        scoped = {(manifests.namespace_for(k) if k != "gateway" else "poc-gateway", k): v for k, v in ips.items()}
+        scoped["unrelated", "gateway"] = "192.0.2.99"
+        lab = {"images": {}, "aliases": manifests.host_aliases(scoped)}
+        aliases = {a["ip"]: a["hostnames"] for a in lab["aliases"]}
+        self.assertEqual(aliases[ips["ad"]], ["dc.directory.poc.test"])
+        self.assertEqual(aliases[ips["toolbox"]], ["toolbox.directory.poc.test"])
+        self.assertIn("sso.poc.localhost", aliases[ips["gateway"]])
+        with (
+            patch.object(engine, "STATE", unittest.mock.Mock(read_text=lambda: json.dumps(lab))),
+            patch.object(engine, "output", return_value="public-ca"),
+            patch.object(engine, "run") as run,
+        ):
+            engine.configure_api()
+        self.assertEqual(run.call_args.args[0][-2:], [ips["gateway"], "sso.poc.localhost"])
+        (rule,) = json.loads(run.call_args.kwargs["input"])["jwt"]
+        self.assertEqual(rule["issuer"]["certificateAuthority"], "public-ca\n")
+        self.assertEqual(rule["issuer"]["audiences"], ["kubernetes"])
+        self.assertEqual(rule["claimMappings"]["username"]["prefix"], "idp:")
+
 
 class NodeRuntime(unittest.TestCase):
+    def test_prepare_blocks_a_second_writer_before_applying_manifests(self):
+        with (
+            patch.object(engine, "output", side_effect=["", "deployment.apps/postgres"]) as get,
+            patch.object(engine, "apply") as apply,
+            self.assertRaisesRegex(SystemExit, r"postgres.*\./stop\.sh"),
+        ):
+            engine.prepare("sso")
+        self.assertIn("deployment/postgres", get.call_args.args[0])
+        apply.assert_not_called()
+
+    def test_shutdown_stops_gateway_controller_first_and_preserves_other_dependencies(self):
+        obj = {"spec": {"selector": {"matchLabels": {"app.kubernetes.io/name": "example"}}}}
+        with (
+            patch.object(engine, "output", return_value=json.dumps(obj)),
+            patch.object(engine, "run") as run,
+        ):
+            engine.scale("stop", ["envoy", "rls", "envoy-gateway", "valkey", "postgres", "ad"])
+        commands = [call.args[0][len(engine.KUBECTL) + 2 :] for call in run.call_args_list]
+        self.assertEqual([cmd[0] for cmd in commands], ["scale", "wait"] * 6)
+        self.assertEqual(
+            [cmd[1] for cmd in commands[::2]],
+            [
+                "deployment/envoy-gateway", "deployment/envoy", "deployment/rls", "deployment/valkey",
+                "statefulset/postgres", "statefulset/ad",
+            ],
+        )
+
+    def test_limits_resumes_the_stopped_controller_managed_deployment(self):
+        for replicas in (0, 1):
+            with (
+                patch.object(engine, "output", return_value=json.dumps({"spec": {"replicas": replicas}})),
+                patch.object(engine, "run") as run,
+                patch.object(engine, "config_root", return_value=ROOT),
+                patch.object(engine, "STATE") as state,
+            ):
+                state.read_text.return_value = "{}"
+                engine.deploy(Namespace(names=["rls"], wait=True, timeout=90))
+            commands = [call.args[0][len(engine.KUBECTL) :] for call in run.call_args_list]
+            self.assertTrue(all(cmd[:2] == ["-n", "envoygateway-system"] for cmd in commands))
+            self.assertEqual(
+                [cmd[2] for cmd in commands], ["wait", "scale", "rollout"] if not replicas else ["wait", "rollout"]
+            )
+            if not replicas:
+                self.assertEqual(commands[1][3:], ["deployment/rls", "--replicas=1"])
+
+    def test_crd_readiness_is_scoped_to_the_given_release(self):
+        applied = b"customresourcedefinition.apiextensions.k8s.io/example.test\nvalidatingadmissionpolicy.admissionregistration.k8s.io/check\n"
+        with patch.object(subprocess, "check_output", return_value=applied), patch.object(engine, "run") as run:
+            engine.install_crds("test", b"release")
+        self.assertEqual(run.call_args.args[0][-2:], [applied.splitlines()[0].decode(), "--timeout=90s"])
+        self.assertNotIn("--all", run.call_args.args[0])
+
+    def test_registry_pulls_skip_cached_and_duplicate_references(self):
+        digest = "@sha256:" + "1" * 64
+        repo = "registry.example.org:5000/example"
+        refs = {
+            "one": repo + ":v1" + digest,
+            "two": repo + digest,
+            "cached": "registry.example.org/cached:v2" + digest,
+            "local": "localhost/app:v1",
+        }
+        cached = {"registry.example.org/cached" + digest: "a", "localhost/app:v1": "b"}
+        with patch.object(manifests, "image_refs", return_value=refs), patch.object(engine, "run") as run:
+            images = engine.prepare_images("all", cached)
+        self.assertEqual(images["one"], images["two"])
+        run.assert_called_once_with([*engine.NODE, "crictl", "pull", repo + digest], stdin=subprocess.DEVNULL)
+
+    def test_missing_local_image_fails_before_a_registry_pull(self):
+        with patch.object(engine, "run") as run, self.assertRaisesRegex(SystemExit, "Missing local image"):
+            engine.prepare_images("all", {})
+        run.assert_not_called()
+
     def builds(self, target, **env):
         with (
             patch.dict(os.environ, env, clear=True),
@@ -135,6 +230,36 @@ class NodeRuntime(unittest.TestCase):
         (check,) = self.builds("backstage:config-check")
         self.assertIn("target=config-check", check)
         self.assertNotIn("--output", check)
+
+    def test_exec_passes_credentials_and_multiline_values_separately_from_argv(self):
+        body = b"body without newline"
+        with (
+            patch.object(engine, "run") as run,
+            patch("sys.stdin", io.TextIOWrapper(io.BytesIO(body))),
+            patch.dict(os.environ, {"GROUPER_WS_TOKEN": "test-sentinel"}),
+        ):
+            engine.execute(
+                [
+                    "-T",
+                    "-e",
+                    "GROUPER_WS_TOKEN",
+                    "-e",
+                    "STAFF=a\nb\n",
+                    "toolbox",
+                    "sh",
+                    "-c",
+                    'printf "%s\\n" "$GROUPER_WS_TOKEN" "$STAFF"; cat',
+                ]
+            )
+        command = run.call_args.args[0]
+        self.assertNotIn("test-sentinel", " ".join(command))
+        self.assertNotIn("a\nb", " ".join(command))
+        result = subprocess.check_output(command[command.index("--") + 1 :], input=run.call_args.kwargs["input"])
+        self.assertEqual(result, b"test-sentinel\na\nb\n\n" + body)
+
+    def test_exec_rejects_an_unknown_service(self):
+        with self.assertRaisesRegex(SystemExit, "Usage"):
+            engine.execute(["not-a-service", "true"])
 
 
 class KubernetesLab(unittest.TestCase):

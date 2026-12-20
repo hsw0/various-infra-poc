@@ -2,6 +2,8 @@
 
 각 서비스의 `config/`에서 Kubernetes 매니페스트와 Helm values를 수정합니다. 예를 들어 [Backstage의 Service](../backstage/config/service.yaml)에서 수신 포트를, [Deployment](../backstage/config/deployment.yaml)에서 환경 변수와 마운트를 변경합니다. 이미지를 직접 만드는 서비스는 [Dockerfile과 빌드 소스](../backstage/image/)를 `image/`에 둡니다. 실행 중에 읽는 [설정 파일](../backstage/mounts/)은 `mounts/`에 있습니다.
 
+공통 설정과 버전은 이 디렉터리에 둡니다. [실행기](../scripts/k8s/engine.py)는 선택한 서비스의 파일을 읽습니다.
+
 ## 설정 위치
 
 | 변경할 내용 | 수정할 파일 |
@@ -19,7 +21,7 @@
 
 **[Toolbox의 `poc-toolbox` 바인딩](../toolbox/config/access.yaml)은 개인 실습 클러스터 전용입니다.** `toolbox` 네임스페이스의 `toolbox` 서비스 계정에 `cluster-admin`을 부여합니다. 공유 클러스터에서는 이 바인딩을 제외하고 초기화 Job과 운영자의 권한을 따로 정하세요.
 
-[공식 차트](upstream.yaml)가 Envoy Gateway의 기본 권한을 설치합니다. [Gateway 추가 권한](../gateway/config/infrastructure/access.yml)은 오류 정책 CRD에만 사용합니다. 나머지 권한은 [오류 확장 서버](../eg-extension/config/access.yaml), [Toolbox](../toolbox/config/access.yaml), [Headlamp 사용자](../headlamp/config/access.yaml), [CPU 수집기](../mock-metrics/config/access.yaml)별로 확인할 수 있습니다.
+[공식 차트](../docs/codex-cloud-k3s.md#crd와-helm-릴리스)가 Envoy Gateway의 기본 권한을 설치합니다. [Gateway 추가 권한](../gateway/config/infrastructure/access.yml)은 오류 정책 CRD에만 사용합니다. 나머지 권한은 [오류 확장 서버](../eg-extension/config/access.yaml), [Toolbox](../toolbox/config/access.yaml), [Headlamp 사용자](../headlamp/config/access.yaml), [CPU 수집기](../mock-metrics/config/access.yaml)별로 확인할 수 있습니다.
 
 ## 서비스 선택과 포트
 
