@@ -104,5 +104,11 @@ def chart(name):
     return fetch(name, ASSETS / f"{name}-{PINS[name]['version']}.tgz")
 
 
+def image_defaults(name):
+    """Read registry and repository from the same verified chart Helm will install."""
+    with tarfile.open(chart(name), "r:gz") as archive:
+        return yaml.safe_load(archive.extractfile(f"{name}/values.yaml"))["image"]
+
+
 def chart_flags(name):
     return ["--post-renderer", "manual-metrics"] if name == "cert-manager" else []

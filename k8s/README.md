@@ -15,6 +15,12 @@
 | Valkey와 ACL 마운트 | [Valkey values](../valkey/config/values.yaml) |
 | 부하 실험 | [실험용 Pod](../mock-metrics/config/origins.yaml) · [집계 API](../mock-metrics/config/api.yaml) · [모의 메트릭 서버](../mock-metrics/config/deployment.yaml) |
 
+## 접근 권한
+
+**[Toolbox의 `poc-toolbox` 바인딩](../toolbox/config/access.yaml)은 개인 실습 클러스터 전용입니다.** `toolbox` 네임스페이스의 `toolbox` 서비스 계정에 `cluster-admin`을 부여합니다. 공유 클러스터에서는 이 바인딩을 제외하고 초기화 Job과 운영자의 권한을 따로 정하세요.
+
+[공식 차트](upstream.yaml)가 Envoy Gateway의 기본 권한을 설치합니다. [Gateway 추가 권한](../gateway/config/infrastructure/access.yml)은 오류 정책 CRD에만 사용합니다. 나머지 권한은 [오류 확장 서버](../eg-extension/config/access.yaml), [Toolbox](../toolbox/config/access.yaml), [Headlamp 사용자](../headlamp/config/access.yaml), [CPU 수집기](../mock-metrics/config/access.yaml)별로 확인할 수 있습니다.
+
 ## 서비스 선택과 포트
 
 - 앱은 `app.kubernetes.io/name`으로 선택합니다. Grouper는 [웹과 WS](../grouper/config/deployment-web.yaml)에 `app.kubernetes.io/component: ws`, [백그라운드 작업](../grouper/config/deployment-worker.yaml)에 `daemon`을 지정합니다. [Service](../grouper/config/service.yaml)는 `ws`만 선택합니다.

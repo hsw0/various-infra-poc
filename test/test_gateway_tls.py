@@ -9,6 +9,7 @@ from cryptography.hazmat.primitives import serialization
 import yaml
 
 from bootstrap import __main__ as bootstrap
+from scripts.k8s import manifests
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -48,6 +49,45 @@ class GatewayTLS(unittest.TestCase):
         cert = yaml.safe_load((ROOT / "ad/config/certificate.yaml").read_bytes())
         self.assertIn("dc.directory.poc.test", cert["spec"]["dnsNames"])
         self.assertEqual(cert["spec"]["issuerRef"], {"name": issuer["metadata"]["name"], "kind": "ClusterIssuer"})
+        consumers = {}
+        for name in manifests.WORKLOAD_FILES:
+            for vol in manifests.template(name)["spec"]["template"]["spec"]["volumes"]:
+                if vol.get("secret", {}).get("secretName") == cert["spec"]["secretName"]:
+                    consumers[name] = vol["secret"]
+        self.assertEqual(set(consumers), {"ad"})
+        self.assertEqual(consumers["ad"]["defaultMode"], 0o600)
+        self.assertEqual({item["key"] for item in consumers["ad"]["items"]}, {"tls.crt", "tls.key"})
+
+    def test_projected_trust_has_only_the_certificates_each_app_needs(self):
+        directory_apps = {"keycloak", "grouper-web", "grouper-worker"}
+        for name in {"backstage", "aspire-dashboard", "tests", "toolbox", "scim-server-ui-spring", "ad"} | directory_apps:
+            spec = manifests.template(name)["spec"]["template"]["spec"]
+            volumes = {v["name"]: v for v in spec["volumes"]}
+            sources = volumes["trust"]["projected"]["sources"]
+            expected = {"ad-dc"} if name == "ad" else {"gateway"}
+            if name in directory_apps or name == "toolbox":
+                expected.add("ad-dc")
+            anchors = [s["clusterTrustBundle"] for s in sources if "clusterTrustBundle" in s]
+            self.assertEqual({a["name"] for a in anchors}, expected)
+            for anchor in anchors:
+                self.assertEqual(anchor["path"], anchor["name"] + ".pem")
+                self.assertEqual(bool(anchor.get("optional")), name == "toolbox")
+            configs = [s["configMap"]["name"] for s in sources if "configMap" in s]
+            self.assertEqual(configs, ["mailpit"] if name in directory_apps else [])
+            container = spec["containers"][0]
+            if name == "scim-server-ui-spring":
+                (init,) = spec["initContainers"]
+                self.assertEqual(init["image"], container["image"])
+                self.assertEqual(volumes["truststore"]["emptyDir"], {"medium": "Memory"})
+                self.assertIn("PKCS12", init["args"])
+                self.assertIn("/tmp/localhost.p12", init["args"])
+                mounts = {m["name"]: m for m in container["volumeMounts"]}
+                self.assertTrue(mounts["truststore"]["readOnly"])
+                container = init
+            mount = next(m for m in container["volumeMounts"] if m["name"] == "trust")
+            self.assertTrue(mount["readOnly"])
+            self.assertEqual(mount["mountPath"], "/run/configmaps/trust")
+            self.assertNotIn("subPath", mount)
 
     def test_interrupted_renewal(self):
         with TemporaryDirectory() as tmp, patch.multiple(bootstrap, GATEWAY=Path(tmp), MANIFESTS=Path(tmp)):
