@@ -53,6 +53,12 @@ PC에서 실행할 테스트 명령 앞에 `./poc run`을 붙이세요. 실행�
 
 여러 검사를 이어서 하려면 `./poc run bash`로 셸을 여세요. 이 셸에서는 테스트 명령 앞에 `./poc run`을 붙일 필요가 없습니다. `exit`를 입력하면 원래 셸로 돌아옵니다. 서비스를 다시 시작해 설정 사본이 바뀌면 새 셸을 여세요. Gateway를 검사할 때는 `./start.sh gateway-tests`로 시작한 뒤 `./poc test`를 실행합니다.
 
+### GitHub Actions에서 kind로 검증하기
+
+[kind 워크플로](../.github/workflows/kind.yml)는 AMD64와 ARM64용 Ubuntu 러너에서 각각 `./start.sh backstage`로 포털을 띄운 뒤 `./stop.sh`로 노드를 중지합니다. `./start.sh all`로 다시 시작해 실습용 CA와 PostgreSQL의 볼륨이 같은지 확인하고 `./poc test`를 실행합니다. ARM64에서는 Docker와 Podman을 각각 사용하고, Podman을 `docker` 명령으로 호출해도 런타임을 올바르게 고르는지 확인합니다. Apple Silicon Mac 러너에서는 macOS 기본 Bash로 기동 스크립트를 테스트하고 macOS용 Helm으로 차트를 렌더링합니다.
+
+로컬에서 `./poc test`를 실행하려면 `curl -V`의 Features에 `HTTP2`와 `HTTP3`가 모두 있어야 합니다.
+
 ## 서비스 기동 없이 실행하는 회귀 테스트
 
 [테스트 패키지](../test/package.json)는 Node.js 24와 pnpm 12.30.1을 사용합니다. 저장소 루트에서 아래 명령을 실행하면 [잠금 파일](../test/pnpm-lock.yaml)에 맞춰 의존성을 설치한 뒤 검사를 시작합니다. Chromium과 실행 중인 서비스는 필요 없습니다.
