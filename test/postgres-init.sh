@@ -32,9 +32,9 @@ trap cleanup EXIT
 cluster=$(python3 - <<'PY' | kube create -f - -o name
 import json
 import os
-from pathlib import Path
+from scripts.k8s.engine import STATE
 
-images = json.loads(Path("local/codex-cloud/k3s-lab.json").read_text())["images"]
+images = json.loads(STATE.read_text())["images"]
 credentials = {k: os.environ[k] for k in ("LICENSE_DATABASE_PASSWORD", "GROUPER_DATABASE_PASSWORD")}
 
 

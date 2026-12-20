@@ -6,23 +6,33 @@
 
 ## 첫 실행
 
-Codex Cloud에서는 저장소 루트에서 아래 명령으로 [실행기](codex-cloud-k3s.md#실행)를 시작하세요. 로컬 PC에서 kind 등으로 구성한 클러스터를 사용한다면 [Kubernetes 배포 원본](../k8s/README.md)과 [환경별 설정](kubernetes.md#로컬-클러스터에서-확인할-항목)을 먼저 확인하세요.
+Mac이나 Linux PC에서 [kind v0.33.0](https://kind.sigs.k8s.io/docs/user/quick-start/#installation)과 Python 3.11 이상을 준비하세요. kind 노드가 작업 디렉터리의 파일을 마운트하므로 Docker나 Podman을 같은 컴퓨터에서 실행하세요. kubectl과 Helm은 따로 설치할 필요가 없습니다.
+
+- **Mac**에서는 [Docker Desktop](https://docs.docker.com/desktop/setup/install/mac-install/)이나 [Podman 머신](https://docs.podman.io/en/latest/markdown/podman-machine-start.1.html)을 시작하고 가상 머신에서 저장소 경로를 읽을 수 있는지 확인하세요. Homebrew를 쓴다면 `brew install kind python`으로 나머지 도구를 준비할 수 있습니다. Apple Silicon에서는 Linux ARM64 이미지를 그대로 실행하므로 Rosetta 설정이 필요 없습니다.
+- **Linux**에서는 [Docker Engine](https://docs.docker.com/engine/install/)이나 Podman과 Bash, tar, curl, sha256sum을 사용합니다. AMD64와 ARM64를 지원합니다.
+
+`docker`가 Podman 호환 명령이거나 Podman만 설치했다면 실행기가 Podman을 선택합니다. 두 도구가 모두 설치된 환경에서 Podman을 쓰려면 같은 셸에서 `export KIND_EXPERIMENTAL_PROVIDER=podman`을 먼저 실행하세요. 시작과 중지에는 같은 도구를 사용하세요.
+
+저장소 루트에서 다음 명령을 실행하세요. 실행기는 현재 Python과 저장소의 `.venv`에서 PyYAML을 찾습니다. 둘 다 없으면 첫 실행 때 `local/kind/venv`에 설치합니다. 이후에는 가상 환경을 직접 활성화할 필요가 없습니다. Debian이나 Ubuntu에서 가상 환경을 만들 수 없다는 메시지가 나오면 `python3-venv`를 설치하세요.
 
 ```sh
-./poc up backstage
+kind version
+./start.sh backstage
 ```
 
-`./start.sh backstage`도 같은 실행기를 호출합니다. 처음에는 실행 도구와 [다이제스트로 고정한 이미지](codex-cloud-k3s.md#이미지-저장소)를 내려받습니다. 기본 실행에는 GitHub 인증이나 로컬 빌드가 필요하지 않습니다. 포털이 준비되면 `Ready: backstage`가 표시됩니다. 실행기가 CA 파일을 저장하고 Deployment 수를 출력할 때까지 기다리세요. 실습 전에 [배포 원본과 설정별 위치](../k8s/README.md)를 확인할 수 있습니다.
+기존 kind 클러스터나 현재 `KUBECONFIG`는 그대로 둡니다. 처음 실행하면 [kind 설정](../k8s/kind.yaml)에 지정한 공식 노드 이미지로 Kubernetes v1.37.0 클러스터를 만듭니다. 앱은 노드가 [잠금 파일](../k8s/images.lock.json)에 적힌 다이제스트로 내려받습니다. GitHub 로그인이나 로컬 빌드는 필요 없습니다. `Ready: backstage`가 표시된 뒤에도 CA 저장과 배포 검사가 남아 있으니 명령이 끝날 때까지 기다리세요.
+
+[실행기](../poc)는 클러스터 관리자 설정을 `local/kind/kubeconfig`에 저장하고 사용자 계정의 기본 kubeconfig는 변경하지 않습니다. 이 파일과 `.local/`의 실습 암호는 공유하지 마세요. `./poc kubectl get pods -A`로 현재 실습 노드만 조회할 수 있습니다. 별도 클러스터에 설치하려면 [Kubernetes 환경별 점검 항목](kubernetes.md#로컬-클러스터에서-확인할-항목)을 참고하세요.
 
 ### 기존 실습 데이터를 보존하고 새 프로젝트로 시작하기
 
-**이전 볼륨은 지원하지 않습니다.** 이전 버전이 실행 중이라면 해당 버전의 저장소 디렉터리에서 `./poc down`으로 먼저 종료하세요. 실행기는 [새 볼륨](codex-cloud-k3s.md#데이터와-종료)에 새 계정과 CA를 만듭니다. 이전 볼륨은 그대로 남고 데이터는 자동으로 옮겨지지 않습니다. 브라우저에는 새 볼륨에서 발급한 CA 인증서를 등록하세요.
+**이전 버전의 볼륨은 지원하지 않습니다.** 기존 환경은 그 버전의 실행기로 중지하고, 별도 디렉터리에 새 버전을 체크아웃해 시작하세요. 새 클러스터에서 만든 CA를 브라우저에 등록해야 합니다.
 
-실행기는 저장소의 절대 경로로 노드와 데이터 볼륨의 이름을 정합니다. 같은 버전을 같은 경로에서 다시 실행하면 기존 계정, 신청 이력, 인증서와 정책을 그대로 사용합니다. 처음부터 시작하려면 원래 디렉터리에서 `./poc down`을 실행한 뒤 저장소를 **다른 디렉터리에 체크아웃**하고 거기서 시작하세요. 두 환경이 같은 포트를 쓰므로 동시에 실행할 수 없습니다.
+노드 이름은 저장소 절대 경로로 정합니다. 같은 경로에서 다시 시작하면 기존 계정과 신청 이력을 그대로 사용합니다. 새 실습을 시작할 때도 원래 노드를 `./stop.sh`로 중지한 뒤 다른 디렉터리에서 실행하면 두 환경을 따로 보관할 수 있습니다. 두 노드는 호스트의 같은 포트(8443/TCP·UDP, 19000/TCP, 19001/TCP)를 쓰므로 동시에 실행할 수 없습니다.
 
 ## 로컬 계정과 TLS
 
-1. 시작 명령이 끝나면 CA 인증서 파일 `local/codex-cloud/ca.pem`이 생겼는지 확인합니다. 서버 키와 계정 암호는 브라우저로 옮기지 마세요.
+1. 시작 명령이 끝나면 CA 인증서 파일 `local/kind/ca.pem`이 생겼는지 확인합니다. 서버 키와 계정 암호는 브라우저로 옮기지 마세요.
 2. **테스트용 브라우저 프로필**에서만 위 파일을 신뢰할 인증 기관으로 등록한 뒤 [업무 도구](https://backstage.poc.localhost:8443/grouper)를 엽니다.
 3. Keycloak에서 **데모 계정으로 로그인 → Alice · 신청자**를 선택합니다. 승인까지 실습하려면 쿠키를 공유하지 않는 별도 브라우저 프로필에도 같은 CA를 등록하세요. 두 번째 프로필에서 같은 페이지를 열고 **Bob · 승인자**를 선택합니다.
 4. [신청과 승인](workflows.md)을 마친 뒤 [라이선스 내역](licenses.md)이나 [SCIM 동기화 결과](scim.md)를 확인합니다. 유료 서비스의 실제 좌석이나 AWS 계정은 바뀌지 않습니다.
@@ -43,26 +53,26 @@ Codex Cloud에서는 저장소 루트에서 아래 명령으로 [실행기](code
 
 | 명령 | 포함하는 서비스 |
 | --- | --- |
-| `./poc up backstage` | `grouper`와 Backstage 직원 포털 |
-| `./poc up grouper` | `sso`와 Grouper 웹·워커, SCIM 서버·관리 화면, 알림 중계기 |
-| `./poc up sso` | `ad`와 PostgreSQL, Mailpit, [AD 식별자를 채우는 Grouper 워커](ad-identity.md), Keycloak, 데모 로그인 제공자 |
-| `./poc up ad` | `core`와 [Samba AD 계정·그룹](domain.md) |
-| `./start.sh` 또는 `./poc up core` | Toolbox, 오류 처리 확장, Envoy Gateway, HTTPbun |
-| `./poc up toolbox` | [Toolbox](toolbox.md)만 시작합니다. 다른 묶음과 함께 지정할 수 없습니다. |
-| `./poc up dashboards` | `sso`와 Headlamp, Aspire |
-| `./poc up limits` | `core`와 Valkey, 요청 제한 서비스(RLS), 모의 메트릭 서버, 부하 실험용 `tests` Pod |
-| `./poc up gateway-tests` | [게이트웨이 테스트](gateway.md)에 필요한 `dashboards`와 `limits`를 함께 실행합니다. |
-| `./poc up all` | 위 서비스를 모두 시작합니다. [통합 테스트](testing.md)는 별도로 실행합니다. |
+| `./start.sh backstage` | `grouper`와 Backstage 직원 포털 |
+| `./start.sh grouper` | `sso`와 Grouper 웹·워커, SCIM 서버·관리 화면, 알림 중계기 |
+| `./start.sh sso` | `ad`와 PostgreSQL, Mailpit, [AD 식별자를 채우는 Grouper 워커](ad-identity.md), Keycloak, 데모 로그인 제공자 |
+| `./start.sh ad` | `core`와 [Samba AD 계정·그룹](domain.md) |
+| `./start.sh` | Toolbox, 오류 처리 확장, Envoy Gateway, HTTPbun (`core`) |
+| `./start.sh toolbox` | [Toolbox](toolbox.md)만 시작합니다. 다른 묶음과 함께 지정할 수 없습니다. |
+| `./start.sh dashboards` | `sso`와 Headlamp, Aspire |
+| `./start.sh limits` | `core`와 Valkey, 요청 제한 서비스(RLS), 모의 메트릭 서버, 부하 실험용 `tests` Pod |
+| `./start.sh gateway-tests` | [게이트웨이 테스트](gateway.md)에 필요한 `dashboards`와 `limits`를 함께 실행합니다. |
+| `./start.sh all` | 위 서비스를 모두 시작합니다. [통합 테스트](testing.md)는 별도로 실행합니다. |
 
 ### 종료와 재시작
 
-- `./poc stop dashboards`는 대시보드를 중지합니다. `./poc stop limits`는 메트릭 API와 실험용 Pod를 먼저 정리합니다.
-- `./poc stop extras`는 기본 서비스만 남깁니다. `./poc down`은 노드를 종료하고 데이터 볼륨은 그대로 남깁니다.
-- `./poc up backstage`는 같은 다이제스트의 이미지가 노드에 남아 있으면 그대로 사용합니다.
+- `./stop.sh`는 실습 앱의 Deployment와 StatefulSet, Envoy Gateway·Headlamp·Valkey 릴리스를 제거한 뒤 kind 노드를 중지합니다. 노드 컨테이너와 CA, PVC는 유지합니다. `./start.sh backstage`로 다시 시작하면 DB와 로그인 서비스가 준비된 뒤 Grouper와 Backstage가 올라옵니다.
+- `./stop.sh dashboards`는 대시보드만 중지합니다. `./stop.sh limits`는 요청 제한 서비스를 중지하고 메트릭 API와 실험용 Pod를 정리합니다. `./stop.sh extras`는 기본 서비스만 남깁니다.
+- **`kind delete cluster`로 클러스터를 삭제하거나 중지된 노드 컨테이너를 정리하면 데이터가 사라집니다.** `docker system prune`을 실행할 때도 주의하세요.
 
 ### 업데이트 전 백업
 
-업데이트 전에 [실습 상태 비교와 오프라인 백업](poc-infra.md#백업과-별도-프로젝트-복원)을 확인합니다. 데이터 볼륨에는 API 서버의 인증 정보와 계정, 인증서가 모두 들어 있습니다.
+업데이트 전에 [실습 상태 비교와 오프라인 백업](poc-infra.md#백업과-별도-프로젝트-복원)을 확인합니다. 노드에는 API 서버의 인증 정보와 실습 계정, 인증서가 들어 있습니다.
 
 ## 시작 로그로 원인 찾기
 
@@ -74,7 +84,7 @@ Codex Cloud에서는 저장소 루트에서 아래 명령으로 [실행기](code
 
 | 멈춘 단계 | 확인할 곳 |
 | --- | --- |
-| `[node]` · `[pull]` · `[build]` | [Codex Cloud 실행 조건과 이미지 저장소](codex-cloud-k3s.md). 노드 자체가 멈췄으면 `./poc down` 후 다시 기동합니다. |
+| `[node]` · `[pull]` · `[build]` | 시작 로그의 `[kind] Using`을 확인한 뒤 `docker ps -a` 또는 `podman ps -a`로 노드 상태를 확인합니다. [이미지와 디스크 사용량](poc-infra.md#빌드가-느리거나-공간이-부족할-때)도 살펴보세요. |
 | `[init]` | Toolbox, CRD 설치 결과, API 권한과 포털 정책을 확인합니다. `cluster` 모드의 첫 실행에는 미리 게시한 카탈로그가 필요합니다. |
 | `[core]` · `[limits]` | [Gateway 준비 상태](poc-infra.md#gateway-준비-상태)와 [메트릭 API](poc-infra.md#podmetrics)를 확인합니다. |
 | `[ad]` · `[database]` | AD와 PostgreSQL Pod의 로그, 인증서와 DB 초기화 결과를 확인합니다. |
@@ -98,7 +108,7 @@ Codex Cloud에서는 저장소 루트에서 아래 명령으로 [실행기](code
 
 ### 브라우저가 주소를 찾지 못할 때
 
-`*.localhost`가 루프백으로 해석되지 않으면 브라우저가 실행 중인 컴퓨터의 hosts 파일에 필요한 이름을 추가하세요. `127.0.0.1`은 그 컴퓨터를 가리킵니다. Codex Cloud에서 실행한 서비스는 해당 환경 안에서 확인하세요.
+`*.localhost`가 루프백으로 해석되지 않으면 브라우저가 실행 중인 컴퓨터의 hosts 파일에 필요한 이름을 추가하세요. `127.0.0.1`은 그 컴퓨터를 가리킵니다.
 
 ```text
 127.0.0.1 backstage.poc.localhost grouper.poc.localhost sso.poc.localhost sso-admin.poc.localhost
@@ -111,14 +121,10 @@ TLS 경고가 보이면 해당 환경의 최신 공개 CA를 가져왔는지 확
 
 ## 설정을 바꾼 뒤 반영하기
 
-- [워크로드 정의](../k8s/README.md)와 [공개 설정](../scripts/export-config.sh)은 실행할 때마다 읽습니다. `./poc up all`을 다시 실행하면 같은 이미지를 재사용합니다.
-- [시스템 목록과 권한 정책](workflows.md)은 기본적으로 파일에서 읽습니다. 클러스터의 리소스를 직접 관리하면 `PORTAL_CATALOG_SOURCE=cluster ./poc up backstage`를 사용하세요.
-- 이미지에 포함된 소스가 바뀌면 [Actions 산출물로 이미지 갱신](codex-cloud-k3s.md#프로젝트-이미지-갱신)을 따릅니다. 로컬 변경을 바로 시험하려면 `POC_IMAGES=local ./poc up all`을 실행하세요.
-- 노드 스크립트나 컨테이너 런타임 설정을 바꿨다면 `./poc down`으로 노드를 종료한 뒤 다시 시작해야 변경 사항이 적용됩니다.
-
-### 회사 프록시 뒤에서 이미지 빌드
-
-실행기는 호스트의 프록시 환경을 노드와 BuildKit 빌드에 전달합니다. 프록시가 발급하는 인증서를 신뢰해야 한다면 공개 CA를 포함한 PEM 번들의 절대 경로를 `CODEX_BUILD_CA`로 지정합니다. 기본값은 `/etc/ssl/certs/ca-certificates.crt`입니다. 패키지 설치에는 BuildKit의 `build_ca` 시크릿 마운트를 사용합니다. 호스트에서 실행하는 curl도 다운로드 서버의 인증서를 신뢰할 수 있어야 합니다.
+- [워크로드 정의](../k8s/README.md)와 [공개 설정](../scripts/export-config.sh)은 실행할 때마다 읽습니다. `./start.sh all`을 다시 실행하면 같은 이미지를 재사용합니다.
+- [시스템 목록과 권한 정책](workflows.md)은 기본적으로 파일에서 읽습니다. 클러스터의 리소스를 직접 관리하면 `PORTAL_CATALOG_SOURCE=cluster ./start.sh backstage`를 사용하세요.
+- 이미지에 포함된 소스를 바꿨다면 [프로젝트 이미지 갱신](../k8s/README.md#프로젝트-이미지-갱신)을 참고하세요. PC에서 직접 빌드하려면 Docker Buildx를 설치한 뒤 `POC_IMAGES=local ./start.sh backstage`를 실행합니다.
+- [kind 설정](../k8s/kind.yaml)의 노드 이미지, 마운트, 포트와 kubeadm 설정은 클러스터를 만들 때만 적용됩니다. 기존 환경을 보존하려면 중지한 뒤 새 디렉터리에서 시작하세요.
 
 ## Keycloak 로그인과 접근 정책
 

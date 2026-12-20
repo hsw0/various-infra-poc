@@ -1,21 +1,23 @@
 #!/bin/bash
-# Keep the core running. Stop consumers before their shared dependencies.
+# Stop the node by default. For a group, stop consumers before their dependencies.
 set -euo pipefail
 cd "$(dirname "$0")"
-engine=${CONTAINER_ENGINE:-$PWD/scripts/k8s/engine.py}
+if (($# == 0)) || [[ $* == all ]]; then exec ./poc down; fi
+if [[ -z ${CONTAINER_ENGINE:-} ]]; then exec ./poc stop "$@"; fi
+engine=$CONTAINER_ENGINE
 dashboards=(headlamp aspire)
 grouper=(backstage grouper-worker grouper-web scim-ui scim relay)
 sso=("${dashboards[@]}" "${grouper[@]}" keycloak mock-idp mailpit postgres)
 limits=(tests rls mock-metrics valkey)
-case "${*:-extras}" in
+case "$*" in
   limits) services=("${limits[@]}") ;;
   dashboards) services=("${dashboards[@]}") ;;
   backstage) services=(backstage) ;;
   grouper) services=("${grouper[@]}") ;;
   sso) services=("${sso[@]}") ;;
   ad) services=("${sso[@]}" ad) ;;
-  extras|all) services=("${sso[@]}" ad "${limits[@]}") ;;
-  *) echo "Usage: $0 [limits|dashboards|backstage|grouper|sso|ad|extras]" >&2; exit 2 ;;
+  extras) services=("${sso[@]}" ad "${limits[@]}") ;;
+  *) echo "Usage: $0 [limits|dashboards|backstage|grouper|sso|ad|extras|all]" >&2; exit 2 ;;
 esac
 if [[ " ${services[*]} " == *" mock-metrics "* ]]; then
   "$engine" kubectl delete apiservice -l app.kubernetes.io/part-of=infra-poc --ignore-not-found

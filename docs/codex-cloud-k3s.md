@@ -6,7 +6,10 @@
 
 Codex Cloud의 Linux x86-64 환경에서 UID 1000인 사용자로 실행합니다. rootless Docker 소켓 `/var/run/docker.sock`과 `/dev/fuse`에 접근할 수 있어야 합니다. 아래 명령은 저장소 루트에서 실행하세요. Bash, Python 3.12 이상, PyYAML 6, curl, jq, tar, flock, sha256sum을 사용합니다. 첫 실행에는 외부 릴리스와 이미지 레지스트리에 접근할 수 있어야 합니다.
 
+새 셸에서는 먼저 `POC_PROVIDER=codex-cloud`를 지정하세요. 이 값이 없으면 `./poc`와 루트의 시작·종료 스크립트가 로컬 PC용 kind 클러스터를 사용합니다.
+
 ```sh
+export POC_PROVIDER=codex-cloud
 bash .agents/skills/codex-cloud/scripts/probe.sh
 ./poc up all
 ./poc kubectl -n envoygateway-system get deploy,envoyproxy
@@ -15,7 +18,7 @@ bash .agents/skills/codex-cloud/scripts/probe.sh
 ./poc test
 ```
 
-기본 묶음은 `core`입니다. 포털을 실습하려면 `./poc up backstage`를, Gateway와 SSO를 함께 테스트하려면 `./poc up gateway-tests`를 실행해도 됩니다. [묶음별 구성](setup.md#서비스-묶음)을 참고하세요. 기존 `./start.sh all`과 `bash scripts/codex-cloud.sh k3s up all`도 같은 실행기를 호출합니다.
+기본 묶음은 `core`입니다. 포털을 실습하려면 `./poc up backstage`를, Gateway와 SSO를 함께 테스트하려면 `./poc up gateway-tests`를 실행하세요. [묶음별 구성](setup.md#서비스-묶음)은 로컬 PC와 같습니다. 한 명령에만 실행 환경을 지정할 때는 `POC_PROVIDER=codex-cloud ./poc up all`처럼 씁니다.
 
 이전 구성의 볼륨은 [호환되지 않습니다](#데이터와-종료). 새 볼륨에서 시작하세요.
 
@@ -62,39 +65,13 @@ Codex Cloud 노드가 이미 실행 중이면 `./poc down`으로 종료한 뒤 `
 
 ## CRD와 Helm 릴리스
 
-`./poc up`을 실행하면 필요한 CRD와 차트를 순서대로 설치합니다. 컨트롤러만 시험할 때는 각 단계를 따로 실행할 수 있습니다.
-
-```sh
-./poc install gateway-api-crds
-./poc install envoy-gateway-crds
-./poc install envoy-gateway
-./poc install cert-manager-crds
-./poc install cert-manager
-./poc install external-secrets-crds
-./poc install external-secrets
-./poc helm list
-```
-
-- [고정한 원본](../k8s/upstream.yaml)에서 Gateway API v1.7.1의 실험 채널 CRD 14개와 검증 정책 2개와 Envoy Gateway v1.10.1의 CRD 8개를 각각 적용합니다. 각 명령은 해당 묶음이 `Established`가 될 때까지 기다립니다.
-- [gateway-helm](../gateway/config/controller/values.yml)은 `crds.enabled: false`와 `--skip-crds`로 컨트롤러를 설치합니다. 실습을 시작하면 오류 확장을 연결합니다. 부하 시험이 포함된 묶음에는 [RLS 설정](../gateway/config/controller/values-limits.yml)도 적용합니다.
-- `./poc install cert-manager-crds`는 공식 릴리스 v1.22.0의 CRD 6개를 설치합니다. `./poc install cert-manager`는 [공식 Helm 차트](../cert-manager/config/values.yaml)를 설치하고 웹훅이 준비되면 [실습용 CA](../cert-manager/config/ca.yaml)를 만듭니다. EG만 단독으로 설치할 때는 두 단계를 생략할 수 있습니다.
-- `./poc install external-secrets-crds`는 공식 차트 3.0.0에서 Password 생성기에 필요한 CRD 3개를 추출해 설치합니다. `./poc install external-secrets`는 [네임스페이스 범위로 제한한 컨트롤러](../external-secrets/config/values.yaml)를 설치합니다.
-- `./poc up dashboards`는 [Headlamp 공식 차트](https://headlamp.dev/docs/latest/installation/in-cluster/#using-helm) 0.46.0을 설치합니다. Keycloak 주소를 클러스터 안에서 찾을 수 있도록 [차트 설정](../headlamp/config/values.yaml)에 Gateway의 IP를 추가합니다. 같은 릴리스에 포함된 [HTTPRoute](../gateway/config/observability/headlamp.yml)는 Service의 80번 포트를 거쳐 Pod의 4466번 포트로 연결됩니다. 차트 설정이나 이 경로를 수정했다면 `./poc install headlamp`로 다시 적용합니다.
-- `./poc up limits`는 사용자별 암호를 준비한 뒤 [Valkey 차트 1.1.1](../valkey/config/values.yaml)을 설치합니다. [접근 권한](poc-infra.md#valkey-영속화)은 차트의 `auth.aclUsers`에서 설정합니다. 설정을 다시 적용할 때는 `./poc install valkey`를 사용합니다. 데이터는 `poc-gateway`의 `valkey-data` PVC에 남습니다.
-- `./poc helm list`로 모든 릴리스를 확인합니다. 개별 릴리스는 `./poc helm status envoy-gateway -n envoygateway-system`, `./poc helm status headlamp -n headlamp`, `./poc helm status valkey -n poc-gateway`, `./poc helm status cert-manager -n cert-manager`, `./poc helm status external-secrets -n external-secrets`로 조회합니다. `./poc down`은 Envoy Gateway, Headlamp, Valkey 릴리스를 제거합니다. cert-manager, External Secrets Operator, CRD와 데이터는 유지합니다.
-
-컨트롤러 메트릭을 수동으로 조회할 수 있습니다. 컨트롤러, Envoy와 RLS의 Pod 템플릿에서 `prometheus.io/*` 어노테이션만 제거했습니다. cert-manager는 [Helm 후처리 플러그인](../cert-manager/config/helm-plugins/manual-metrics/plugin.yaml)으로 수집 어노테이션을 제거하고 리스너를 유지합니다. 호스트의 19001 포트는 Envoy 관리용입니다.
-
-```sh
-./poc kubectl get --raw /api/v1/namespaces/envoygateway-system/services/envoy-gateway:19001/proxy/metrics
-./poc kubectl get --raw /api/v1/namespaces/cert-manager/services/cert-manager:9402/proxy/metrics
-```
+[공통 설치 절차](../k8s/README.md#crd와-helm-릴리스)를 따릅니다. Codex Cloud에서 `./poc down`은 Envoy Gateway, Headlamp, Valkey 릴리스를 제거합니다. cert-manager, External Secrets Operator, CRD와 데이터는 유지합니다.
 
 ## Secret과 파일 마운트
 
 [배포 원본](../k8s/README.md#공유-키와-인증-정보)에서 발급 주체와 사용처를 확인할 수 있습니다. Git에는 발급 설정, Secret 이름과 키 이름만 저장합니다. `./poc kubectl get secrets -A`는 클러스터의 실제 이름, 유형과 키 개수를 보여 줍니다. Helm 릴리스 기록과 웹훅 CA도 포함됩니다. 공개 GHCR 이미지를 받는 데 레지스트리 Secret은 필요하지 않습니다.
 
-워크로드의 설정과 비밀 파일은 ConfigMap과 Secret으로 전달합니다. [영속 데이터](../k8s/README.md#영속-데이터)는 PVC에 저장합니다. 앱에서 [노드 경로](../k8s/README.md#노드에-남은-경로)를 직접 마운트하는 경우는 두 가지입니다. [노드 볼륨 백업](poc-infra.md#백업과-별도-프로젝트-복원)에는 Kubernetes Secret과 계정 정보가 포함되므로 접근을 제한하세요.
+워크로드의 설정과 비밀 파일은 ConfigMap과 Secret으로 전달합니다. [영속 데이터](../k8s/README.md#영속-데이터)는 PVC에 저장합니다. 앱에서 [노드 경로](../k8s/README.md#노드에-남은-경로)를 직접 마운트하는 경우는 두 가지입니다. [노드 볼륨 백업](#데이터와-종료)에는 Kubernetes Secret과 계정 정보가 포함되므로 접근을 제한하세요.
 
 ## 이미지 저장소
 
@@ -124,22 +101,7 @@ Codex Cloud 노드가 이미 실행 중이면 `./poc down`으로 종료한 뒤 `
 
 ### 프로젝트 이미지 갱신
 
-[워크플로](../.github/workflows/build-image.yml)가 `main`과 `codex/k3s-fuse-overlayfs`에 올라온 빌드 입력을 확인합니다. [빌드 대상 8종](../scripts/k8s/images.py) 중 입력이 바뀐 이미지만 AMD64와 ARM64 러너에서 각각 빌드합니다. 입력이 그대로인 이미지는 기존 다이제스트와 소스 커밋을 유지합니다. 수동 실행은 8종을 모두 다시 빌드합니다.
-
-- 이미지와 OCI 인덱스를 게시하는 작업은 `GITHUB_TOKEN`과 `packages: write` 권한을 씁니다. 두 아키텍처의 이미지를 `ghcr.io/<소유자>/<저장소>/<서비스>:<소스 커밋>` 태그 하나로 묶습니다. 실행기는 인덱스 다이제스트로 노드에 맞는 이미지를 내려받습니다.
-- [actions.lock](../.github/workflows/actions.lock)은 워크플로의 액션과 커밋을 고정합니다. 액션을 바꿀 때는 [공식 확장](https://gh.io/actions-lockfile)으로 `gh actions-lock`을 실행하고 `gh actions-lock --verify`로 확인합니다.
-- `k8s-images` 산출물은 게시가 끝난 8개 이미지의 다이제스트, 소스 커밋과 입력 파일 해시를 담습니다. 이미지를 갱신할 때는 빌드에 성공한 워크플로의 실행 ID를 사용하세요. 이 단계에만 인증된 GitHub CLI가 필요합니다.
-
-```sh
-gh run list --branch "$(git branch --show-current)" --json databaseId,name,conclusion
-./poc images "$RUN_ID"
-git diff -- k8s/images.lock.json
-./poc up all
-```
-
-`Build k8s images` 실행 목록에서 빌드에 성공하고 `k8s-images` 산출물이 남아 있는 실행을 고르세요. 그 실행의 `databaseId`가 `RUN_ID`입니다. GitHub CLI가 산출물 저장소로 리디렉션할 수 없는 환경에서는 해당 실행의 ZIP을 받아 `./poc images "$RUN_ID" --archive k8s-images.zip`으로 가져올 수 있습니다. 이때 GitHub API에서 ZIP의 SHA-256을 확인합니다.
-
-`./poc images`는 실행 결과와 커밋, 현재 체크아웃에서 Git이 추적하는 빌드 입력을 검증한 후 파일을 교체합니다. 다이제스트를 확인한 뒤 변경된 잠금 파일을 커밋하세요. 빌드 입력이 그대로라면 다음 실행에서는 빌드를 건너뛰고 새 러너에서 로그인 없이 이미지를 받을 수 있는지 확인합니다. 포크에서는 처음 게시한 패키지의 공개 범위도 확인하세요.
+[Actions로 서비스별 이미지를 갱신하는 방법](../k8s/README.md#프로젝트-이미지-갱신)은 모든 실행 환경에서 같습니다.
 
 ### 직접 빌드할 때
 
@@ -154,6 +116,10 @@ POC_PREBUILT=1 ./poc up all
 [빌드 클라이언트](../scripts/k3s/build.py)는 `type=image,unpack=true`로 이미지를 등록합니다. 이때 kubelet과 같은 containerd의 `k8s.io` 네임스페이스와 `fuse-overlayfs` 스냅샷을 사용합니다. 로컬 태그는 kubelet이 회수하지 않도록 고정합니다. 두 모드를 번갈아 쓰면 양쪽에서 만든 이미지가 함께 남을 수 있습니다.
 
 `POC_IMAGES=local POC_COMPACT_BUILD=1 ./poc up all`은 각 이미지 등록 후 **이 노드의 기존 BuildKit 캐시 전체를 정리**합니다. 공간이 부족한 전용 노드에서만 선택하세요. 재빌드 시 의존성을 다시 받습니다. 앱 데이터와 외부 이미지에는 영향을 주지 않습니다.
+
+### 회사 프록시 뒤에서 이미지 빌드
+
+실행기는 호스트의 프록시 환경을 노드와 BuildKit 빌드에 전달합니다. 프록시가 발급하는 인증서를 신뢰해야 한다면 공개 CA를 포함한 PEM 번들의 절대 경로를 `CODEX_BUILD_CA`로 지정합니다. 기본값은 `/etc/ssl/certs/ca-certificates.crt`입니다. 패키지 설치에는 BuildKit의 `build_ca` 시크릿 마운트를 사용합니다. 호스트에서 실행하는 curl도 다운로드 서버의 인증서를 신뢰할 수 있어야 합니다.
 
 ## HTTP/3 응답 확인
 
@@ -181,4 +147,32 @@ PATH="$PWD/local/codex-cloud/http3/bin:$PATH" ./poc test
 
 Samba AD를 처음 구성할 때는 POSIX ACL을 지원하는 파일시스템이 필요합니다. 기본 디스크 볼륨을 사용하세요. Codex Cloud에서 노드 볼륨 전체를 `tmpfs`로 바꾸면 도메인 생성 중 ACL 설정이 실패하고 재시작 후 `NT_STATUS_CANT_ACCESS_DOMAIN_INFO`가 나타날 수 있습니다.
 
-`down`은 이 노드에서 관리하는 앱과 메트릭 API를 종료하고 노드 컨테이너를 제거합니다. 노드의 데이터 볼륨은 유지합니다. [백업과 복원](poc-infra.md#백업과-별도-프로젝트-복원) 전에 요청과 배치 처리가 끝났는지 확인하세요.
+`down`은 이 노드에서 관리하는 앱과 메트릭 API를 종료하고 노드 컨테이너를 제거합니다. 노드의 데이터 볼륨은 유지합니다. 볼륨을 오프라인으로 백업하기 전에 요청과 배치 처리가 끝났는지 확인하세요.
+
+노드를 중지한 뒤 볼륨 전체를 백업하세요. UID와 GID, 권한, 하드 링크와 확장 속성을 보존합니다. 서버 토큰과 SQLite 데이터, AD, PostgreSQL, 인증서와 계정을 모두 같은 시점에 보관해야 합니다. 복원할 때는 원본을 그대로 두고 같은 커밋으로 만든 별도 노드의 빈 데이터 볼륨에 백업을 풉니다. [상태 비교 절차](poc-infra.md#백업과-별도-프로젝트-복원)에 따라 정책과 신청 이력을 대조합니다.
+
+## Codex Cloud 측정 기록
+
+### Backstage 이미지 빌드
+
+Codex Cloud에서 Linux/amd64와 `fuse-overlayfs`를 사용했을 때 Backstage 이미지 크기는 **1.86GB에서 455MB로 약 76% 감소**했습니다. 현재 노드의 디스크 사용량은 [이미지 저장소](#이미지-저장소)에서 확인하세요.
+
+디버깅에 쓰는 소스맵은 `build` 단계에 남기고 포털이 공개하는 파일에서는 제외했습니다. 같은 번들을 기준으로 배포용 파일 레이어의 크기가 69.2MB에서 23.4MB로 줄었습니다. 이미지 레이어를 저장하는 데 첫 번째 측정에서는 49초, 두 번째 측정에서는 26초가 걸렸습니다. 실행 중인 서비스와 디스크 상태에 따라 시간은 달라집니다.
+
+**무엇을 바꿨을 때 얼마나 걸리나요?** Codex Cloud에서 조건별로 한 번씩 이미지를 다시 빌드해 시간을 쟀습니다. 처음 설치할 때는 패키지를 내려받고 설치하는 시간도 필요합니다. 아래 표에는 포털 기동과 로그인 준비 시간을 포함하지 않았습니다.
+
+| 다시 빌드한 조건 | 소요 시간 | 빌드 로그에서 확인한 내용 |
+| --- | ---: | --- |
+| 변경 없이 같은 명령을 다시 실행 | 3.03초 | 39단계에 `CACHED`가 표시됐습니다. |
+| 업무 도구 화면의 CSS 색상 한 줄 변경 | 105.2초 | 타입 검사와 프런트엔드 번들 생성은 병렬로 실행됐고 각각 22.4초와 44.1초가 걸렸습니다. 이미지 레이어 저장에는 23.5초가 걸렸습니다. |
+| 알림 백엔드의 로그 문구 한 줄 변경 | 95.0초 | 프런트엔드 번들과 서버 의존성 설치 결과를 재사용했습니다. 타입 검사에 16.0초, 이미지 레이어 저장에 37.2초가 걸렸습니다. |
+
+### 메모리와 지연 실험
+
+Codex Cloud는 Pod별 cgroup을 위임하지 않습니다. 노드와 빌드 도구, JVM 및 메모리 기반 임시 볼륨이 환경의 한도를 공유합니다. `/sys/fs/cgroup/memory.current`, `memory.max`, `memory.events`로 전체 사용량과 OOM 발생 여부를 확인하세요. 모의 PodMetrics는 실제 메모리 모니터링에 사용할 수 없습니다.
+
+`all` 환경에서 Valkey와 PostgreSQL에 각각 두 번 지연을 줬습니다. Valkey 지연이 풀린 직후 4초간 `/quota`의 429 응답은 1차에 1건, 2차에 2건이었습니다. PostgreSQL은 두 번 모두 연결 4개가 잠금을 기다렸습니다. 롤백 직후 4초 동안 매번 SCIM 요청을 10건씩 보냈고 모두 200 응답을 받았습니다.
+
+이후 네 차례의 복구 구간에서 세 경로에 보낸 요청 240건은 모두 200이었고 경로별·구간별 p95는 5.9~13.1ms였습니다. 검사 전후 앱 Pod 22개의 UID와 컨테이너 재시작 횟수가 같았습니다.
+
+다른 실행에서는 지연을 주지 않은 경로의 p95가 250ms를 넘거나 복구 구간의 `/quota`에서 503이 한 번 발생했습니다. 지연 중에는 경로마다 16건을 측정하므로 가장 느린 요청 한 건의 응답 시간이 p95가 됩니다. 대조군도 함께 느려지면 노드 부하와 CPU 제한을 확인하세요. 요청 제한 서비스의 시간 제한은 [100ms](../gateway/config/controller/values-limits.yml)입니다.

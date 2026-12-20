@@ -65,14 +65,22 @@ test ! -e "$fixture/roundtrip/ad/mounts/private.key"
 test ! -e "$fixture/roundtrip/backstage/mounts/app-config.local.yaml"
 
 (
-  cp scripts/{codex-cloud,lab,host}.sh "$fixture/full/scripts/"
+  cp scripts/{codex-cloud,kind,lab,host}.sh "$fixture/full/scripts/"
+  cp poc "$fixture/full/"
   cd "$fixture/full"
-  mkdir -p local/codex-cloud test
+  mkdir -p local/{kind,codex-cloud} test
   export saved_config="$fixture/roundtrip"
+  printf '%s\n' "$saved_config" >local/kind/config-root
+  env -u POC_PROVIDER DOCKER_CONTEXT=desktop-linux ./poc run bash -euc '
+    test "$POC_PROVIDER" = kind
+    test "$DOCKER_CONTEXT" = desktop-linux
+    test "$POC_CONFIG_ROOT" = "$saved_config"
+  '
   printf '%s\n' "$saved_config" >local/codex-cloud/config-root
-  DOCKER_CONTEXT=outer CONTAINER_ENGINE=unused bash scripts/codex-cloud.sh run bash -euc '
+  POC_PROVIDER=codex-cloud DOCKER_CONTEXT=outer CONTAINER_ENGINE=unused ./poc run bash -euc '
+    test "$POC_PROVIDER" = codex-cloud
     test -z "${DOCKER_CONTEXT:-}"
-    test ! -v DOCKER_HOST
+    test -z "${DOCKER_HOST+x}"
     test "$CONTAINER_ENGINE" = "$PWD/scripts/k8s/engine.py"
     test "$POC_CONFIG_ROOT" = "$saved_config"
     test "$1" = "one argument"

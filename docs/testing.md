@@ -31,18 +31,18 @@
 
 ### 테스트 환경 준비
 
-저장소 루트에서 `./poc up backstage`로 포털을 준비합니다. `./poc up all`로 모든 서비스를 시작하면 통합 검사를 전부 실행할 수 있습니다.
+저장소 루트에서 `./start.sh backstage`로 포털을 준비합니다. `./start.sh all`로 모든 서비스를 시작하면 통합 검사를 전부 실행할 수 있습니다.
 
-- **빈 환경**은 초기화를 마친 뒤 아직 좌석이나 권한을 신청하지 않은 실습 환경입니다. `./poc down`으로 종료한 뒤 다시 시작해도 이전 멤버십과 이력은 남습니다. 기존 볼륨을 삭제하지 말고 실습 환경을 따로 만드세요. 두 환경을 한 머신에서 동시에 실행하면 [호스트 포트](poc-infra.md#네트워크와-설정-파일)가 충돌합니다.
+- **빈 환경**은 초기화를 마친 뒤 아직 좌석이나 권한을 신청하지 않은 실습 환경입니다. `./stop.sh`으로 종료한 뒤 다시 시작해도 이전 멤버십과 이력은 남습니다. 기존 볼륨을 삭제하지 말고 실습 환경을 따로 만드세요. 두 환경을 한 머신에서 동시에 실행하면 [호스트 포트](poc-infra.md#네트워크와-설정-파일)가 충돌합니다.
 - 디렉터리 경로에 따라 노드 이름이 달라지므로 서비스를 시작한 작업 디렉터리에서 테스트를 실행합니다.
 - **계정과 인증서**는 [초기화](setup.md#로컬-계정과-tls)에서 준비합니다. 테스트 계정은 `.local/`에 있고 [브라우저 테스트](../test/browser.ts)는 Toolbox에서 현재 Gateway 인증서를 읽습니다. `*.poc.localhost`를 찾지 못하면 [이름 해석](setup.md#브라우저가-주소를-찾지-못할-때)을 확인하세요.
 - **검사가 실패하면** 다음 단계로 넘어가기 전에 종료 코드와 첫 오류를 확인하세요. 신청이나 승인 직후 연결이 끊겼다면 이력과 멤버십부터 조회하세요. 응답이 도착하지 않아도 서버에는 변경 사항이 저장됐을 수 있습니다.
 
-### Codex Cloud에서 호스트 테스트 실행하기
+### 호스트에서 테스트 실행하기
 
-[Codex Cloud 실행기](poc-infra.md#codex-cloud)로 서비스를 시작했다면 호스트에서 실행할 테스트 명령 앞에 `./poc run`을 붙이세요. 실행기가 체크아웃에 맞는 Kubernetes 노드와 설정 경로를 지정합니다.
+PC에서 실행할 테스트 명령 앞에 `./poc run`을 붙이세요. 실행기가 체크아웃에 맞는 Kubernetes 노드와 설정 경로를 지정합니다.
 
-`./poc test`는 [현재 테스트 코드](../tests/), 기동할 때 저장한 사본, `tests` Pod에 마운트된 파일의 내용이 모두 같은지 먼저 확인합니다. `Test sources differ`가 나오면 기존에 사용한 `./poc up gateway-tests` 또는 `./poc up all`을 다시 실행하세요.
+`./poc test`는 [현재 테스트 코드](../tests/), 기동할 때 저장한 사본, `tests` Pod에 마운트된 파일의 내용이 모두 같은지 먼저 확인합니다. `Test sources differ`가 나오면 기존에 사용한 `./start.sh gateway-tests` 또는 `./start.sh all`을 다시 실행하세요.
 
 `./poc test`에는 [CPU를 올려 차단과 복구를 확인하는 검사](load-shedding.md)가 포함됩니다. 이 검사를 마친 뒤 브라우저나 GSH 검사를 시작하세요. 여러 검사를 동시에 실행하면 정상 응답을 기대한 요청에도 503이 반환될 수 있습니다. 이때는 다른 작업을 멈추고 같은 조건에서 부하 검사만 다시 실행한 뒤 [오류 응답 플래그](gateway-errors.md#어떤-응답을-바꾸나)를 확인합니다.
 
@@ -51,7 +51,7 @@
 ./poc run node test/backstage-smoke.ts alice
 ```
 
-여러 검사를 이어서 하려면 `./poc run bash`로 셸을 여세요. 이 셸에서는 테스트 명령 앞에 `./poc run`을 붙일 필요가 없습니다. `exit`를 입력하면 원래 셸로 돌아옵니다. 서비스를 다시 시작해 설정 사본이 바뀌면 새 셸을 여세요. Gateway를 검사할 때는 `./poc up gateway-tests`로 시작한 뒤 `./poc test`를 실행합니다.
+여러 검사를 이어서 하려면 `./poc run bash`로 셸을 여세요. 이 셸에서는 테스트 명령 앞에 `./poc run`을 붙일 필요가 없습니다. `exit`를 입력하면 원래 셸로 돌아옵니다. 서비스를 다시 시작해 설정 사본이 바뀌면 새 셸을 여세요. Gateway를 검사할 때는 `./start.sh gateway-tests`로 시작한 뒤 `./poc test`를 실행합니다.
 
 ## 서비스 기동 없이 실행하는 회귀 테스트
 
@@ -102,7 +102,7 @@ YAML 배열의 `-`는 부모 키보다 오른쪽으로 두 칸 들여씁니다. 
 
 ## 브라우저
 
-먼저 [테스트 패키지 설치와 타입 검사](#서비스-기동-없이-실행하는-회귀-테스트)를 마칩니다. Node.js 24가 `.ts` 파일을 직접 실행합니다. [테스트 실행기](../test/browser.ts)는 현재 디렉터리의 `.local/`에서 계정을 읽고 Toolbox에서 인증서를 가져옵니다. **저장소 루트에서 실행하세요.** Codex Cloud에서는 [호스트 테스트용 셸](#codex-cloud에서-호스트-테스트-실행하기)을 준비합니다.
+먼저 [테스트 패키지 설치와 타입 검사](#서비스-기동-없이-실행하는-회귀-테스트)를 마칩니다. Node.js 24가 `.ts` 파일을 직접 실행합니다. [테스트 실행기](../test/browser.ts)는 현재 디렉터리의 `.local/`에서 계정을 읽고 Toolbox에서 인증서를 가져옵니다. **저장소 루트에서 실행하세요.** 앞에서 설명한 [테스트용 셸](#호스트에서-테스트-실행하기)을 사용할 수 있습니다.
 
 Chromium의 기본 경로는 `/usr/bin/chromium`입니다. 다른 위치에 설치했다면 `CHROMIUM`에 실행 파일 경로를 지정하세요. 설치된 브라우저가 없으면 아래 명령으로 테스트 패키지에 맞는 Chromium을 받습니다.
 
@@ -132,7 +132,7 @@ export CHROMIUM="$(cd test && node -p "require('playwright').chromium.executable
 
 ### 원장과 승인 규칙만 검증하기
 
-`./poc up grouper`로 시작하거나 Grouper가 포함된 구성을 실행한 뒤 `bash test/postgres-init.sh`를 실행합니다. 임시 Pod에서 PostgreSQL이 `svc_toolbox` 계정을 준비합니다. Toolbox가 이 계정으로 앱별 DB를 만들면 Java 코드가 좌석 원장을 검사합니다. 실습 DB와 계정은 사용하지 않습니다. 검사 후 임시 Pod와 초기화용 ConfigMap을 삭제합니다.
+`./start.sh grouper`로 시작하거나 Grouper가 포함된 구성을 실행한 뒤 `bash test/postgres-init.sh`를 실행합니다. 임시 Pod에서 PostgreSQL이 `svc_toolbox` 계정을 준비합니다. Toolbox가 이 계정으로 앱별 DB를 만들면 Java 코드가 좌석 원장을 검사합니다. 실습 DB와 계정은 사용하지 않습니다. 검사 후 임시 Pod와 초기화용 ConfigMap을 삭제합니다.
 
 - DB와 스키마의 소유자, UTF-8 인코딩, 문자 분류와 정렬을 확인합니다. 초기화 SQL을 다시 적용해도 기본 SCIM 워크스페이스 네 개와 추가 검사용 워크스페이스 한 개가 유지돼야 합니다.
 - [스키마 검사](../test/licenses.sql)는 원장 계정의 쓰기 범위, 좌석 속성과 반납 한도를 검사합니다. 초기화한 스키마에 사용자 정의 함수·프로시저·트리거가 없고 Backstage가 결재 알림 뷰를 읽을 수 있어야 합니다.
@@ -301,7 +301,7 @@ gsh=/opt/grouper/grouperWebapp/WEB-INF/bin/gsh.sh
 
 ## 재시작 후 복구
 
-**모든 서비스가 중단될 수 있습니다.** `./poc up all`로 초기화를 마친 별도 환경에서 실행하세요. 부하 실험과 승인 작업은 복구 검사를 시작하기 전에 끝내세요.
+**모든 서비스가 중단될 수 있습니다.** `./start.sh all`로 초기화를 마친 별도 환경에서 실행하세요. 부하 실험과 승인 작업은 복구 검사를 시작하기 전에 끝내세요.
 
 [복구 검사](../test/recovery.py)는 재시작 전후에 모든 서비스의 상태와 주요 URL의 응답을 검사합니다. 서비스 하나만 재시작하는 검사에도 전체 스택이 필요합니다. 아래 표에서 시험할 동작에 맞는 명령 하나를 고르세요.
 
@@ -346,13 +346,7 @@ uv run --frozen --all-packages python test/metastability.py
 3. 매 복구 구간이 끝나면 SCIM의 DB 연결 수가 5개 이하여야 하며 잠금 대기가 없어야 합니다.
 4. 시작과 종료 시 [전체 앱 Pod](../test/recovery.py)의 준비 상태, UID와 컨테이너 재시작 횟수를 비교합니다. 모든 검사를 통과해야 `All repeated delays recovered without a restart`가 표시됩니다.
 
-### Codex Cloud에서 관찰한 결과
-
-`all` 환경에서 Valkey와 PostgreSQL에 각각 두 번 지연을 줬습니다. Valkey 지연이 풀린 직후 4초간 `/quota`의 429 응답은 1차에 1건, 2차에 2건이었습니다. PostgreSQL은 두 번 모두 연결 4개가 잠금을 기다렸습니다. 롤백 직후 4초 동안 매번 SCIM 요청을 10건씩 보냈고 모두 200 응답을 받았습니다.
-
-이후 네 차례의 복구 구간에서 세 경로에 보낸 요청 240건은 모두 200이었고 경로별·구간별 p95는 5.9~13.1ms였습니다. 검사 전후 앱 Pod 22개의 UID와 컨테이너 재시작 횟수가 같았습니다.
-
-다른 실행에서는 지연을 주지 않은 경로의 p95가 250ms를 넘거나 복구 구간의 `/quota`에서 503이 한 번 발생했습니다. 지연 중에는 경로마다 16건을 측정하므로 가장 느린 요청 한 건의 응답 시간이 p95가 됩니다. 대조군도 함께 느려지면 노드 부하와 CPU 제한을 확인하세요. 요청 제한 서비스의 시간 제한은 [100ms](../gateway/config/controller/values-limits.yml)입니다.
+지연 중에는 경로마다 요청 16건을 측정하므로 가장 느린 한 건이 p95를 결정합니다. 대조군도 함께 느려지면 노드 부하와 CPU 제한을 확인하세요. 요청 제한 서비스의 시간 제한은 [100ms](../gateway/config/controller/values-limits.yml)입니다.
 
 [Pod 복구 검사](../test/recovery.py)는 지연 검사와 별도로 실행하세요. `--only eg-extension`으로 오류 확장 서버의 Pod를 교체한 뒤 나머지 서비스의 응답과 설정 변경을 확인할 수 있습니다.
 
@@ -363,7 +357,7 @@ uv run --frozen --all-packages python test/metastability.py
 ### EL10 위임 가입
 
 ```sh
-./poc up ad
+./start.sh ad
 bash test/kerberos.sh join
 ```
 
@@ -372,7 +366,7 @@ bash test/kerberos.sh join
 ### KDC 암호화 유형
 
 ```sh
-./poc up sso
+./start.sh sso
 bash test/kerberos.sh kdc
 ```
 

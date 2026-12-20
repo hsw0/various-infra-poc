@@ -25,7 +25,7 @@
 
 `BACKSTAGE_BASE_URL`을 바꾸면 CORS와 [Keycloak 로그인 콜백](../keycloak/mounts/realms/world/clients/backstage.yaml), [Gateway 호스트](../gateway/config/routes/grouper.yml)도 확인합니다.
 DB 암호와 세션 키는 Backstage를 시작할 때 환경 변수로 전달합니다. OIDC 클라이언트 비밀값은 백엔드가 `/run/secrets/backstage-oidc`에서 읽습니다.
-마운트한 파일을 변경했다면 [변경 후 반영 절차](setup.md#설정을-바꾼-뒤-반영하기)에 따라 Backstage가 파일을 다시 읽도록 합니다. Codex Cloud에서 파일을 추가하거나 옮길 때는 [내보내기 목록](../scripts/export-config.sh)도 함께 수정합니다.
+마운트한 파일을 변경했다면 [변경 후 반영 절차](setup.md#설정을-바꾼-뒤-반영하기)에 따라 Backstage가 파일을 다시 읽도록 합니다. 파일을 추가하거나 옮길 때는 [내보내기 목록](../scripts/export-config.sh)도 함께 수정합니다.
 
 ## 권한 원장과 카탈로그
 

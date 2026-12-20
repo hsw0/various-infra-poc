@@ -178,6 +178,21 @@ class NativeResources(unittest.TestCase):
 
 
 class NodeRuntime(unittest.TestCase):
+    def test_macos_and_linux_helm_binaries_do_not_share_a_cache_entry(self):
+        engine.node_arch.cache_clear()
+        self.addCleanup(engine.node_arch.cache_clear)
+        with (
+            patch.object(upstream.platform, "system", return_value="Darwin"),
+            patch.object(upstream.platform, "machine", return_value="arm64"),
+            patch.object(upstream, "matches", return_value=True),
+            patch.object(subprocess, "check_output", return_value="aarch64\n") as probe,
+            patch.object(engine, "run") as run,
+        ):
+            self.assertEqual(upstream.helm().name, "helm-darwin-arm64")
+            engine.helm("template", "chart", "-f", "-")
+            self.assertEqual(probe.call_args.kwargs["stdin"], subprocess.DEVNULL)
+            self.assertEqual(run.call_args.args[0][-5:], ["/opt/poc/helm-linux-arm64", "template", "chart", "-f", "-"])
+
     def test_prepare_blocks_a_second_writer_before_applying_manifests(self):
         with (
             patch.object(engine, "output", side_effect=["", "deployment.apps/postgres"]) as get,

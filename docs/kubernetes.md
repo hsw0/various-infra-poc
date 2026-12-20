@@ -8,7 +8,7 @@
 
 ## 로컬 클러스터에서 확인할 항목
 
-로컬 PC에서는 kind 등으로 클러스터를 구성할 수 있습니다. 이 저장소의 [Codex Cloud 실행기](codex-cloud-k3s.md)는 전용 노드를 만들며 현재 kubectl 컨텍스트를 사용하지 않습니다. 아래는 별도 클러스터에 적용하기 전 점검 항목입니다.
+`./start.sh`는 이 체크아웃의 [kind 클러스터](../k8s/kind.yaml)를 사용합니다. 현재 kubectl 컨텍스트는 바꾸지 않습니다. 별도 Kubernetes 클러스터에 배포할 때는 아래 항목을 먼저 확인하세요.
 
 - `ClusterTrustBundle` API와 Pod 볼륨 투영을 지원하는지 확인합니다. [인증 설정](../k8s/config/authentication.yaml)에 지정한 Keycloak 발급자 주소와 CA를 API 서버에 등록하고 Keycloak에서 ServiceAccount 토큰 발급자의 JWKS에 접근할 수 있도록 설정해야 합니다.
 - [공개 파일 목록](../scripts/export-config.sh)을 기준으로 Pod 템플릿의 `configMap.items`에 맞춰 설정을 준비합니다. 앱 이미지의 `localhost/` 참조에는 [GHCR 다이제스트](../k8s/images.lock.json)를 적용합니다. 서비스에 필요한 계정과 Secret도 준비합니다.

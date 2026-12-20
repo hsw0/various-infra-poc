@@ -10,7 +10,9 @@
 
 [신청자와 승인자의 화면을 나란히 보기](docs/walkthrough.md#경영-지표-열람)
 
-[Codex Cloud 실습 환경](docs/codex-cloud-k3s.md)에서 아래 명령을 실행하세요. 실행기는 기본적으로 [이미지 잠금 파일](k8s/images.lock.json)의 다이제스트를 사용해 GitHub Actions에서 만든 이미지를 내려받습니다. 로컬에서 이미지를 빌드할 필요는 없습니다. 배포 설정은 [Kubernetes 매니페스트와 Helm values](k8s/README.md)에서 관리합니다. **이전 볼륨과 호환되지 않습니다.** 이전에 실습한 적이 있다면 실행 전에 [데이터를 보존하고 새 CA를 등록하는 방법](docs/setup.md#기존-실습-데이터를-보존하고-새-프로젝트로-시작하기)을 확인하세요. 누구나 데모 계정을 선택해 승인자로 로그인할 수 있습니다. Alice와 Bob은 Headlamp에서 모든 네임스페이스의 Secret 값까지 볼 수 있으니 실습 포트를 외부에 공개하지 마세요.
+Mac이나 Linux PC에 [kind](https://kind.sigs.k8s.io/)와 Docker 또는 Podman을 설치하고 [설치 조건](docs/setup.md)을 확인하세요. 저장소 루트에서 아래 명령을 실행하면 이 디렉터리 전용 kind 클러스터를 만들고 GitHub Actions에서 빌드한 [이미지](k8s/images.lock.json)를 내려받습니다. Apple Silicon Mac에서는 ARM64 이미지가 자동으로 선택됩니다. 배포 설정은 [Kubernetes 매니페스트와 Helm values](k8s/README.md)에서 관리합니다.
+
+**이전 실습 볼륨은 호환되지 않습니다.** 누구나 데모 계정을 선택해 승인자로 로그인할 수 있습니다. Alice와 Bob은 Headlamp에서 모든 네임스페이스의 Secret 값까지 볼 수 있으니 실습 포트를 외부에 공개하지 마세요.
 
 ```sh
 ./start.sh backstage
@@ -23,7 +25,7 @@
 3. Alice가 [내 신청](https://backstage.poc.localhost:8443/my-requests)에서 **사용 중**을 확인하고 [보고서 앱](https://reporting.poc.localhost:8443/)을 엽니다. 화면에 `alice`와 `reporting`이 보이면 성공입니다.
 4. Alice가 업무 도구에서 **반납 → 권한 반납**을 선택합니다. 반납 처리가 끝나면 보고서 앱에서 로그아웃한 뒤 다시 접속해 접근이 거부되는지 확인하세요.
 
-실습이 끝나면 `./poc down`으로 종료합니다. 계정과 신청 이력은 Docker 볼륨(named volume)에 남습니다. 다음에 시작할 때는 [실습에 필요한 서비스 묶음](docs/setup.md#서비스-묶음)을 고를 수 있습니다.
+실습이 끝나면 `./stop.sh`로 kind 노드를 중지하세요. 같은 디렉터리에서 `./start.sh backstage`를 다시 실행하면 계정과 신청 이력이 그대로 남아 있습니다. **클러스터를 삭제하면 이 데이터도 사라집니다.** 다음에 시작할 때는 [실습에 필요한 서비스 묶음](docs/setup.md#서비스-묶음)을 고를 수 있습니다.
 
 ## 어떤 동작을 확인할 수 있나요?
 

@@ -19,11 +19,11 @@
 
 저장소 루트에서 실행합니다. `gateway-tests`는 [기본 서비스](setup.md#서비스-묶음)와 AD, Keycloak, 요청 제한 서비스(RLS), 대시보드를 함께 시작합니다. 포털도 필요하면 `./start.sh all`을 사용합니다. 서비스가 시작된 뒤 테스트는 별도로 실행합니다.
 
-[실행기](../poc)는 현재 저장소 경로에 해당하는 노드에 연결하고 HTTPS 검증용 CA 인증서를 `local/codex-cloud/ca.pem`에 저장합니다.
+[실행기](../poc)는 현재 저장소 경로에 해당하는 노드에 연결하고 HTTPS 검증용 CA 인증서를 `local/kind/ca.pem`에 저장합니다.
 
 ```sh
 ./start.sh gateway-tests
-curl --noproxy '*' --cacert local/codex-cloud/ca.pem --resolve sso.poc.localhost:8443:127.0.0.1 \
+curl --noproxy '*' --cacert local/kind/ca.pem --resolve sso.poc.localhost:8443:127.0.0.1 \
   -fsS https://sso.poc.localhost:8443/realms/world/.well-known/openid-configuration
 ```
 
@@ -54,6 +54,6 @@ curl --noproxy '*' --cacert local/codex-cloud/ca.pem --resolve sso.poc.localhost
 
 HTTP/2와 HTTP/3, Valkey 권한, [라우트와 ORCA](../tests/verify.py), [모의 Pod CPU](../tests/verify_metrics.py), [브라우저 로그인과 한도](../tests/verify_login.py), [OIDC 권한](oidc.md#kubernetes-로그인-확인), [오류 페이지 변경과 복원](../tests/verify_reload.py)을 검증합니다.
 
-Backstage를 계속 쓸 때는 `./poc stop limits`와 `./poc stop dashboards`로 실험에만 쓴 서비스를 내립니다. 전체 환경은 `./poc down`으로 종료합니다.
+Backstage를 계속 쓸 때는 `./stop.sh limits`와 `./stop.sh dashboards`로 실험에만 쓴 서비스를 내립니다. 전체 환경은 `./stop.sh`으로 종료합니다.
 
 [API 조회](poc-infra.md#kubernetes-api) · [실행 환경](poc-infra.md) · [초기 호스트 실행 메모](memo.md)

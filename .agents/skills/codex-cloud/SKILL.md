@@ -9,7 +9,10 @@ description: Codex Cloud에서 IT 스타트업 인프라 스타터킷을 단일 
 
 ## 시작 전 확인
 
+루트의 기본 실행 환경은 로컬 PC용 kind다. Codex Cloud에서는 아래 환경 변수를 먼저 지정한다. 도구 호출마다 새 셸을 쓰면 명령 앞에 `POC_PROVIDER=codex-cloud`를 매번 붙인다.
+
 ```bash
+export POC_PROVIDER=codex-cloud
 git status -sb
 bash .agents/skills/codex-cloud/scripts/probe.sh
 ```

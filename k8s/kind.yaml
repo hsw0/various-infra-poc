@@ -1,0 +1,51 @@
+apiVersion: kind.x-k8s.io/v1alpha4
+kind: Cluster
+nodes:
+  - role: control-plane
+    image: docker.io/kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
+    extraPortMappings:
+      - containerPort: 30443
+        hostPort: 8443
+        listenAddress: "127.0.0.1"
+        protocol: TCP
+      - containerPort: 30443
+        hostPort: 8443
+        listenAddress: "127.0.0.1"
+        protocol: UDP
+      - containerPort: 31000
+        hostPort: 19000
+        listenAddress: "127.0.0.1"
+        protocol: TCP
+      - containerPort: 31001
+        hostPort: 19001
+        listenAddress: "127.0.0.1"
+        protocol: TCP
+    extraMounts:
+      - hostPath: ./local/kind/assets
+        containerPath: /opt/poc
+        readOnly: true
+      - hostPath: ./local/kind/auth
+        containerPath: /var/lib/poc/node
+    kubeadmConfigPatches:
+      - |
+        apiVersion: kubeadm.k8s.io/v1beta4
+        kind: ClusterConfiguration
+        imageRepository: registry.k8s.io
+        apiServer:
+          extraArgs:
+            - name: authentication-config
+              value: /var/lib/poc/node/authentication.json
+            - name: service-account-jwks-uri
+              value: https://kubernetes.default.svc/openid/v1/jwks
+          extraVolumes:
+            # Bootstrap publishes the issuer CA and hostname after the API is up.
+            - name: poc-authentication
+              hostPath: /var/lib/poc/node
+              mountPath: /var/lib/poc/node
+              pathType: Directory
+              readOnly: true
+            - name: poc-issuer-host
+              hostPath: /etc/hosts
+              mountPath: /etc/hosts
+              pathType: File
+              readOnly: true

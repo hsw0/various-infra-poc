@@ -2,6 +2,7 @@
 
 import hashlib
 import os
+import platform
 import subprocess
 import tarfile
 import tempfile
@@ -9,8 +10,8 @@ from pathlib import Path
 
 import yaml
 
-ROOT = Path(__file__).resolve().parents[2]
-ASSETS = ROOT / "local/codex-cloud/k3s"
+from .runtime import ASSETS, ROOT, architecture
+
 PINS = yaml.safe_load((ROOT / "k8s/upstream.yaml").read_bytes())
 CRDS = ("gateway-api-crds", "envoy-gateway-crds", "cert-manager-crds", "external-secrets-crds")
 EG_NAMESPACE = "envoygateway-system"
@@ -77,16 +78,21 @@ def helm_env():
     return env
 
 
-def helm():
-    binary = ASSETS / "helm"
-    digest = PINS["helm"]["executable"]
+def helm(target=None):
+    # Chart downloads and templates run on the host. Releases run inside the Linux node.
+    target = target or f"{platform.system().lower()}-{architecture(platform.machine())}"
+    key = f"helm-{target}"
+    if key not in PINS:
+        raise SystemExit(f"Unsupported Helm platform: {target}")
+    binary = ASSETS / key
+    digest = PINS[key]["executable"]
     if not matches(binary, digest):
         ASSETS.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=ASSETS) as staging:
-            archive = fetch("helm", Path(staging) / "helm.tar.gz")
+            archive = fetch(key, Path(staging) / "helm.tar.gz")
             tmp = Path(staging) / "helm"
             with tarfile.open(archive, "r:gz") as tar:
-                tmp.write_bytes(tar.extractfile("linux-amd64/helm").read())
+                tmp.write_bytes(tar.extractfile(f"{target}/helm").read())
             if not matches(tmp, digest):
                 raise SystemExit("Invalid Helm binary")
             tmp.chmod(0o755)

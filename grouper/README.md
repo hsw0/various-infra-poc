@@ -19,7 +19,7 @@
 
 **서비스 계정을 프로필에 추가할 때**는 `Component.spec.scim.attributes`에 서비스가 반환하는 필드를 적으세요. [프로필 조회](../docs/grouper-configuration.md#서비스-계정-조회)에서는 서비스별 계정 정보를 같은 `serviceAccounts` 항목에 담으므로 서비스마다 Java 클래스나 UI 속성을 추가할 필요가 없습니다.
 
-런타임에 마운트할 파일을 추가하면 [설정 내보내기 목록](../scripts/export-config.sh)도 갱신합니다. Codex Cloud에서 작업할 때는 [환경 준비](../docs/poc-infra.md#codex-cloud)를 먼저 마칩니다.
+런타임에 마운트할 파일을 추가하면 [설정 내보내기 목록](../scripts/export-config.sh)도 갱신합니다.
 
 ## 빌드하고 확인하기
 

@@ -19,10 +19,10 @@
 [빠른 실행](gateway.md#빠른-실행)을 마치고 저장소 루트에서 아래 세 요청을 보내 응답을 비교합니다. 마지막 요청은 게이트웨이에 직접 연결하므로 `.invalid` 도메인을 DNS로 조회하지 않습니다.
 
 ```sh
-curl -siS --cacert local/codex-cloud/ca.pem --noproxy '*' https://app.poc.localhost:8443/missing
-curl -siS --cacert local/codex-cloud/ca.pem --noproxy '*' -H 'Accept: text/html' \
+curl -siS --cacert local/kind/ca.pem --noproxy '*' https://app.poc.localhost:8443/missing
+curl -siS --cacert local/kind/ca.pem --noproxy '*' -H 'Accept: text/html' \
   https://app.poc.localhost:8443/missing
-curl -siS --cacert local/codex-cloud/ca.pem --noproxy '*' -H 'Host: nxdomain.example.invalid' \
+curl -siS --cacert local/kind/ca.pem --noproxy '*' -H 'Host: nxdomain.example.invalid' \
   https://httpbun.poc.localhost:8443/ingest
 ```
 
@@ -130,7 +130,7 @@ X-Content-Type-Options: nosniff
   --from-file=errors.lua=/dev/stdin --dry-run=client -o yaml < gateway/mounts/errors.lua | \
   ./poc exec toolbox kubectl apply --server-side -f -
 ./poc exec toolbox kubectl -n poc-gateway get gatewayerrorpolicy gateway-errors -o yaml
-curl -siS --cacert local/codex-cloud/ca.pem --noproxy '*' https://app.poc.localhost:8443/missing
+curl -siS --cacert local/kind/ca.pem --noproxy '*' https://app.poc.localhost:8443/missing
 ```
 
 `Accepted`는 정책이 대상에 연결됐다는 뜻입니다. 변경이 반영되기까지 시간이 걸릴 수 있으므로 새 연결로 해당 경로를 다시 호출해 응답을 확인하세요. 복구할 때는 이전 Lua 원문으로 되돌리고 같은 명령을 실행합니다.
@@ -142,7 +142,7 @@ curl -siS --cacert local/codex-cloud/ca.pem --noproxy '*' https://app.poc.localh
 3. 정적 패치를 적용한 뒤 [Translation 훅](../gateway/config/controller/values.yml)이 공유 Unix 소켓 `/eg-extension/server.sock`으로 리스너와 정책을 보냅니다. 라우트, 클러스터, Secret 목록은 제외합니다. 제한 시간은 3초입니다. `failOpen: false`이므로 최초 배포 때는 훅을 처리할 서버가 필요합니다. 이후에 훅이 실패하면 이전 설정을 유지합니다.
 4. 서버는 기본 필터 체인과 일반 필터 체인에서 RDS를 사용하는 HTTP 연결 관리자를 찾습니다. 각 연결 관리자에 [오류 필터와 진단 설정](../eg-extension/image/filters.yaml)을 추가합니다. Envoy Gateway가 변환한 설정을 Envoy에 배포합니다. 준비 상태 확인용 인라인 라우트는 유지합니다.
 
-Go 코드는 `(cd eg-extension/image && go test ./...)`로 검증합니다. [이미지 빌드](../eg-extension/image/Dockerfile) 중에도 Go 1.27.5로 단위 테스트를 실행합니다. `filters.yaml`은 바이너리에 포함되므로 이 파일을 바꾸면 [확장 이미지를 갱신](codex-cloud-k3s.md#프로젝트-이미지-갱신)한 뒤 다시 기동합니다. [오류 필터](../gateway/mounts/errors.lua)는 응답에 쓰는 문자열, 상태 코드, 진단 정보만 직접 직렬화합니다. 공식 Envoy 이미지에 외부 Lua 모듈을 설치할 필요가 없습니다.
+Go 코드는 `(cd eg-extension/image && go test ./...)`로 검증합니다. [이미지 빌드](../eg-extension/image/Dockerfile) 중에도 Go 1.27.5로 단위 테스트를 실행합니다. `filters.yaml`은 바이너리에 포함되므로 이 파일을 바꾸면 [확장 이미지를 갱신](../k8s/README.md#프로젝트-이미지-갱신)한 뒤 다시 기동합니다. [오류 필터](../gateway/mounts/errors.lua)는 응답에 쓰는 문자열, 상태 코드, 진단 정보만 직접 직렬화합니다. 공식 Envoy 이미지에 외부 Lua 모듈을 설치할 필요가 없습니다.
 
 ### 적용 범위와 설정 비용
 

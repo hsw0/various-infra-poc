@@ -2,9 +2,9 @@
 
 [시작과 로그인](setup.md) · [매니페스트와 Helm values](../k8s/README.md) · [게이트웨이 검증](gateway.md) · [복구 테스트](testing.md#재시작-후-복구)
 
-## Codex Cloud
+## 로컬 kind 클러스터
 
-저장소 루트에서 `./poc up core`로 시작합니다. 포털은 `backstage`, 게이트웨이 검사는 `gateway-tests`, 전체 환경은 `all`을 선택하세요. [실행기](../scripts/codex-cloud.sh)는 현재 저장소 경로에 해당하는 노드에만 연결합니다. 아래 명령도 모두 이 노드를 조회합니다.
+저장소 루트에서 `./start.sh`로 시작합니다. 포털은 `backstage`, 게이트웨이 검사는 `gateway-tests`, 전체 환경은 `all`을 선택하세요. [실행기](../scripts/kind.sh)는 현재 저장소 경로에 해당하는 노드에만 연결합니다. 아래 명령도 모두 이 노드를 조회합니다.
 
 ```sh
 ./poc kubectl get nodes
@@ -13,13 +13,13 @@
 ./poc kubectl -n envoygateway-system logs deployment/envoy-gateway --tail=60
 ```
 
-### Codex Cloud에서 설정을 바꿨을 때
+### 설정을 바꿨을 때
 
-[허용 목록](../scripts/export-config.sh)에 있는 파일만 복사합니다. 실행기는 복사할 파일 묶음의 해시로 디렉터리 이름을 정합니다. 이미지를 바꾸지 않고 설정만 수정했다면 `./poc up all`로 ConfigMap을 갱신합니다. 실제로 마운트하는 파일은 각 Pod 템플릿의 `configMap.items`에 선언합니다.
+[허용 목록](../scripts/export-config.sh)에 있는 파일만 복사합니다. 실행기는 복사할 파일 묶음의 해시로 디렉터리 이름을 정합니다. 이미지를 바꾸지 않고 설정만 수정했다면 `./start.sh all`로 ConfigMap을 갱신합니다. 실제로 마운트하는 파일은 각 Pod 템플릿의 `configMap.items`에 선언합니다.
 
 ### 빌드가 느리거나 공간이 부족할 때
 
-[빌드 도구와 이미지 저장소](codex-cloud-k3s.md#이미지-저장소)에서 공간 사용량과 캐시 동작을 확인합니다. `./poc down` 이후에도 이미지와 애플리케이션 데이터가 함께 저장됩니다.
+`./poc storage`로 노드의 디스크 여유 공간과 PVC, containerd의 이미지 목록을 확인하세요. `./stop.sh`로 중지하면 노드에 이미지와 앱 데이터가 남습니다. [로컬 이미지 빌드](../k8s/README.md#프로젝트-이미지-갱신)를 선택한 경우에는 `docker buildx du`로 호스트 빌드 캐시도 확인하세요.
 
 ## Gateway 준비 상태
 
@@ -28,7 +28,7 @@
 ```sh
 curl --noproxy '*' -fsS http://127.0.0.1:19001/ready
 ./poc exec toolbox kubectl -n poc-gateway get gateway,httproute
-curl --noproxy '*' --cacert local/codex-cloud/ca.pem --resolve httpbun.poc.localhost:8443:127.0.0.1 \
+curl --noproxy '*' --cacert local/kind/ca.pem --resolve httpbun.poc.localhost:8443:127.0.0.1 \
   -fsS https://httpbun.poc.localhost:8443/get
 ```
 
@@ -69,12 +69,12 @@ Pod 간에는 Service DNS를 사용합니다. 발급자와 앱의 호스트 이�
 ### HTTP/3와 QUIC
 
 ```sh
-curl --noproxy '*' --http3-only --cacert local/codex-cloud/ca.pem \
+curl --noproxy '*' --http3-only --cacert local/kind/ca.pem \
   --resolve httpbun.poc.localhost:8443:127.0.0.1 -fsS -o /dev/null \
   -w '%{http_version} %{http_code}\n' https://httpbun.poc.localhost:8443/get
 ```
 
-정상이면 `3 200`이 출력됩니다. TCP 연결은 위 명령에서 `--http3-only`를 `--http2`로 바꿔 확인합니다. [클라이언트 조건](codex-cloud-k3s.md#http3-응답-확인)을 참고하세요.
+정상이면 `3 200`이 출력됩니다. TCP 연결은 위 명령에서 `--http3-only`를 `--http2`로 바꿔 확인합니다. `curl -V`에 `HTTP2`와 `HTTP3`가 표시되는 클라이언트를 사용하세요.
 
 ## Toolbox
 
@@ -152,11 +152,11 @@ curl --noproxy '*' --http3-only --cacert local/codex-cloud/ca.pem \
 
 1. [복구 기준](adr/0010-recovery.md)에 따라 변경 작업을 중지합니다. 전체 구성이 정상일 때 저장소 커밋, 수정한 설정, 정책 원본을 기록합니다. `umask 077`을 적용합니다.
 2. `./poc run bash scripts/portal-state.sh file > .local/before`로 디렉터리, 정책, 신청, 배정, SCIM 상태를 항목별 해시로 기록합니다. 클러스터를 원본으로 썼다면 `file` 대신 `cluster`를 지정합니다.
-3. `./poc down`으로 쓰기를 멈추고 [노드 볼륨](codex-cloud-k3s.md#데이터와-종료)을 오프라인에서 통째로 백업합니다. UID·GID, 권한, 하드 링크와 확장 속성을 보존하는 도구를 사용합니다. 노드의 서버 토큰, SQLite 데이터, AD, PostgreSQL, 인증서와 계정은 모두 같은 시점을 기준으로 백업해야 합니다. 백업은 비밀 자료로 보관합니다.
+3. `./stop.sh`로 노드를 중지하고 노드 컨테이너와 연결된 Docker 볼륨, 작업 디렉터리를 같은 시점으로 백업합니다. 가상 머신에서 실습한다면 머신 전체의 오프라인 스냅샷을 사용할 수 있습니다. kind의 PVC 파일이나 데이터베이스 덤프만 복사하면 클러스터의 인증 정보와 Secret이 빠집니다. 백업은 비밀 자료로 취급하세요.
 
 ### 새 프로젝트에서 검증하기
 
-다른 디렉터리에 백업 당시의 커밋을 체크아웃하고 **빈** 노드 볼륨에 데이터를 복원합니다. 원본은 그대로 두세요. 백업 당시와 같은 설정으로 실행하되 외부 알림은 꺼 둡니다. 백업할 때와 같은 정책 원본(`file` 또는 `cluster`)을 지정해 `scripts/portal-state.sh`를 다시 실행합니다. 항목별 해시를 대조한 뒤 로그인과 조회가 되는지, 기존 신청 이력이 남았는지 확인합니다. 마지막으로 [복구 시험](testing.md#재시작-후-복구)을 실행해 서비스가 재시작 후에도 정상적으로 응답하는지 점검합니다. SQL 덤프만으로는 계정과 인증 자료의 일관성을 복구할 수 없습니다.
+원본과 네트워크가 분리된 별도 환경에 전체 스냅샷을 복원하세요. 노드 이름과 마운트는 저장소의 절대 경로에 의존하므로 경로를 유지합니다. 백업 당시와 같은 설정으로 실행하되 외부 알림은 꺼 둡니다. 백업할 때와 같은 정책 원본(`file` 또는 `cluster`)을 지정해 `scripts/portal-state.sh`를 다시 실행합니다. 항목별 해시를 대조한 뒤 로그인과 조회가 되는지, 기존 신청 이력이 남았는지 확인합니다. 마지막으로 [복구 시험](testing.md#재시작-후-복구)을 실행해 서비스가 재시작 후에도 정상적으로 응답하는지 점검합니다. SQL 덤프만으로는 계정과 인증 자료의 일관성을 복구할 수 없습니다.
 
 ## 인증서와 키 갱신
 
@@ -175,15 +175,15 @@ curl --noproxy '*' --http3-only --cacert local/codex-cloud/ca.pem \
 
 [실행기](../scripts/k8s/engine.py)는 기동할 때 두 CA의 공개 인증서만 Kubernetes 1.37의 `ClusterTrustBundle`에 게시합니다. 각 Pod는 `trust` 볼륨을 통해 `/run/configmaps/trust/` 아래에 `gateway.pem`과 `ad-dc.pem` 중 필요한 파일만 마운트합니다. [SCIM UI](../scim-ui/config/deployment.yaml)의 초기화 컨테이너는 `gateway.pem`을 메모리 볼륨의 PKCS#12 신뢰 저장소로 변환합니다.
 
-**CA를 교체할 때는** 해당 CA가 발급한 서버 인증서도 새로 발급하고 `./poc down`과 `./poc up all`을 차례로 실행하세요. 실행기가 새 CA 번들을 게시합니다. Pod를 시작할 때 SCIM UI의 초기화 컨테이너가 새 CA 인증서로 PKCS#12 신뢰 저장소를 다시 만듭니다. 다른 앱도 이때 새 CA를 읽습니다. 새 볼륨에서 시작하거나 `poc-ca` 자체를 교체했을 때는 브라우저에도 [공개 CA를 다시 등록](setup.md#로컬-계정과-tls)하세요. 같은 CA로 서버 인증서만 갱신했다면 브라우저 설정은 그대로 둡니다.
+**CA를 교체할 때는** 해당 CA가 발급한 서버 인증서도 새로 발급하고 `./stop.sh`과 `./start.sh all`을 차례로 실행하세요. 실행기가 새 CA 번들을 게시합니다. Pod를 시작할 때 SCIM UI의 초기화 컨테이너가 새 CA 인증서로 PKCS#12 신뢰 저장소를 다시 만듭니다. 다른 앱도 이때 새 CA를 읽습니다. 새 클러스터에서 시작하거나 `poc-ca` 자체를 교체했을 때는 브라우저에도 [공개 CA를 다시 등록](setup.md#로컬-계정과-tls)하세요. 같은 CA로 서버 인증서만 갱신했다면 브라우저 설정은 그대로 둡니다.
 
 EG 내부 인증서와 OIDC 쿠키용 HMAC 키는 [공식 차트의 certgen Job](../gateway/config/controller/values.yml)이 관리합니다. GatewayNamespace 모드의 Envoy는 EG의 서버 인증서를 검증하고 전용 ServiceAccount 토큰으로 xDS에 인증합니다. RLS와 EG 간 연결에는 mTLS를 사용합니다.
 
 Gateway가 사용할 OIDC 클라이언트 비밀값과 테스트용 JWT 서명 키를 교체하려면 먼저 백업하고 다음 명령을 한 번만 실행하세요. [Toolbox](../bootstrap/kube.py)가 앱별 ExternalSecret에 갱신을 요청하고 새 값이 발급된 뒤 Gateway와 Keycloak에 같은 비밀값을 배포합니다. [공유 키](../k8s/README.md#공유-키와-인증-정보), TLS 인증서, AD와 PostgreSQL의 관리자 암호는 그대로 유지합니다.
 
 ```sh
-./poc down
-RENEW_POC_KEYS=1 ./poc up all
+./stop.sh
+RENEW_POC_KEYS=1 ./start.sh all
 ```
 
 ## HTTPbun 접속
@@ -218,10 +218,10 @@ Envoy Gateway 1.10.1은 [라우트에 DNS나 연결 설정이 있으면 병합 �
 
 ```sh
 seq 96 | xargs -P 96 -n 1 sh -c '
-  curl -sS --noproxy "*" --cacert local/codex-cloud/ca.pem -o /dev/null -w "%{http_code}\n" \
+  curl -sS --noproxy "*" --cacert local/kind/ca.pem -o /dev/null -w "%{http_code}\n" \
     https://httpbun.poc.localhost:8443/delay/1
 ' | sort | uniq -c
-curl -sS --noproxy '*' --cacert local/codex-cloud/ca.pem -o /dev/null -w '%{http_code}\n' \
+curl -sS --noproxy '*' --cacert local/kind/ca.pem -o /dev/null -w '%{http_code}\n' \
   https://httpbun.poc.localhost:8443/get
 ```
 
@@ -256,7 +256,7 @@ RLS는 `envoy-gateway.envoygateway-system.svc.cluster.local:18001`에서 mTLS로
 
 ## Aspire 대시보드
 
-기본 포털에는 Aspire가 포함되지 않습니다. 요청을 보내기 전에 `./start.sh dashboards`로 대시보드를 시작하세요. 포털과 함께 시작할 때는 `./poc up all`을 실행합니다. [Aspire](https://aspire.poc.localhost:8443/)를 열고 Keycloak에서 Alice로 로그인하면 Aspire가 `aspire-dashboard` 클라이언트로 인증 코드를 교환하고 자체 세션 쿠키를 발급합니다. Aspire와 [앱 로그인](oidc.md)은 Keycloak의 SSO 세션을 공유합니다.
+기본 포털에는 Aspire가 포함되지 않습니다. 요청을 보내기 전에 `./start.sh dashboards`로 대시보드를 시작하세요. 포털과 함께 시작할 때는 `./start.sh all`을 실행합니다. [Aspire](https://aspire.poc.localhost:8443/)를 열고 Keycloak에서 Alice로 로그인하면 Aspire가 `aspire-dashboard` 클라이언트로 인증 코드를 교환하고 자체 세션 쿠키를 발급합니다. Aspire와 [앱 로그인](oidc.md)은 Keycloak의 SSO 세션을 공유합니다.
 
 1. [HTTPbun의 robots.txt](https://httpbun.poc.localhost:8443/robots.txt)를 한 번 엽니다.
 2. 대시보드에서 `envoy`를 선택하고 **Structured logs**에서 `GET /robots.txt`를 찾습니다.
@@ -310,8 +310,8 @@ curl --noproxy '*' -fsS 'http://127.0.0.1:19001/config_dump?resource=dynamic_rou
 
 ## 컨테이너 메모리
 
-Codex Cloud는 Pod별 cgroup을 위임하지 않습니다. 노드와 빌드 도구, JVM 및 메모리 기반 임시 볼륨이 환경의 한도를 공유합니다. `/sys/fs/cgroup/memory.current`, `memory.max`, `memory.events`로 전체 사용량과 OOM 발생 여부를 확인하세요. 모의 PodMetrics는 실제 메모리 모니터링에 사용할 수 없습니다.
+`docker stats --no-stream`으로 kind 노드의 메모리 사용량을 확인합니다. `./poc kubectl get pods -A`에서 재시작이 잦은 Pod는 `kubectl describe`의 `Last State`와 `OOMKilled` 여부를 확인하세요. 부하 실험용 PodMetrics는 실제 메모리 사용량을 보여 주지 않습니다.
 
 ## 테스트 이미지와 RLS 빌드
 
-테스트는 별도의 `tests` Pod에서 실행합니다. `./poc up gateway-tests` 또는 `./poc up all` 뒤 `./poc test`를 실행하세요.
+테스트는 별도의 `tests` Pod에서 실행합니다. `./start.sh gateway-tests` 또는 `./start.sh all` 뒤 `./poc test`를 실행하세요.

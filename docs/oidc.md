@@ -10,7 +10,7 @@
 | [Alice와 Bob은 Headlamp에서 무엇을 볼 수 있나요?](#headlamp에서-라우트-보기) | `./start.sh dashboards` |
 | [kubectl에서도 직원 계정으로 로그인할 수 있나요?](#kubernetes-로그인-확인) | `./start.sh dashboards` |
 
-모두 확인하려면 `./start.sh all`로 시작합니다. [게이트웨이 빠른 실행](gateway.md#빠른-실행)에는 Codex Cloud 실행 방법도 있습니다.
+모두 확인하려면 `./start.sh all`로 시작합니다. 게이트웨이와 로그인만 확인하려면 [`gateway-tests`](gateway.md#빠른-실행)를 선택하세요.
 
 ## 업무 도구별 로그인 확인
 
@@ -133,6 +133,23 @@ Envoy의 `remote_address`에서 IP 대역을 구합니다. IPv4 매핑 IPv6 주�
 [공개 클라이언트 `kubernetes`](../keycloak/mounts/realms/world/clients/kubernetes.yaml)는 Headlamp와 [kubelogin](https://github.com/int128/kubelogin)에서 함께 사용합니다. 두 앱 모두 PKCE(S256)로 로그인하고 발급받은 ID 토큰으로 Kubernetes API를 호출합니다.
 
 [kubelogin의 기본 주소](https://github.com/int128/kubelogin/blob/v1.36.5/docs/usage.md)는 `http://localhost:8000`입니다. 8000번이 사용 중이면 18000번을 씁니다. [Keycloak의 HTTP 루프백 처리](https://github.com/keycloak/keycloak/blob/26.8.3/services/src/main/java/org/keycloak/protocol/oidc/utils/RedirectUtils.java#L132-L137) 덕분에 `http://localhost` 한 항목으로 포트가 바뀌어도 로그인할 수 있습니다. 콜백에 경로를 추가하거나 호스트를 `127.0.0.1`로 바꾸면 해당 주소를 따로 등록하세요.
+
+### kind에서 kubectl로 로그인하기
+
+호스트에 `kubectl`과 `kubectl oidc-login` 플러그인을 설치한 뒤 저장소 루트에서 실행합니다. 아래 예시는 사용자 설정만 별도 파일에 저장합니다. 클러스터 주소와 CA는 이 체크아웃에서 띄운 kind의 설정을 그대로 사용합니다.
+
+```sh
+login="$PWD/local/kind/oidc.yaml"
+kubectl --kubeconfig="$login" config set-credentials employee \
+  --exec-api-version=client.authentication.k8s.io/v1 --exec-interactive-mode=IfAvailable \
+  --exec-command=kubectl --exec-arg=oidc-login --exec-arg=get-token \
+  --exec-arg=--oidc-issuer-url=https://sso.poc.localhost:8443/realms/world \
+  --exec-arg=--oidc-client-id=kubernetes --exec-arg=--oidc-pkce-method=S256 \
+  --exec-arg="--certificate-authority=$PWD/local/kind/ca.pem"
+KUBECONFIG="$login:$PWD/local/kind/kubeconfig" kubectl --user=employee auth whoami
+```
+
+브라우저에서 Bob으로 로그인하면 `Username`에 `idp:bob`이 표시됩니다. `--user=employee`를 빼면 kind의 기본 관리자로 실행됩니다. 평소 쓰는 kubeconfig나 현재 컨텍스트는 바뀌지 않습니다.
 
 ### 토큰과 권한 검사
 

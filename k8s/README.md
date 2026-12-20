@@ -2,12 +2,13 @@
 
 각 서비스의 `config/`에서 Kubernetes 매니페스트와 Helm values를 수정합니다. 예를 들어 [Backstage의 Service](../backstage/config/service.yaml)에서 수신 포트를, [Deployment](../backstage/config/deployment.yaml)에서 환경 변수와 마운트를 변경합니다. 이미지를 직접 만드는 서비스는 [Dockerfile과 빌드 소스](../backstage/image/)를 `image/`에 둡니다. 실행 중에 읽는 [설정 파일](../backstage/mounts/)은 `mounts/`에 있습니다.
 
-공통 설정과 버전은 이 디렉터리에 둡니다. [Codex Cloud 실행기](../scripts/k8s/engine.py)가 `./poc up`으로 선택한 서비스의 파일을 읽습니다. 매니페스트를 미리 생성할 필요가 없습니다.
+공통 설정과 버전은 이 디렉터리에 둡니다. [배포 스크립트](../scripts/k8s/engine.py)가 `./poc up`으로 선택한 서비스의 파일을 읽습니다. 매니페스트를 미리 생성할 필요가 없습니다.
 
 ## 설정 위치
 
 | 변경할 내용 | 수정할 파일 |
 | --- | --- |
+| 로컬 kind 노드 이미지, 호스트 포트, API 서버 마운트 | [kind 설정](kind.yaml) |
 | 클러스터 공통 설정 | [네임스페이스](config/namespaces.yaml) · [API 서버의 OIDC 인증](config/authentication.yaml) |
 | 버전과 다이제스트 | [공식 차트와 CRD](upstream.yaml) · [프로젝트 이미지](images.lock.json) |
 | Envoy Gateway와 요청 제한 서버 | [컨트롤러 values](../gateway/config/controller/values.yml) · [RLS 추가 설정](../gateway/config/controller/values-limits.yml) |
@@ -26,7 +27,7 @@
 
 **[Toolbox의 `poc-toolbox` 바인딩](../toolbox/config/access.yaml)은 개인 실습 클러스터 전용입니다.** `toolbox` 네임스페이스의 `toolbox` 서비스 계정에 `cluster-admin`을 부여합니다. 공유 클러스터에서는 이 바인딩을 제외하고 초기화 Job과 운영자의 권한을 따로 정하세요.
 
-[공식 차트](../docs/codex-cloud-k3s.md#crd와-helm-릴리스)가 Envoy Gateway의 기본 권한을 설치합니다. [Gateway 추가 권한](../gateway/config/infrastructure/access.yml)은 오류 정책 CRD에만 사용합니다. 나머지 권한은 [오류 확장 서버](../eg-extension/config/access.yaml), [Toolbox](../toolbox/config/access.yaml), [Headlamp 사용자](../headlamp/config/access.yaml), [CPU 수집기](../mock-metrics/config/access.yaml)별로 확인할 수 있습니다.
+[공식 차트](#crd와-helm-릴리스)가 Envoy Gateway의 기본 권한을 설치합니다. [Gateway 추가 권한](../gateway/config/infrastructure/access.yml)은 오류 정책 CRD에만 사용합니다. 나머지 권한은 [오류 확장 서버](../eg-extension/config/access.yaml), [Toolbox](../toolbox/config/access.yaml), [Headlamp 사용자](../headlamp/config/access.yaml), [CPU 수집기](../mock-metrics/config/access.yaml)별로 확인할 수 있습니다.
 
 ## 서비스 선택과 포트
 
@@ -114,9 +115,56 @@ Samba는 POSIX ACL을 지원하는 스토리지가 필요합니다. PostgreSQL�
 | 확장 서버 유닉스 소켓 | `/var/lib/poc/eg-extension-socket` | Envoy Gateway 컨트롤러, 확장 서버, Toolbox |
 | 부하 실험의 실시간 상태 | `/var/lib/poc/metrics-data` | 모의 메트릭 서버, RLS, tests, Toolbox |
 
+## CRD와 Helm 릴리스
+
+`./poc up`을 실행하면 필요한 CRD와 차트를 순서대로 설치합니다. 컨트롤러만 시험할 때는 각 단계를 따로 실행할 수 있습니다.
+
+```sh
+./poc install gateway-api-crds
+./poc install envoy-gateway-crds
+./poc install envoy-gateway
+./poc install cert-manager-crds
+./poc install cert-manager
+./poc install external-secrets-crds
+./poc install external-secrets
+./poc helm list
+```
+
+- [고정한 원본](upstream.yaml)에서 Gateway API v1.7.1의 실험 채널 CRD 14개와 검증 정책 2개와 Envoy Gateway v1.10.1의 CRD 8개를 각각 적용합니다. 각 명령은 해당 묶음이 `Established`가 될 때까지 기다립니다.
+- [gateway-helm](../gateway/config/controller/values.yml)은 `crds.enabled: false`와 `--skip-crds`로 컨트롤러를 설치합니다. 실습을 시작하면 오류 확장을 연결합니다. 부하 시험이 포함된 묶음에는 [RLS 설정](../gateway/config/controller/values-limits.yml)도 적용합니다.
+- `./poc install cert-manager-crds`는 공식 릴리스 v1.22.0의 CRD 6개를 설치합니다. `./poc install cert-manager`는 [공식 Helm 차트](../cert-manager/config/values.yaml)를 설치하고 웹훅이 준비되면 [실습용 CA](../cert-manager/config/ca.yaml)를 만듭니다. EG만 단독으로 설치할 때는 두 단계를 생략할 수 있습니다.
+- `./poc install external-secrets-crds`는 공식 차트 3.0.0에서 Password 생성기에 필요한 CRD 3개를 추출해 설치합니다. `./poc install external-secrets`는 [네임스페이스 범위로 제한한 컨트롤러](../external-secrets/config/values.yaml)를 설치합니다.
+- `./poc up dashboards`는 [Headlamp 공식 차트](https://headlamp.dev/docs/latest/installation/in-cluster/#using-helm) 0.46.0을 설치합니다. Keycloak 주소를 클러스터 안에서 찾을 수 있도록 [차트 설정](../headlamp/config/values.yaml)에 Gateway의 IP를 추가합니다. 같은 릴리스에 포함된 [HTTPRoute](../gateway/config/observability/headlamp.yml)는 Service의 80번 포트를 거쳐 Pod의 4466번 포트로 연결됩니다. 차트 설정이나 이 경로를 수정했다면 `./poc install headlamp`로 다시 적용합니다.
+- `./poc up limits`는 사용자별 암호를 준비한 뒤 [Valkey 차트 1.1.1](../valkey/config/values.yaml)을 설치합니다. [접근 권한](../docs/poc-infra.md#valkey-영속화)은 차트의 `auth.aclUsers`에서 설정합니다. 설정을 다시 적용할 때는 `./poc install valkey`를 사용합니다. 데이터는 `poc-gateway`의 `valkey-data` PVC에 남습니다.
+- `./poc helm list`로 모든 릴리스를 확인합니다. 개별 릴리스는 `./poc helm status envoy-gateway -n envoygateway-system`, `./poc helm status headlamp -n headlamp`, `./poc helm status valkey -n poc-gateway`, `./poc helm status cert-manager -n cert-manager`, `./poc helm status external-secrets -n external-secrets`로 조회합니다.
+
+컨트롤러 메트릭을 수동으로 조회할 수 있습니다. 컨트롤러, Envoy와 RLS의 Pod 템플릿에서 `prometheus.io/*` 어노테이션만 제거했습니다. cert-manager는 [Helm 후처리 플러그인](../cert-manager/config/helm-plugins/manual-metrics/plugin.yaml)으로 수집 어노테이션을 제거하고 리스너를 유지합니다. 호스트의 19001 포트는 Envoy 관리용입니다.
+
+```sh
+./poc kubectl get --raw /api/v1/namespaces/envoygateway-system/services/envoy-gateway:19001/proxy/metrics
+./poc kubectl get --raw /api/v1/namespaces/cert-manager/services/cert-manager:9402/proxy/metrics
+```
+
+## 프로젝트 이미지 갱신
+
+[이미지 빌드 워크플로](../.github/workflows/build-image.yml)는 [빌드 입력](../scripts/k8s/images.py)이 바뀐 서비스만 빌드합니다. 수동으로 실행하면 8종을 모두 빌드합니다. Linux AMD64와 ARM64 러너에서 각각 만든 이미지를 하나의 OCI 인덱스로 묶어 `ghcr.io/<소유자>/<저장소>/<서비스>:<커밋>`으로 게시합니다. 예를 들어 `ghcr.io/hsw0/various-infra-poc/envoygateway-extension`은 Gateway 오류 응답을 처리하는 확장 서버입니다. Grouper 웹과 워커는 `grouper`를, Toolbox와 테스트 Pod는 `toolbox`를 함께 사용합니다.
+
+배포할 때는 [잠금 파일](images.lock.json)에 적힌 인덱스 다이제스트로 노드에 맞는 이미지를 내려받습니다. 게시 후에는 두 아키텍처의 새 러너에서 모두 로그인 없이 받을 수 있는지 확인합니다. 포크에서 처음 게시하면 패키지별 공개 범위를 확인하세요.
+
+```sh
+gh run list --workflow build-image.yml --branch "$(git branch --show-current)" --json databaseId,conclusion
+./poc images "$RUN_ID"
+git diff -- k8s/images.lock.json
+./start.sh all
+```
+
+빌드에 성공하고 `k8s-images` 산출물이 남아 있는 실행의 `databaseId`를 `RUN_ID`로 지정하세요. `./poc images`는 GitHub CLI로 산출물을 받은 뒤 실행 결과와 소스 커밋, 현재 체크아웃의 빌드 입력을 확인하고 잠금 파일을 교체합니다. ZIP을 직접 받았다면 `./poc images "$RUN_ID" --archive k8s-images.zip`을 실행하세요. GitHub가 기록한 SHA-256과 파일을 대조합니다. 잠금 파일의 변경 내용을 검토한 뒤 커밋하세요. 액션 버전을 수정했다면 [공식 확장](https://gh.io/actions-lockfile)으로 `gh actions-lock`과 `gh actions-lock --verify`를 실행합니다.
+
+Docker Buildx로 직접 빌드하려면 `POC_IMAGES=local ./start.sh backstage`처럼 서비스 묶음을 지정합니다. [kind 빌드 스크립트](../scripts/kind/build.py)는 노드의 CPU 아키텍처에 맞춰 빌드한 뒤 Buildx 출력을 노드의 이미지 저장소로 전달합니다. 해당 묶음의 로컬 이미지가 이미 있다면 `./poc build eg-extension`으로 바꾼 이미지만 다시 빌드하고 `POC_PREBUILT=1 ./start.sh backstage`로 재사용할 수 있습니다. 환경 변수를 생략하면 잠금 파일에 지정된 이미지를 사용합니다.
+
 ## 배포 결과 확인
 
-저장소 루트에서 [실행 환경](../docs/codex-cloud-k3s.md)을 준비하고 아래 명령으로 실제 릴리스와 리소스를 확인합니다.
+저장소 루트에서 [로컬 kind 환경](../docs/setup.md#첫-실행)을 준비하고 아래 명령으로 실제 릴리스와 리소스를 확인합니다.
 
 ```sh
 ./poc up all

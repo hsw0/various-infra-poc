@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""Manage only this checkout's k3s node, without using a host kubeconfig."""
+"""Manage only this checkout's Kubernetes node, without using a host kubeconfig."""
 
 import argparse
 import base64
-import hashlib
 import json
 import os
 import re
@@ -20,13 +19,9 @@ if not __package__:
     sys.path.insert(0, str(ROOT))
 
 from scripts.k8s import images, manifests, upstream
+from scripts.k8s.runtime import EXEC, KUBECONFIG, NAME, NODE, STATE, node_arch
 
-STATE = ROOT / "local/codex-cloud/k3s-lab.json"
-CHECKOUT = hashlib.sha256(str(ROOT).encode()).hexdigest()[:12]
-NAME = f"envoygateway-cloud-{CHECKOUT}-k3s"
-EXEC = ["docker", "--host=unix:///var/run/docker.sock", "exec", "-i", NAME]
-NODE = [*EXEC, "k3s"]
-KUBECTL = [*NODE, "kubectl"]
+KUBECTL = [*NODE, "kubectl", f"--kubeconfig={KUBECONFIG}"]
 GATEWAY = [*KUBECTL, "-n", upstream.GATEWAY_NAMESPACE]
 TOOLBOX = [*KUBECTL, "-n", "toolbox", "exec", "deployment/toolbox", "--"]
 WORKLOADS = {*manifests.GROUPS["all"], "envoy"}
@@ -98,7 +93,7 @@ def prepare_images(target, cached):
         elif ref not in cached:
             sys.exit(f"Missing local image {ref}. Run ./start.sh {target} without POC_PREBUILT.")
     if pulls:
-        print(f"Pulling {len(pulls)} missing images into k3s", flush=True)
+        print(f"Pulling {len(pulls)} missing images into {NAME}", flush=True)
         with ThreadPoolExecutor(max_workers=4) as pool:
             list(pool.map(pull, sorted(pulls)))
     return refs
@@ -164,9 +159,8 @@ def install_crds(name, content):
 
 
 def helm(*args, **kwargs):
-    # Use the k3s admin file only inside this checkout's node. No host kubeconfig or exposed API port.
-    binary = upstream.helm()
-    env = ["KUBECONFIG=/etc/rancher/k3s/k3s.yaml", "HELM_PLUGINS=/opt/poc/helm-plugins"]
+    binary = upstream.helm(f"linux-{node_arch()}")
+    env = [f"KUBECONFIG={KUBECONFIG}", "HELM_PLUGINS=/opt/poc/helm-plugins"]
     run([*EXEC, "env", *env, "/opt/poc/" + binary.name, *args], **kwargs)
 
 
@@ -571,7 +565,7 @@ def main(action, *args):
     elif action in ("start", "stop"):
         scale(action, [manifests.workload_name(name) for name in args])
     else:
-        sys.exit(f"Unknown k3s operation: {action}")
+        sys.exit(f"Unknown Kubernetes operation: {action}")
 
 
 if __name__ == "__main__":
