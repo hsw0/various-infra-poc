@@ -13,7 +13,7 @@
 
 ## 어디를 바꾸면 되나요?
 
-[실행 명령](../backstage/Dockerfile)에 지정된 순서대로 Backstage가 아래 세 파일을 읽습니다. 여러 파일에 같은 키가 있으면 [나중에 읽은 값이 우선합니다](https://github.com/backstage/backstage/blob/v1.57.4/packages/config/src/reader.ts#L113-L130). 객체는 병합하고 배열은 통째로 교체합니다.
+[실행 명령](../backstage/Dockerfile)에 지정된 순서대로 Backstage가 아래 세 파일을 읽습니다. 여러 파일에 같은 키가 있으면 [나중에 읽은 값이 우선합니다](https://github.com/backstage/backstage/blob/v1.58.0/packages/config/src/reader.ts#L113-L130). 객체는 병합하고 배열은 통째로 교체합니다.
 
 | 순서와 원본 | 설정하는 내용 | 반영 방법 |
 | --- | --- | --- |
@@ -44,7 +44,7 @@ DB 암호와 세션 키는 Backstage를 시작할 때 환경 변수로 전달합
 ## 화면과 메뉴를 바꾸려면
 
 [앱 등록 코드](../backstage/src/packages/app/src/App.tsx)는 포털에 처음 접속한 사용자를 `/grouper`로 리디렉션합니다. 메뉴, 번역, 공통 화면과 테마도 이 코드에서 등록합니다.
-현재 화면은 BlueprintJS 6.24.0과 Backstage의 기본 플러그인을 함께 사용합니다.
+현재 화면은 BlueprintJS 6.25.1과 Backstage의 기본 플러그인을 함께 사용합니다.
 
 | 범위 | 적용한 방식 |
 | --- | --- |
@@ -118,16 +118,16 @@ DB 암호와 세션 키는 Backstage를 시작할 때 환경 변수로 전달합
 
 [공통 설정](../backstage/src/app-config.yaml)의 `app.extensions`에서 외부 인증 API 11개와 `api:app/scm-auth`를 껐습니다. 이 항목들은 **Tree**에서 사라지지만 **Copy as JSON**으로 내보낸 구성도에는 `disabled: true`로 남습니다.
 
-카탈로그에서 저장소 링크를 표시할 때 쓰는 `api:app/scm-integrations`는 그대로 둡니다. 나중에 [기본 scm-auth](https://github.com/backstage/backstage/blob/v1.57.4/packages/integration-react/src/api/ScmAuth.ts#L93-L108)를 다시 사용하려면 GitHub, GitLab, Microsoft, Bitbucket 인증 API 네 개도 함께 켜야 합니다.
+카탈로그에서 저장소 링크를 표시할 때 쓰는 `api:app/scm-integrations`는 그대로 둡니다. 나중에 [기본 scm-auth](https://github.com/backstage/backstage/blob/v1.58.0/packages/integration-react/src/api/ScmAuth.ts#L93-L108)를 다시 사용하려면 GitHub, GitLab, Microsoft, Bitbucket 인증 API 네 개도 함께 켜야 합니다.
 
 ## 로그인이나 신청이 안 될 때
 
 1. `auth.environment`와 `auth.providers.oidc` 아래의 환경 이름이 일치하는지 확인합니다.
    로그인 모듈과 신청 백엔드가 같은 환경을 사용합니다.
-   `prompt: auto`로 두면 Keycloak이 로그인 화면을 표시할지 결정합니다. [OIDC 모듈의 기본값](https://github.com/backstage/backstage/blob/v1.57.4/plugins/auth-backend-module-oidc-provider/src/authenticator.ts#L154-L169)인 `none`을 그대로 쓰면 새 브라우저에서 사용자 입력이 필요할 때 로그인이 실패할 수 있습니다.
+   `prompt: auto`로 두면 Keycloak이 로그인 화면을 표시할지 결정합니다. [OIDC 모듈의 기본값](https://github.com/backstage/backstage/blob/v1.58.0/plugins/auth-backend-module-oidc-provider/src/authenticator.ts#L154-L169)인 `none`을 그대로 쓰면 새 브라우저에서 사용자 입력이 필요할 때 로그인이 실패할 수 있습니다.
 2. Keycloak의 이메일과 카탈로그 사용자의 `spec.profile.email`을 대조합니다.
    `emailMatchingUserEntityProfileEmail`은 두 이메일 주소가 일치하는 사용자를 찾습니다.
-   OIDC 모듈 0.4.23의 [스키마](https://github.com/backstage/backstage/blob/v1.57.4/plugins/auth-backend-module-oidc-provider/config.d.ts#L31-L56)에는 `preferredUsernameMatchingUserEntityName`도 있지만 [모듈이 등록하는 함수](https://github.com/backstage/backstage/blob/v1.57.4/plugins/auth-backend-module-oidc-provider/src/resolvers.ts#L24-L38)는 두 가지뿐입니다. 둘 다 이메일로 사용자를 찾습니다.
+   OIDC 모듈 0.4.24의 [스키마](https://github.com/backstage/backstage/blob/v1.58.0/plugins/auth-backend-module-oidc-provider/config.d.ts#L31-L56)에는 `preferredUsernameMatchingUserEntityName`도 있지만 [모듈이 등록하는 함수](https://github.com/backstage/backstage/blob/v1.58.0/plugins/auth-backend-module-oidc-provider/src/resolvers.ts#L24-L38)는 두 가지뿐입니다. 둘 다 이메일로 사용자를 찾습니다.
 3. **직원 계정으로 로그인해 주세요**가 표시되면 [인사 명단](domain.md#입사부터-퇴사까지-명단-관리)에 해당 직원이 있는지, Grouper의 `access:org:Employee` 그룹에 가입했는지 확인합니다. 새 직원이 Keycloak에 나타나지 않으면 [AD 식별자 초기화 상태](ad-identity.md#새-직원이-검색되지-않을-때)를 먼저 확인합니다.
 4. **사용자 토큰을 교환할 수 없습니다**가 표시되면 `grouper.tokenEndpoint`가 로그인에 쓰는 Keycloak 영역을 가리키는지 확인합니다. [Backstage 클라이언트](../keycloak/mounts/realms/world/clients/backstage.yaml)의 토큰 교환과 `grouper-ws` 범위, `grouper.wsUrl`의 웹 서비스 버전도 대조하세요.
    [Grouper 연결 설정](../backstage/src/plugins/grouper-backend/package.json)과 [API 명세 경로 `apiTest.catalog`](../backstage/src/plugins/api-test-backend/package.json)는 각 플러그인의 `configSchema`에서 관리합니다.
@@ -136,7 +136,7 @@ DB 암호와 세션 키는 Backstage를 시작할 때 환경 변수로 전달합
    [Backstage 백엔드](../backstage/src/plugins/grouper-backend/src/index.ts)에서 Keycloak 토큰 교환의 제한 시간은 10초입니다. Grouper 웹 서비스의 응답을 기다리는 시간은 요청에 따라 다릅니다. 본인 목록을 조회할 때는 템플릿당 최대 60초, 동료 프로필을 조회하거나 변경을 요청할 때는 최대 30초입니다.
    [Gateway](../config/resource/grouper.yaml)의 제한 시간은 `GET /api/groups`가 75초, `GET /api/groups/profile`을 포함한 나머지 Backstage 요청은 45초입니다. 본인 목록 조회는 두 템플릿을 병렬로 실행하므로 전체 제한 시간을 조정할 때는 토큰 교환 시간과 두 조회 중 더 오래 걸리는 쪽의 시간을 합산합니다.
 
-**사내 배포 전에 Backstage 자체 권한도 검토하세요.** `permission.enabled: true`는 Backstage 권한 검사를 켭니다. 현재 [허용 정책](https://github.com/backstage/backstage/blob/v1.57.4/plugins/permission-backend-module-policy-allow-all/src/policy.ts#L27-L35)은 모든 Backstage 권한 질의에 `ALLOW`를 반환합니다. 카탈로그와 관리 기능의 이용 범위를 정하고 필요한 정책을 적용하세요. Grouper가 담당하는 신청·결재 권한은 신청자와 승인자로 각각 로그인해 대조합니다.
+**사내 배포 전에 Backstage 자체 권한도 검토하세요.** `permission.enabled: true`는 Backstage 권한 검사를 켭니다. 현재 [허용 정책](https://github.com/backstage/backstage/blob/v1.58.0/plugins/permission-backend-module-policy-allow-all/src/policy.ts#L27-L35)은 모든 Backstage 권한 질의에 `ALLOW`를 반환합니다. 카탈로그와 관리 기능의 이용 범위를 정하고 필요한 정책을 적용하세요. Grouper가 담당하는 신청·결재 권한은 신청자와 승인자로 각각 로그인해 대조합니다.
 
 ## 저장 위치와 반영 시점
 
@@ -150,9 +150,9 @@ DB 암호와 세션 키는 Backstage를 시작할 때 환경 변수로 전달합
 
 | 현상 | 현재 동작과 조치 |
 | --- | --- |
-| 신청 내역은 보이는데 알림이 안 옵니다 | `backend.database.plugin.groups`의 [자동 생성](https://github.com/backstage/backstage/blob/v1.57.4/packages/backend-defaults/src/entrypoints/database/connectors/postgres.ts#L1053-L1078)을 `ensureExists: false`로 껐습니다. [초기화 SQL](../postgres/mounts/backstage.sql)이 `groups` 스키마와 뷰 조회 권한을 준비했는지 확인합니다. 특정 직원만 알림을 받지 못하면 Grouper 관리자가 `ext.portal_employees`에서 해당 직원의 사내 아이디가 중복되거나 비어 있는지 확인합니다. |
-| 서버를 늘린 뒤 일부 직원만 실시간 알림을 받습니다 | 단일 서버에서는 `events.useEventBus: never`로 같은 프로세스에 이벤트를 전달합니다. [기본값 `auto`](https://github.com/backstage/backstage/blob/v1.57.4/plugins/events-node/src/api/DefaultEventsService.ts#L295-L304)는 이벤트 서버가 없으면 404를 기록하고 로컬 전달로 전환합니다. 서버가 여러 대라면 `@backstage/plugin-events-backend`를 등록하고 인스턴스 간 전달을 검증합니다. |
-| 새 서비스가 카탈로그나 검색에 늦게 나타납니다 | `catalog.readonly: true` 상태에서도 등록된 파일을 읽습니다. [카탈로그 재처리](https://github.com/backstage/backstage/blob/v1.57.4/plugins/catalog-backend/src/service/CatalogBuilder.ts#L773-L805)는 기본적으로 100~150초마다 실행합니다. [검색 색인](https://github.com/backstage/backstage/blob/v1.57.4/plugins/search-backend-module-catalog/src/collators/config.ts#L25-L32)은 서버 기동 3초 후에 시작해 10분마다 갱신합니다. 주기를 바꾸려면 각각 `catalog.processingInterval`과 `search.collators.catalog.schedule`을 설정합니다. |
+| 신청 내역은 보이는데 알림이 안 옵니다 | `backend.database.plugin.groups`의 [자동 생성](https://github.com/backstage/backstage/blob/v1.58.0/packages/backend-defaults/src/entrypoints/database/connectors/postgres.ts#L1053-L1078)을 `ensureExists: false`로 껐습니다. [초기화 SQL](../postgres/mounts/backstage.sql)이 `groups` 스키마와 뷰 조회 권한을 준비했는지 확인합니다. 특정 직원만 알림을 받지 못하면 Grouper 관리자가 `ext.portal_employees`에서 해당 직원의 사내 아이디가 중복되거나 비어 있는지 확인합니다. |
+| 서버를 늘린 뒤 일부 직원만 실시간 알림을 받습니다 | 단일 서버에서는 `events.useEventBus: never`로 같은 프로세스에 이벤트를 전달합니다. [기본값 `auto`](https://github.com/backstage/backstage/blob/v1.58.0/plugins/events-node/src/api/DefaultEventsService.ts#L295-L304)는 이벤트 서버가 없으면 404를 기록하고 로컬 전달로 전환합니다. 서버가 여러 대라면 `@backstage/plugin-events-backend`를 등록하고 인스턴스 간 전달을 검증합니다. |
+| 새 서비스가 카탈로그나 검색에 늦게 나타납니다 | `catalog.readonly: true` 상태에서도 등록된 파일을 읽습니다. [카탈로그 재처리](https://github.com/backstage/backstage/blob/v1.58.0/plugins/catalog-backend/src/service/CatalogBuilder.ts#L773-L805)는 기본적으로 100~150초마다 실행합니다. [검색 색인](https://github.com/backstage/backstage/blob/v1.58.0/plugins/search-backend-module-catalog/src/collators/config.ts#L25-L32)은 서버 기동 3초 후에 시작해 10분마다 갱신합니다. 주기를 바꾸려면 각각 `catalog.processingInterval`과 `search.collators.catalog.schedule`을 설정합니다. |
 
 ## API 문서와 요청 시험
 
@@ -182,17 +182,17 @@ node test/backstage-smoke.ts alice
 
 ## 버전과 검토 범위
 
-[Backstage 1.57.4 공식 배포 목록](https://versions.backstage.io/v1/releases/1.57.4/manifest.json)과 패키지별 `backstage.role`, `configSchema`를 대조했습니다.
+[Backstage 1.58.0 공식 배포 목록](https://versions.backstage.io/v1/releases/1.58.0/manifest.json)과 패키지별 `backstage.role`, `configSchema`를 대조했습니다.
 
 | 범위 | 확인한 내용 |
 | --- | --- |
-| 공식 배포 패키지 219개 | 프런트엔드·백엔드 플러그인과 모듈은 117개입니다. 라이브러리까지 포함하면 설정 스키마를 선언한 패키지는 80개입니다. |
-| [잠금 파일](../backstage/src/pnpm-lock.yaml)에 포함된 공식 패키지 98개 | 배포 버전과 무결성 해시를 대조했습니다. 이 중 플러그인과 모듈이 26개입니다. CLI가 읽은 공식 설정 스키마 23개는 배포본과 일치했습니다. |
+| 공식 배포 패키지 224개 | 프런트엔드·백엔드 플러그인과 모듈은 117개입니다. 라이브러리까지 포함하면 설정 스키마를 선언한 패키지는 80개입니다. |
+| [잠금 파일](../backstage/src/pnpm-lock.yaml)에 포함된 공식 패키지 99개 | 배포 버전과 무결성 해시를 대조했습니다. 이 중 플러그인과 모듈이 26개입니다. CLI가 읽은 공식 설정 스키마 23개는 배포본과 일치했습니다. |
 | [자체 플러그인과 모듈](../backstage/src/plugins) 5개 | Keycloak 로그인, Grouper 화면·백엔드, Scalar 표시·API 시험을 담당합니다. 두 백엔드가 `grouper`와 `apiTest` 스키마를 추가합니다. |
 
-[프런트엔드 의존성](../backstage/src/packages/app/package.json)을 읽을 때 `app.packages: all`로 설정돼 있으면 앱이 직접 의존하는 플러그인과 모듈을 [자동으로 찾습니다](https://github.com/backstage/backstage/blob/v1.57.4/packages/cli-module-build/src/lib/bundler/packageDetection.ts#L65-L99).
+[프런트엔드 의존성](../backstage/src/packages/app/package.json)을 읽을 때 `app.packages: all`로 설정돼 있으면 앱이 직접 의존하는 플러그인과 모듈을 [자동으로 찾습니다](https://github.com/backstage/backstage/blob/v1.58.0/packages/cli-module-build/src/lib/bundler/packageDetection.ts#L65-L99).
 카탈로그·서비스 관계도·조직·API 문서·검색·바로가기·알림·실시간 신호·인증·개인 설정·포털 구성도를 사용합니다.
-기본 앱은 [별도로 등록](https://github.com/backstage/backstage/blob/v1.57.4/packages/frontend-defaults/src/createApp.tsx#L125-L138)합니다. 특정 패키지를 제외하려면 `app.packages`를 `exclude` 목록이 있는 객체로 변경합니다.
+기본 앱은 [별도로 등록](https://github.com/backstage/backstage/blob/v1.58.0/packages/frontend-defaults/src/createApp.tsx#L125-L138)합니다. 특정 패키지를 제외하려면 `app.packages`를 `exclude` 목록이 있는 객체로 변경합니다.
 
 [백엔드 의존성](../backstage/src/packages/backend/package.json)을 바꾸면 [등록 코드](../backstage/src/packages/backend/src/index.ts)도 확인합니다.
 앱 제공, 인증, 카탈로그와 처리 로그, 권한 정책, PostgreSQL 검색과 카탈로그 색인, 사용자 설정, 알림과 실시간 신호를 등록합니다.
@@ -205,13 +205,13 @@ node test/backstage-smoke.ts alice
 
 | 우선순위와 조건 | 선택지 | 적용 전 확인할 사항 |
 | --- | --- | --- |
-| 1. 알림 보관 기간을 정할 때 | [기존 알림 백엔드 0.6.11](https://github.com/backstage/backstage/blob/v1.57.4/plugins/notifications-backend/src/service/NotificationCleaner.ts#L27-L66) | 포털 알림의 보관 기간은 `notifications.retention`으로 정합니다. 기본값은 1년입니다. Grouper의 신청·승인 기록은 별도로 관리합니다. |
-| 1. 담당자가 Slack으로 승인 요청을 받을 때 | [Slack 알림 모듈 0.4.8](https://github.com/backstage/backstage/blob/v1.57.4/plugins/notifications-backend-module-slack/src/lib/SlackNotificationProcessor.ts#L458-L487) | 카탈로그의 `slack.com/bot-notify` 또는 이메일로 수신자를 찾습니다. 실제 요청을 보내기 전에 테스트용 워크스페이스에서 개인 메시지 수신자를 확인합니다. |
-| 2. 알림 메일을 한곳에서 관리할 때 | [메일 알림 모듈 0.3.27](https://github.com/backstage/backstage/blob/v1.57.4/plugins/notifications-backend-module-email/config.d.ts) | Grouper도 승인 메일을 보냅니다. 메일이 두 번 가지 않도록 Grouper와 포털 중 어디서 보낼지 먼저 정합니다. 포털에서 보낸다면 `notifications.processors.email`에 SMTP 서버를 지정하고 Mailpit에서 TLS와 수신자를 확인합니다. |
-| 2. 인사 이동을 자동 반영할 때 | [LDAP 카탈로그 모듈 0.13.0](https://github.com/backstage/backstage/blob/v1.57.4/plugins/catalog-backend-module-ldap/config.d.ts) | `catalog.providers.ldapOrg`를 검토합니다. 기존 사용자 파일과 같은 직원·조직을 중복 등록하지 않도록 사용자 이름, 이메일, 그룹 매핑을 먼저 대조합니다. |
-| 2. 도구별 이용 안내를 검색할 때 | [TechDocs 1.20.0과 백엔드 2.4.3](https://github.com/backstage/backstage/blob/v1.57.4/plugins/techdocs-backend/config.d.ts) | 문서 담당자와 게시 위치를 정하고 검색용 모듈도 등록합니다. [기본 PostgreSQL 검색 엔진](https://github.com/backstage/backstage/blob/v1.57.4/plugins/search-backend-module-pg/src/database/DatabaseDocumentStore.ts#L185-L199)은 영어 검색 구성을 사용하므로 실제 한글 검색어로 결과를 확인합니다. |
+| 1. 알림 보관 기간을 정할 때 | [기존 알림 백엔드 0.6.12](https://github.com/backstage/backstage/blob/v1.58.0/plugins/notifications-backend/src/service/NotificationCleaner.ts#L27-L66) | 포털 알림의 보관 기간은 `notifications.retention`으로 정합니다. 기본값은 1년입니다. Grouper의 신청·승인 기록은 별도로 관리합니다. |
+| 1. 담당자가 Slack으로 승인 요청을 받을 때 | [Slack 알림 모듈 0.4.9](https://github.com/backstage/backstage/blob/v1.58.0/plugins/notifications-backend-module-slack/src/lib/SlackNotificationProcessor.ts#L458-L487) | 카탈로그의 `slack.com/bot-notify` 또는 이메일로 수신자를 찾습니다. 실제 요청을 보내기 전에 테스트용 워크스페이스에서 개인 메시지 수신자를 확인합니다. |
+| 2. 알림 메일을 한곳에서 관리할 때 | [메일 알림 모듈 0.3.28](https://github.com/backstage/backstage/blob/v1.58.0/plugins/notifications-backend-module-email/config.d.ts) | Grouper도 승인 메일을 보냅니다. 메일이 두 번 가지 않도록 Grouper와 포털 중 어디서 보낼지 먼저 정합니다. 포털에서 보낸다면 `notifications.processors.email`에 SMTP 서버를 지정하고 Mailpit에서 TLS와 수신자를 확인합니다. |
+| 2. 인사 이동을 자동 반영할 때 | [LDAP 카탈로그 모듈 0.13.1](https://github.com/backstage/backstage/blob/v1.58.0/plugins/catalog-backend-module-ldap/config.d.ts) | `catalog.providers.ldapOrg`를 검토합니다. 기존 사용자 파일과 같은 직원·조직을 중복 등록하지 않도록 사용자 이름, 이메일, 그룹 매핑을 먼저 대조합니다. |
+| 2. 도구별 이용 안내를 검색할 때 | [TechDocs 1.20.1과 백엔드 2.5.0](https://github.com/backstage/backstage/blob/v1.58.0/plugins/techdocs-backend/config.d.ts) | 문서 담당자와 게시 위치를 정하고 검색용 모듈도 등록합니다. [기본 PostgreSQL 검색 엔진](https://github.com/backstage/backstage/blob/v1.58.0/plugins/search-backend-module-pg/src/database/DatabaseDocumentStore.ts#L185-L199)은 영어 검색 구성을 사용하므로 실제 한글 검색어로 결과를 확인합니다. |
 
-[AWS 카탈로그 모듈](https://github.com/backstage/backstage/blob/v1.57.4/plugins/catalog-backend-module-aws/config.d.ts)은 S3에서 카탈로그를 읽습니다.
+[AWS 카탈로그 모듈](https://github.com/backstage/backstage/blob/v1.58.0/plugins/catalog-backend-module-aws/config.d.ts)은 S3에서 카탈로그를 읽습니다.
 AWS IAM Identity Center의 계정별 권한은 Grouper 승인 결과를 대상 시스템에 반영할 때 부여합니다.
 
 ## 변경 후 다시 확인하기
@@ -226,7 +226,7 @@ docker buildx build --target check --output type=cacheonly backstage
 docker buildx build --target config-check --output type=cacheonly backstage
 ```
 
-병합된 스키마를 직접 살펴보려면 [프로젝트 지정 버전](../backstage/src/package.json)에 맞춰 Node.js 24.15.0 이상의 24.x 버전과 pnpm 12.29.0을 준비합니다.
+병합된 스키마를 직접 살펴보려면 [프로젝트 지정 버전](../backstage/src/package.json)에 맞춰 Node.js 24.15.0 이상의 24.x 버전과 pnpm 12.30.1을 준비합니다.
 
 ```sh
 cd backstage/src
@@ -234,8 +234,8 @@ pnpm install --frozen-lockfile --ignore-scripts
 pnpm exec backstage-cli config:schema --merge --format json
 ```
 
-빌드 단계의 [`config:check --strict` 검사](https://github.com/backstage/backstage/blob/v1.57.4/packages/cli-module-config/src/lib/config.ts#L110-L117)는 선언되지 않은 키를 찾습니다. `app.extensions`의 개별 옵션은 플러그인이 실행될 때도 확인해야 합니다.
-CLI를 직접 실행할 때 [`--lax`](https://github.com/backstage/backstage/blob/v1.57.4/packages/cli-module-config/src/lib/config.ts#L62-L79)를 쓰면 누락된 환경 변수를 임시 값으로 채웁니다. 이때도 `$file`이 가리키는 파일은 직접 읽습니다.
-[현재 설정 로더](https://github.com/backstage/backstage/blob/v1.57.4/packages/config-loader/src/schema/compile.ts#L55-L68)는 `uri` 형식을 등록하지 않습니다. 자체 스키마에 `format: uri`를 넣으면 [Ajv 8.20.0이 컴파일 오류를 냅니다](https://github.com/ajv-validator/ajv/blob/v8.20.0/lib/vocabularies/format/format.ts#L81-L92).
+빌드 단계의 [`config:check --strict` 검사](https://github.com/backstage/backstage/blob/v1.58.0/packages/cli-module-config/src/lib/config.ts#L110-L117)는 선언되지 않은 키를 찾습니다. `app.extensions`의 개별 옵션은 플러그인이 실행될 때도 확인해야 합니다.
+CLI를 직접 실행할 때 [`--lax`](https://github.com/backstage/backstage/blob/v1.58.0/packages/cli-module-config/src/lib/config.ts#L62-L79)를 쓰면 누락된 환경 변수를 임시 값으로 채웁니다. 이때도 `$file`이 가리키는 파일은 직접 읽습니다.
+[현재 설정 로더](https://github.com/backstage/backstage/blob/v1.58.0/packages/config-loader/src/schema/compile.ts#L55-L68)는 `uri` 형식을 등록하지 않습니다. 자체 스키마에 `format: uri`를 넣으면 [Ajv 8.20.0이 컴파일 오류를 냅니다](https://github.com/ajv-validator/ajv/blob/v8.20.0/lib/vocabularies/format/format.ts#L81-L92).
 
 검사가 끝나면 [브라우저 점검](testing.md#브라우저)으로 실제 페이지를 확인합니다. 신청부터 승인과 반납까지의 순서는 [직원 포털 사용법](portal.md)을 참고합니다.

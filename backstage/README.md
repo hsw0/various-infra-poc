@@ -62,12 +62,12 @@ Cloud에서 Linux/amd64와 `fuse-overlayfs`를 사용했을 때 Backstage 이미
 
 ## 버전과 점검 순서
 
-[앱](src/package.json)과 [테스트](../test/package.json)는 모두 pnpm 12.29.0을 사용하고 잠금 파일은 따로 관리합니다.
+[앱](src/package.json)과 [테스트](../test/package.json)는 모두 pnpm 12.30.1을 사용하고 잠금 파일은 따로 관리합니다.
 앱과 테스트에 같은 버전의 Node.js를 쓴다면 24.x 중 24.15.0 이상을 사용합니다.
 의존성을 바꿀 때는 해당 디렉터리에서 잠금 파일을 갱신한 뒤 `pnpm install --frozen-lockfile`로 다시 확인합니다.
 이미지를 빌드할 때는 패키지 설치 스크립트를 실행하지 않습니다.
 
-1. [앱 타입과 설정 검사](../docs/backstage-configuration.md#변경-후-다시-확인하기)를 실행합니다. 앱의 TypeScript 6.0.3과 브라우저 테스트의 TypeScript 7.0.2는 서로 다른 설정을 사용합니다.
+1. [앱 타입과 설정 검사](../docs/backstage-configuration.md#변경-후-다시-확인하기)를 실행합니다. 앱의 TypeScript 6.0.3과 브라우저 테스트의 TypeScript 7.1.2는 서로 다른 설정을 사용합니다.
 2. [테스트 패키지를 준비](../docs/testing.md#서비스-기동-없이-실행하는-회귀-테스트)하고 `test` 디렉터리에서 `pnpm test`로 테스트 코드의 타입과 포털 상태·알림 처리를 확인합니다.
 3. 저장소 루트로 돌아와 포털을 시작하고 [브라우저를 준비](../docs/testing.md#브라우저)한 뒤 `node test/backstage-smoke.ts alice`로 로그인, 내 프로필, 서비스 목록과 API 조회를 확인합니다. [API 문서](../docs/backstage-configuration.md#api-문서와-요청-시험)에서 본인과 동료의 프로필을 비교하고 관리자 권한을 바꿨다면 Keycloak 조회 결과도 대조합니다.
 4. 신청이나 배정까지 변경했다면 [별도 실습 환경에서 승인과 반납](../docs/testing.md#브라우저에서-신청과-운영자-화면-확인하기)을 확인합니다. 이 검사를 실행하면 실습 이력이 실제로 남습니다.

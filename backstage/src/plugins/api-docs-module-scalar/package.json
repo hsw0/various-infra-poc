@@ -8,8 +8,8 @@
     "pluginId": "api-docs"
   },
   "dependencies": {
-    "@backstage/frontend-plugin-api": "^1.0.0",
-    "@backstage/plugin-api-docs": "^0.14.9",
+    "@backstage/frontend-plugin-api": "^1.1.0",
+    "@backstage/plugin-api-docs": "^0.14.10",
     "@portal/plugin-app-module-keycloak": "workspace:*"
   },
   "peerDependencies": {

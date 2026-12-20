@@ -19,8 +19,8 @@
     }
   },
   "dependencies": {
-    "@backstage/backend-plugin-api": "^1.12.0",
-    "@backstage/plugin-notifications-node": "^0.2.32",
+    "@backstage/backend-plugin-api": "^1.12.1",
+    "@backstage/plugin-notifications-node": "^0.2.33",
     "express": "^4.22.3"
   }
 }

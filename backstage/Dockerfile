@@ -25,12 +25,12 @@ RUNEOF
 RUN --network=none ln -s /usr/bin/node-24 /usr/local/bin/node
 
 FROM scratch AS pnpm-amd64
-ADD --checksum=sha256:55813b04f78ed8baf7ab572cf998ab7707399a1a64cf53accb231455108d05e9 \
-  https://registry.npmjs.org/@pnpm/exe.linux-x64/-/exe.linux-x64-12.29.0.tgz /pnpm.tgz
+ADD --checksum=sha256:a380c12cb70d0f40b1e632ca1d19d9c1be6b95bfa885df284e11b3e04c9eeeef \
+  https://registry.npmjs.org/@pnpm/exe.linux-x64/-/exe.linux-x64-12.30.1.tgz /pnpm.tgz
 
 FROM scratch AS pnpm-arm64
-ADD --checksum=sha256:a392d3421b185f5c4eb08b19a6e80db6be94152da546136fa90581878efb6943 \
-  https://registry.npmjs.org/@pnpm/exe.linux-arm64/-/exe.linux-arm64-12.29.0.tgz /pnpm.tgz
+ADD --checksum=sha256:97778eb737c7425ee4a3637d9e83ab9b1631cfd471efd68debd3fef686fac200 \
+  https://registry.npmjs.org/@pnpm/exe.linux-arm64/-/exe.linux-arm64-12.30.1.tgz /pnpm.tgz
 
 FROM pnpm-${TARGETARCH} AS pnpm
 FROM runtime AS tools
@@ -68,8 +68,8 @@ ADD --checksum=sha256:bd9006d6d2888febde591f0a32764ec10fa268423a332e90c580b3e5ab
   ${SCIM_SOURCE}/standard/scim-2.0/openapi.yml /app/examples/api/scim.yaml
 
 FROM tools AS template
-ADD --checksum=sha256:0f6b0d14e85aa82deb4cec0191420ee406c9af51df541af1ad0ae48261529dca \
-  https://registry.npmjs.org/@backstage/create-app/-/create-app-0.9.4.tgz /tmp/create-app.tgz
+ADD --checksum=sha256:083e27f97d6f10e89a19a2e2bbe3b54160f83810216eea4151b23ba24879a481 \
+  https://registry.npmjs.org/@backstage/create-app/-/create-app-0.9.5.tgz /tmp/create-app.tgz
 RUN --network=none <<'RUNEOF'
 set -eu
 template=package/templates/default-app
@@ -82,8 +82,8 @@ tar -xzf /tmp/create-app.tgz --strip-components=3 \
   "$template/packages/app/public"
 RUNEOF
 COPY src/plugins/api-docs-module-scalar/public/ packages/app/public/scalar/
-ADD --checksum=sha256:89780de007c6cc852d912f8a00be62e6084d8e88a11272b10b2c1020e9ade549 \
-  https://registry.npmjs.org/@scalar/api-reference/-/api-reference-1.88.0.tgz /tmp/scalar.tgz
+ADD --checksum=sha256:72194b8fa788748639be2cc92a1edc5fc53e329911fbf7f5becac2ca253b0ce2 \
+  https://registry.npmjs.org/@scalar/api-reference/-/api-reference-1.89.0.tgz /tmp/scalar.tgz
 RUN --network=none <<'RUNEOF'
 set -eu
 tar -xzf /tmp/scalar.tgz -C packages/app/public/scalar --strip-components=3 --exclude='*.map' \
