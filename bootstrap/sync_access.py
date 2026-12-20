@@ -147,6 +147,10 @@ def sync():
     # The server may include reviewers managed outside the local manifests.
     roster.validate_catalog(data)
     files = render(data)
+    # Reject invalid routes before they can become the active catalog on disk.
+    if active is None or (STATE / "tools.yaml").read_text(encoding="utf-8") != files["tools.yaml"]:
+        subprocess.run(["kubectl", "apply", "--server-side", "--dry-run=server", "--validate=strict", "-f", "-"],
+                       input=files["tools.yaml"].encode(), stdout=subprocess.DEVNULL, check=True)
     for client in clients | {app["client"] for app in data["applications"].values()}:
         oidc_secret(client)
     if active is None:

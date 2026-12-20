@@ -193,12 +193,14 @@ kcp의 [Service와 EndpointSlice](../config/kcp/crds/network.yaml)는 Kubernetes
 docker compose exec -T toolbox kubectl -n poc get \
   components.portal.syscall.io/reporting accesspolicies.portal.syscall.io/reporting-signin
 docker compose exec -T toolbox kubectl -n poc get \
-  httproute/tool-reporting securitypolicies.gateway.envoyproxy.io/tool-reporting \
+  httproute/tool-reporting httproute/signed-out-reporting \
+  securitypolicies.gateway.envoyproxy.io/tool-reporting \
   envoyextensionpolicies.gateway.envoyproxy.io/tool-pages
 ```
 
 - 첫 번째 명령에서 두 리소스가 보이지 않으면 [설정 출처](#리소스-변경)를 확인합니다.
 - 두 번째 명령으로 조회한 `tool-reporting` 라우트의 호스트는 `reporting.poc.localhost`입니다. 라우트와 이름이 같은 SecurityPolicy는 이 앱의 OIDC 클라이언트 `reporting`을 사용합니다. VPN과 데이터 연구 앱에도 각각 별도의 라우트와 정책이 있습니다.
+- `signed-out-reporting`은 같은 호스트의 `/signed-out`만 처리합니다. 로그아웃 직후 다시 인증을 요청하지 않도록 이 라우트에는 OIDC 정책을 연결하지 않습니다. HTTPRoute 하나에는 호스트를 16개까지만 등록할 수 있습니다. 로그아웃 라우트를 앱별로 나누면 앱이 늘어도 이 한도에 걸리지 않습니다.
 - [공통 템플릿](../config/tool-routes.yaml)의 `tool-pages`가 로그인 결과와 로그아웃 완료 화면을 표시합니다. 이 실습 화면에는 별도 앱 서버가 없습니다. 라우트가 있는데 접근이 거절되면 [도구별 로그인](oidc.md#업무-도구별-로그인-확인)을 점검합니다.
 
 ### 리소스 변경

@@ -45,7 +45,7 @@ scim:
           - type: ExtensionRef
             extensionRef: {group: gateway.envoyproxy.io, kind: HTTPRouteFilter, name: catch-all-response}
 
-# bootstrap.tool_routes expands one protected route and one policy per application.
+# Each app gets a protected route, its own policy and a public logout page.
 # The filters serve these exact paths locally, without a backend.
 route:
   apiVersion: gateway.networking.k8s.io/v1
@@ -96,11 +96,11 @@ policy:
           claimToHeaders:
             - {claim: preferred_username, header: proxy-identity-subject}
 
-# Keep the landing page outside every authentication policy.
+# Separate routes keep logout public and avoid HTTPRoute's 16-host limit.
 signedOut:
   apiVersion: gateway.networking.k8s.io/v1
   kind: HTTPRoute
-  metadata: {namespace: poc, name: tool-signed-out}
+  metadata: {namespace: poc}
   spec:
     parentRefs: *gateway
     rules:

@@ -456,6 +456,7 @@ class PublishedAccess(unittest.TestCase):
         self.enterContext(patch.object(sync_access.roster, "validate_catalog", validate))
         self.env = self.enterContext(patch.dict(sync_access.os.environ, POC_GROUPER="true"))
         self.secrets = self.enterContext(patch.object(sync_access, "oidc_secret"))
+        self.validate_routes = self.enterContext(patch.object(sync_access.subprocess, "run"))
         self.read = self.enterContext(patch.object(sync_access, "read_components"))
         self.catalog = permissions.load(CONFIG / "permissions.yaml")
         self.read.return_value = self.catalog
@@ -472,6 +473,17 @@ class PublishedAccess(unittest.TestCase):
         component, rule = application("office-vpn")
         rule["spec"]["application"]["name"] = "VPN"
         self.read.return_value = permissions.catalog([*resources, component, rule])
+
+    def test_rejected_routes_never_replace_the_deployed_catalog(self):
+        self.assertIn("--dry-run=server", self.validate_routes.call_args.args[0])
+        self.assertEqual(self.validate_routes.call_args.kwargs["input"], self.deployed["tools.yaml"])
+        self.move_vpn()
+        self.validate_routes.side_effect = sync_access.subprocess.CalledProcessError(1, "kubectl")
+        with self.assertRaises(sync_access.subprocess.CalledProcessError):
+            sync_access.sync()
+        self.assertIn(b"office-vpn", self.validate_routes.call_args.kwargs["input"])
+        self.assertFalse(self.candidate.exists())
+        self.assertEqual(self.files(self.kube), self.deployed)
 
     def test_unsuccessful_seed_then_core_restart_keeps_the_original_deployment(self):
         self.move_vpn()
