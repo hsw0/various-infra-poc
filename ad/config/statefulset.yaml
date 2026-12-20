@@ -125,9 +125,8 @@ spec:
             path: /var/lib/poc/ad_data
             type: DirectoryOrCreate
         - name: run-secrets-keytabs
-          hostPath:
-            path: /var/lib/poc/keytabs
-            type: DirectoryOrCreate
+          emptyDir:
+            medium: Memory
         - name: tmp
           emptyDir:
             medium: Memory

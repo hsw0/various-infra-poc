@@ -17,7 +17,7 @@ def user = AdSubjectSource.byLogin(login)
 def memberId = MemberFinder.findBySubject(session, user, false).id
 assert AdSubjectSource.login(user) == login && UUID.fromString(user.id).toString() == user.id
 assert user.id != memberId
-def policy = GrouperUtil.objectMapper.readValue(new File("/run/secrets/permissions.json"), Map)
+def policy = GrouperUtil.objectMapper.readValue(new File("/run/configmaps/catalog/permissions.json"), Map)
 def targets = [:].withDefault { [] }
 policy.requests.each { name, request ->
   request.targets.each { target ->

@@ -179,7 +179,7 @@ curl --noproxy '*' --http3-only --cacert local/codex-cloud/ca.pem \
 
 EG 내부 인증서와 OIDC 쿠키용 HMAC 키는 [공식 차트의 certgen Job](../gateway/config/controller/values.yml)이 관리합니다. GatewayNamespace 모드의 Envoy는 EG의 서버 인증서를 검증하고 전용 ServiceAccount 토큰으로 xDS에 인증합니다. RLS와 EG 간 연결에는 mTLS를 사용합니다.
 
-Gateway가 사용할 OIDC 클라이언트 비밀값과 테스트용 JWT 서명 키를 교체하려면 먼저 백업하고 다음 명령을 한 번만 실행하세요. 이 설정으로 TLS 인증서와 AD 및 PostgreSQL 관리자 암호는 변경되지 않습니다.
+Gateway가 사용할 OIDC 클라이언트 비밀값과 테스트용 JWT 서명 키를 교체하려면 먼저 백업하고 다음 명령을 한 번만 실행하세요. [Toolbox](../bootstrap/kube.py)가 앱별 ExternalSecret에 갱신을 요청하고 새 값이 발급된 뒤 Gateway와 Keycloak에 같은 비밀값을 배포합니다. [공유 키](../k8s/README.md#공유-키와-인증-정보), TLS 인증서, AD와 PostgreSQL의 관리자 암호는 그대로 유지합니다.
 
 ```sh
 ./poc down
@@ -248,7 +248,7 @@ curl -sS --noproxy '*' --cacert local/codex-cloud/ca.pem -o /dev/null -w '%{http
 sh test/valkey-acl.sh
 ```
 
-기본 계정에는 `PING`만 허용하므로 첫 번째 명령으로는 쓰기 권한을 검증할 수 없습니다. [초기화](../bootstrap/__main__.py) 코드는 첫 실행 때 계정별 암호를 만들고 이후에는 같은 볼륨에서 읽습니다. 공식 RLS는 `poc:rls:*` 키를, 공유 IP 정책은 `poc:quota:*` 키를 사용합니다. [ACL 테스트](../test/valkey-acl.sh)로 권한이 분리됐는지 확인하세요. 관리 도구인 `poc-runtime valkey-admin`으로는 모든 명령을 실행할 수 있습니다. 인자를 생략하면 대화형 셸이 열립니다.
+기본 계정에는 `PING`만 허용하므로 첫 번째 명령으로는 쓰기 권한을 검증할 수 없습니다. [ESO](../external-secrets/config/generators.yaml)가 계정마다 암호를 하나씩 발급합니다. [초기화 코드](../bootstrap/kube.py)는 서버용 ACL에 SHA-256 해시만 쓰고 RLS용 Secret에는 두 계정의 암호만 담습니다. 공식 RLS는 `poc:rls:*` 키를, 공유 IP 정책은 `poc:quota:*` 키를 사용합니다. [ACL 테스트](../test/valkey-acl.sh)로 권한이 분리됐는지 확인하세요. 관리 도구인 `poc-runtime valkey-admin`으로는 모든 명령을 실행할 수 있습니다. 인자를 생략하면 대화형 셸이 열립니다.
 
 RLS는 `envoy-gateway.envoygateway-system.svc.cluster.local:18001`에서 mTLS로 설정을 받으며 서버 이름을 `envoy-gateway`로 검증합니다. Envoy는 `envoy-ratelimit` Service의 EndpointSlice를 통해 RLS의 gRPC 포트 8081로 접속합니다. 진단용 `rls` Service는 포트 6070을 사용합니다.
 

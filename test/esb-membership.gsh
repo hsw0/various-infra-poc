@@ -11,7 +11,7 @@ GrouperSession.startRootSession()
 def config = GrouperLoaderConfig.retrieveConfig()
 def filter = config.propertyValueStringRequired("changeLog.consumer.slack.elfilter")
 def alerts = GrouperUtil.objectMapper.readValue(new File("/run/secrets/notifications/groups.json"), List)
-def rules = GrouperUtil.objectMapper.readValue(new File("/run/secrets/permissions.json"), Map).requests
+def rules = GrouperUtil.objectMapper.readValue(new File("/run/configmaps/catalog/permissions.json"), Map).requests
 assert alerts.every { rules[it]?.directoryGroup }
 def attributes = config.propertyValueStringRequired("changeLog.consumer.slack.publisher.addSubjectAttributes")
 assert attributes.split(",")*.trim().sort() == ["displayName", "sAMAccountName"]

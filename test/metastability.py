@@ -127,8 +127,7 @@ def main():
             for fault in ("valkey", "postgres"):
                 print(f"Cycle {cycle}, delaying {fault} for 8s", flush=True)
                 if fault == "valkey":
-                    pause = 'VALKEYCLI_AUTH=$(cat /valkey/fault) valkey-cli -h valkey.poc-gateway.svc.cluster.local -e --user fault CLIENT PAUSE 8000 ALL'
-                    if execute("toolbox", "sh", "-ec", pause) != "OK":
+                    if execute("toolbox", "poc-runtime", "valkey-fault", "-e", "CLIENT", "PAUSE", "8000", "ALL") != "OK":
                         raise RuntimeError("CLIENT PAUSE failed")
                 rows = sample(pool, clients, fault)
                 # Discard the first second for fault activation. Observe the

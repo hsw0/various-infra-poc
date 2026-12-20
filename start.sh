@@ -127,6 +127,11 @@ if $ad; then
   lab exec -T -e "PORTAL_GROUPS=$portal_groups" ad sh -eu < "${POC_CONFIG_ROOT:-.}/ad/mounts/service-access.sh"
 fi
 if $sso; then
+  # No keytab is written to the node filesystem or passed on a command line.
+  lab exec -T ad cat /run/secrets/keytabs/keycloak.keytab |
+    lab exec -T toolbox kubectl -n keycloak create secret generic keycloak-keytab \
+      --from-file=keycloak.keytab=/dev/stdin --dry-run=client -o json |
+    lab exec -T toolbox kubectl apply --server-side -f -
   progress database 'Prepare missing roles and databases'
   lab exec -T postgres psql -X -U postgres -v ON_ERROR_STOP=1 -f /opt/poc/init-db.sql
   progress identity 'Wait for the scheduled AD identity check'
@@ -187,6 +192,7 @@ if $grouper; then
     lab exec -T --user 10001:10001 toolbox sh /poc/bootstrap/policies.sh --promote
     lab exec -T toolbox poc-init
     sync_directories
+    deploy --wait --timeout 300 keycloak grouper-web relay
     lab exec -T keycloak bash /run/configmaps/keycloak/reconcile.sh
     toolbox verify-issuers
   fi

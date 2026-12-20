@@ -31,6 +31,9 @@ spec:
             - name: run-secrets
               mountPath: /run/secrets
               readOnly: true
+            - name: catalog
+              mountPath: /run/configmaps/catalog
+              readOnly: true
             - name: trust
               mountPath: /run/configmaps/trust
               readOnly: true
@@ -120,9 +123,11 @@ spec:
               value: :/etc/localtime
       volumes:
         - name: run-secrets
-          hostPath:
-            path: /var/lib/poc/poc_grouper
-            type: DirectoryOrCreate
+          secret:
+            secretName: grouper-credentials
+        - name: catalog
+          configMap:
+            name: grouper-catalog
         - name: trust
           projected:
             sources:

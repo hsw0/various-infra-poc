@@ -9,9 +9,8 @@ import io.syscall.identity.grouper.AdSubjectSource
 import io.syscall.identity.grouper.ScimDirectory
 
 GrouperSession.startRootSession()
-def read = { name -> GrouperUtil.objectMapper.readValue(new File('/run/secrets/' + name + '.json'), Map) }
-def catalog = read('permissions')
-def status = read('employment')
+def catalog = GrouperUtil.objectMapper.readValue(new File('/run/configmaps/catalog/permissions.json'), Map)
+def status = GrouperUtil.objectMapper.readValue(new File('/run/secrets/employment.json'), Map)
 def inactive = AdSubjectSource.byLogins(status.leave + status.departed).collectEntries { login, subject ->
   [(subject.id): login]
 }

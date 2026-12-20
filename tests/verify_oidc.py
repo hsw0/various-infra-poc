@@ -1,11 +1,12 @@
 """Run inside toolbox. Keep codes and tokens out of logs, files and command arguments."""
 import base64
 import hashlib
-from html.parser import HTMLParser
-from pathlib import Path
 import secrets
 import ssl
+import subprocess
 import time
+from html.parser import HTMLParser
+from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import httpx2
@@ -66,19 +67,25 @@ def login(user, client, redirect):
         request.url = request.url.copy_with(port=443)
 
     with httpx2.Client(verify=ctx, trust_env=False, event_hooks={"request": [local_only]}, timeout=12) as browser:
-        page = browser.get(OIDC + "/auth", params=dict(client_id=client, response_type="code",
-                           scope="openid profile", redirect_uri=redirect, state=state,
-                           code_challenge=challenge, code_challenge_method="S256"))
-        result = password_login(browser, page, user, "/client/demo-accounts", follow_redirects=False)
+        page = browser.get(OIDC + "/auth", params={
+            "client_id": client, "response_type": "code", "scope": "openid profile",
+            "redirect_uri": redirect, "state": state, "code_challenge": challenge, "code_challenge_method": "S256",
+        })
+        result = password_login(browser, page, user, "/var/lib/poc/credentials/demo-accounts", follow_redirects=False)
         assert result.status_code in (302, 303), result.status_code
         location = result.headers["location"]
         assert location.startswith(redirect + "?")
         query = parse_qs(urlsplit(location).query)
         assert query["state"] == [state]
-        form = dict(grant_type="authorization_code", code=query["code"][0], code_verifier=verifier,
-                    redirect_uri=redirect, client_id=client)
+        form = {
+            "grant_type": "authorization_code", "code": query["code"][0], "code_verifier": verifier,
+            "redirect_uri": redirect, "client_id": client,
+        }
         if client == "shedding-client":
-            form["client_secret"] = Path("/var/lib/poc/credentials/client-oidc").read_text()
+            value = subprocess.check_output([
+                "kubectl", "-n", "poc-gateway", "get", "secret/local-oidc-client", "-o", "jsonpath={.data.client-secret}"
+            ])
+            form["client_secret"] = base64.b64decode(value, validate=True).decode()
         response = browser.post(OIDC + "/token", data=form)
         assert response.status_code == 200, response.status_code
         return response.json()["id_token"]

@@ -66,7 +66,7 @@ class NativeResources(unittest.TestCase):
                     key = obj["kind"], meta.get("namespace"), meta["name"]
                     self.assertNotIn(key, keys, path)
                     keys.add(key)
-        self.assertEqual(upstream.CRDS, ("gateway-api-crds", "envoy-gateway-crds", "cert-manager-crds"))
+        self.assertEqual(upstream.CRDS, ("gateway-api-crds", "envoy-gateway-crds", "cert-manager-crds", "external-secrets-crds"))
         self.assertNotIn(("Deployment", "poc-gateway", "envoy"), keys)
         self.assertNotIn(("Deployment", upstream.EG_NAMESPACE, "rls"), keys)
         self.assertIn(("APIService", None, "v1beta1.metrics.k8s.io"), keys)
@@ -222,6 +222,18 @@ class NodeRuntime(unittest.TestCase):
             )
             if not replicas:
                 self.assertEqual(commands[1][3:], ["deployment/rls", "--replicas=1"])
+
+    def test_bootstrap_volume_changes_trigger_a_rollout_before_exec(self):
+        deployment = manifests.template("grouper-web")
+        with patch.object(engine, "output", return_value="84\n97") as get:
+            engine.bind_runtime_volumes(deployment)
+        query = get.call_args.args[0]
+        self.assertIn("configmap/grouper-catalog", query)
+        self.assertIn("secret/grouper-credentials", query)
+        self.assertNotIn("configmap/grouper-config", query)
+        self.assertIn("custom-columns=VERSION:.metadata.resourceVersion", query)
+        annotations = deployment["spec"]["template"]["metadata"]["annotations"]
+        self.assertEqual(annotations["poc.localhost/runtime-versions"], "84,97")
 
     def test_crd_readiness_is_scoped_to_the_given_release(self):
         applied = b"customresourcedefinition.apiextensions.k8s.io/example.test\nvalidatingadmissionpolicy.admissionregistration.k8s.io/check\n"
@@ -449,6 +461,20 @@ class KubernetesLab(unittest.TestCase):
                             self.assertTrue(m["readOnly"])
                 self.assertEqual(mounted, set(volumes))
 
+    def test_node_paths_only_hold_state_or_live_shared_files(self):
+        paths = {}
+        for name in GROUPS["all"]:
+            for volume in self.pod_spec(name)["volumes"]:
+                if "hostPath" in volume:
+                    key = volume["hostPath"]["path"].removeprefix("/var/lib/poc/")
+                    paths.setdefault(key, set()).add(name)
+        self.assertEqual(paths, {
+            "ad_data": {"ad"}, "ad_config": {"ad"}, "registry": {"postgres"}, "redis": {"valkey"},
+            "toolbox_home": {"toolbox"}, "poc_state": {"toolbox"},
+            "eg-extension-socket": {"toolbox", "envoy-gateway", "custom-extension"},
+            "metrics-data": {"toolbox", "rls", "tests", "mock-metrics"},
+        })
+
     def test_toolbox_registers_the_same_fqdn_as_its_ssh_service(self):
         ips = {("toolbox", "toolbox"): "192.0.2.1", ("ad", "ad"): "192.0.2.2", ("poc-gateway", "gateway"): "192.0.2.3"}
         lab = {**self.lab, "aliases": manifests.host_aliases(ips)}
@@ -465,8 +491,11 @@ class KubernetesLab(unittest.TestCase):
         self.assertTrue(controller["automountServiceAccountToken"])
         self.assertFalse(tests["automountServiceAccountToken"])
         self.assertNotIn("client-keys", json.dumps(controller))
-        self.assertIn("client-keys", json.dumps(tests))
-        self.assertNotIn("secretName", json.dumps(tests))
+        volumes = {v["name"]: v for v in tests["volumes"]}
+        credentials, ca = volumes["run-secrets"]["projected"]["sources"]
+        self.assertEqual(credentials["secret"]["name"], "client-keys")
+        self.assertEqual(ca["configMap"]["name"], "kube-root-ca.crt")
+        self.assertNotIn("serviceAccountToken", json.dumps(volumes["run-secrets"]))
         self.assertCountEqual(
             [target for target in GROUPS if "tests" in GROUPS[target]], ["limits", "gateway-tests", "all"]
         )
@@ -636,7 +665,7 @@ class KubernetesLab(unittest.TestCase):
             self.assertEqual(rule["key"], "kubernetes.io/metadata.name")
             self.assertEqual(rule["operator"], "NotIn")
             self.assertTrue(
-                {"cert-manager", "kube-node-lease", "kube-public", "kube-system", "default"} <= set(rule["values"])
+                {"cert-manager", "external-secrets", "kube-node-lease", "kube-public", "kube-system", "default"} <= set(rule["values"])
             )
             self.assertFalse(set(rule["values"]) & {"poc-gateway", "observability", "scimsandbox", "mailpit", "portal", upstream.EG_NAMESPACE})
             self.assertEqual(provider["shutdownManager"]["image"], images["envoy-gateway"])
@@ -699,6 +728,30 @@ class KubernetesLab(unittest.TestCase):
         for svc in services():
             if svc["metadata"]["name"] in {"rls", "envoy-gateway-admin"}:
                 self.assertEqual(svc["metadata"]["namespace"], ns)
+
+    def test_password_generator_is_scoped_and_uses_separate_crds(self):
+        crds = list(yaml.safe_load_all(upstream.generator_crds()))
+        self.assertCountEqual([o["metadata"]["name"] for o in crds], [
+            "externalsecrets.external-secrets.io", "passwords.generators.external-secrets.io",
+            "generatorstates.generators.external-secrets.io",
+        ])
+        name = "external-secrets"
+        chart = self.charts[name]
+        for (kind, _), obj in chart.items():
+            self.assertNotIn(kind, {"ClusterRole", "ClusterRoleBinding", "CustomResourceDefinition"})
+            self.assertEqual(obj["metadata"]["namespace"], name)
+        rules = chart["Role", "external-secrets-controller"]["rules"]
+        self.assertFalse(any("serviceaccounts/token" in r["resources"] for r in rules))
+        pod = self.pod_spec(name)
+        container, = pod["containers"]
+        self.assertIn("--namespace=external-secrets", container["args"])
+        self.assertIn("--enable-secret-store-reconciler=false", container["args"])
+        self.assertRegex(container["image"], r"@sha256:[a-f0-9]{64}$")
+        common, binding, client = yaml.safe_load_all((ROOT / name / "config/generators.yaml").read_bytes())
+        self.assertEqual(binding["spec"]["refreshPolicy"], "CreatedOnce")
+        self.assertEqual(binding["spec"]["dataFrom"][0]["sourceRef"]["generatorRef"]["name"], common["metadata"]["name"])
+        self.assertEqual(client["spec"]["secretKeys"], ["client-secret"])
+        self.assertEqual(len(set(common["spec"]["secretKeys"])), 11)
 
     def test_cert_manager_chart_keeps_metrics_and_separate_crds(self):
         chart = self.charts["cert-manager"]

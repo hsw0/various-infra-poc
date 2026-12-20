@@ -32,6 +32,9 @@ spec:
             - name: kubernetes
               mountPath: /run/secrets/kubernetes.io/serviceaccount
               readOnly: true
+            - name: catalog
+              mountPath: /run/configmaps/catalog
+              readOnly: true
             - name: trust
               mountPath: /run/configmaps/trust
               readOnly: true
@@ -161,6 +164,9 @@ spec:
               - key: reconcile.sh
                 path: reconcile.sh
                 mode: 0555
+        - name: catalog
+          configMap:
+            name: keycloak-catalog
         - name: trust
           projected:
             sources:
@@ -176,13 +182,11 @@ spec:
                     - key: mailpit.pem
                       path: mailpit.pem
         - name: run-secrets-vault
-          hostPath:
-            path: /var/lib/poc/poc_keycloak
-            type: DirectoryOrCreate
+          secret:
+            secretName: keycloak-vault
         - name: run-secrets-keytabs
-          hostPath:
-            path: /var/lib/poc/keytabs
-            type: DirectoryOrCreate
+          secret:
+            secretName: keycloak-keytab
         - name: tmp
           emptyDir:
             medium: Memory

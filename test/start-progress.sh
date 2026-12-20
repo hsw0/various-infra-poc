@@ -146,7 +146,7 @@ run_group toolbox
 test "$(wc -l <"$calls")" -eq 1
 run_group
 check_bootstrap false false
-test "$(grep -E '^(install .*crds|install cert-manager|init-api)$' "$calls")" = $'install gateway-api-crds\ninstall envoy-gateway-crds\ninstall cert-manager-crds\ninstall cert-manager\ninit-api'
+test "$(grep -E '^(install .*crds|install cert-manager|install external-secrets|init-api)$' "$calls")" = $'install gateway-api-crds\ninstall envoy-gateway-crds\ninstall cert-manager-crds\ninstall cert-manager\ninstall external-secrets-crds\ninstall external-secrets\ninit-api'
 grep -q 'eg-extension httpbun$' "$calls"
 if grep -Ev 'poc-runtime' "$calls" | grep -Eq 'valkey|rls|keycloak|postgres|backstage'; then exit 1; fi
 run_group limits

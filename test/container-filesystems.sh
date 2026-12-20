@@ -18,11 +18,13 @@ expected = {
   "toolbox": {"/poc/bootstrap", "/opt/poc/ad", "/opt/poc/grouper", "/opt/poc/keycloak",
               "/run/configmaps/portal", "/run/configmaps/gateway", "/run/configmaps/errors.lua",
               "/run/configmaps/kubeconfig.yaml", "/run/configmaps/trust"},
-  "keycloak": {"/run/configmaps/keycloak", "/run/secrets/kubernetes.io/serviceaccount"},
-  "grouper-web": {"/run/grouper/scripts", "/run/configmaps/grouper"},
-  "grouper-worker": {"/run/grouper/scripts", "/run/configmaps/grouper"},
+  "keycloak": {"/run/configmaps/keycloak", "/run/configmaps/catalog", "/run/secrets/kubernetes.io/serviceaccount"},
+  "grouper-web": {"/run/grouper/scripts", "/run/configmaps/grouper", "/run/configmaps/catalog", "/run/secrets"},
+  "grouper-worker": {"/run/grouper/scripts", "/run/configmaps/grouper", "/run/configmaps/catalog", "/run/secrets"},
   "mock-idp": {"/run/configmaps/mock-idp"},
   "postgres": {"/opt/poc"},
+  "relay": {"/run/configmaps/notifications"},
+  "mailpit": {"/run/secrets"},
   "backstage": {"/run/configmaps/backstage", "/run/configmaps/catalog", "/run/secrets"},
 }
 namespaces = by_namespace(GROUPS["all"])

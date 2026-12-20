@@ -269,7 +269,7 @@ class KeycloakConfig(unittest.TestCase):
     imports = (MOUNTS / "reconcile.sh").read_text(encoding="utf-8")
     scopes = imports.index("$world/api-scopes.yaml")
     self.assertLess(imports.index("$world/clients/*.yaml"), scopes)
-    self.assertLess(imports.index("/run/secrets/vault/applications.yaml"), scopes)
+    self.assertLess(imports.index("/run/configmaps/catalog/applications.yaml"), scopes)
     self.assertEqual(settings("api-scopes.yaml"), {
       "realm": "world",
       "clients": [

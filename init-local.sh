@@ -24,6 +24,8 @@ engine=${CONTAINER_ENGINE:?Use ./start.sh to prepare the k3s node}
 "$engine" install envoy-gateway-crds
 "$engine" install cert-manager-crds
 "$engine" install cert-manager
+"$engine" install external-secrets-crds
+"$engine" install external-secrets
 "$engine" init-api
 "$engine" deploy --wait --timeout 240 toolbox
 "$engine" exec -T -e "PORTAL_CATALOG_SOURCE=${PORTAL_CATALOG_SOURCE:-file}" \

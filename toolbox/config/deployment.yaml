@@ -29,12 +29,6 @@ spec:
             - name: trust
               mountPath: /run/configmaps/trust
               readOnly: true
-            - name: poc-volumes-mailpit
-              mountPath: /poc-volumes/mailpit
-            - name: poc-volumes-keycloak
-              mountPath: /poc-volumes/keycloak
-            - name: poc-volumes-grouper
-              mountPath: /poc-volumes/grouper
             - name: opt-poc-ad
               mountPath: /opt/poc/ad
               readOnly: true
@@ -66,16 +60,8 @@ spec:
               readOnly: true
             - name: eg-extension
               mountPath: /eg-extension
-            - name: resources
-              mountPath: /resources
-            - name: client
-              mountPath: /client
             - name: metrics
               mountPath: /metrics
-            - name: run-secrets
-              mountPath: /run/secrets
-            - name: valkey
-              mountPath: /valkey
             - name: tmp
               mountPath: /tmp
             - name: run
@@ -120,18 +106,6 @@ spec:
                   name: ad-dc
                   path: ad-dc.pem
                   optional: true
-        - name: poc-volumes-mailpit
-          hostPath:
-            path: /var/lib/poc/poc_mailpit
-            type: DirectoryOrCreate
-        - name: poc-volumes-keycloak
-          hostPath:
-            path: /var/lib/poc/poc_keycloak
-            type: DirectoryOrCreate
-        - name: poc-volumes-grouper
-          hostPath:
-            path: /var/lib/poc/poc_grouper
-            type: DirectoryOrCreate
         - name: opt-poc-ad
           configMap:
             name: ad-roster
@@ -178,6 +152,8 @@ spec:
                 mode: 0555
               - key: directory.py
                 path: directory.py
+              - key: kube.py
+                path: kube.py
               - key: permissions.py
                 path: permissions.py
               - key: policies.sh
@@ -250,25 +226,9 @@ spec:
           hostPath:
             path: /var/lib/poc/eg-extension-socket
             type: DirectoryOrCreate
-        - name: resources
-          hostPath:
-            path: /var/lib/poc/gateway-keys
-            type: DirectoryOrCreate
-        - name: client
-          hostPath:
-            path: /var/lib/poc/client-keys
-            type: DirectoryOrCreate
         - name: metrics
           hostPath:
             path: /var/lib/poc/metrics-data
-            type: DirectoryOrCreate
-        - name: run-secrets
-          hostPath:
-            path: /var/lib/poc/rls-keys
-            type: DirectoryOrCreate
-        - name: valkey
-          hostPath:
-            path: /var/lib/poc/valkey-keys
             type: DirectoryOrCreate
         - name: tmp
           emptyDir:

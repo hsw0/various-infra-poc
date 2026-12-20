@@ -5,10 +5,6 @@ state=/var/lib/poc/kube
 tools=$state/tools.yaml
 # Both bootstrap and interactive kubectl use the Pod's rotating ServiceAccount token.
 /poc/.venv/bin/python -m bootstrap.sync_access "$@"
-if [ "${POC_LIMITS:-false}" = true ]; then
-    kubectl -n poc-gateway create secret generic valkey-acl --from-file=/valkey/users.acl --dry-run=client -o yaml |
-        kubectl apply --server-side -f -
-fi
 kubectl -n poc-gateway create configmap gateway-errors --from-file=errors.lua=/run/configmaps/errors.lua \
     --dry-run=client -o yaml > /var/lib/poc/kube/errors.yaml
 kubectl apply --server-side -f /var/lib/poc/kube/errors.yaml
@@ -21,7 +17,7 @@ yq -N 'select(
     (.kind == "SecurityPolicy" and .metadata.name == "tool-*")))
 ) | .kind + "/" + .metadata.name' /run/configmaps/gateway/*/*.yml "$tools" > "$inventory.tmp"
 sort -u "$inventory.tmp" > "$inventory.new"
-set -- -f /resources/credentials
+set --
 for file in /run/configmaps/gateway/*/*.yml; do
     set -- "$@" -f "$file"
 done

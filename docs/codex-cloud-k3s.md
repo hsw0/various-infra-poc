@@ -22,10 +22,10 @@ bash .agents/skills/codex-cloud/scripts/probe.sh
 ## 실행 구조와 제약
 
 1. [실행기](../scripts/codex-cloud.sh)가 k3s와 crun의 체크섬을 확인하고 노드 컨테이너 하나를 기동합니다. 호스트의 Docker는 이 노드의 볼륨과 루프백 포트를 관리합니다. 노드에는 FUSE와 iptables가 있는 이미지를 쓰고 [시작 스크립트](../scripts/k3s/node.sh)가 k3s 서버를 실행합니다.
-2. [워크로드 원본](../k8s/README.md)에서 필요한 이미지를 고릅니다. 전체 구성은 GHCR의 프로젝트 이미지 8종과 외부 이미지 12종을 다이제스트로 고정합니다. cert-manager용 이미지 4종은 별도로 고정합니다. 각각 컨트롤러, 웹훅, CA 주입기, API 준비 상태를 확인하는 Job에 쓰입니다. Grouper 웹과 워커는 같은 이미지를 쓰고 검증용 Pod는 Toolbox 이미지를 재사용합니다.
+2. [워크로드 원본](../k8s/README.md)에서 필요한 이미지를 고릅니다. 전체 구성은 GHCR의 프로젝트 이미지 8종과 외부 이미지 12종을 다이제스트로 고정합니다. cert-manager용 이미지 4종은 별도로 고정합니다. 각각 컨트롤러, 웹훅, CA 주입기, API 준비 상태를 확인하는 Job에 쓰입니다. External Secrets Operator는 컨트롤러 이미지 하나를 더 사용합니다. Grouper 웹과 워커는 같은 이미지를 쓰고 검증용 Pod는 Toolbox 이미지를 재사용합니다.
 3. [노드 관리 코드](../scripts/k8s/engine.py)가 Namespace, Service와 RBAC를 준비합니다. 각 릴리스에서 받은 Gateway API와 Envoy Gateway의 CRD를 검증해 별도로 설치한 뒤 [포털 CRD](../portal/config/crds/)와 [오류 정책 CRD](../gateway/config/crds/)를 설치합니다. 이 작업에는 호스트의 kubeconfig를 쓰지 않습니다.
 4. [Toolbox](toolbox.md)가 공개 설정과 실행 시 만든 비밀값을 사용해 정책을 게시합니다. cert-manager가 외부 HTTPS, 모의 메트릭과 AD의 LDAPS 인증서를 발급합니다. EG 내부 인증서와 OIDC HMAC 키는 공식 차트의 `certgen` Job이 관리합니다. [시작 스크립트](../start.sh)가 앱과 디렉터리를 초기화합니다. Keycloak의 ID 토큰은 k3s API 서버가 검증합니다.
-5. `all`에서는 서비스별 네임스페이스에 Deployment 20개와 StatefulSet 2개, CPU 실험용 Pod 2개를 기동합니다. 이 수에는 CoreDNS와 cert-manager가 포함되지 않습니다. [모의 메트릭](load-shedding.md#kubernetes-pod-cpu로-차단하기)은 실제 Pod의 UID와 EndpointSlice를 사용합니다. `certgen` Job과 전용 권한은 발급 직후 삭제합니다.
+5. `all`에서는 서비스별 네임스페이스에 Deployment 20개와 StatefulSet 2개, CPU 실험용 Pod 2개를 기동합니다. 이 수에는 CoreDNS, cert-manager와 External Secrets Operator가 포함되지 않습니다. [모의 메트릭](load-shedding.md#kubernetes-pod-cpu로-차단하기)은 실제 Pod의 UID와 EndpointSlice를 사용합니다. `certgen` Job과 전용 권한은 발급 직후 삭제합니다.
 
 Codex Cloud에서 kube-proxy가 `iptables-nft`로 전체 규칙을 동기화할 때 `sendmsg() failed: Message too large` 오류가 발생하면 Service가 이전 Pod IP를 계속 가리킬 수 있습니다. 이를 방지하기 위해 [노드 시작 스크립트](../scripts/k3s/node.sh)에서만 `iptables-legacy`를 우선합니다. 새로 연 `docker exec` 셸은 기본 `PATH`를 사용하므로 규칙은 `iptables-legacy-save -t nat`로 확인하세요.
 
@@ -52,8 +52,9 @@ Codex Cloud 노드가 이미 실행 중이면 `./poc down`으로 종료한 뒤 `
 | `scimsandbox` | SCIM API 서버(`scim-server-impl-go`)와 관리 화면(`scim-server-ui-spring`) |
 | 서비스 이름 | `ad`, `headlamp`, `keycloak`, `mailpit`, `mock-idp`, `relay`, `tests`, `toolbox` |
 | `cert-manager` | 인증서 컨트롤러, 웹훅, CA 주입기와 실습용 서명 키 |
+| `external-secrets` | [공유 키와 앱별 OIDC 비밀값](../k8s/README.md#공유-키와-인증-정보)을 발급하는 컨트롤러와 생성기 |
 
-`NamespaceSelector`는 `kubernetes.io/metadata.name`에 `NotIn`을 적용합니다. `cert-manager`, `default`, `kube-node-lease`, `kube-public`, `kube-system`을 제외한 모든 네임스페이스를 감시하므로 새 업무 네임스페이스도 자동으로 포함됩니다. 공식 차트는 이 모드에서 클러스터 전체의 Secret 조회 권한을 부여하므로 이 목록으로 Secret 접근을 제한할 수는 없습니다.
+`NamespaceSelector`는 `kubernetes.io/metadata.name`에 `NotIn`을 적용합니다. `cert-manager`, `default`, `external-secrets`, `kube-node-lease`, `kube-public`, `kube-system`을 제외한 모든 네임스페이스를 감시하므로 새 업무 네임스페이스도 자동으로 포함됩니다. 공식 차트는 이 모드에서 클러스터 전체의 Secret 조회 권한을 부여하므로 이 목록으로 Secret 접근을 제한할 수는 없습니다.
 
 [GatewayClass](../gateway/config/infrastructure/system.yml)의 `parametersRef`가 가리키는 `EnvoyProxy`도 감시 대상이어야 합니다. GatewayClass에서 EnvoyProxy를 참조할 때는 별도 ReferenceGrant가 필요 없습니다. 모든 HTTPRoute는 `poc-gateway`에 있으며 각 백엔드의 `config/reference-grant.yaml`이 해당 Service만 허용합니다. [관측용 ReferenceGrant](../aspire/config/reference-grant.yaml)는 `envoygateway-system`의 EnvoyProxy가 `observability`의 [OTLP Backend](../aspire/config/otlp.yaml)를 참조하도록 허용합니다. 이 Backend는 `otel-collector`의 DNS 이름을 사용하므로 Aspire Pod가 없는 구성에서도 Gateway가 시작됩니다. EG에서 `PermissiveTelemetryReferenceGrant`를 껐기 때문에 로그와 트레이스, 메트릭 전송에 이 권한이 필요합니다.
 
@@ -69,14 +70,17 @@ Codex Cloud 노드가 이미 실행 중이면 `./poc down`으로 종료한 뒤 `
 ./poc install envoy-gateway
 ./poc install cert-manager-crds
 ./poc install cert-manager
+./poc install external-secrets-crds
+./poc install external-secrets
 ./poc helm list
 ```
 
 - [고정한 원본](../k8s/upstream.yaml)에서 Gateway API v1.7.1의 실험 채널 CRD 14개와 검증 정책 2개와 Envoy Gateway v1.10.1의 CRD 8개를 각각 적용합니다. 각 명령은 해당 묶음이 `Established`가 될 때까지 기다립니다.
 - [gateway-helm](../gateway/config/controller/values.yml)은 `crds.enabled: false`와 `--skip-crds`로 컨트롤러를 설치합니다. 실습을 시작하면 오류 확장을 연결합니다. 부하 시험이 포함된 묶음에는 [RLS 설정](../gateway/config/controller/values-limits.yml)도 적용합니다.
 - `./poc install cert-manager-crds`는 공식 릴리스 v1.22.0의 CRD 6개를 설치합니다. `./poc install cert-manager`는 [공식 Helm 차트](../cert-manager/config/values.yaml)를 설치하고 웹훅이 준비되면 [실습용 CA](../cert-manager/config/ca.yaml)를 만듭니다. EG만 단독으로 설치할 때는 두 단계를 생략할 수 있습니다.
+- `./poc install external-secrets-crds`는 공식 차트 3.0.0에서 Password 생성기에 필요한 CRD 3개를 추출해 설치합니다. `./poc install external-secrets`는 [네임스페이스 범위로 제한한 컨트롤러](../external-secrets/config/values.yaml)를 설치합니다.
 - `./poc up limits`는 ACL을 준비한 뒤 [Valkey 차트 1.1.1](../valkey/config/values.yaml)을 설치합니다. 설정을 다시 적용할 때는 `./poc install valkey`를 사용합니다. 데이터는 `/var/lib/poc/redis`에 남습니다.
-- `./poc helm list`로 모든 릴리스를 확인합니다. 개별 릴리스는 `./poc helm status envoy-gateway -n envoygateway-system`, `./poc helm status headlamp -n headlamp`, `./poc helm status valkey -n poc-gateway`, `./poc helm status cert-manager -n cert-manager`로 조회합니다. `./poc down`은 Envoy Gateway, Headlamp, Valkey 릴리스를 제거합니다. cert-manager, CRD와 데이터는 유지합니다.
+- `./poc helm list`로 모든 릴리스를 확인합니다. 개별 릴리스는 `./poc helm status envoy-gateway -n envoygateway-system`, `./poc helm status headlamp -n headlamp`, `./poc helm status valkey -n poc-gateway`, `./poc helm status cert-manager -n cert-manager`, `./poc helm status external-secrets -n external-secrets`로 조회합니다. `./poc down`은 Envoy Gateway, Headlamp, Valkey 릴리스를 제거합니다. cert-manager, External Secrets Operator, CRD와 데이터는 유지합니다.
 
 컨트롤러 메트릭을 수동으로 조회할 수 있습니다. 컨트롤러, Envoy와 RLS의 Pod 템플릿에서 `prometheus.io/*` 어노테이션만 제거했습니다. cert-manager는 [Helm 후처리 플러그인](../cert-manager/config/helm-plugins/manual-metrics/plugin.yaml)으로 수집 어노테이션을 제거하고 리스너를 유지합니다. 호스트의 19001 포트는 Envoy 관리용입니다.
 
@@ -87,21 +91,9 @@ Codex Cloud 노드가 이미 실행 중이면 `./poc down`으로 종료한 뒤 `
 
 ## Secret과 파일 마운트
 
-기본 `all` 구성에서 실습에 쓰는 Secret 24개 중 15개는 실행기와 Toolbox가 직접 적용합니다. 나머지 9개는 cert-manager와 EG가 클러스터에서 자동으로 생성합니다. Git에는 발급 설정과 워크로드가 참조할 Secret 이름과 키 이름만 둡니다.
+[배포 원본](../k8s/README.md#공유-키와-인증-정보)에서 발급 주체와 사용처를 확인할 수 있습니다. Git에는 발급 설정, Secret 이름과 키 이름만 저장합니다. `./poc kubectl get secrets -A`는 클러스터의 실제 이름, 유형과 키 개수를 보여 줍니다. Helm 릴리스 기록과 웹훅 CA도 포함됩니다. 공개 GHCR 이미지를 받는 데 레지스트리 Secret은 필요하지 않습니다.
 
-| 수량 | Secret | 실제 데이터와 관리 주체 |
-| ---: | --- | --- |
-| 5 | `cert-manager/poc-ca`, `cert-manager/ad-dc`, `poc-gateway/cert-1`, `mock-metrics/mock-metrics-tls`, `ad/ad-dc-tls` | cert-manager가 관리하는 CA 두 개와 외부 HTTPS, 모의 메트릭, AD 서버 인증서 및 개인 키 |
-| 3 | `envoygateway-system`의 `envoy-gateway`, `envoy`, `envoy-rate-limit` | EG의 certgen이 관리하는 내부 인증서와 개인 키 |
-| 4 | `poc-gateway`의 `*-oidc-client` | Toolbox가 생성한 로컬 앱, VPN, 데이터 연구, 보고서 클라이언트의 비밀값 |
-| 1 | `envoygateway-system/envoy-oidc-hmac` | EG의 OIDC 쿠키 서명 키 |
-| 1 | `portal/backstage-oidc` | Keycloak과 Backstage가 공유하는 OIDC 클라이언트 비밀값 |
-| 8 | 각 서비스의 `*-env` | AD·DB·LDAP 계정 암호, Grouper 암호화 키, Backstage 세션 키, SCIM 커서 서명 키 등 |
-| 2 | `poc-gateway/valkey-acl`, `envoygateway-system/rls-valkey` | 암호 해시가 있는 서버용 ACL과 RLS가 쓰는 두 계정의 접속 암호 |
-
-실제 노드에서는 `./poc kubectl get secrets -A`로 이름과 유형, 키 개수를 확인할 수 있습니다. Helm 릴리스 기록, cert-manager 웹훅 CA, k3s 자체 인증 정보도 표시됩니다. 공개 GHCR 이미지를 받는 데 별도의 레지스트리 Secret은 필요하지 않습니다.
-
-컨테이너의 `/run/secrets`는 마운트 경로입니다. [RLS](../gateway/config/controller/values-limits.yml), [Valkey](../valkey/config/values.yaml), [모의 메트릭](../mock-metrics/config/deployment.yaml)은 Kubernetes Secret을 마운트합니다. 일부 [다른 워크로드](../k8s/README.md)는 노드 볼륨의 파일을 같은 경로 아래에 마운트합니다. 예를 들어 SMTP 개인 키, Kerberos 키탭, SCIM 토큰과 부하 실험용 JWT 서명 키는 노드 볼륨에 보관합니다. [백업](poc-infra.md#백업과-별도-프로젝트-복원)에는 이 자료까지 포함됩니다.
+워크로드의 설정과 비밀 파일은 ConfigMap과 Secret으로 전달합니다. [노드에 남은 경로](../k8s/README.md#노드에-남은-경로)는 영속 데이터와 실시간 공유 파일용입니다. [노드 볼륨 백업](poc-infra.md#백업과-별도-프로젝트-복원)에는 Kubernetes Secret과 계정 정보가 포함되므로 접근을 제한하세요.
 
 ## 이미지 저장소
 

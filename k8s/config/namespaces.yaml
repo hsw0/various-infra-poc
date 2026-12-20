@@ -16,6 +16,11 @@ metadata:
 apiVersion: v1
 kind: Namespace
 metadata:
+  name: external-secrets
+---
+apiVersion: v1
+kind: Namespace
+metadata:
   name: grouper
 ---
 apiVersion: v1

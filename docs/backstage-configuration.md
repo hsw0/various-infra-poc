@@ -37,7 +37,7 @@ DB 암호와 세션 키는 Backstage를 시작할 때 환경 변수로 전달합
 | --- | --- |
 | [서비스 목록](https://backstage.poc.localhost:8443/catalog) | [변환 함수](../bootstrap/permissions.py)가 공개할 서비스 정보만 `/run/configmaps/catalog/components.yaml`에 씁니다. 신청 정책이 있으면 **업무 도구에서 보기**를 눌렀을 때 해당 도구가 열립니다. 승인자 명단과 내부 그룹 이름은 공개 항목에 넣지 않습니다. |
 | 직원 카탈로그 | [직원 명단 변환](../bootstrap/roster.py)과 [초기화 작업](../bootstrap/bin/poc-init)을 거쳐 `/run/configmaps/catalog/people.yaml`에 재직 중인 직원의 `User`와 `employees` 그룹을 만듭니다. 이 파일에서만 `User`와 `Group` 등록을 허용합니다. |
-| 업무 도구와 승인함 | [Grouper 초기화](../grouper/mounts/scripts/seed.gsh)가 `/run/secrets/permissions.json`으로 그룹과 신청서를 준비합니다. 현재 승인자가 누구인지는 담당자 그룹의 구성원을 조회해 확인합니다. |
+| 업무 도구와 승인함 | [Grouper 초기화](../grouper/mounts/scripts/seed.gsh)가 `/run/configmaps/catalog/permissions.json`으로 그룹과 신청서를 준비합니다. 현재 승인자가 누구인지는 담당자 그룹의 구성원을 조회해 확인합니다. |
 | 직원 프로필 | [Grouper 조직 동기화](../grouper/mounts/scripts/organization.gsh)가 AD 그룹과 구성원을 읽습니다. [프로필 카드](../backstage/image/src/plugins/grouper/src/profile.jsx)는 AD 인사 정보와 소속 본부·부서·팀, 최근 동기화한 서비스 계정을 함께 표시합니다. |
 | [API 문서](https://backstage.poc.localhost:8443/api-docs) | [API 목록](../backstage/mounts/examples/catalog.yaml)과 이미지에 담긴 명세를 [서버 시작 전](../backstage/image/src/plugins/api-test-backend/api-catalog.mjs)에 합쳐 `/tmp/apis.yaml`을 만듭니다. |
 

@@ -38,9 +38,9 @@ def provision = { group, targets ->
     GrouperProvisioningService.saveOrUpdateProvisioningAttributes(assignment, group)
   }
 }
-def candidate = new File("/run/secrets/permissions.candidate.json")
+def candidate = new File("/run/configmaps/catalog/permissions.candidate.json")
 def pending = candidate.isFile()
-def catalogFile = pending ? candidate : new File("/run/secrets/permissions.json")
+def catalogFile = pending ? candidate : new File("/run/configmaps/catalog/permissions.json")
 def catalog = GrouperUtil.objectMapper.readValue(catalogFile, Map)
 def policy = catalog.requests
 def catalogKey = "portal.syscall.catalog"
@@ -70,7 +70,7 @@ oldConnectors.each { service, connector ->
 // The mock server validates its workspace inventory during its own database setup.
 def staged = new Properties()
 if (pending) {
-  new File("/run/secrets/provisioning.candidate.properties").withReader("UTF-8") { staged.load(it) }
+  new File("/run/configmaps/catalog/provisioning.candidate.properties").withReader("UTF-8") { staged.load(it) }
 }
 catalog.directories.each { target, directory ->
   def service = directory.service

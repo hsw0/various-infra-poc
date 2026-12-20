@@ -8,52 +8,30 @@ exec 9>"$state/init.lock"
 flock 9
 prepare_smtp() (
   local credentials=$1
-  # Also replace the original 90-day certificates on the first upgrade.
-  if [ -s "$credentials/smtp/mailpit.key" ] &&
-     openssl x509 -in "$credentials/smtp/mailpit.crt" -noout -checkend 7776000 >/dev/null 2>&1; then
-    return
-  fi
   tmp=$(mktemp -d "$credentials/.smtp.XXXXXXXX")
   trap 'rm -rf "$tmp"' EXIT
-  dir=$tmp/smtp
-  mkdir "$dir"
-  openssl req -x509 -newkey rsa:3072 -nodes -days 1825 -config mailpit/smtp-cert.cnf \
-    -keyout "$dir/mailpit.key" -out "$dir/mailpit.crt"
-  chmod 0444 "$dir"/{mailpit.crt,mailpit.key}
-  if [ -d "$credentials/smtp" ]; then
-    # Leave the expiring certificate in place until the new key is ready.
-    mv "$dir/mailpit.key" "$credentials/smtp/"
-    mv "$dir/mailpit.crt" "$credentials/smtp/"
+  mkdir -p "$credentials/smtp"
+  if [ ! -s "$credentials/smtp/mailpit.key" ] ||
+     ! openssl x509 -in "$credentials/smtp/mailpit.crt" -noout -checkend 7776000 >/dev/null 2>&1; then
+    openssl req -x509 -newkey rsa:3072 -nodes -days 1825 -config mailpit/smtp-cert.cnf \
+      -keyout "$tmp/mailpit.key" -out "$tmp/mailpit.crt"
+    mv "$tmp"/{mailpit.key,mailpit.crt} "$credentials/smtp/"
+  fi
+  # Keep the password hashes stable across certificate renewals and restarts.
+  cat "$2"/smtp-{keycloak,grouper} | sha256sum >"$tmp/accounts.sha256"
+  if [ -s "$credentials/smtp/users" ] && cmp -s "$credentials/smtp/accounts.sha256" "$tmp/accounts.sha256"; then
     return
   fi
   for app in keycloak grouper; do
-    password=$(openssl rand -hex 24)
-    printf '%s' "$password" >"$dir/$app"
-    hash=$(openssl passwd -6 -stdin <"$dir/$app")
-    printf 'svc_%s:%s\n' "$app" "$hash" >>"$dir/users"
+    hash=$(openssl passwd -6 -stdin <"$2/smtp-$app")
+    printf 'svc_%s:%s\n' "$app" "$hash" >>"$tmp/users"
   done
-  chmod 0444 "$dir"/{grouper,keycloak,users}
-  mv "$dir" "$credentials/"
-)
-prepare_backstage() (
-  local credentials=$1
-  tmp=$(mktemp -d "$credentials/.backstage.XXXXXXXX")
-  trap 'rm -rf "$tmp"' EXIT
-  if [ ! -s "$credentials/backstage-oidc" ]; then
-    openssl rand -hex 32 | tr -d '\n' >"$tmp/oidc"
-    chmod 0444 "$tmp/oidc"
-    mv "$tmp/oidc" "$credentials/backstage-oidc"
-  fi
-  for key in db session; do
-    [ ! -s "$credentials/backstage-$key.env" ] || continue
-    printf 'BACKSTAGE_%s=%s\n' "$(printf %s "$key" | tr '[:lower:]' '[:upper:]')" "$(openssl rand -hex 32)" >"$tmp/$key"
-    mv "$tmp/$key" "$credentials/backstage-$key.env"
-  done
+  mv "$tmp"/{users,accounts.sha256} "$credentials/smtp/"
 )
 publish() {
-  local mode=$1 source=$2 dest=/poc-volumes/$3
-  install -m "$mode" "$source" "$dest.new"
-  mv "$dest.new" "$dest"
+  local namespace=$1
+  shift
+  kubectl -n "$namespace" create "$@" --dry-run=client -o json | kubectl apply --server-side -f -
 }
 prepare_scim() (
   local credentials=$1
@@ -70,7 +48,7 @@ prepare_scim() (
     fi
     hash=$(openssl dgst -sha256 -r <"$credentials/$token" | cut -d' ' -f1)
     printf '%s %s\n' "$service" "$hash" >>"$tmp/hashes"
-    publish 0444 "$credentials/$token" "grouper/$token"
+    install -m 0600 "$credentials/$token" "$files/grouper/$token"
   done
   # The database only needs hashes. Publish the approved catalog as a single input,
   # including when a new connector is promoted while the database is already up.
@@ -79,7 +57,6 @@ prepare_scim() (
     [.directories[] | {service, workspace_id: .workspace, label: .directory, token_hash: $by_service[.service]}]
   ' "$catalog" >"$tmp/directories.json"
   mv "$tmp/directories.json" "$credentials/scim-directories.json"
-  publish 0444 "$state/kube/provisioning.properties" grouper/provisioning.properties
 )
 generate_credentials() (
   secret() { openssl rand -hex 24; }
@@ -95,10 +72,8 @@ generate_credentials() (
   scim_db=$(secret)
   scim_ui_db=$(secret)
   printf 'SPRING_DATASOURCE_PASSWORD=%s\n' "$scim_ui_db" >"$stage/scim-ui.env"
-  printf '%s\n' "GO_DATASOURCE_PASSWORD=$scim_db" "GO_CURSOR_SECRET=$(secret)" >"$stage/scim.env"
-  client=$(secret)
-  printf '%s' "$client" >"$stage/grouper-oidc"
-  chmod 0444 "$stage/grouper-oidc"
+  printf 'GO_DATASOURCE_PASSWORD=%s\n' "$scim_db" >"$stage/scim.env"
+  printf 'BACKSTAGE_DB=%s\n' "$(openssl rand -hex 32)" >"$stage/backstage-db.env"
   kc_admin=$(secret)
   printf '%s\n' "ADMINPASS=$admin" \
     "GROUPER_LDAP_PASSWORD=$grouper_ldap" >"$stage/ad.env"
@@ -122,46 +97,53 @@ if [ ! -d "$root" ]; then
   mv "$stage" "$root"
 fi
 (cd /poc && /poc/.venv/bin/python -m bootstrap.roster)
-prepare_backstage "$root"
-prepare_smtp "$root"
+# Only the bootstrap process sees all the shared keys. Stage individual files on tmpfs.
+files=$(mktemp -d /tmp/poc-init.XXXXXXXX)
+trap 'rm -rf "$files"' EXIT
+mkdir "$files"/{keycloak,grouper}
+runtime=$(kubectl -n external-secrets get secret/runtime-keys -o json)
+for key in backstage-oidc grouper-oidc smtp-keycloak smtp-grouper; do
+  jq -erj --arg key "$key" '.data[$key] | @base64d | select(test("^[a-f0-9]{64}$"))' <<<"$runtime" >"$files/$key"
+done
+unset runtime
+prepare_smtp "$root" "$files"
 prepare_scim "$root"
 
-install -o 10001 -g 10001 -m 0400 "$root/demo-accounts" /client/demo-accounts
+publish tests secret generic client-keys --from-file="$root/demo-accounts" --from-file="$state/kube/jwt.pem"
 
-# The Gateway's OIDC filters and Keycloak vault must use the same generated secrets.
+# Copy only the active catalog's Gateway clients into Keycloak's file vault.
 application_clients=$(jq -r '.requests[] | .client // empty' "$state/kube/permissions.json")
 for client in client $application_clients; do
-  yq -r '.data."client-secret"' "/resources/credentials/$client.yaml" | base64 -d >"$root/$client-oidc"
-  test -s "$root/$client-oidc"
-  publish 0444 "$root/$client-oidc" "keycloak/world_$client-oidc"
+  prefix=$client
+  if [[ $client == client ]]; then prefix=local; fi
+  dest=$files/keycloak/world_$client-oidc
+  kubectl -n poc-gateway get "secret/$prefix-oidc-client" -o 'jsonpath={.data.client-secret}' | base64 -d >"$dest"
+  test -s "$dest"
 done
+install -m 0600 "$root/keycloak-ldap" "$files/keycloak/world_keycloak-ldap"
+install -m 0600 "$files/grouper-oidc" "$files/keycloak/world_grouper-oidc"
+install -m 0600 "$files/backstage-oidc" "$files/keycloak/world_backstage-oidc"
+install -m 0600 "$files/smtp-keycloak" "$files/keycloak/world_keycloak-smtp"
+publish keycloak secret generic keycloak-vault --from-file="$files/keycloak"
+publish keycloak configmap keycloak-catalog --from-file="$state/kube/applications.yaml"
+
 # SMTP uses a self-signed leaf, which cannot be a ClusterTrustBundle anchor.
 for namespace in grouper keycloak; do
-  kubectl -n "$namespace" create configmap mailpit --from-file=mailpit.pem="$root/smtp/mailpit.crt" --dry-run=client -o yaml |
-    kubectl apply --server-side -f -
+  publish "$namespace" configmap mailpit --from-file=mailpit.pem="$root/smtp/mailpit.crt"
 done
-for file in users mailpit.key mailpit.crt; do
-  publish 0444 "$root/smtp/$file" "mailpit/$file"
-done
-publish 0444 "$root/keycloak-ldap" keycloak/world_keycloak-ldap
-publish 0444 "$root/grouper-oidc" keycloak/world_grouper-oidc
-publish 0444 "$root/backstage-oidc" keycloak/world_backstage-oidc
-publish 0444 "$root/smtp/keycloak" keycloak/world_keycloak-smtp
-publish 0444 "$root/grouper-oidc" grouper/grouper-oidc
-publish 0444 "$root/smtp/grouper" grouper/grouper-smtp
-kubectl -n portal create secret generic backstage-oidc --from-file="$root/backstage-oidc" --dry-run=client -o yaml |
-  kubectl apply --server-side -f -
-kubectl -n portal create configmap backstage-catalog --dry-run=client -o yaml \
-  --from-file=people.yaml="$root/backstage-people.yaml" --from-file="$state/kube/components.yaml" |
-  kubectl apply --server-side -f -
-publish 0444 "$state/kube/employment.json" grouper/employment.json
-publish 0444 "$state/kube/permissions.json" grouper/permissions.json
+publish mailpit secret generic smtp --from-file="$root/smtp/users" --from-file="$root/smtp/mailpit.key" \
+  --from-file="$root/smtp/mailpit.crt"
+publish portal secret generic backstage-oidc --from-file="$files/backstage-oidc"
+publish portal configmap backstage-catalog --from-file=people.yaml="$root/backstage-people.yaml" \
+  --from-file="$state/kube/components.yaml"
+
+publish grouper secret generic grouper-credentials --from-file="$files/grouper" \
+  --from-file="$files/grouper-oidc" --from-file=grouper-smtp="$files/smtp-grouper" \
+  --from-file="$state/kube/employment.json"
+catalog=(--from-file="$state/kube/permissions.json" --from-file="$state/kube/provisioning.properties")
 if [[ -s $state/kube/candidate/permissions.json ]]; then
-  publish 0444 "$state/kube/candidate/provisioning.properties" grouper/provisioning.candidate.properties
-  publish 0444 "$state/kube/candidate/permissions.json" grouper/permissions.candidate.json
-else
-  rm -f /poc-volumes/grouper/{permissions.candidate.json,provisioning.candidate.properties}
+  catalog+=(--from-file=provisioning.candidate.properties="$state/kube/candidate/provisioning.properties"
+    --from-file=permissions.candidate.json="$state/kube/candidate/permissions.json")
 fi
-install -d -m 0755 /poc-volumes/grouper/notifications
-publish 0444 "$state/kube/notifications.json" grouper/notifications/groups.json
-publish 0444 "$state/kube/applications.yaml" keycloak/applications.yaml
+publish grouper configmap grouper-catalog "${catalog[@]}"
+publish relay configmap notifications --from-file=groups.json="$state/kube/notifications.json"

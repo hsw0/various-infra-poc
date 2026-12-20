@@ -28,3 +28,7 @@ cert-manager:
   url: https://charts.jetstack.io/charts/cert-manager-v1.22.0.tgz
   version: v1.22.0
   sha256: 32282a777ad6a5719960dc9792877520bfa209dd5344e27f642860f28bd19301
+external-secrets:
+  url: https://github.com/external-secrets/external-secrets/releases/download/helm-chart-3.0.0/external-secrets-3.0.0.tgz
+  version: 3.0.0
+  sha256: 94fd12937d82a2c26b809b1bf4b1d1425f89ee10d9e9ff420d45891f3cbed56a

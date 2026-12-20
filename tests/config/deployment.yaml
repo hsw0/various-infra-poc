@@ -81,9 +81,15 @@ spec:
               - key: verify_workload.py
                 path: verify_workload.py
         - name: run-secrets
-          hostPath:
-            path: /var/lib/poc/client-keys
-            type: DirectoryOrCreate
+          projected:
+            sources:
+              - secret:
+                  name: client-keys
+              - configMap:
+                  name: kube-root-ca.crt
+                  items:
+                    - key: ca.crt
+                      path: api.crt
         - name: trust
           projected:
             sources:

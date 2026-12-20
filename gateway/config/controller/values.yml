@@ -67,6 +67,7 @@ config:
                 values:
                   - cert-manager
                   - default
+                  - external-secrets
                   - kube-node-lease
                   - kube-public
                   - kube-system

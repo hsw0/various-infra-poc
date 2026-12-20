@@ -9,7 +9,7 @@ import subprocess
 import yaml
 
 from . import permissions, roster, tool_clients, tool_routes
-from .__main__ import oidc_secret
+from .kube import oidc_secret
 
 CONFIG = Path("/run/configmaps/portal")
 STATE = Path("/var/lib/poc/kube")

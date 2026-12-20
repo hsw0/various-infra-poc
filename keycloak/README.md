@@ -83,7 +83,7 @@ Keycloak은 로그인할 때 **직원이 해당 앱을 열 수 있는지** 확�
 
 **직원이 포털에서 신청할 사내 앱**을 연결하려면 [components.yaml](../portal/config/components.yaml)에 앱을 등록하고 [permissions.yaml](../portal/config/permissions.yaml)에 `AccessPolicy`를 추가합니다. VPN을 예로 들면 `spec.targetRef.name`은 클라이언트 ID `vpn`이고 `spec.application.name`은 `VPN`입니다. 이 앱 이름에 따라 AD 그룹 이름이 `Portal-VPN`으로 정해집니다.
 
-[초기화 코드](../bootstrap/sync_access.py)는 같은 원장을 읽어 [Gateway 경로와 정책](../docs/poc-infra.md#사내-앱의-라우트와-로그인-정책)을 만들고 [공통 템플릿](mounts/realms/world/application.yaml)에 앱 이름과 ID를 채웁니다. [생성기](../bootstrap/tool_clients.py)가 만든 클라이언트, `signin` 역할, 그룹 연결 정보는 Keycloak의 `/run/secrets/vault/applications.yaml`에 들어갑니다. 생성 결과를 직접 편집하거나 `clients/`와 `groups.yaml`에 중복 등록하지 마세요.
+[초기화 코드](../bootstrap/sync_access.py)는 같은 원장을 읽어 [Gateway 경로와 정책](../docs/poc-infra.md#사내-앱의-라우트와-로그인-정책)을 만들고 [공통 템플릿](mounts/realms/world/application.yaml)에 앱 이름과 ID를 채웁니다. [생성기](../bootstrap/tool_clients.py)가 만든 클라이언트, `signin` 역할, 그룹 연결 정보는 Keycloak의 `/run/configmaps/catalog/applications.yaml`에 들어갑니다. 생성 결과를 직접 편집하거나 `clients/`와 `groups.yaml`에 중복 등록하지 마세요.
 
 **별도 로그인 연동이 필요한 앱**은 다음 순서로 등록합니다.
 

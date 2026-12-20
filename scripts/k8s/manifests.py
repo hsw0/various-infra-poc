@@ -67,6 +67,7 @@ VALUES = {
     "headlamp": ROOT / "headlamp/config/values.yaml",
     "valkey": ROOT / "valkey/config/values.yaml",
     "cert-manager": ROOT / "cert-manager/config/values.yaml",
+    "external-secrets": ROOT / "external-secrets/config/values.yaml",
 }
 # Only files listed by both scripts/export-config.sh and the volume's items are published.
 # A ConfigMap supplied independently (e.g. backstage-catalog) has no entry here.

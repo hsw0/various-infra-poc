@@ -235,8 +235,8 @@ PY
             esac
         else
             case $target in
-                gateway-api-crds|envoy-gateway-crds|envoy-gateway|cert-manager-crds|cert-manager|headlamp|valkey) ;;
-                *) echo "Usage: ./poc install {gateway-api-crds|envoy-gateway-crds|envoy-gateway|cert-manager-crds|cert-manager|headlamp|valkey}" >&2; exit 2 ;;
+                gateway-api-crds|envoy-gateway-crds|envoy-gateway|cert-manager-crds|cert-manager|external-secrets-crds|external-secrets|headlamp|valkey) ;;
+                *) echo "Usage: ./poc install {gateway-api-crds|envoy-gateway-crds|envoy-gateway|cert-manager-crds|cert-manager|external-secrets-crds|external-secrets|headlamp|valkey}" >&2; exit 2 ;;
             esac
         fi
         (( $# <= 2 )) || exit 2

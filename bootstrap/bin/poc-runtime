@@ -31,8 +31,13 @@ wait_login() {
 case "$1" in
   env)
     cat "$root/"*.env
+    kubectl -n external-secrets get secret/runtime-keys -o json | jq -er '
+      .data | "BACKSTAGE_SESSION=\(."backstage-session" | @base64d)\nGO_CURSOR_SECRET=\(."scim-cursor" | @base64d)"'
     ;;
-  keycloak-admin|samba-admin|demo-accounts|grouper-oidc|scim-directories.json)
+  grouper-oidc)
+    kubectl -n grouper get secret/grouper-credentials -o 'jsonpath={.data.grouper-oidc}' | base64 -d
+    ;;
+  keycloak-admin|samba-admin|demo-accounts|scim-directories.json)
     cat "$root/$1"
     ;;
   scim-*-token)
@@ -55,11 +60,13 @@ case "$1" in
   catalog-pending)
     if [[ -s /var/lib/poc/kube/candidate/permissions.json ]]; then echo true; else echo false; fi
     ;;
-  valkey-admin)
+  valkey-admin|valkey-fault|valkey-rls|valkey-quota)
+    user=${1#valkey-}
+    VALKEYCLI_AUTH=$(kubectl -n external-secrets get secret/runtime-keys -o "jsonpath={.data.$1}" | base64 -d)
+    test -n "$VALKEYCLI_AUTH"
     shift
-    VALKEYCLI_AUTH=$(</var/lib/poc/kube/valkey-admin)
     export VALKEYCLI_AUTH
-    exec valkey-cli -h valkey.poc-gateway.svc.cluster.local --user admin "$@"
+    exec valkey-cli -h valkey.poc-gateway.svc.cluster.local --user "$user" "$@"
     ;;
   mailpit-ca) cat "$root/smtp/mailpit.crt" ;;
   gateway-cert) kubectl -n poc-gateway get secret/cert-1 -o 'jsonpath={.data.tls\.crt}' | base64 -d ;;

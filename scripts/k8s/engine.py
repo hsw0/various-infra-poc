@@ -168,7 +168,15 @@ def helm(*args, **kwargs):
 
 def install_chart(name):
     lab = None
-    if name == "cert-manager":
+    if name == "external-secrets":
+        run(
+            [
+                *KUBECTL, "get", "crd", "externalsecrets.external-secrets.io",
+                "passwords.generators.external-secrets.io", "generatorstates.generators.external-secrets.io",
+            ],
+            stdout=subprocess.DEVNULL,
+        )
+    elif name == "cert-manager":
         run(
             [*KUBECTL, "get", "crd", "certificates.cert-manager.io", "clusterissuers.cert-manager.io"],
             stdout=subprocess.DEVNULL,
@@ -272,6 +280,8 @@ def install(name):
     if name in upstream.CHARTS:
         apply(manifests.namespaces())
         install_chart(name)
+    elif name == "external-secrets-crds":
+        install_crds(name, upstream.generator_crds())
     elif name in upstream.CRDS:
         source = upstream.fetch(name, upstream.ASSETS / upstream.crd_filename(name))
         install_crds(name, source.read_bytes())
@@ -295,6 +305,8 @@ def uninstall_charts():
 
 
 def init_api():
+    apply_bytes((ROOT / "external-secrets/config/generators.yaml").read_bytes())
+    run([*KUBECTL, "-n", "external-secrets", "wait", "--for=condition=Ready", "externalsecret/runtime-keys", "--timeout=90s"])
     issue_certificate("gateway/config/infrastructure/certificate.yml")
     if "ad" in json.loads(STATE.read_bytes())["images"]:
         install_ca("ad/config/issuer.yaml", "ad-dc", "ad-dc")
@@ -326,23 +338,6 @@ def configure_api():
 
 def configure_metrics():
     issue_certificate("mock-metrics/config/certificate.yaml")
-    # Only the two runtime credentials belong in the controller namespace.
-    apply_bytes(
-        subprocess.check_output(
-            [
-                *workload_kube("rls"),
-                "create",
-                "secret",
-                "generic",
-                "rls-valkey",
-                "--from-file=/var/lib/poc/rls-keys/quota",
-                "--from-file=/var/lib/poc/rls-keys/redis-auth",
-                "--dry-run=client",
-                "-o",
-                "json",
-            ]
-        )
-    )
     apply_bytes((ROOT / "mock-metrics/config/origins.yaml").read_bytes())
     metrics = workload_kube("mock-metrics")
     run([*metrics, "wait", "--for=condition=Ready", "pod/origin-a", "pod/origin-b", "--timeout=90s"])
@@ -370,6 +365,29 @@ def register_metrics():
     run([*KUBECTL, "wait", "--for=condition=Available", "apiservice/v1beta1.metrics.k8s.io", "--timeout=90s"])
 
 
+def bind_runtime_volumes(workload):
+    # An immediate exec (seed, reconcile) must see newly published data even on a warm start.
+    # Pin just the resource versions. File-backed public ConfigMaps already have a checksum.
+    template = workload["spec"]["template"]
+    refs = set()
+    for volume in template["spec"]["volumes"]:
+        for source in volume.get("projected", {}).get("sources", [volume]):
+            if "secret" in source:
+                secret = source["secret"]
+                refs.add("secret/" + (secret.get("secretName") or secret["name"]))
+            if "configMap" in source:
+                name = source["configMap"]["name"]
+                if name not in manifests.CONFIG_SOURCES and name != "kube-root-ca.crt":
+                    refs.add("configmap/" + name)
+    if refs:
+        namespace = workload["metadata"]["namespace"]
+        versions = output([
+            *KUBECTL, "-n", namespace, "get", *sorted(refs),
+            "--no-headers", "-o", "custom-columns=VERSION:.metadata.resourceVersion",
+        ])
+        template["metadata"].setdefault("annotations", {})["poc.localhost/runtime-versions"] = ",".join(versions.split())
+
+
 def deploy(args):
     lab = json.loads(STATE.read_text())
     names = list(args.names)
@@ -381,7 +399,9 @@ def deploy(args):
     resources = []
     for name in names:
         directory = name == "grouper-worker" and os.getenv("POC_GROUPER_LOADER") == "directory"
-        resources.extend(manifests.workload(name, lab, config, credentials=os.environ, directory=directory))
+        workload = manifests.workload(name, lab, config, credentials=os.environ, directory=directory)
+        bind_runtime_volumes(workload[-1])
+        resources.extend(workload)
     if resources:
         apply(resources)
     if args.wait:

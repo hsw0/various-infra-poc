@@ -43,9 +43,8 @@ spec:
               value: :/etc/localtime
       volumes:
         - name: run-notifications
-          hostPath:
-            path: /var/lib/poc/poc_grouper/notifications
-            type: Directory
+          configMap:
+            name: notifications
         - name: tmp
           emptyDir:
             medium: Memory

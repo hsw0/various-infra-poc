@@ -12,11 +12,11 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 ASSETS = ROOT / "local/codex-cloud/k3s"
 PINS = yaml.safe_load((ROOT / "k8s/upstream.yaml").read_bytes())
-CRDS = ("gateway-api-crds", "envoy-gateway-crds", "cert-manager-crds")
+CRDS = ("gateway-api-crds", "envoy-gateway-crds", "cert-manager-crds", "external-secrets-crds")
 EG_NAMESPACE = "envoygateway-system"
 GATEWAY_NAMESPACE = "poc-gateway"
 APP_CHARTS = {"envoy-gateway": EG_NAMESPACE, "headlamp": "headlamp", "valkey": GATEWAY_NAMESPACE}
-CHARTS = {**APP_CHARTS, "cert-manager": "cert-manager"}
+CHARTS = {**APP_CHARTS, "cert-manager": "cert-manager", "external-secrets": "external-secrets"}
 
 
 def matches(path, digest):
@@ -112,3 +112,12 @@ def image_defaults(name):
 
 def chart_flags(name):
     return ["--post-renderer", "manual-metrics"] if name == "cert-manager" else []
+
+
+def generator_crds():
+    """Use only the CRDs required by ESO's namespaced Password generator."""
+    name = "external-secrets"
+    args = [helm(), "template", name, chart(name), "--namespace", CHARTS[name]]
+    for resource in ("externalsecret", "password", "generatorstate"):
+        args.extend(["--show-only", f"templates/crds/{resource}.yaml"])
+    return subprocess.check_output(args, env=helm_env())

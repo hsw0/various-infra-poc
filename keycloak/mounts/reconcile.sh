@@ -32,7 +32,7 @@ world_files=(
   "$world/federation.yaml"
   "$world/clients/*.yaml"
   "$world/groups.yaml"
-  "/run/secrets/vault/applications.yaml"
+  "/run/configmaps/catalog/applications.yaml"
   "$world/api-scopes.yaml"
   "$world/identity-providers.yaml"
   "$world/workloads.yaml"

@@ -50,9 +50,8 @@ spec:
               value: :/etc/localtime
       volumes:
         - name: run-secrets
-          hostPath:
-            path: /var/lib/poc/poc_mailpit
-            type: DirectoryOrCreate
+          secret:
+            secretName: smtp
         - name: tmp
           emptyDir:
             medium: Memory
