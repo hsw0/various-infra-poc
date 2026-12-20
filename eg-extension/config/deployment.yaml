@@ -1,0 +1,48 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: custom-extension
+  namespace: envoygateway-system
+  labels:
+    app.kubernetes.io/name: custom-extension
+    app.kubernetes.io/part-of: infra-poc
+spec:
+  replicas: 1
+  # A second process would unlink the active /eg-extension/server.sock.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: custom-extension
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: custom-extension
+        app.kubernetes.io/part-of: infra-poc
+    spec:
+      containers:
+        - name: custom-extension
+          image: localhost/envoygateway-poc-gateway-errors:0.1.0
+          imagePullPolicy: Never
+          volumeMounts:
+            - name: eg-extension
+              mountPath: /eg-extension
+          readinessProbe:
+            exec:
+              command:
+                - /server
+                - -check
+            periodSeconds: 2
+            timeoutSeconds: 2
+          securityContext:
+            runAsNonRoot: true
+            readOnlyRootFilesystem: true
+      volumes:
+        - name: eg-extension
+          hostPath:
+            path: /var/lib/poc/eg-extension-socket
+            type: DirectoryOrCreate
+      automountServiceAccountToken: true
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 30
+      serviceAccountName: gateway-errors

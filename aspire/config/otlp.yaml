@@ -1,0 +1,11 @@
+# Aspire is optional. The Gateway must be valid even before this Service has endpoints.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: Backend
+metadata:
+  namespace: observability
+  name: otlp
+spec:
+  endpoints:
+    - fqdn:
+        hostname: otel-collector.observability.svc.cluster.local
+        port: 4317

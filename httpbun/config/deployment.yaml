@@ -1,0 +1,40 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: httpbun
+  namespace: httpbun
+  labels:
+    app.kubernetes.io/name: httpbun
+    app.kubernetes.io/part-of: infra-poc
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: httpbun
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: httpbun
+        app.kubernetes.io/part-of: infra-poc
+    spec:
+      containers:
+        - name: httpbun
+          image: docker.io/sharat87/httpbun:e6260370f331ac1a5c150ff6aa516a9ca1ca34c8@sha256:f1e541351c10b51639595c92405ade3c77efba792578cb845c409f635be44695
+          imagePullPolicy: IfNotPresent
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: run
+              mountPath: /run
+          securityContext:
+            readOnlyRootFilesystem: true
+      volumes:
+        - name: tmp
+          emptyDir:
+            medium: Memory
+        - name: run
+          emptyDir:
+            medium: Memory
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 30

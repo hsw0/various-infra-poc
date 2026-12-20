@@ -1,0 +1,30 @@
+# Target the Service in its own namespace so every HTTPRoute shares a single connection pool.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  namespace: httpbun
+  name: httpbun
+spec:
+  mergeType: StrategicMerge
+  targetRefs:
+    - {group: "", kind: Service, name: httpbun}
+  tcpKeepalive:
+    idleTime: 180s
+    interval: 17s
+    probes: 5
+  circuitBreaker:
+    maxParallelRequests: 64
+    maxPendingRequests: 64
+    maxParallelRetries: 2
+  timeout:
+    tcp:
+      connectTimeout: 2s
+    http:
+      connectionIdleTimeout: 345s
+  http1:
+    preserveHeaderCase: false
+  http2:
+    onInvalidMessage: TerminateConnection # Default
+    connectionKeepalive:
+      idleInterval: 55s
+      interval: 55s

@@ -42,6 +42,43 @@ class KubernetesLab(unittest.TestCase):
             rendered = helm_resources(name, manifests.chart_values(name, cls.lab))
             cls.charts[name] = {(o["kind"], o["metadata"]["name"]): o for o in rendered}
 
+    def test_controller_and_gateway_use_separate_namespaces(self):
+        ns = "envoygateway-system"
+        chart = self.charts["envoy-gateway"].values()
+        for obj in chart:
+            if not obj["kind"].startswith("Cluster"):
+                self.assertEqual(obj["metadata"].get("namespace", ns), ns)
+        self.assertTrue(
+            any(
+                "tokenreviews" in rule["resources"] and "create" in rule["verbs"]
+                for obj in chart
+                if obj["kind"] == "ClusterRole"
+                for rule in obj["rules"]
+            )
+        )
+        system = ROOT / "gateway/config/infrastructure/system.yml"
+        gateway_class, proxy = (o for o in yaml.safe_load_all(system.read_bytes()) if o)
+        ref = gateway_class["spec"]["parametersRef"]
+        self.assertEqual(ref["namespace"], ns)
+        self.assertEqual(ref["name"], proxy["metadata"]["name"])
+        self.assertEqual(proxy["metadata"]["namespace"], ns)
+        self.assertIs(proxy["spec"]["mergeGateways"], False)
+        deploy = proxy["spec"]["provider"]["kubernetes"]["envoyDeployment"]
+        self.assertEqual(deploy["container"]["securityContext"], {"readOnlyRootFilesystem": True})
+        self.assertNotIn("labels", deploy["pod"])
+        self.assertEqual(
+            deploy["pod"]["securityContext"]["sysctls"], [{"name": "net.ipv4.ip_unprivileged_port_start", "value": "1"}]
+        )
+        _, grant = yaml.safe_load_all((ROOT / "aspire/config/reference-grant.yaml").read_bytes())
+        self.assertIn({"group": "gateway.envoyproxy.io", "kind": "EnvoyProxy", "namespace": ns}, grant["spec"]["from"])
+        self.assertEqual(grant["metadata"]["namespace"], "observability")
+        otlp = yaml.safe_load((ROOT / "aspire/config/otlp.yaml").read_bytes())
+        self.assertEqual(grant["spec"]["to"][0]["name"], otlp["metadata"]["name"])
+        self.assertEqual(otlp["metadata"]["namespace"], grant["metadata"]["namespace"])
+        self.assertEqual(otlp["spec"]["endpoints"][0]["fqdn"], {
+            "hostname": "otel-collector.observability.svc.cluster.local", "port": 4317,
+        })
+
     def test_cert_manager_chart_keeps_metrics_and_separate_crds(self):
         chart = self.charts["cert-manager"]
         self.assertNotIn("CustomResourceDefinition", {kind for kind, _ in chart})

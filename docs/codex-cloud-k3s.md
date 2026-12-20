@@ -5,3 +5,27 @@
 - 이미지와 OCI 인덱스를 게시하는 작업은 `GITHUB_TOKEN`과 `packages: write` 권한을 씁니다. 두 아키텍처의 이미지를 `ghcr.io/<소유자>/<저장소>/<서비스>:<소스 커밋>` 태그 하나로 묶습니다. 실행기는 인덱스 다이제스트로 노드에 맞는 이미지를 내려받습니다.
 - [actions.lock](../.github/workflows/actions.lock)은 워크플로의 액션과 커밋을 고정합니다. 액션을 바꿀 때는 [공식 확장](https://gh.io/actions-lockfile)으로 `gh actions-lock`을 실행하고 `gh actions-lock --verify`로 확인합니다.
 - `k8s-images` 산출물은 게시가 끝난 8개 이미지의 다이제스트, 소스 커밋과 입력 파일 해시를 담습니다.
+
+## Gateway 배치와 감시 범위
+
+[공식 차트 설정](../gateway/config/controller/values.yml)에서 `GatewayNamespace`를 선택하고 [EnvoyProxy](../gateway/config/infrastructure/system.yml)에서 `mergeGateways: false`를 명시했습니다.
+
+| 네임스페이스 | 주요 리소스 |
+| --- | --- |
+| `envoygateway-system` | Envoy Gateway, 오류 확장 서버(`custom-extension`), `EnvoyProxy/envoy-defaults`, EG 내부 Secret, 선택 기능인 RLS와 CPU 조회용 ServiceAccount |
+| `poc-gateway` | Gateway와 Envoy, HTTPRoute와 라우트별 트래픽·인증 정책, 외부 HTTPS 인증서, RLS 전용 Valkey |
+| `poc-datastore` | PostgreSQL과 초기화 SQL |
+| `portal` | Backstage, 카탈로그, Component와 AccessPolicy |
+| `grouper` | Grouper 웹과 워커 |
+| `httpbun` | HTTPbun과 [Service에 연결하는 공통 요청 한도](../httpbun/config/traffic-policy.yaml) |
+| `observability` | `aspire-dashboard`와 [UI용 `aspire`, OTLP 수집용 `otel-collector` Service](../aspire/config/service.yaml) |
+| `mock-metrics` | 모의 메트릭 API와 인증서, 부하 실험용 Pod |
+| `scimsandbox` | SCIM API 서버(`scim-server-impl-go`)와 관리 화면(`scim-server-ui-spring`) |
+| 서비스 이름 | `ad`, `headlamp`, `keycloak`, `mailpit`, `mock-idp`, `relay`, `tests`, `toolbox` |
+| `cert-manager` | 인증서 컨트롤러, 웹훅, CA 주입기와 실습용 서명 키 |
+
+`NamespaceSelector`는 `kubernetes.io/metadata.name`에 `NotIn`을 적용합니다. `cert-manager`, `default`, `kube-node-lease`, `kube-public`, `kube-system`을 제외한 모든 네임스페이스를 감시하므로 새 업무 네임스페이스도 자동으로 포함됩니다. 공식 차트는 이 모드에서 클러스터 전체의 Secret 조회 권한을 부여하므로 이 목록으로 Secret 접근을 제한할 수는 없습니다.
+
+[GatewayClass](../gateway/config/infrastructure/system.yml)의 `parametersRef`가 가리키는 `EnvoyProxy`도 감시 대상이어야 합니다. GatewayClass에서 EnvoyProxy를 참조할 때는 별도 ReferenceGrant가 필요 없습니다. 모든 HTTPRoute는 `poc-gateway`에 있으며 각 백엔드의 `config/reference-grant.yaml`이 해당 Service만 허용합니다. [관측용 ReferenceGrant](../aspire/config/reference-grant.yaml)는 `envoygateway-system`의 EnvoyProxy가 `observability`의 [OTLP Backend](../aspire/config/otlp.yaml)를 참조하도록 허용합니다. 이 Backend는 `otel-collector`의 DNS 이름을 사용하므로 Aspire Pod가 없는 구성에서도 Gateway가 시작됩니다. EG에서 `PermissiveTelemetryReferenceGrant`를 껐기 때문에 로그와 트레이스, 메트릭 전송에 이 권한이 필요합니다.
+
+프록시 Pod는 네트워크 네임스페이스 안에서만 `net.ipv4.ip_unprivileged_port_start=1`을 설정합니다. EG의 기본 설정에서 두 컨테이너는 일반 사용자로 실행되며 Linux capability가 모두 제거됩니다. 루트 파일시스템은 [읽기 전용으로 명시](https://github.com/envoyproxy/gateway/blob/v1.10.1/internal/infrastructure/kubernetes/proxy/resource.go#L512-L554)합니다. 미리 만든 Service 세 개는 EG가 붙인 `gateway.networking.k8s.io/gateway-name: example` 레이블로 프록시 Pod를 찾습니다.

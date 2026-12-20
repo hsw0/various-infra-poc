@@ -1,0 +1,82 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: aspire-dashboard
+  namespace: observability
+  labels:
+    app.kubernetes.io/name: aspire-dashboard
+    app.kubernetes.io/part-of: infra-poc
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: aspire-dashboard
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: aspire-dashboard
+        app.kubernetes.io/part-of: infra-poc
+    spec:
+      containers:
+        - name: aspire-dashboard
+          image: mcr.microsoft.com/aspire/dashboard:17.0.1@sha256:1a5bf5f466464c4e69e4a9c9de1051fd2e21f37376a66abde2625dc3d1170a6b
+          imagePullPolicy: IfNotPresent
+          volumeMounts:
+            - name: trust
+              mountPath: /run/configmaps/trust
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+            - name: run
+              mountPath: /run
+          securityContext:
+            runAsNonRoot: true
+            readOnlyRootFilesystem: true
+          env:
+            - name: ASPIRE_DASHBOARD_OTLP_ENDPOINT_URL
+              value: http://+:4317
+            - name: ASPIRE_DASHBOARD_OTLP_HTTP_ENDPOINT_URL
+              value: http://+:4318
+            - name: ASPIRE_DASHBOARD_TELEMETRY_OPTOUT
+              value: 'true'
+            - name: ASPNETCORE_FORWARDEDHEADERS_ENABLED
+              value: 'true'
+            - name: ASPNETCORE_URLS
+              value: http://+:8080
+            - name: Authentication__Schemes__OpenIdConnect__Authority
+              value: https://sso.poc.localhost:8443/realms/world
+            - name: Authentication__Schemes__OpenIdConnect__ClientId
+              value: aspire-dashboard
+            - name: Authentication__Schemes__OpenIdConnect__MapInboundClaims
+              value: 'false'
+            - name: Dashboard__Frontend__AuthMode
+              value: OpenIdConnect
+            - name: Dashboard__Frontend__OpenIdConnect__NameClaimType
+              value: name,sub
+            - name: Dashboard__Frontend__OpenIdConnect__UsernameClaimType
+              value: preferred_username,sub
+            - name: Dashboard__Frontend__PublicUrl
+              value: https://aspire.poc.localhost:8443
+            - name: HOME
+              value: /tmp
+            - name: SSL_CERT_FILE
+              value: /run/configmaps/trust/gateway.pem
+      volumes:
+        - name: trust
+          projected:
+            sources:
+              - clusterTrustBundle:
+                  name: gateway
+                  path: gateway.pem
+        - name: tmp
+          emptyDir:
+            medium: Memory
+        - name: run
+          emptyDir:
+            medium: Memory
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        supplementalGroups:
+          - 10001
