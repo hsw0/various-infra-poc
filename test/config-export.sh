@@ -62,6 +62,8 @@ test ! -e "$fixture/roundtrip/ad/mounts/private.key"
   done
   printf 'old-project\n' >local/codex-cloud/ca.pem
 
+  # The child Bash process running codex-cloud.sh calls this exported function.
+  # shellcheck disable=SC2329
   docker() {
     test "$POC_CONFIG_ROOT" = "$saved_config"
     test ! -e "$POC_TEST_ROOT/gateway"
