@@ -228,7 +228,7 @@ Grouper 웹과 워커는 JVM마다 연결 풀을 따로 만듭니다. 기본 설
 
 Grouper 7.10.1의 기본 로더는 c3p0에서 풀을 찾습니다. [로더 패치](../grouper/src/patches/loader-datasource.patch)를 적용하면 기본 로더가 Hibernate와 같은 풀을 씁니다. 패치를 빼면 기본 로더의 별도 풀도 연결 수에 포함해야 합니다.
 
-이미지에서는 Java 21 클래스 파일을 읽을 수 있도록 Byte Buddy 1.12.18을 1.14.15로 교체합니다. 버전을 바꾼 뒤에는 웹이 실행 중일 때 아래 명령으로 로더가 Hibernate의 풀에서 연결을 빌리고 반납하는지 확인하세요.
+이미지에서는 Java 21 클래스 파일을 읽을 수 있도록 Byte Buddy 1.12.18을 1.18.17로 교체합니다. 버전을 바꾼 뒤에는 웹이 실행 중일 때 아래 명령으로 로더가 Hibernate의 풀에서 연결을 빌리고 반납하는지 확인하세요.
 
 ```sh
 docker compose exec -T grouper-web tee /tmp/grouper-pool.gsh <test/grouper-pool.gsh >/dev/null

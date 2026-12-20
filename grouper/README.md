@@ -76,7 +76,7 @@ Docker는 공식 배포 이미지의 `WEB-INF/lib`를 읽기 전용으로 마운
 
 ## 이미지 레이어와 버전 변경
 
-[Dockerfile](Dockerfile)은 원본 배포본에 HikariCP 6.3.3을 추가하고 Java 21 클래스 파일을 읽을 수 있도록 Byte Buddy 1.12.18을 1.14.15로 교체합니다. Tomcat 설정까지 끝낸 `/opt`를 최종 이미지에 먼저 복사합니다. 이어서 Java 빌드 결과, 기본 설정, [실행 스크립트](src/rootfs/usr/local/bin/start-tomcat)를 각각 추가합니다. 설정만 수정하면 `/opt` 복사 단계와 Java 컴파일 단계의 캐시를 재사용할 수 있습니다.
+[Dockerfile](Dockerfile)은 원본 배포본에 HikariCP 7.1.0을 추가하고 Java 21 클래스 파일을 읽을 수 있도록 Byte Buddy 1.12.18을 1.18.17로 교체합니다. Tomcat 설정까지 끝낸 `/opt`를 최종 이미지에 먼저 복사합니다. 이어서 Java 빌드 결과, 기본 설정, [실행 스크립트](src/rootfs/usr/local/bin/start-tomcat)를 각각 추가합니다. 설정만 수정하면 `/opt` 복사 단계와 Java 컴파일 단계의 캐시를 재사용할 수 있습니다.
 
 1. 버전을 올릴 때는 이미지 다이제스트와 소스 JAR의 버전 및 SHA-256을 함께 갱신합니다. 새 배포본이 같은 문제를 해결했으면 해당 패치와 허용 목록, 출처 검사를 함께 정리합니다.
 2. [클래스 출처](../test/grouper-java.gsh), [연결 풀 공유](../docs/setup.md#postgresql과-연결-풀), [SCIM 요청 형식](../test/scim-protocol.gsh)을 확인합니다. 패치가 적용됐어도 상위 버전의 메서드나 동작은 달라질 수 있습니다.

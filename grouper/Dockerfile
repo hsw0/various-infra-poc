@@ -15,11 +15,11 @@ FROM tini-${TARGETARCH} AS tini
 FROM docker.io/i2incommon/grouper:7.10.1@sha256:c98f1c23588250d7d05b8b4a7cea19864782f912b97b4cd03e389d5b04edfc93 AS distribution
 
 FROM scratch AS deps
-ADD --checksum=sha256:709f378c05756280939ce50fc1b1f1a53bb8e1899dc1b249f21f12703640b48b \
-  https://repo.maven.apache.org/maven2/com/zaxxer/HikariCP/6.3.3/HikariCP-6.3.3.jar /HikariCP.jar
+ADD --checksum=sha256:2be45c641b841e81df87292e181f2c203500c5f0e9a1676f135927387f3cf40b \
+  https://repo.maven.apache.org/maven2/com/zaxxer/HikariCP/7.1.0/HikariCP-7.1.0.jar /HikariCP.jar
 # Grouper 7.10.1 bundles Byte Buddy 1.12.18, which cannot read Java 21 classes.
-ADD --checksum=sha256:7472e3961992c12a9fd4f6d67c21de4280abe18f292704dd49d7338289f8acf5 \
-  https://repo.maven.apache.org/maven2/net/bytebuddy/byte-buddy/1.14.15/byte-buddy-1.14.15.jar /byte-buddy-1.14.15.jar
+ADD --checksum=sha256:bb78cc9d290d13e27e86fe89fb171521516a33c9822a528c0f151bece5790276 \
+  https://repo.maven.apache.org/maven2/net/bytebuddy/byte-buddy/1.18.17/byte-buddy-1.18.17.jar /byte-buddy-1.18.17.jar
 
 FROM scratch AS patch-source
 ADD --checksum=sha256:2e194957afb8681a24cd25ee460495c68a4a28c8ac722958c537cdd3eed63a27 \

@@ -73,7 +73,7 @@ rpm -q java-21-openjdk-headless
 test "$(readlink -f "$(command -v java)")" = "$JAVA_HOME/bin/java"
 set -- "$GROUPER_HOME"/lib/byte-buddy-[0-9]*.jar
 test "$#" -eq 1
-test "$1" = "$GROUPER_HOME/lib/byte-buddy-1.14.15.jar"
+test "$1" = "$GROUPER_HOME/lib/byte-buddy-1.18.17.jar"
 test -r /run/grouper/scripts/portal-workflow.gsh
 test -r /run/grouper/scripts/portal-licenses.gsh
 test "$(id -u)" -ne 0

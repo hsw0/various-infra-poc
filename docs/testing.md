@@ -290,7 +290,7 @@ docker compose exec -T grouper-web "$gsh" /tmp/esb-membership.gsh
 | --- | --- | --- |
 | `./test/container-filesystems.sh` | `all` | 각 서비스의 루트 파일시스템과 설정 마운트가 읽기 전용입니다. 임시 쓰기 경로와 서비스별 신뢰 저장소가 준비돼 있습니다. |
 | `python3 test/service-code.py` | `backstage` | 검사 대상 실행 파일과 애플리케이션 코드의 소유자와 그룹은 `0:0`입니다. 그룹과 기타 사용자에게는 쓰기 권한이 없습니다. |
-| [Grouper 연결 풀 검사](setup.md#postgresql과-연결-풀) | `grouper` | 로더가 Hibernate와 공유하는 HikariCP 풀에서 연결을 가져왔다가 반납합니다. |
+| [Grouper 연결 풀 검사](setup.md#postgresql과-연결-풀) | `grouper` | 기본 로더가 Hibernate의 HikariCP 풀을 재사용하고 원장 쓰기에는 `svc_license` 전용 풀을 쓰는지 확인합니다. |
 | [Valkey ACL 검사](poc-infra.md#valkey-영속화) | `limits` | 한도 카운터에 접근하는 계정의 권한이 용도별로 분리됩니다. |
 
 ## 재시작 후 복구
