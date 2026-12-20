@@ -13,7 +13,7 @@
 
 ## 어디를 바꾸면 되나요?
 
-[실행 명령](../backstage/Dockerfile)에 따라 Backstage는 아래 세 파일을 순서대로 읽습니다. 여러 파일에 같은 키가 있으면 [나중에 읽은 값이 우선합니다](https://github.com/backstage/backstage/blob/v1.57.4/packages/config/src/reader.ts#L113-L130). 객체는 병합하고 배열은 통째로 교체합니다.
+[실행 명령](../backstage/Dockerfile)에 지정된 순서대로 Backstage가 아래 세 파일을 읽습니다. 여러 파일에 같은 키가 있으면 [나중에 읽은 값이 우선합니다](https://github.com/backstage/backstage/blob/v1.57.4/packages/config/src/reader.ts#L113-L130). 객체는 병합하고 배열은 통째로 교체합니다.
 
 | 순서와 원본 | 설정하는 내용 | 반영 방법 |
 | --- | --- | --- |
@@ -29,13 +29,13 @@ DB 암호와 세션 키는 Backstage를 시작할 때 환경 변수로 전달합
 
 예를 들어 Figma의 설명은 [서비스 정의](../config/components.yaml)에서 바꿉니다. Dev 좌석의 월 예산과 제품 디자인 팀의 승인자는 [권한 원장](../config/permissions.yaml)에서 변경합니다.
 [AccessPolicy 스키마](../config/kcp/crds/accesspolicies.yaml)의 `spec.targetRef.name`에는 같은 네임스페이스에 있는 [Component](../config/kcp/crds/components.yaml)의 `metadata.name`을 적습니다.
-기본값인 `PORTAL_CATALOG_SOURCE=file`에서는 [동기화 작업](../bootstrap/sync_access.py)이 두 파일을 kcp에 적용하고 해당 객체를 다시 읽습니다. 이 설정을 `cluster`로 바꾸면 `poc` 네임스페이스의 현재 객체를 읽습니다.
+기본값인 `PORTAL_CATALOG_SOURCE=file`에서는 [동기화 작업](../bootstrap/sync_access.py)이 두 파일을 kcp에 적용하고 해당 객체를 다시 읽습니다. 이 설정을 `cluster`로 바꾸면 `poc` 네임스페이스에 있는 모든 Component와 AccessPolicy를 읽습니다.
 
 | 사용할 곳 | 생성 과정과 경로 |
 | --- | --- |
-| [서비스 목록](https://backstage.poc.localhost:8443/catalog) | [변환 함수](../bootstrap/permissions.py)가 공개할 서비스 정보만 `/run/configmaps/catalog/components.yaml`로 보냅니다. 신청 정책이 있으면 **업무 도구에서 보기**를 눌렀을 때 해당 도구가 열립니다. 승인자 명단과 내부 그룹 이름은 공개 항목에 넣지 않습니다. |
+| [서비스 목록](https://backstage.poc.localhost:8443/catalog) | [변환 함수](../bootstrap/permissions.py)가 공개할 서비스 정보만 `/run/configmaps/catalog/components.yaml`에 씁니다. 신청 정책이 있으면 **업무 도구에서 보기**를 눌렀을 때 해당 도구가 열립니다. 승인자 명단과 내부 그룹 이름은 공개 항목에 넣지 않습니다. |
 | 직원 카탈로그 | [직원 명단 변환](../bootstrap/roster.py)과 [초기화 작업](../bootstrap/bin/poc-init)을 거쳐 `/run/configmaps/catalog/people.yaml`에 재직 중인 직원의 `User`와 `employees` 그룹을 만듭니다. 이 파일에서만 `User`와 `Group` 등록을 허용합니다. |
-| 업무 도구와 승인함 | [Grouper 초기화](../grouper/mounts/scripts/seed.gsh)가 `/run/secrets/permissions.json`으로 그룹과 신청서를 준비합니다. 승인자는 실제 담당자 그룹에서 조회합니다. |
+| 업무 도구와 승인함 | [Grouper 초기화](../grouper/mounts/scripts/seed.gsh)가 `/run/secrets/permissions.json`으로 그룹과 신청서를 준비합니다. 현재 승인자가 누구인지는 담당자 그룹의 구성원을 조회해 확인합니다. |
 | 직원 프로필 | [Grouper 조직 동기화](../grouper/mounts/scripts/organization.gsh)가 AD 그룹과 구성원을 읽습니다. [프로필 카드](../backstage/src/plugins/grouper/src/profile.jsx)는 AD 인사 정보와 소속 본부·부서·팀, 최근 동기화한 서비스 계정을 함께 표시합니다. |
 | [API 문서](https://backstage.poc.localhost:8443/api-docs) | [API 목록](../backstage/mounts/examples/catalog.yaml)과 이미지에 담긴 명세를 [서버 시작 전](../backstage/src/plugins/api-test-backend/api-catalog.mjs)에 합쳐 `/tmp/apis.yaml`을 만듭니다. |
 
@@ -43,7 +43,7 @@ DB 암호와 세션 키는 Backstage를 시작할 때 환경 변수로 전달합
 
 ## 화면과 메뉴를 바꾸려면
 
-[앱 등록 코드](../backstage/src/packages/app/src/App.tsx)는 사용자가 포털에 처음 접속하면 `/grouper`로 리디렉션합니다. 메뉴, 번역, 공통 화면과 테마도 이 코드에서 등록합니다.
+[앱 등록 코드](../backstage/src/packages/app/src/App.tsx)는 포털에 처음 접속한 사용자를 `/grouper`로 리디렉션합니다. 메뉴, 번역, 공통 화면과 테마도 이 코드에서 등록합니다.
 현재 화면은 BlueprintJS 6.24.0과 Backstage의 기본 플러그인을 함께 사용합니다.
 
 | 범위 | 적용한 방식 |
@@ -67,14 +67,14 @@ DB 암호와 세션 키는 Backstage를 시작할 때 환경 변수로 전달합
 
 ## 본인과 동료의 프로필 조회
 
-두 화면에서 이름, 사내 아이디, 이메일, 본부·부서·소속 팀, 직무와 직책을 확인합니다. AD의 SID와 두 GUID, 서비스별 사용자 ID를 복사할 수 있습니다.
+내 프로필과 동료의 프로필에서 모두 이름, 사내 아이디, 이메일, 본부·부서·소속 팀, 직무와 직책을 확인합니다. AD의 SID, Object GUID, Consistency GUID와 서비스별 사용자 ID를 복사할 수 있습니다.
 
 | 화면 | 요청과 표시 범위 |
 | --- | --- |
 | [개인 설정 → 일반 → 내 프로필](https://backstage.poc.localhost:8443/settings) | `GET /api/groups`로 로그인한 직원의 정보를 읽습니다. **내 서비스 계정**에는 로그인 이름, 활성 상태와 추가 SCIM 속성까지 표시합니다. **내 업무 권한**에서 권한별 반영 상태를 확인합니다. [Slack 카드](../backstage/src/plugins/grouper/src/catalog.jsx)의 **내 프로필** 링크도 `/settings`를 엽니다. |
 | [서비스 목록 → User → Bob](https://backstage.poc.localhost:8443/catalog/default/user/bob) | 카탈로그의 `metadata.name`을 사내 아이디로 사용해 `GET /api/groups/profile?login=bob`을 호출합니다. 서비스 계정에는 서비스 이름과 사용자 ID만 표시합니다. 개인별 신청·승인 내역, 업무 권한, 좌석과 예산은 응답에 포함하지 않습니다. |
 
-동료를 조회할 때는 [Grouper의 `portalWorkflow`](../grouper/mounts/scripts/portal-workflow.gsh)만 호출합니다. 요청자와 조회 대상이 모두 `access:org:Employee`에 속하는지 확인합니다. [Backstage 백엔드](../backstage/src/plugins/grouper-backend/src/profile.ts)는 허용한 필드만 골라 `login`, `employee`, `profile`, `directory`, `accounts`로 반환합니다. 카탈로그에서 자기 이름을 열어도 같은 범위가 적용됩니다.
+동료를 조회할 때는 [Grouper의 `portalWorkflow`](../grouper/mounts/scripts/portal-workflow.gsh)만 호출합니다. 요청자와 조회 대상이 모두 `access:org:Employee`에 속하는지 확인합니다. [Backstage 백엔드](../backstage/src/plugins/grouper-backend/src/profile.ts)는 허용한 필드만 골라 `login`, `employee`, `profile`, `directory`, `accounts`로 반환합니다. 카탈로그에서 자기 이름을 눌러도 동료의 프로필을 볼 때와 같은 항목만 표시됩니다.
 
 **동료 프로필을 불러오지 못하면** 카탈로그에 등록된 이메일과 그룹이 표시됩니다. 새로 고침 후에도 인사 정보와 서비스 계정이 보이지 않으면 [API 문서에서 요청을 시험](#api-문서와-요청-시험)하고 응답 코드를 확인하세요.
 
@@ -91,26 +91,26 @@ DB 암호와 세션 키는 Backstage를 시작할 때 환경 변수로 전달합
 
 1. [회사 로그인](../backstage/src/plugins/app-module-keycloak/src/index.tsx)은 Keycloak `world` 영역의 `backstage` 클라이언트를 사용합니다. 인증 코드 흐름에는 S256 PKCE를 적용합니다. [OIDC 어댑터](../backstage/src/packages/backend/src/oidc.ts)는 이메일로 카탈로그 사용자를 찾습니다. 계정 메뉴에는 UserInfo의 `name`이 나타납니다. [Keycloak 이름 매퍼](../keycloak/oidc/DirectoryFullNameMapper.java)는 직원의 AD `displayName`을 우선합니다.
 2. [사이드바, 업무 화면과 내 프로필](../backstage/src/plugins/grouper/src/client.ts)은 같은 로그인 세션에서 `GET /api/groups` 응답을 공유합니다. `canReview`가 참이면 승인함을, `licenses.operator`가 참이면 좌석 배정을 표시합니다.
-3. [신청 백엔드](../backstage/src/plugins/grouper-backend/src/index.ts)는 요청에 담긴 직원의 Keycloak 액세스 토큰을 `audience=grouper`로 교환합니다. 원래 토큰이 Backstage에 발급됐는지(`azp`), 이메일이 검증됐는지(`email_verified`)도 확인합니다. [Grouper 웹 서비스](../grouper/src/rootfs/opt/grouper/grouperWebapp/WEB-INF/classes/grouper-oidc.properties)는 교환한 토큰을 검증한 뒤 `sub`로 AD 사용자를 찾습니다.
+3. [신청 백엔드](../backstage/src/plugins/grouper-backend/src/index.ts)는 직원의 Keycloak 액세스 토큰을 Grouper용 토큰으로 교환합니다. 교환 요청에는 `audience=grouper`를 지정합니다. 원래 토큰이 Backstage에 발급됐는지(`azp`), 이메일이 검증됐는지(`email_verified`)도 확인합니다. [Grouper 웹 서비스](../grouper/src/rootfs/opt/grouper/grouperWebapp/WEB-INF/classes/grouper-oidc.properties)는 교환한 토큰을 검증한 뒤 `sub`로 AD 사용자를 찾습니다.
 4. `GET /api/groups`를 처리할 때는 `portalWorkflow`와 `portalLicenses`를 병렬로 실행합니다. 변경을 요청하면 해당 템플릿이 현재 신청 자격과 결재 권한을 다시 확인합니다.
 
-**로그아웃 후**에는 Backstage가 세션을 종료합니다. 포털은 다른 탭에도 로그아웃을 알리고 포털 호스트에만 유효한 세션 쿠키 `__Host-portal.signedOut=1`을 남깁니다. 브라우저의 `localStorage`가 가득 차도 이 쿠키를 쓸 수 있습니다. 쿠키에는 사용자 정보나 토큰이 없습니다.
+**로그아웃**하면 Backstage가 세션을 종료합니다. 포털은 다른 탭에도 로그아웃을 알리고 포털 호스트에만 유효한 세션 쿠키 `__Host-portal.signedOut=1`을 남깁니다. 브라우저의 `localStorage`가 가득 차도 이 쿠키를 쓸 수 있습니다. 쿠키에는 사용자 정보나 토큰이 없습니다.
 
 다른 업무 도구가 Keycloak 세션을 유지하더라도 이 쿠키가 있으면 포털은 자동 로그인을 시작하지 않습니다. **다시 로그인**을 누르면 쿠키를 지우고 인증을 시작합니다. 다시 로그인하지 않으면 브라우저 세션이 끝날 때 쿠키가 만료됩니다.
 
-**로그인한 직원을 대조할 때**는 [내 프로필](https://backstage.poc.localhost:8443/settings)에서 **Consistency GUID**를 복사하세요. 복사한 GUID는 토큰의 `sub`, `GET /api/groups` 응답의 `subjectId`, `profile["mS-DS-ConsistencyGuid"]`와 같습니다. `login`은 현재 사내 아이디입니다. 카탈로그에서는 이 아이디를 `user:default/minji.kim`처럼 사용합니다. [AD와 Keycloak의 식별자](ad-identity.md#각-시스템이-기억하는-값)를 참고하세요.
+**각 서비스에서 같은 직원으로 인식하는지 확인하려면** [내 프로필](https://backstage.poc.localhost:8443/settings)에서 **Consistency GUID**를 복사하세요. 복사한 GUID는 토큰의 `sub`, `GET /api/groups` 응답의 `subjectId`, `profile["mS-DS-ConsistencyGuid"]`와 같습니다. `login`은 현재 사내 아이디입니다. 카탈로그에서는 이 아이디를 `user:default/minji.kim`처럼 사용합니다. [AD와 Keycloak의 식별자](ad-identity.md#각-시스템이-기억하는-값)를 참고하세요.
 
 **조직과 권한을 대조할 때**는 `directory.division`, `directory.department`, `directory.team`의 표시 이름과 `memberships`의 정책용 그룹 경로를 구분하세요. 팀 이름이 바뀌어도 같은 AD 그룹이라면 표시 이름만 바뀌고 기존 Grouper 경로는 유지됩니다. 부서별 신청 자격은 [소속 그룹](workflows.md#어디를-바꿀까)으로 판정합니다.
 
 | 확인할 내용 | 판정에 쓰는 값 |
 | --- | --- |
-| [권한 신청과 승인](../grouper/mounts/scripts/portal-workflow.gsh) | `available`은 지금 신청할 수 있는 그룹, `memberships`는 현재 소속과 권한입니다. 사내 앱은 AD에서 읽은 `appAccess`와, AWS·Figma 팀 권한은 실습용 SCIM에서 읽은 `provisioned`와 비교합니다. |
+| [권한 신청과 승인](../grouper/mounts/scripts/portal-workflow.gsh) | 지금 신청할 수 있는 그룹은 `available`에, 현재 소속과 권한은 `memberships`에 나옵니다. 실제 반영 여부는 `memberships`와 각 서비스의 값을 대조해 확인합니다. 사내 앱은 AD에서 읽은 `appAccess`, AWS·Figma 팀 권한은 실습용 SCIM에서 읽은 `provisioned`를 봅니다. |
 | [좌석과 예산](../grouper/mounts/scripts/portal-licenses.gsh) | [신청 이력](../postgres/mounts/seat-requests.sql)과 승인한 멤버십을 관리합니다. [처리 방식](licenses.md#서비스별-좌석-처리-방식)은 카탈로그의 `product.fulfillment`로 구분합니다. `groupBudget`이면 `provisioned`에서 SCIM 그룹 가입 여부를 확인합니다. `manual`이면 Figma 담당자가 확정한 배정 내역과 대조합니다. |
 | [내 서비스 계정](../grouper/src/java/io/syscall/identity/grouper/ScimAttributes.java) | `portalWorkflow`는 Grouper의 최근 동기화 결과에서 로그인한 직원의 서비스별 사용자 ID를 읽습니다. [설정에 지정한 추가 속성](scim.md#어떤-프로필을-주고받나요)도 함께 읽어 본인의 `accounts`로 반환합니다. 권한을 모두 반납한 뒤에도 계정은 남을 수 있습니다. |
 
-**AWS 권한이나 Figma 팀을 반납했는데 계정이 남았을 때**는 `retainedGroups`를 확인하세요. `provisioned`에는 활성 계정이 속한 그룹만 표시됩니다. `retainedGroups`에는 비활성 계정이 여전히 속한 그룹도 표시됩니다. 서비스 계정이 남아 있어도 Grouper와 SCIM 양쪽에서 해당 그룹을 탈퇴했다면 반납이 끝난 것입니다. `accounts`, `appAccess`, `provisioned`, `retainedGroups`에서 빈 배열은 조회된 항목이 없다는 뜻이고 `null`은 조회 실패입니다.
+**AWS 권한이나 Figma 팀 권한을 반납했는데 계정이 남아 있다면** `retainedGroups`를 확인하세요. `provisioned`에는 활성 계정이 속한 그룹만 표시됩니다. `retainedGroups`에는 비활성 계정이 여전히 속한 그룹도 표시됩니다. 서비스 계정이 남아 있어도 Grouper와 SCIM 양쪽에서 해당 그룹을 탈퇴했다면 반납이 끝난 것입니다. `accounts`, `appAccess`, `provisioned`, `retainedGroups`에서 빈 배열은 조회된 항목이 없다는 뜻이고 `null`은 조회 실패입니다.
 
-**처리 내역을 더 보려면** [내 신청](https://backstage.poc.localhost:8443/my-requests)에서 **더 보기**를 누릅니다. 처음에는 `historyLimit=20`으로 조회하고 버튼을 누를 때마다 조회 한도를 20건씩 늘립니다. [이력 병합](../backstage/src/plugins/grouper-backend/src/history.ts) 단계에서 권한과 좌석의 완료 건을 합쳐 최신순으로 정렬한 뒤 조회 한도를 적용합니다. 검토할 신청과 아직 반영 중인 가입은 건수에 포함하지 않습니다. 다른 메뉴의 조회 범위는 20건으로 유지합니다.
+**처리 내역을 더 보려면** [내 신청](https://backstage.poc.localhost:8443/my-requests)에서 **더 보기**를 누릅니다. 처음에는 `historyLimit=20`으로 조회하고 버튼을 누를 때마다 조회 한도를 20건씩 늘립니다. [이력 병합](../backstage/src/plugins/grouper-backend/src/history.ts) 단계에서 권한과 좌석의 완료 건을 합쳐 최신순으로 정렬한 뒤 조회 한도를 적용합니다. 검토할 신청과 아직 가입 처리가 끝나지 않은 건은 이 한도에 포함하지 않습니다. 다른 메뉴의 조회 범위는 20건으로 유지합니다.
 
 ## 포털 구성도에서 인증 API 확인하기
 
@@ -127,13 +127,13 @@ DB 암호와 세션 키는 Backstage를 시작할 때 환경 변수로 전달합
    `prompt: auto`로 두면 Keycloak이 로그인 화면을 표시할지 결정합니다. [OIDC 모듈의 기본값](https://github.com/backstage/backstage/blob/v1.57.4/plugins/auth-backend-module-oidc-provider/src/authenticator.ts#L154-L169)인 `none`을 그대로 쓰면 새 브라우저에서 사용자 입력이 필요할 때 로그인이 실패할 수 있습니다.
 2. Keycloak의 이메일과 카탈로그 사용자의 `spec.profile.email`을 대조합니다.
    `emailMatchingUserEntityProfileEmail`은 두 이메일 주소가 일치하는 사용자를 찾습니다.
-   OIDC 모듈 0.4.23의 [스키마](https://github.com/backstage/backstage/blob/v1.57.4/plugins/auth-backend-module-oidc-provider/config.d.ts#L31-L56)에는 `preferredUsernameMatchingUserEntityName`도 있지만 [모듈이 등록하는 함수](https://github.com/backstage/backstage/blob/v1.57.4/plugins/auth-backend-module-oidc-provider/src/resolvers.ts#L24-L38)는 이메일로 사용자를 찾는 두 가지뿐입니다.
+   OIDC 모듈 0.4.23의 [스키마](https://github.com/backstage/backstage/blob/v1.57.4/plugins/auth-backend-module-oidc-provider/config.d.ts#L31-L56)에는 `preferredUsernameMatchingUserEntityName`도 있지만 [모듈이 등록하는 함수](https://github.com/backstage/backstage/blob/v1.57.4/plugins/auth-backend-module-oidc-provider/src/resolvers.ts#L24-L38)는 두 가지뿐입니다. 둘 다 이메일로 사용자를 찾습니다.
 3. **직원 계정으로 로그인해 주세요**가 표시되면 [인사 명단](domain.md#입사부터-퇴사까지-명단-관리)에 해당 직원이 있는지, Grouper의 `access:org:Employee` 그룹에 가입했는지 확인합니다. 새 직원이 Keycloak에 나타나지 않으면 [AD 식별자 초기화 상태](ad-identity.md#새-직원이-검색되지-않을-때)를 먼저 확인합니다.
 4. **사용자 토큰을 교환할 수 없습니다**가 표시되면 `grouper.tokenEndpoint`가 로그인에 쓰는 Keycloak 영역을 가리키는지 확인합니다. [Backstage 클라이언트](../keycloak/mounts/realms/world/clients/backstage.yaml)의 토큰 교환과 `grouper-ws` 범위, `grouper.wsUrl`의 웹 서비스 버전도 대조하세요.
    [Grouper 연결 설정](../backstage/src/plugins/grouper-backend/package.json)과 [API 명세 경로 `apiTest.catalog`](../backstage/src/plugins/api-test-backend/package.json)는 각 플러그인의 `configSchema`에서 관리합니다.
 5. **신청 불가**가 보이거나 신청 버튼이 없으면 신청 자격과 [승인 담당자](workflows.md#그룹별-가입-정책)를 확인합니다. 본인이 유일한 승인자면 해당 권한은 `available`에서 빠지고 좌석은 `canRequest: false`로 표시됩니다. 이미 받은 팀 권한은 직접 반납할 수 있습니다.
-6. Grouper를 재시작한 뒤 첫 조회만 느리다면 두 템플릿의 최초 컴파일 시간을 확인합니다.
-   [Backstage 백엔드](../backstage/src/plugins/grouper-backend/src/index.ts)에서 Keycloak 토큰 교환의 제한 시간은 10초입니다. Grouper 웹 서비스 호출은 본인 목록 조회 시 템플릿당 최대 60초, 동료 프로필 조회와 변경 요청 시 최대 30초를 기다립니다.
+6. Grouper를 재시작한 뒤 첫 조회만 느리다면 `portalWorkflow`와 `portalLicenses`를 처음 컴파일하는 데 걸리는 시간을 확인합니다.
+   [Backstage 백엔드](../backstage/src/plugins/grouper-backend/src/index.ts)에서 Keycloak 토큰 교환의 제한 시간은 10초입니다. Grouper 웹 서비스의 응답을 기다리는 시간은 요청에 따라 다릅니다. 본인 목록을 조회할 때는 템플릿당 최대 60초, 동료 프로필을 조회하거나 변경을 요청할 때는 최대 30초입니다.
    [Gateway](../config/resource/grouper.yaml)의 제한 시간은 `GET /api/groups`가 75초, `GET /api/groups/profile`을 포함한 나머지 Backstage 요청은 45초입니다. 본인 목록 조회는 두 템플릿을 병렬로 실행하므로 전체 제한 시간을 조정할 때는 토큰 교환 시간과 두 조회 중 더 오래 걸리는 쪽의 시간을 합산합니다.
 
 **사내 배포 전에 Backstage 자체 권한도 검토하세요.** `permission.enabled: true`는 Backstage 권한 검사를 켭니다. 현재 [허용 정책](https://github.com/backstage/backstage/blob/v1.57.4/plugins/permission-backend-module-policy-allow-all/src/policy.ts#L27-L35)은 모든 Backstage 권한 질의에 `ALLOW`를 반환합니다. 카탈로그와 관리 기능의 이용 범위를 정하고 필요한 정책을 적용하세요. Grouper가 담당하는 신청·결재 권한은 신청자와 승인자로 각각 로그인해 대조합니다.
@@ -145,7 +145,7 @@ DB 암호와 세션 키는 Backstage를 시작할 때 환경 변수로 전달합
 일반 플러그인은 `backstage` DB에서 스키마를 나눠 사용합니다. 신청 알림을 만드는 `groups` 플러그인은 `grouper` DB에 연결합니다.
 
 1. [알림 작업](../backstage/src/plugins/grouper-backend/src/notifications.ts)이 15초마다 [조회용 뷰](../postgres/mounts/workflow-notifications.sql) `ext.portal_workflow_notifications`에서 미발송 건을 최대 50개씩 처리합니다. 승인 대기 중에는 신청자를 제외한 현재 승인자에게 알림을 보냅니다. 승인·반려 후에는 신청자에게만 보냅니다.
-2. 발송 직전에 신청 번호·동작·수신자 GUID로 다시 조회합니다. 재직자 전체를 기준으로 수신자의 GUID와 사내 아이디가 일대일로 연결될 때만 알림을 보냅니다. 이때 `recipient_login`을 사용해 Backstage의 `user:default/<사내 아이디>`로 전달합니다. 소속이나 담당자가 바뀌었다면 [인계 후 확인 순서](workflows.md#알림)를 따릅니다.
+2. 발송 직전에 신청 번호·동작·수신자 GUID로 다시 조회합니다. 재직자 명단에서 수신자의 GUID와 사내 아이디가 일대일로 대응할 때만 알림을 보냅니다. 이때 `recipient_login`을 사용해 Backstage의 `user:default/<사내 아이디>`로 전달합니다. 소속이나 담당자가 바뀌었다면 [인계 후 확인 순서](workflows.md#알림)를 따릅니다.
 3. 발송에 성공하면 `groups.notification_receipts`에 신청 번호·동작·수신자 GUID를 기록합니다. 로그인 이름이 바뀌어도 이미 보낸 건은 다시 발송하지 않습니다. 기록에 실패하면 다음 처리 주기에 같은 알림을 다시 보낼 수 있습니다.
 
 | 현상 | 현재 동작과 조치 |
@@ -166,8 +166,8 @@ DB 암호와 세션 키는 Backstage를 시작할 때 환경 변수로 전달합
 
 | 카탈로그 항목 | 확인할 내용 |
 | --- | --- |
-| 업무 도구 신청·승인 API | [OpenAPI 계약](../backstage/src/examples/api/grouper.yaml)에서 [본인과 동료의 조회 범위](#본인과-동료의-프로필-조회)를 확인합니다. |
-| [Keycloak Admin REST API 26.8.3](https://backstage.poc.localhost:8443/catalog/default/api/keycloak-admin/definition) | `kc-admin-api` 범위를 사용합니다. 실습 환경에서 `GET /admin/realms/world/users/count`의 예상 응답은 일반 직원 403, `admin` 200입니다. 명세를 볼 수 있어도 관리 권한은 Keycloak이 판정합니다. |
+| 업무 도구 신청·승인 API | [OpenAPI 명세](../backstage/src/examples/api/grouper.yaml)에서 [본인과 동료의 조회 범위](#본인과-동료의-프로필-조회)를 확인합니다. |
+| [Keycloak Admin REST API 26.8.3](https://backstage.poc.localhost:8443/catalog/default/api/keycloak-admin/definition) | `kc-admin-api` 범위를 사용합니다. 실습 환경에서 `GET /admin/realms/world/users/count`를 호출하면 일반 직원은 403, `admin`은 200을 받아야 합니다. 명세를 볼 수 있는 사용자라도 관리 권한이 있는지는 Keycloak이 따로 확인합니다. |
 | SCIM 2.0과 서비스별 명세 | 기본 항목은 AWS IAM Identity Center입니다. ChatGPT Enterprise, Slack, Figma를 포함한 네 [실습용 워크스페이스](scim.md)는 각각 독립적으로 인증합니다. |
 | Grouper Web Services 7.10.1 | Swagger 명세를 참조용으로 제공합니다. |
 
@@ -200,14 +200,14 @@ node test/backstage-smoke.ts alice
 
 ## 추가 기능을 고르는 순서
 
-알림 보관 기간은 현재 설치된 플러그인에서 조정합니다. 나머지 후보는 필요한 패키지를 설치하고 등록해야 합니다.
+알림 보관 기간은 현재 설치된 플러그인에서 조정합니다. 아래 표에서 나머지 기능을 사용하려면 해당 패키지를 설치하고 등록해야 합니다.
 현재 [Slack 중계기](../relay/src/main.go)는 `application.notifySlack`을 켠 사내 앱의 멤버십 변경을 채널에 전달합니다. 담당자에게 포털의 승인 요청을 보내려면 아래 표의 Slack 모듈을 검토합니다.
 
 | 우선순위와 조건 | 선택지 | 적용 전 확인할 사항 |
 | --- | --- | --- |
 | 1. 알림 보관 기간을 정할 때 | [기존 알림 백엔드 0.6.11](https://github.com/backstage/backstage/blob/v1.57.4/plugins/notifications-backend/src/service/NotificationCleaner.ts#L27-L66) | 포털 알림의 보관 기간은 `notifications.retention`으로 정합니다. 기본값은 1년입니다. Grouper의 신청·승인 기록은 별도로 관리합니다. |
 | 1. 담당자가 Slack으로 승인 요청을 받을 때 | [Slack 알림 모듈 0.4.8](https://github.com/backstage/backstage/blob/v1.57.4/plugins/notifications-backend-module-slack/src/lib/SlackNotificationProcessor.ts#L458-L487) | 카탈로그의 `slack.com/bot-notify` 또는 이메일로 수신자를 찾습니다. 실제 요청을 보내기 전에 테스트용 워크스페이스에서 개인 메시지 수신자를 확인합니다. |
-| 2. 알림 메일을 한곳에서 관리할 때 | [메일 알림 모듈 0.3.27](https://github.com/backstage/backstage/blob/v1.57.4/plugins/notifications-backend-module-email/config.d.ts) | Grouper도 승인 메일을 보냅니다. 중복 발송을 막으려면 먼저 발송 주체를 정합니다. 포털에서 보낸다면 `notifications.processors.email`에 SMTP 서버를 지정하고 Mailpit에서 TLS와 수신자를 확인합니다. |
+| 2. 알림 메일을 한곳에서 관리할 때 | [메일 알림 모듈 0.3.27](https://github.com/backstage/backstage/blob/v1.57.4/plugins/notifications-backend-module-email/config.d.ts) | Grouper도 승인 메일을 보냅니다. 메일이 두 번 가지 않도록 Grouper와 포털 중 어디서 보낼지 먼저 정합니다. 포털에서 보낸다면 `notifications.processors.email`에 SMTP 서버를 지정하고 Mailpit에서 TLS와 수신자를 확인합니다. |
 | 2. 인사 이동을 자동 반영할 때 | [LDAP 카탈로그 모듈 0.13.0](https://github.com/backstage/backstage/blob/v1.57.4/plugins/catalog-backend-module-ldap/config.d.ts) | `catalog.providers.ldapOrg`를 검토합니다. 기존 사용자 파일과 같은 직원·조직을 중복 등록하지 않도록 사용자 이름, 이메일, 그룹 매핑을 먼저 대조합니다. |
 | 2. 도구별 이용 안내를 검색할 때 | [TechDocs 1.20.0과 백엔드 2.4.3](https://github.com/backstage/backstage/blob/v1.57.4/plugins/techdocs-backend/config.d.ts) | 문서 담당자와 게시 위치를 정하고 검색용 모듈도 등록합니다. [기본 PostgreSQL 검색 엔진](https://github.com/backstage/backstage/blob/v1.57.4/plugins/search-backend-module-pg/src/database/DatabaseDocumentStore.ts#L185-L199)은 영어 검색 구성을 사용하므로 실제 한글 검색어로 결과를 확인합니다. |
 
