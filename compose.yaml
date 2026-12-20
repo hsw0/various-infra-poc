@@ -16,7 +16,7 @@ services:
     pull_policy: never
     build:
       context: .
-      dockerfile: toolbox/Dockerfile
+      dockerfile: toolbox/image/Dockerfile
     read_only: true
     environment:
       HOME: /tmp
@@ -109,7 +109,7 @@ services:
   mock-metrics:
     image: localhost/envoygateway-poc-mock-metrics:0.1.0
     pull_policy: never
-    build: ./mock-metrics
+    build: ./mock-metrics/image
     networks:
       default:
         aliases: [mock-metrics.poc.svc.cluster.local]
@@ -122,7 +122,7 @@ services:
   extension:
     image: localhost/envoygateway-poc-gateway-errors:0.1.0
     pull_policy: never
-    build: ./extension
+    build: ./eg-extension/image
     environment:
       NO_PROXY: *cluster_no_proxy
       no_proxy: *cluster_no_proxy
@@ -350,7 +350,7 @@ services:
     mem_limit: 128m
     image: localhost/envoygateway-poc-rls:0.1.0
     pull_policy: never
-    build: ./loadshed
+    build: ./loadshed/image
     depends_on:
       gateway:
         condition: service_healthy
@@ -395,7 +395,9 @@ services:
     networks:
       default:
         aliases: [backstage.poc.svc.cluster.local]
-    build: ./backstage
+    build:
+      context: ./backstage
+      dockerfile: image/Dockerfile
     environment:
       BACKSTAGE_BASE_URL: https://backstage.poc.localhost:8443
       BACKSTAGE_DB: ${POC_BACKSTAGE_DB:-}
@@ -540,7 +542,7 @@ services:
     networks:
       default:
         aliases: [keycloak.poc.svc.cluster.local]
-    build: ./keycloak
+    build: ./keycloak/image
     # The Keycloak image runs as 1000:0.
     tmpfs: ["/tmp:mode=1777", "/run:mode=0755", "/opt/keycloak/data:mode=0770"]
     command: ["start", "--optimized"]
@@ -601,7 +603,7 @@ services:
   relay:
     networks: [default, notifications]
     <<: *rootfs
-    build: ./relay
+    build: ./relay/image
     volumes:
       - type: volume
         source: poc_grouper
@@ -621,7 +623,7 @@ services:
     networks:
       default:
         aliases: [grouper-web.poc.svc.cluster.local]
-    build: ./grouper
+    build: ./grouper/image
     healthcheck:
       test:
         - CMD-SHELL

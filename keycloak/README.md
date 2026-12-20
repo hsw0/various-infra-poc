@@ -58,7 +58,7 @@ Keycloak은 로그인할 때 **직원이 해당 앱을 열 수 있는지** 확�
 
 [로그인 정책](mounts/realms/world/realm.yaml)은 `any-client` 조건으로 `restrict-client-auth-enforce`를 실행합니다. [로그인 제한 플러그인](https://github.com/sventorben/keycloak-restrict-client-auth/blob/v26.2.0/src/main/java/de/sventorben/keycloak/authorization/client/access/role/ClientRoleBasedAccessProvider.java#L19-L29)은 `signin` 역할을 정의한 앱에서만 사용자의 역할을 확인합니다.
 
-[Keycloak 이미지](Dockerfile)의 `KC_SPI_RESTRICT_CLIENT_AUTH_ACCESS_PROVIDER__CLIENT_ROLE__CLIENT_ROLE_NAME` 기본값은 `signin`입니다. 배포할 때 이 값만 바꾸면 플러그인이 기존 앱의 로그인 제한을 건너뜁니다. 역할 이름을 바꿀 때는 [앱 설정](mounts/realms/world/clients/)과 [그룹별 역할](mounts/realms/world/groups.yaml), [사내 앱 설정을 생성하는 코드](../bootstrap/tool_clients.py)도 함께 갱신하세요.
+[Keycloak 이미지](image/Dockerfile)의 `KC_SPI_RESTRICT_CLIENT_AUTH_ACCESS_PROVIDER__CLIENT_ROLE__CLIENT_ROLE_NAME` 기본값은 `signin`입니다. 배포할 때 이 값만 바꾸면 플러그인이 기존 앱의 로그인 제한을 건너뜁니다. 역할 이름을 바꿀 때는 [앱 설정](mounts/realms/world/clients/)과 [그룹별 역할](mounts/realms/world/groups.yaml), [사내 앱 설정을 생성하는 코드](../bootstrap/tool_clients.py)도 함께 갱신하세요.
 
 | 앱 | 클라이언트 ID | `signin`을 받는 AD 그룹 |
 | --- | --- | --- |
@@ -101,12 +101,12 @@ Keycloak 26.8.3은 [클라이언트를 만들 때](https://github.com/keycloak/k
 [Backstage](mounts/realms/world/clients/backstage.yaml)에만 `clientScopeMappings`로 `realm-management`의 `realm-admin`을 연결합니다. 이 설정은 이미 `realm-admin` 역할을 가진 사용자의 토큰에 그 역할을 넣을 수 있게 합니다. 사용자는 [`KC Realm Admin` 그룹](mounts/realms/world/groups.yaml)을 통해 이 역할을 받습니다.
 
 - [Backstage 로그인](../backstage/mounts/app-config.integrations.yaml)은 `kc-admin-api` 범위를 요청합니다. [Keycloak API 문서](https://backstage.poc.localhost:8443/catalog/default/api/keycloak-admin/definition)에서 `GET /admin/realms/world/users/count`를 호출하면 일반 직원 `alice`는 403, 관리자 `admin`은 200을 받습니다.
-- [Grouper API 호출](../backstage/src/plugins/grouper-backend/src/index.ts)에는 `grouper-ws` 범위를 요청해 대상이 `grouper`인 액세스 토큰으로 교환합니다. [Grouper가 직접 토큰 상태를 조회](immutable-id.md#grouper에서-토큰-상태를-조회할-때)할 때도 같은 선택 범위를 사용합니다.
-- Backstage는 UserInfo의 표준 `name`을 계정 메뉴에 표시합니다. [이름 매퍼](oidc/DirectoryFullNameMapper.java)는 `world`에서 AD 직원의 `displayName`을 우선합니다. 값이 비어 있거나 로컬 계정이면 Keycloak이 기존 방식대로 이름과 성을 조합합니다.
+- [Grouper API 호출](../backstage/image/src/plugins/grouper-backend/src/index.ts)에는 `grouper-ws` 범위를 요청해 대상이 `grouper`인 액세스 토큰으로 교환합니다. [Grouper가 직접 토큰 상태를 조회](immutable-id.md#grouper에서-토큰-상태를-조회할-때)할 때도 같은 선택 범위를 사용합니다.
+- Backstage는 UserInfo의 표준 `name`을 계정 메뉴에 표시합니다. [이름 매퍼](image/oidc/DirectoryFullNameMapper.java)는 `world`에서 AD 직원의 `displayName`을 우선합니다. 값이 비어 있거나 로컬 계정이면 Keycloak이 기존 방식대로 이름과 성을 조합합니다.
 
 ### 버전과 생성 경로에 따른 기본값
 
-[실습 이미지](Dockerfile)는 Keycloak **26.8.3**과 keycloak-config-cli **6.6.0**을 사용합니다. [26.8.0부터](https://www.keycloak.org/docs/26.8.3/upgrading/index.html#full-scope-allowed-switch-on-clients-is-deprecated) Full Scope Allowed는 사용 중단 예정입니다. 이 옵션이 켜진 OIDC 앱에 토큰을 발급하면 경고가 남습니다. 내장 관리 클라이언트 `admin-cli`와 `security-admin-console`은 경고 대상에서 제외됩니다.
+[실습 이미지](image/Dockerfile)는 Keycloak **26.8.3**과 keycloak-config-cli **6.6.0**을 사용합니다. [26.8.0부터](https://www.keycloak.org/docs/26.8.3/upgrading/index.html#full-scope-allowed-switch-on-clients-is-deprecated) Full Scope Allowed는 사용 중단 예정입니다. 이 옵션이 켜진 OIDC 앱에 토큰을 발급하면 경고가 남습니다. 내장 관리 클라이언트 `admin-cli`와 `security-admin-console`은 경고 대상에서 제외됩니다.
 
 | 생성 경로 | `fullScopeAllowed`를 생략하면 |
 | --- | --- |

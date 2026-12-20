@@ -84,7 +84,7 @@ Figma의 **팀 권한**은 [제품 디자인과 브랜드 디자인](workflows.m
 
 | [Grouper 예약 작업][jobs] | 처리 범위 |
 | --- | --- |
-| `OTHER_JOB_figmaPlan` | [Figma 변경표](../grouper/src/rootfs/opt/grouper/grouperWebapp/WEB-INF/classes/grouper-licenses.properties)만 발행합니다. 운영자의 승인과 반영이 필요합니다. |
+| `OTHER_JOB_figmaPlan` | [Figma 변경표](../grouper/image/src/rootfs/opt/grouper/grouperWebapp/WEB-INF/classes/grouper-licenses.properties)만 발행합니다. 운영자의 승인과 반영이 필요합니다. |
 | `OTHER_JOB_membershipBudgetFull` | [공통 예산 작업](grouper-configuration.md#공통-예산-작업)이 `groupBudget` 서비스마다 전체 명단과 원장을 비교합니다. `provisioner.membershipBudget.readOnly = true`에서는 변경표만 남깁니다. |
 
 사내 원장에 월 예산을 기록하는 실습은 **첫 30달러 승인 직후**, 45달러로 변경하기 전에 시작합니다. **쓰기를 켜면 모든 `groupBudget` 서비스에 적용됩니다.** 기본 구성에서는 ChatGPT Enterprise가 해당합니다.
@@ -235,7 +235,7 @@ docker compose exec -T postgres psql -Xw -U postgres -d grouper -v ON_ERROR_STOP
 - `app:license:seatType`에는 정책에서 허용한 좌석 코드를 저장합니다. 기본 정책에서 허용하는 코드는 ChatGPT의 `Enterprise`와 Figma의 `View`, `Collab`, `Dev`, `Full`입니다.
 - `app:license:monthlyLimitCents`는 0~2,147,483,647의 정수입니다. 포털에서 `15.50`달러를 입력하면 `1550`센트로 저장합니다. `0`은 예산 0을 뜻합니다.
 
-[저장 검사](../grouper/src/java/io/syscall/identity/grouper/LicenseValues.java)는 좌석 정책이 등록된 그룹에 AD 사용자가 직접 가입한 경우에만 두 속성의 저장을 허용합니다. Figma에서 View로 바꿀 때는 한도를 먼저 0으로 설정합니다. 유료 좌석으로 바꿀 때는 등급부터 변경합니다. 포털은 이 순서로 처리합니다. View의 0달러 제한은 Figma에만 적용합니다.
+[저장 검사](../grouper/image/src/java/io/syscall/identity/grouper/LicenseValues.java)는 좌석 정책이 등록된 그룹에 AD 사용자가 직접 가입한 경우에만 두 속성의 저장을 허용합니다. Figma에서 View로 바꿀 때는 한도를 먼저 0으로 설정합니다. 유료 좌석으로 바꿀 때는 등급부터 변경합니다. 포털은 이 순서로 처리합니다. View의 0달러 제한은 Figma에만 적용합니다.
 
 **운영자가 직접 편집하면 포털 결재를 건너뜁니다.** 특히 ChatGPT는 월 예산을 입력하기 전에도 그룹 가입이 ChatGPT Enterprise 디렉터리에 전달될 수 있습니다. 좌석이 잘못된 경우 그룹 가입과 원장을 모두 확인하세요.
 
@@ -245,7 +245,7 @@ docker compose exec -T postgres psql -Xw -U postgres -d grouper -v ON_ERROR_STOP
 
 1. [신청 처리 스크립트](../grouper/mounts/scripts/portal-licenses.gsh)는 `ext.portal_seat_choices`에서 신청 가능한 좌석과 예산 범위를 조회합니다. 기준은 Grouper에 마지막으로 게시한 서비스와 좌석 목록(`ext.portal_seat_products`)입니다. 승인할 때는 `ext.portal_pending_seat_checks`에서 신청 당시와 현재의 멤버십 값이 일치하는지, 반납 한도에 걸리지 않는지 다시 확인합니다.
 2. 승인 조건을 충족하면 `ext`의 결정 기록과 `grouper`의 멤버십 변경을 한 트랜잭션에 저장합니다. [Backstage 알림](workflows.md#알림)은 `ext.portal_workflow_notifications`를 읽고 전송 기록을 `groups.notification_receipts`에 남깁니다.
-3. [SeatLedger](../grouper/src/java/io/syscall/identity/grouper/SeatLedger.java)는 [원장 전용 계정](grouper-configuration.md#원장-연결과-쓰기-권한) `svc_license`로 별도 JDBC 트랜잭션을 엽니다. 반영할 때 직원마다 저장점(savepoint)을 둡니다. 한 행에서 SQL 오류가 나면 그 행만 되돌리고 오류 코드(SQLSTATE)를 기록합니다. 쿼리 자체가 취소되면 전체 트랜잭션을 되돌립니다.
+3. [SeatLedger](../grouper/image/src/java/io/syscall/identity/grouper/SeatLedger.java)는 [원장 전용 계정](grouper-configuration.md#원장-연결과-쓰기-권한) `svc_license`로 별도 JDBC 트랜잭션을 엽니다. 반영할 때 직원마다 저장점(savepoint)을 둡니다. 한 행에서 SQL 오류가 나면 그 행만 되돌리고 오류 코드(SQLSTATE)를 기록합니다. 쿼리 자체가 취소되면 전체 트랜잭션을 되돌립니다.
 
 | `grouper` 데이터베이스 | 확인할 내용 |
 | --- | --- |
@@ -279,7 +279,7 @@ docker compose exec -T ad samba-tool user show minji.kim --attributes=objectSid,
 
 [브라우저 준비](testing.md#브라우저) 후 `node test/ad-profile-ws.ts`를 실행하면 테스트가 직접 로그인합니다. Grouper WS에서 동료의 AD 식별자와 서비스 계정을 대조한 뒤 포털 응답에 본인의 계정이 포함되는지 확인합니다.
 
-일반적인 확인에는 위 자동 검사를 사용하세요. [허용한 호출자](../grouper/mounts/connections/grouper.properties)는 `backstage`입니다. 아래 예시는 [Backstage 백엔드](../backstage/src/plugins/grouper-backend/src/index.ts)를 통해 본인의 토큰을 이미 교환한 경우에만 사용하세요. `world`에서 교환한 토큰의 대상은 `grouper`, 필요한 범위는 `grouper-ws`입니다. [WS 클라이언트](../scripts/license_ws.py)는 내부 네트워크의 Toolbox에서 `GROUPER_WS_TOKEN` 환경변수를 읽습니다. 토큰 값을 명령행이나 문서에 남기지 마세요.
+일반적인 확인에는 위 자동 검사를 사용하세요. [허용한 호출자](../grouper/mounts/connections/grouper.properties)는 `backstage`입니다. 아래 예시는 [Backstage 백엔드](../backstage/image/src/plugins/grouper-backend/src/index.ts)를 통해 본인의 토큰을 이미 교환한 경우에만 사용하세요. `world`에서 교환한 토큰의 대상은 `grouper`, 필요한 범위는 `grouper-ws`입니다. [WS 클라이언트](../scripts/license_ws.py)는 내부 네트워크의 Toolbox에서 `GROUPER_WS_TOKEN` 환경변수를 읽습니다. 토큰 값을 명령행이나 문서에 남기지 마세요.
 
 ```sh
 docker compose exec -T -e GROUPER_WS_TOKEN toolbox /poc/.venv/bin/python - sid minji.kim < scripts/license_ws.py

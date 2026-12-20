@@ -37,7 +37,7 @@ docker compose exec -T postgres psql -X -U postgres -d grouper -v ON_ERROR_STOP=
       ORDER BY started_time DESC LIMIT 16"
 ```
 
-예약 시각은 [AD 접속 설정](../grouper/mounts/connections/ad.properties), [포털 작업](../grouper/src/rootfs/opt/grouper/grouperWebapp/WEB-INF/classes/grouper-portal-jobs.properties), [SCIM 작업 생성기](../bootstrap/sync_access.py), [원장 작업 설정](../grouper/mounts/connections/grouper-loader.properties)에서 각각 정합니다. 실습에서 결과를 빨리 볼 수 있도록 간격을 짧게 잡았습니다.
+예약 시각은 [AD 접속 설정](../grouper/mounts/connections/ad.properties), [포털 작업](../grouper/image/src/rootfs/opt/grouper/grouperWebapp/WEB-INF/classes/grouper-portal-jobs.properties), [SCIM 작업 생성기](../bootstrap/sync_access.py), [원장 작업 설정](../grouper/mounts/connections/grouper-loader.properties)에서 각각 정합니다. 실습에서 결과를 빨리 볼 수 있도록 간격을 짧게 잡았습니다.
 
 ## 설정이 적용되는 순서
 
@@ -48,13 +48,13 @@ docker compose exec -T postgres psql -X -U postgres -d grouper -v ON_ERROR_STOP=
 3. `[seed]` 단계에서 [조직 가져오기](../grouper/mounts/scripts/bootstrap.gsh)가 직원·관리자 그룹을 확인합니다. [신청서 등록](../grouper/mounts/scripts/seed.gsh) 단계에서는 새 설정이 현재 설정과 다를 때 `/run/secrets/permissions.candidate.json`을 검사합니다. 검사를 통과하면 신청서와 승인자 그룹, `portal.syscall.catalog`를 한 트랜잭션에서 갱신합니다. 포털은 Grouper가 저장한 목록과 현재 승인자 그룹을 읽습니다.
 4. `[publish]` 단계에서는 검사를 통과한 설정을 Gateway와 Keycloak, Backstage 카탈로그와 SCIM 디렉터리에 반영합니다. [일반 워커 설정](../grouper/mounts/connections/grouper-loader.properties)에서 `/run/secrets/provisioning.properties`를 읽어 서비스별 동기화 작업을 실행합니다. `core`나 `sso`만 다시 시작하면 이전에 적용한 정책이 유지됩니다.
 
-**파일을 바꿨는데 값이 그대로라면** 해당 파일의 `*.config.hierarchy`를 확인하세요. 같은 키가 여러 곳에 있으면 목록에서 더 오른쪽에 있는 설정이 우선합니다. [배포본 기본값][config], [이미지에 포함된 설정](../grouper/src/rootfs/opt/grouper/grouperWebapp/WEB-INF/classes/), [환경별 접속값](../grouper/mounts/connections/) 다음에 `database:grouper`가 있으면 **Configuration UI**에 저장한 값이 앞의 설정값을 덮어씁니다. [Hibernate 설정](../grouper/src/rootfs/opt/grouper/grouperWebapp/WEB-INF/classes/grouper.hibernate.properties)은 DB 연결 전에 읽습니다. 파일별 반영 방법은 [이미지와 확장 관리](../grouper/README.md#변경할-파일-찾기)를 참고하세요.
+**파일을 바꿨는데 값이 그대로라면** 해당 파일의 `*.config.hierarchy`를 확인하세요. 같은 키가 여러 곳에 있으면 목록에서 더 오른쪽에 있는 설정이 우선합니다. [배포본 기본값][config], [이미지에 포함된 설정](../grouper/image/src/rootfs/opt/grouper/grouperWebapp/WEB-INF/classes/), [환경별 접속값](../grouper/mounts/connections/) 다음에 `database:grouper`가 있으면 **Configuration UI**에 저장한 값이 앞의 설정값을 덮어씁니다. [Hibernate 설정](../grouper/image/src/rootfs/opt/grouper/grouperWebapp/WEB-INF/classes/grouper.hibernate.properties)은 DB 연결 전에 읽습니다. 파일별 반영 방법은 [이미지와 확장 관리](../grouper/README.md#변경할-파일-찾기)를 참고하세요.
 
 ## 신청서와 결재
 
-[Keycloak 직원 그룹](../keycloak/mounts/realms/world/groups.yaml)이 Backstage와 Grouper의 `signin` 역할을 받습니다. Grouper 웹에서는 [인증 플러그인][auth]이 [UserInfo에서 받은 `sub`](../grouper/src/rootfs/opt/grouper/grouperWebapp/WEB-INF/classes/grouper-ui.properties)를 AD 사용자 ID로 사용합니다. Backstage는 직원 토큰을 Grouper용 토큰으로 교환합니다. [웹 서비스](../grouper/src/rootfs/opt/grouper/grouperWebapp/WEB-INF/classes/grouper-ws.properties)는 토큰의 [발급자·서명·대상](../grouper/src/rootfs/opt/grouper/grouperWebapp/WEB-INF/classes/grouper-oidc.properties)과 [호출자 `backstage`](../grouper/mounts/connections/grouper.properties)를 확인하고 같은 `sub`로 직원을 찾습니다.
+[Keycloak 직원 그룹](../keycloak/mounts/realms/world/groups.yaml)이 Backstage와 Grouper의 `signin` 역할을 받습니다. Grouper 웹에서는 [인증 플러그인][auth]이 [UserInfo에서 받은 `sub`](../grouper/image/src/rootfs/opt/grouper/grouperWebapp/WEB-INF/classes/grouper-ui.properties)를 AD 사용자 ID로 사용합니다. Backstage는 직원 토큰을 Grouper용 토큰으로 교환합니다. [웹 서비스](../grouper/image/src/rootfs/opt/grouper/grouperWebapp/WEB-INF/classes/grouper-ws.properties)는 토큰의 [발급자·서명·대상](../grouper/image/src/rootfs/opt/grouper/grouperWebapp/WEB-INF/classes/grouper-oidc.properties)과 [호출자 `backstage`](../grouper/mounts/connections/grouper.properties)를 확인하고 같은 `sub`로 직원을 찾습니다.
 
-**승인자는 사내 아이디로 지정하고 신청·승인 이력에는 각 직원의 Consistency GUID를 기록합니다.** [포털의 두 GSH 템플릿](../grouper/src/rootfs/opt/grouper/grouperWebapp/WEB-INF/classes/grouper-portal.properties)은 로그인한 직원의 권한으로 실행합니다. 신청을 받으면 [`ext.portal_reviewers`](../postgres/mounts/workflow-notifications.sql)에서 재직 중인 승인자를 찾고 AD에서 GUID로 다시 조회합니다. 재직 중인 승인자가 한 명이면 본인 신청도 결재할 수 있습니다. 두 명 이상이면 신청자를 제외합니다. 삭제된 계정만 남았다면 새 담당자를 지정하세요.
+**승인자는 사내 아이디로 지정하고 신청·승인 이력에는 각 직원의 Consistency GUID를 기록합니다.** [포털의 두 GSH 템플릿](../grouper/image/src/rootfs/opt/grouper/grouperWebapp/WEB-INF/classes/grouper-portal.properties)은 로그인한 직원의 권한으로 실행합니다. 신청을 받으면 [`ext.portal_reviewers`](../postgres/mounts/workflow-notifications.sql)에서 재직 중인 승인자를 찾고 AD에서 GUID로 다시 조회합니다. 재직 중인 승인자가 한 명이면 본인 신청도 결재할 수 있습니다. 두 명 이상이면 신청자를 제외합니다. 삭제된 계정만 남았다면 새 담당자를 지정하세요.
 
 | 신청 종류 | 확인할 그룹 | 결재할 때 확인하는 내용 |
 | --- | --- | --- |
@@ -64,7 +64,7 @@ docker compose exec -T postgres psql -X -U postgres -d grouper -v ON_ERROR_STOP=
 
 **그룹은 있는데 신청서가 안 보이나요?** [신청서 조회 뷰](../postgres/mounts/workflow-notifications.sql) `ext.portal_workflow_forms`에서 그룹 이름과 신청서 ID를 함께 대조하세요. 같은 신청서에서 이름이나 승인 규칙처럼 하나만 있어야 하는 속성에 활성 값이 두 개 있으면 목록에 표시되지 않습니다. Grouper의 원본 양식과 [권한 원장](../config/permissions.yaml)을 대조한 뒤 [디렉터리 검사](testing.md#디렉터리와-관리자-권한)로 기본 API와 뷰의 조회 결과가 같은지 확인합니다.
 
-[Backstage 알림](workflows.md#알림)은 `ext.portal_workflow_notifications`에서 결재 대기 중인 신청의 담당자와 결재 결과를 받을 신청자를 찾습니다. [전송 작업](../backstage/src/plugins/grouper-backend/src/notifications.ts)은 수신자를 GUID로 기록하고 전송 직전에 사내 아이디를 조회합니다.
+[Backstage 알림](workflows.md#알림)은 `ext.portal_workflow_notifications`에서 결재 대기 중인 신청의 담당자와 결재 결과를 받을 신청자를 찾습니다. [전송 작업](../backstage/image/src/plugins/grouper-backend/src/notifications.ts)은 수신자를 GUID로 기록하고 전송 직전에 사내 아이디를 조회합니다.
 
 [Slack 채널 알림](workflows.md#slack-채널로-전달하려면)은 `notifySlack`을 켠 앱의 그룹에 실제로 가입하거나 탈퇴했을 때 보냅니다. 기본 대상은 VPN과 Reporting입니다. 어떤 직원의 Slack 계정을 자동으로 생성할지는 별도 정책인 `spec.automaticGroup`에서 정합니다.
 
@@ -132,9 +132,9 @@ Grouper에 `access:Reporting`을 처음 등록할 때는 AD 그룹 `Portal-Repor
 
 ## 서비스 계정 조회
 
-AD 사용자의 `subjectId`는 소문자 UUID로 표기한 Consistency GUID입니다. [사용자 소스](../grouper/src/rootfs/opt/grouper/grouperWebapp/WEB-INF/classes/subject.properties)는 `mail`, `distinguishedName`, `sAMAccountName`을 검색용 별칭으로 등록합니다. [AD 어댑터](../grouper/src/java/io/syscall/identity/grouper/AdSubjectSource.java)는 LDAP의 16바이트 GUID와 UUID 문자열을 서로 변환합니다. SID 또는 Object GUID가 잘못됐으면 해당 항목만 제외하고 경고를 남깁니다. Consistency GUID가 없는 사용자는 검색 대상에서 제외합니다. Consistency GUID의 형식이 잘못됐거나 값이 중복되면 조회를 중단합니다.
+AD 사용자의 `subjectId`는 소문자 UUID로 표기한 Consistency GUID입니다. [사용자 소스](../grouper/image/src/rootfs/opt/grouper/grouperWebapp/WEB-INF/classes/subject.properties)는 `mail`, `distinguishedName`, `sAMAccountName`을 검색용 별칭으로 등록합니다. [AD 어댑터](../grouper/image/src/java/io/syscall/identity/grouper/AdSubjectSource.java)는 LDAP의 16바이트 GUID와 UUID 문자열을 서로 변환합니다. SID 또는 Object GUID가 잘못됐으면 해당 항목만 제외하고 경고를 남깁니다. Consistency GUID가 없는 사용자는 검색 대상에서 제외합니다. Consistency GUID의 형식이 잘못됐거나 값이 중복되면 조회를 중단합니다.
 
-**서비스 계정의 ID는 각 서비스가 발급합니다. AD 식별자와 구분하세요.** [공통 SCIM 설정](../grouper/templates/scim-provisioner.properties)에 따라 서비스 응답을 Grouper의 기본 테이블에 저장합니다. [ScimAttributes](../grouper/src/java/io/syscall/identity/grouper/ScimAttributes.java)는 직원 한 명의 프로필을 표시할 때 [`grouper_prov_user_attr_v`][user-view]를 한 번 조회해 모든 디렉터리의 값을 읽습니다. 동료를 검색할 때마다 외부 서비스에 요청을 보내지 않습니다.
+**서비스 계정의 ID는 각 서비스가 발급합니다. AD 식별자와 구분하세요.** [공통 SCIM 설정](../grouper/templates/scim-provisioner.properties)에 따라 서비스 응답을 Grouper의 기본 테이블에 저장합니다. [ScimAttributes](../grouper/image/src/java/io/syscall/identity/grouper/ScimAttributes.java)는 직원 한 명의 프로필을 표시할 때 [`grouper_prov_user_attr_v`][user-view]를 한 번 조회해 모든 디렉터리의 값을 읽습니다. 동료를 검색할 때마다 외부 서비스에 요청을 보내지 않습니다.
 
 | 항목 | 어디에 쓰나요? |
 | --- | --- |
@@ -174,13 +174,13 @@ Grouper와 포털에서 같은 로그인 이름이 보여도 과거 신청을 �
 
 ### 공통 예산 작업
 
-[좌석 처리 방식](licenses.md#서비스별-좌석-처리-방식)이 `groupBudget`인 서비스에서는 두 작업이 같은 멤버십을 읽습니다. 예를 들어 `app:chatgpt:users`의 가입 정보는 WorkOS를 모사한 `chatgptDirectory`가 동기화합니다. 좌석 등급과 사내 월 예산은 [`membershipBudget`](../grouper/src/java/io/syscall/identity/grouper/MembershipBudgetProvisioner.java)이 원장과 대조합니다. Figma는 `manual`이므로 예산 작업에서 제외합니다. `figmaDirectory`에는 `access:figma:*` 팀 가입 정보만 보냅니다.
+[좌석 처리 방식](licenses.md#서비스별-좌석-처리-방식)이 `groupBudget`인 서비스에서는 두 작업이 같은 멤버십을 읽습니다. 예를 들어 `app:chatgpt:users`의 가입 정보는 WorkOS를 모사한 `chatgptDirectory`가 동기화합니다. 좌석 등급과 사내 월 예산은 [`membershipBudget`](../grouper/image/src/java/io/syscall/identity/grouper/MembershipBudgetProvisioner.java)이 원장과 대조합니다. Figma는 `manual`이므로 예산 작업에서 제외합니다. `figmaDirectory`에는 `access:figma:*` 팀 가입 정보만 보냅니다.
 
-[예약 작업](../grouper/src/rootfs/opt/grouper/grouperWebapp/WEB-INF/classes/grouper-licenses.properties)은 `license.budget_targets`에 등록된 서비스마다 변경표를 만듭니다. 같은 직원이 여러 서비스를 쓰면 `group_id`와 `subject_id`를 함께 대조합니다. **기본 설정은 읽기 전용입니다.** [쓰기 전환](licenses.md#예약-작업과-쓰기-전환) 전에 모든 대상 서비스의 변경표를 확인하세요. 작업이 실패로 표시돼도 다른 서비스에는 변경 사항이 반영됐을 수 있으니 [서비스별 처리 내역](licenses.md#신청과-원장-기록-추적하기)까지 살펴봅니다.
+[예약 작업](../grouper/image/src/rootfs/opt/grouper/grouperWebapp/WEB-INF/classes/grouper-licenses.properties)은 `license.budget_targets`에 등록된 서비스마다 변경표를 만듭니다. 같은 직원이 여러 서비스를 쓰면 `group_id`와 `subject_id`를 함께 대조합니다. **기본 설정은 읽기 전용입니다.** [쓰기 전환](licenses.md#예약-작업과-쓰기-전환) 전에 모든 대상 서비스의 변경표를 확인하세요. 작업이 실패로 표시돼도 다른 서비스에는 변경 사항이 반영됐을 수 있으니 [서비스별 처리 내역](licenses.md#신청과-원장-기록-추적하기)까지 살펴봅니다.
 
 ### 원장 연결과 쓰기 권한
 
-좌석 신청을 승인했는데 [변경표](licenses.md#grouper에서-변경표-조회와-재시도)를 만들 수 없다면 원장 전용 연결을 확인합니다. [GrouperDataSource](../grouper/src/java/io/syscall/identity/grouper/GrouperDataSource.java)는 `GROUPER_DATABASE_URL`에 지정한 Grouper DB에 `svc_license`로 접속합니다. [Toolbox](../bootstrap/bin/poc-init)가 만든 `LICENSE_DATABASE_PASSWORD`는 [PostgreSQL 초기화](../postgres/mounts/init-db.sql)와 Grouper 웹·워커에서 함께 사용합니다. [연결 풀 검사](setup.md#postgresql과-연결-풀)로 두 역할의 연결이 분리됐는지 확인할 수 있습니다.
+좌석 신청을 승인했는데 [변경표](licenses.md#grouper에서-변경표-조회와-재시도)를 만들 수 없다면 원장 전용 연결을 확인합니다. [GrouperDataSource](../grouper/image/src/java/io/syscall/identity/grouper/GrouperDataSource.java)는 `GROUPER_DATABASE_URL`에 지정한 Grouper DB에 `svc_license`로 접속합니다. [Toolbox](../bootstrap/bin/poc-init)가 만든 `LICENSE_DATABASE_PASSWORD`는 [PostgreSQL 초기화](../postgres/mounts/init-db.sql)와 Grouper 웹·워커에서 함께 사용합니다. [연결 풀 검사](setup.md#postgresql과-연결-풀)로 두 역할의 연결이 분리됐는지 확인할 수 있습니다.
 
 | [DB 역할](../postgres/mounts/licenses.sql) | 권한 범위 |
 | --- | --- |
@@ -200,7 +200,7 @@ Grouper 7.10.1의 [배포 소스][sources]에서 기능별 등록 목록과 기�
 | [외부 시스템 20종][systems] | DB, LDAP, SMTP, OIDC, Bearer 토큰 | Office 365는 API JAR에 클래스 이름만 등록돼 있어 별도 모듈 설치 여부를 확인합니다. |
 | [데몬 47종][daemons] | 워크플로, 전체 동기화, [스크립트 작업][script-job] | AD 앱 그룹이 늘면 기본 LDAP 프로비저너에서도 현재 작업처럼 쓰기 범위를 제한할 수 있는지 확인합니다. 조회 결과가 불완전할 때 동기화를 중단할 수 있는지도 비교합니다. |
 | [사용자 소스 3종][subjects] | LDAP 어댑터 확장 | 인사 원장을 옮기면 SQL과 Data Field를 검토합니다. 사용자 ID가 바뀔 때 기존 멤버십을 연결할 방법부터 정합니다. |
-| [클래스 방식 훅 예시 17개][hooks] | [LicenseValues](../grouper/src/java/io/syscall/identity/grouper/LicenseValues.java)가 멤버십 속성을 검증합니다. | 그룹·멤버 변경 훅과 컴파일형 GSH 템플릿도 지원합니다. 템플릿으로 코드를 관리하면 편집 권한과 변경 이력을 점검합니다. |
+| [클래스 방식 훅 예시 17개][hooks] | [LicenseValues](../grouper/image/src/java/io/syscall/identity/grouper/LicenseValues.java)가 멤버십 속성을 검증합니다. | 그룹·멤버 변경 훅과 컴파일형 GSH 템플릿도 지원합니다. 템플릿으로 코드를 관리하면 편집 권한과 변경 이력을 점검합니다. |
 
 실서비스에 연결하기 전에는 [관리 화면에 접속할 수 있는 IP 대역](../grouper/mounts/connections/grouper-ui.properties)을 실습값 `0.0.0.0/0`에서 관리망으로 좁힙니다. [대량 회수 제한][failsafe]은 부서 이동으로 여러 사람이 동시에 그룹에서 빠지는 경우와 마지막 한 명이 정상적으로 권한을 반납하는 경우를 모두 시험합니다. 정기 검토 때는 [Attestation][attestation]의 기본 주기인 180일과 알림 수신자를 확인합니다. 여기서 설명한 휴직·퇴사 처리는 내장 SCIM 서버에만 연결합니다. Grouper의 기본 회수 기능을 도입할 때는 `deprovisioning.affiliations`와 소속별 기준도 검토합니다.
 

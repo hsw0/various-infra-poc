@@ -157,7 +157,7 @@ TLS 경고가 보이면 해당 환경의 최신 공개 CA를 가져왔는지 확
 | Grouper 조직 로더와 신청서 | [접속 설정](../grouper/mounts/connections/) · [초기화와 양식](../grouper/mounts/scripts/) | 접속 설정까지 변경했다면 먼저 `docker compose stop grouper-worker grouper-web`으로 두 프로세스를 멈춥니다. `./start.sh grouper`로 로더와 신청서를 다시 등록합니다. |
 | Backstage 백엔드 | [설정 파일](../backstage/mounts/) | 로컬에서는 `docker compose restart backstage`를 실행해 시작 설정을 다시 읽습니다. 앱 목록이 바뀌었다면 [카탈로그 반영 절차](backstage-configuration.md)를 확인하세요. |
 | Gateway 라우트와 정책 | [리소스](../config/resource/) | [kcp에 변경 내용 적용](poc-infra.md#리소스-변경) 절차를 따릅니다. |
-| 포털 화면과 플러그인, Grouper Java 코드, 알림 중계기 | [Backstage](../backstage/src/) · [Grouper](../grouper/src/) · [relay](../relay/src/) | 각 서비스의 이미지에 코드가 포함되므로 `./start.sh backstage`로 변경된 이미지를 다시 빌드합니다. |
+| 포털 화면과 플러그인, Grouper Java 코드, 알림 중계기 | [Backstage](../backstage/image/src/) · [Grouper](../grouper/image/src/) · [relay](../relay/image/src/) | 각 서비스의 이미지에 코드가 포함되므로 `./start.sh backstage`로 변경된 이미지를 다시 빌드합니다. |
 
 Cloud를 쓰거나 `POC_CONFIG_ROOT`를 따로 지정했다면 마운트할 설정의 사본을 먼저 갱신하세요. 새 파일을 추가했다면 [공개 설정 내보내기 목록](../scripts/export-config.sh)에도 등록하세요. 비밀번호나 개인 키를 이 목록에 넣지 마세요.
 
@@ -201,7 +201,7 @@ Toolbox는 Grouper용 OIDC 클라이언트 암호를 한 번 만들어 Keycloak�
 
 ## Grouper 접속 설정
 
-`grouper-web`은 `ui-ws`로 화면과 REST API를 제공하고 `grouper-worker`는 `daemon`으로 예약 작업을 실행합니다. 두 서비스는 [하나의 이미지](../grouper/Dockerfile)와 [배포별 설정](../grouper/mounts/connections/)을 공유합니다. 같은 키를 여러 곳에 정의했다면 설정의 우선순위는 Grouper DB, 마운트한 설정, [이미지 기본값](../grouper/src/rootfs/opt/grouper/grouperWebapp/WEB-INF/classes/) 순입니다.
+`grouper-web`은 `ui-ws`로 화면과 REST API를 제공하고 `grouper-worker`는 `daemon`으로 예약 작업을 실행합니다. 두 서비스는 [하나의 이미지](../grouper/image/Dockerfile)와 [배포별 설정](../grouper/mounts/connections/)을 공유합니다. 같은 키를 여러 곳에 정의했다면 설정의 우선순위는 Grouper DB, 마운트한 설정, [이미지 기본값](../grouper/image/src/rootfs/opt/grouper/grouperWebapp/WEB-INF/classes/) 순입니다.
 
 | 바꾸려는 값 | 함께 확인할 설정 |
 | --- | --- |
@@ -223,9 +223,9 @@ Grouper 웹과 워커는 JVM마다 연결 풀을 따로 만듭니다. 기본 설
 | 용도 | 연결 풀 | JVM당 최대 연결 수 |
 | --- | --- | ---: |
 | Hibernate와 기본 DB 로더 | HikariCP 공유 · [`GROUPER_DATABASE_CONNECTION_POOL_SIZE`](../compose.yaml) | 32 |
-| 예산·좌석 원장 쓰기 | [`svc_license` 전용 HikariCP](../grouper/src/java/io/syscall/identity/grouper/GrouperDataSource.java) | 2 |
+| 예산·좌석 원장 쓰기 | [`svc_license` 전용 HikariCP](../grouper/image/src/java/io/syscall/identity/grouper/GrouperDataSource.java) | 2 |
 
-Grouper 7.10.1의 기본 로더는 c3p0에서 풀을 찾습니다. [로더 패치](../grouper/src/patches/loader-datasource.patch)를 적용하면 기본 로더가 Hibernate와 같은 풀을 씁니다. 패치를 빼면 기본 로더의 별도 풀도 연결 수에 포함해야 합니다.
+Grouper 7.10.1의 기본 로더는 c3p0에서 풀을 찾습니다. [로더 패치](../grouper/image/src/patches/loader-datasource.patch)를 적용하면 기본 로더가 Hibernate와 같은 풀을 씁니다. 패치를 빼면 기본 로더의 별도 풀도 연결 수에 포함해야 합니다.
 
 이미지에서는 Java 21 클래스 파일을 읽을 수 있도록 Byte Buddy 1.12.18을 1.18.17로 교체합니다. 버전을 바꾼 뒤에는 웹이 실행 중일 때 아래 명령으로 로더가 Hibernate의 풀에서 연결을 빌리고 반납하는지 확인하세요.
 

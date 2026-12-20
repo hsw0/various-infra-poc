@@ -45,8 +45,8 @@ COPY --from=pnpm /pnpm.tgz /tmp/pnpm.tgz
 RUN --network=none tar -xzf /tmp/pnpm.tgz -C /usr/local/bin --strip-components=1 package/pnpm
 
 FROM tools AS dependencies
-COPY src/package.json src/pnpm-workspace.yaml src/pnpm-lock.yaml ./
-COPY --parents src/./packages/*/package.json src/./plugins/*/package.json ./
+COPY image/src/package.json image/src/pnpm-workspace.yaml image/src/pnpm-lock.yaml ./
+COPY --parents image/src/./packages/*/package.json image/src/./plugins/*/package.json ./
 RUN --mount=type=cache,id=backstage-pnpm-${TARGETARCH},target=/pnpm/store \
     --mount=type=cache,id=backstage-metadata,target=/root/.cache/pnpm \
     --mount=type=secret,id=build_ca,target=/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem <<'RUNEOF'
@@ -56,7 +56,7 @@ RUNEOF
 
 # Package the API contracts with the versions of the services they describe.
 FROM tools AS catalog
-COPY src/examples/api examples/api
+COPY image/src/examples/api examples/api
 ADD --checksum=sha256:e9af9d3ee4bfc41bcf82569ef3527a0facbe23e5c958c4f672d09c3fa29259d3 \
   https://repo.maven.apache.org/maven2/org/keycloak/keycloak-api-docs-dist/26.8.3/keycloak-api-docs-dist-26.8.3.zip /tmp/keycloak-docs.zip
 RUN --network=none unzip -p /tmp/keycloak-docs.zip keycloak-api-docs-26.8.3/rest-api/openapi.json >examples/api/keycloak.json
@@ -81,7 +81,7 @@ tar -xzf /tmp/create-app.tgz --strip-components=3 \
   "$template/packages/app/src/modules/nav/LogoIcon.tsx" \
   "$template/packages/app/public"
 RUNEOF
-COPY src/plugins/api-docs-module-scalar/public/ packages/app/public/scalar/
+COPY image/src/plugins/api-docs-module-scalar/public/ packages/app/public/scalar/
 ADD --checksum=sha256:72194b8fa788748639be2cc92a1edc5fc53e329911fbf7f5becac2ca253b0ce2 \
   https://registry.npmjs.org/@scalar/api-reference/-/api-reference-1.89.0.tgz /tmp/scalar.tgz
 RUN --network=none <<'RUNEOF'
@@ -92,12 +92,12 @@ RUNEOF
 
 FROM dependencies AS frontend
 COPY --from=template /app/packages/app/ packages/app/
-COPY src/backstage.json src/app-config.yaml src/tsconfig.json ./
-COPY src/packages/app/ packages/app/
-COPY --parents src/./plugins/api-docs-module-scalar src/./plugins/app-module-keycloak src/./plugins/grouper ./
+COPY image/src/backstage.json image/src/app-config.yaml image/src/tsconfig.json ./
+COPY image/src/packages/app/ packages/app/
+COPY --parents image/src/./plugins/api-docs-module-scalar image/src/./plugins/app-module-keycloak image/src/./plugins/grouper ./
 
 FROM frontend AS check
-COPY --parents src/./packages/backend/src src/./plugins/*-backend/src ./
+COPY --parents image/src/./packages/backend/src image/src/./plugins/*-backend/src ./
 RUN --network=none node_modules/.bin/tsc --noEmit && \
     mkdir /server-src && cp -R --parents packages/backend/src plugins/*-backend/src /server-src/
 
@@ -121,11 +121,11 @@ RUN --network=none BACKSTAGE_BASE_URL=http://localhost:3000 pnpm --filter app bu
 FROM runtime AS server
 WORKDIR /app
 ENV NODE_ENV=production NODE_OPTIONS=--no-node-snapshot
-COPY --chmod=0444 src/package.json ./
-COPY --parents --chmod=u=rwX,go=rX src/./packages/*/package.json src/./plugins/*/package.json ./
+COPY --chmod=0444 image/src/package.json ./
+COPY --parents --chmod=u=rwX,go=rX image/src/./packages/*/package.json image/src/./plugins/*/package.json ./
 RUN --mount=type=bind,from=dependencies,source=/usr/local/bin/pnpm,target=/usr/local/bin/pnpm \
-    --mount=type=bind,source=src/pnpm-workspace.yaml,target=/app/pnpm-workspace.yaml \
-    --mount=type=bind,source=src/pnpm-lock.yaml,target=/app/pnpm-lock.yaml \
+    --mount=type=bind,source=image/src/pnpm-workspace.yaml,target=/app/pnpm-workspace.yaml \
+    --mount=type=bind,source=image/src/pnpm-lock.yaml,target=/app/pnpm-lock.yaml \
     --mount=type=cache,id=backstage-pnpm-${TARGETARCH},target=/pnpm/store \
     --mount=type=cache,id=backstage-metadata,target=/root/.cache/pnpm \
     --mount=type=secret,id=build_ca,target=/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem <<'RUNEOF'
@@ -143,9 +143,9 @@ RUNEOF
 # node_modules incurs another full directory comparison when exporting.
 FROM scratch AS assets
 COPY --from=tini /tini /usr/local/bin/tini
-COPY src/backstage.json src/app-config.yaml /app/
+COPY image/src/backstage.json image/src/app-config.yaml /app/
 COPY --from=check /server-src/ /app/
-COPY src/plugins/api-test-backend/api-catalog.mjs /app/plugins/api-test-backend/
+COPY image/src/plugins/api-test-backend/api-catalog.mjs /app/plugins/api-test-backend/
 # Keep source maps in the build stage for debugging, outside the public assets.
 COPY --from=build --exclude=**/*.map /app/packages/app/dist /app/packages/app/dist
 COPY --from=catalog /app/examples/api/ /app/examples/api/

@@ -72,8 +72,8 @@ uv run --frozen --package bootstrap python -m unittest discover -s test -p 'test
 bash test/start-progress.sh
 bash test/config-export.sh
 bash test/smtp-renewal.sh
-go test relay/src/main.go relay/src/main_test.go
-(cd loadshed && go test ./...)
+go test relay/image/src/main.go relay/image/src/main_test.go
+(cd loadshed/image && go test ./...)
 ```
 
 | 대상 | 통과 기준 |
@@ -272,7 +272,7 @@ done
 
 ### Slack 알림
 
-`go test relay/src/main.go relay/src/main_test.go`는 모의 Slack API로 전송 오류, 속도 제한과 중복 이벤트 처리를 검증합니다. [Grouper 필터 검사](../test/esb-membership.gsh)는 실제 로더의 필터와 중계기에 배포된 앱 목록을 비교합니다. 아래 명령을 실행해도 이벤트는 전송되지 않습니다.
+`go test relay/image/src/main.go relay/image/src/main_test.go`는 모의 Slack API로 전송 오류, 속도 제한과 중복 이벤트 처리를 검증합니다. [Grouper 필터 검사](../test/esb-membership.gsh)는 실제 로더의 필터와 중계기에 배포된 앱 목록을 비교합니다. 아래 명령을 실행해도 이벤트는 전송되지 않습니다.
 
 ```sh
 gsh=/opt/grouper/grouperWebapp/WEB-INF/bin/gsh.sh

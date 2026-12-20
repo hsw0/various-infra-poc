@@ -126,7 +126,7 @@ curl --noproxy '*' --cacert .local/ca.pem --resolve httpbun.poc.localhost:8443:1
 | 확인할 시점 | 응답과 다음 조치 |
 | --- | --- |
 | 시작 스크립트가 `Ready: backstage`를 출력했을 때 | [기동 검사](../bootstrap/bin/poc-runtime)에서 준비 상태 조회에 200, 로그인 전 목록 조회에 401이 반환되는지 확인합니다. 직원으로 로그인한 뒤에는 목록을 조회했을 때 200이 나오는지 직접 확인하세요. |
-| Grouper 재시작 후 첫 조회 | [Backstage 플러그인](../backstage/src/plugins/grouper-backend/src/index.ts)은 토큰 교환에 최대 10초를 허용합니다. 두 GSH 양식은 병렬로 조회하며 양식마다 최대 60초를 기다립니다. 첫 조회에는 양식 컴파일 시간도 듭니다. [Gateway](../config/resource/grouper.yaml)의 요청 제한 시간은 `GET /api/groups`에 75초, 나머지 Backstage 요청에 45초입니다. |
+| Grouper 재시작 후 첫 조회 | [Backstage 플러그인](../backstage/image/src/plugins/grouper-backend/src/index.ts)은 토큰 교환에 최대 10초를 허용합니다. 두 GSH 양식은 병렬로 조회하며 양식마다 최대 60초를 기다립니다. 첫 조회에는 양식 컴파일 시간도 듭니다. [Gateway](../config/resource/grouper.yaml)의 요청 제한 시간은 `GET /api/groups`에 75초, 나머지 Backstage 요청에 45초입니다. |
 | 로그인한 뒤에도 502 또는 504가 반복될 때 | `docker compose logs --tail 80 backstage grouper-web`에서 토큰 교환과 Grouper 호출 오류를 봅니다. [게이트웨이 오류](gateway-errors.md)와 대조해 어느 쪽이 먼저 응답을 중단했는지 확인합니다. |
 
 ## 네트워크와 설정 파일
@@ -240,7 +240,7 @@ docker compose exec -T toolbox kubectl get --raw /apis/metrics.k8s.io/v1beta1/na
 
 1. kcp의 `CacheAPIs` 기능을 켜고 `root`의 [APIExport](../config/kcp/metrics-export.yaml)에서 `pods.metrics.k8s.io`의 저장 방식을 `virtual`로 지정합니다. `root:gateway`의 [APIBinding](../config/kcp/metrics.yaml)은 이 APIExport가 공개한 API를 가져옵니다.
 2. [메트릭 초기화](../bootstrap/metrics.sh)가 `origin-a`, `origin-b`와 EndpointSlice를 등록하고 논리 클러스터 ID와 Pod UID를 `metrics-data` 볼륨에 기록합니다.
-3. kcp는 요청의 인증과 권한을 확인한 뒤 목록 조회를 [mock-metrics](../mock-metrics/main.go)에 위임합니다. 모의 서버는 전달받은 Pod UID를 사용해 응답합니다. `cpu-reader` 계정에는 Pod, EndpointSlice와 PodMetrics 목록을 읽는 권한만 있습니다.
+3. kcp는 요청의 인증과 권한을 확인한 뒤 목록 조회를 [mock-metrics](../mock-metrics/image/main.go)에 위임합니다. 모의 서버는 전달받은 Pod UID를 사용해 응답합니다. `cpu-reader` 계정에는 Pod, EndpointSlice와 PodMetrics 목록을 읽는 권한만 있습니다.
 
 클라이언트는 HTTPS로 kcp에 연결합니다. kcp는 내부망의 `http://mock-metrics.poc.svc.cluster.local:19081`로 요청을 보냅니다. 요청에 인증 헤더가 포함될 수 있으므로 모의 서버는 요청 헤더를 기록하지 않습니다. Compose는 이 포트를 호스트에 공개하지 않습니다.
 
@@ -557,8 +557,8 @@ curl --noproxy '*' -fsS 'http://127.0.0.1:19001/config_dump?resource=dynamic_rou
 
 ## 테스트 이미지와 RLS 빌드
 
-[Python 워크스페이스](../pyproject.toml)의 `tool.uv.constraint-dependencies`에서 버전 범위를 지정합니다. 모든 패키지가 하나의 `uv.lock`을 공유합니다. [Toolbox 이미지](../toolbox/Dockerfile)를 빌드할 때는 AlmaLinux 10.3의 Python 3.14 환경에 잠금 파일에 명시된 의존성을 설치합니다. `bootstrap/`과 `tests/` 코드는 각 서비스에 읽기 전용으로 마운트합니다. `tests` 서비스는 `test` 프로필로 실행하며 [게이트웨이 검사](gateway.md#빠른-실행)에서 사용합니다.
+[Python 워크스페이스](../pyproject.toml)의 `tool.uv.constraint-dependencies`에서 버전 범위를 지정합니다. 모든 패키지가 하나의 `uv.lock`을 공유합니다. [Toolbox 이미지](../toolbox/image/Dockerfile)를 빌드할 때는 AlmaLinux 10.3의 Python 3.14 환경에 잠금 파일에 명시된 의존성을 설치합니다. `bootstrap/`과 `tests/` 코드는 각 서비스에 읽기 전용으로 마운트합니다. `tests` 서비스는 `test` 프로필로 실행하며 [게이트웨이 검사](gateway.md#빠른-실행)에서 사용합니다.
 
-Go가 설치된 호스트에서 RLS의 정책만 검사하려면 저장소 루트에서 `(cd loadshed && go test ./...)`를 실행합니다. Compose와 같은 조건으로 테스트하고 빌드하려면 `(cd loadshed && sh build.sh /tmp/rls)`를 사용합니다.
+Go가 설치된 호스트에서 RLS의 정책만 검사하려면 저장소 루트에서 `(cd loadshed/image && go test ./...)`를 실행합니다. Compose와 같은 조건으로 테스트하고 빌드하려면 `(cd loadshed/image && sh build.sh /tmp/rls)`를 사용합니다.
 
-[공식 RLS Redis 모듈](https://github.com/envoyproxy/ratelimit/blob/a7a61514108a/src/redis/credentials_aws.go)은 ElastiCache IAM 인증을 위해 AWS SDK를 가져옵니다. [로컬 빌드 스크립트](../loadshed/build.sh)는 모듈의 임시 사본에서 이 인증 구현만 교체해 AWS SDK를 제외합니다. 원본 모듈 캐시와 `go.mod`는 그대로 둡니다. 이 이미지에서 `REDIS_AWS_IAM_AUTH` 또는 `REDIS_PERSECOND_AWS_IAM_AUTH`를 켜면 RLS를 시작할 수 없습니다. 이 설정은 직원 포털의 AWS IAM Identity Center 권한 신청과는 별개입니다.
+[공식 RLS Redis 모듈](https://github.com/envoyproxy/ratelimit/blob/a7a61514108a/src/redis/credentials_aws.go)은 ElastiCache IAM 인증을 위해 AWS SDK를 가져옵니다. [로컬 빌드 스크립트](../loadshed/image/build.sh)는 모듈의 임시 사본에서 이 인증 구현만 교체해 AWS SDK를 제외합니다. 원본 모듈 캐시와 `go.mod`는 그대로 둡니다. 이 이미지에서 `REDIS_AWS_IAM_AUTH` 또는 `REDIS_PERSECOND_AWS_IAM_AUTH`를 켜면 RLS를 시작할 수 없습니다. 이 설정은 직원 포털의 AWS IAM Identity Center 권한 신청과는 별개입니다.

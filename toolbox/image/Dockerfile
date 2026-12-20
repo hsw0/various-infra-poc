@@ -91,7 +91,7 @@ install -d -m 0755 /poc/crds
 install -m 0444 /tmp/crds/*.yaml /poc/crds/
 tar -C / -Jxpf /tmp/tools/s6-overlay-noarch.tar.xz
 tar -C / -Jxpf /tmp/tools/s6-overlay.tar.xz
-cd /tmp/build/toolbox
+cd /tmp/build/toolbox/image
 install -m 0644 krb5.conf /etc/krb5.conf
 install -m 0644 sshd.conf /etc/ssh/sshd_config.d/00-toolbox.conf
 install -g sssd -m 0640 sssd.conf /etc/sssd/sssd.conf

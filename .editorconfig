@@ -18,5 +18,5 @@ max_line_length = off
 [postgres/mounts/scim/schema/LICENSE]
 indent_style = unset
 
-[backstage/src/pnpm-lock.yaml]
+[backstage/image/src/pnpm-lock.yaml]
 max_line_length = off

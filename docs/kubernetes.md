@@ -27,9 +27,9 @@
 | 구성 요소 | 권장하는 전환 방법 |
 | --- | --- |
 | [Gateway](../gateway/Dockerfile)와 kcp | 클러스터의 Kubernetes API를 사용합니다. Envoy Gateway의 Kubernetes infrastructure provider와 공식 Envoy 이미지를 사용하고 로컬의 Host provider와 kcp 초기화는 제외합니다. |
-| [Keycloak](../keycloak/Dockerfile) | 현재 앱별 로그인 정책을 유지하려면 이미지에 `keycloak-restrict-client-auth` 제공자를 포함하고 `signin` 역할을 검사하도록 설정합니다. 환경별 realm과 클라이언트 설정은 배포 단계에서 적용합니다. |
-| [Grouper](../grouper/Dockerfile) | 웹(`ui-ws`)과 워커(`daemon`)에 같은 버전의 이미지를 사용합니다. 초기화 스크립트는 별도 Job으로 관리합니다. |
-| [Backstage](../backstage/Dockerfile) | 화면과 플러그인을 함께 빌드합니다. 카탈로그와 사용자 데이터, 백엔드 설정은 배포할 환경에 맞게 설정합니다. |
+| [Keycloak](../keycloak/image/Dockerfile) | 현재 앱별 로그인 정책을 유지하려면 이미지에 `keycloak-restrict-client-auth` 제공자를 포함하고 `signin` 역할을 검사하도록 설정합니다. 환경별 realm과 클라이언트 설정은 배포 단계에서 적용합니다. |
+| [Grouper](../grouper/image/Dockerfile) | 웹(`ui-ws`)과 워커(`daemon`)에 같은 버전의 이미지를 사용합니다. 초기화 스크립트는 별도 Job으로 관리합니다. |
+| [Backstage](../backstage/image/Dockerfile) | 화면과 플러그인을 함께 빌드합니다. 카탈로그와 사용자 데이터, 백엔드 설정은 배포할 환경에 맞게 설정합니다. |
 | PostgreSQL | 관리형 DB를 쓰거나 표준 이미지에 영속 스토리지를 연결하는 방안을 검토합니다. 서비스별 역할과 스키마를 미리 만듭니다. |
 | [RLS](../loadshed/)와 Valkey | 요청 제한이 필요한 경로에만 연결합니다. 표준 Valkey 이미지, Operator 또는 Helm 차트를 검토하고 환경에 맞는 TLS와 인증을 설정합니다. |
 | [Toolbox](toolbox.md) | 필요할 때만 실행하는 점검용 Pod와 초기화 Job으로 역할을 나눕니다. SSH가 필요하면 호스트 키와 도메인 가입 정보를 인스턴스별로 보관합니다. |

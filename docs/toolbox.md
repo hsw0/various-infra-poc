@@ -32,13 +32,13 @@ awk '$1 == "admin" {print $2}' .local/samba-admin | docker compose exec -T toolb
 docker compose exec -T toolbox id alice
 ```
 
-[가입 스크립트](../toolbox/join-domain)는 먼저 `adcli testjoin`으로 도메인 가입 상태를 확인합니다. 가입이 필요할 때만 표준 입력으로 받은 관리자 암호를 사용해 가입합니다. 이어서 SSSD를 재시작합니다. 첫 조회에 실패하면 잠시 뒤 호스트에서 `docker compose exec -T toolbox id alice`를 다시 실행합니다. Alice의 UID와 그룹이 보이면 로그인합니다.
+[가입 스크립트](../toolbox/image/join-domain)는 먼저 `adcli testjoin`으로 도메인 가입 상태를 확인합니다. 가입이 필요할 때만 표준 입력으로 받은 관리자 암호를 사용해 가입합니다. 이어서 SSSD를 재시작합니다. 첫 조회에 실패하면 잠시 뒤 호스트에서 `docker compose exec -T toolbox id alice`를 다시 실행합니다. Alice의 UID와 그룹이 보이면 로그인합니다.
 
 ```sh
 docker compose exec --user nobody toolbox toolbox-ssh alice
 ```
 
-[로그인 스크립트](../toolbox/login)가 `kinit` 프롬프트를 열면 `.local/demo-accounts`에서 `alice@example.org`의 암호를 확인해 입력합니다. [SSH 서버](../toolbox/sshd.conf)는 Kerberos 티켓으로만 인증합니다. 셸에서 `id -un`을 실행하면 `alice`가, `pwd`를 실행하면 `/home/alice`가 나와야 합니다. `exit`로 셸을 종료하면 임시 티켓도 사라집니다.
+[로그인 스크립트](../toolbox/image/login)가 `kinit` 프롬프트를 열면 `.local/demo-accounts`에서 `alice@example.org`의 암호를 확인해 입력합니다. [SSH 서버](../toolbox/image/sshd.conf)는 Kerberos 티켓으로만 인증합니다. 셸에서 `id -un`을 실행하면 `alice`가, `pwd`를 실행하면 `/home/alice`가 나와야 합니다. `exit`로 셸을 종료하면 임시 티켓도 사라집니다.
 
 로컬 Docker에서 결과를 자동으로 검사하려면 도메인 가입 후 아래 명령을 실행합니다. [검사 스크립트](../test/toolbox-ssh.sh)는 티켓 없이 접속하면 거절되는지 확인합니다. 로그인 후에는 사용자 이름과 홈 디렉터리를 확인합니다.
 
@@ -59,8 +59,8 @@ docker compose exec -T toolbox id alice
 
 | 결과 | 다음 조치 |
 | --- | --- |
-| Toolbox가 `healthy`인데도 `testjoin`에 실패합니다. | 상태 검사는 `sshd` 프로세스만 확인합니다. AD가 준비됐는지 확인하고 위의 `join-domain` 명령을 다시 실행합니다. [SSSD](../toolbox/sssd.run)는 머신 keytab이 생길 때까지 기다립니다. |
-| `testjoin`은 성공하지만 `id`가 실패합니다. | [SSSD 설정](../toolbox/sssd.conf)에 따라 짧은 이름 `alice`로 조회합니다. 재시작 직후에는 SSSD가 AD에 연결될 때까지 기다렸다가 다시 조회합니다. |
+| Toolbox가 `healthy`인데도 `testjoin`에 실패합니다. | 상태 검사는 `sshd` 프로세스만 확인합니다. AD가 준비됐는지 확인하고 위의 `join-domain` 명령을 다시 실행합니다. [SSSD](../toolbox/image/sssd.run)는 머신 keytab이 생길 때까지 기다립니다. |
+| `testjoin`은 성공하지만 `id`가 실패합니다. | [SSSD 설정](../toolbox/image/sssd.conf)에 따라 짧은 이름 `alice`로 조회합니다. 재시작 직후에는 SSSD가 AD에 연결될 때까지 기다렸다가 다시 조회합니다. |
 | `id`는 성공하지만 SSH 로그인이 거절됩니다. | 위의 `toolbox-ssh alice`로 새 티켓을 받습니다. `kinit`에 실패하면 [실습 계정](setup.md#로컬-계정과-tls)의 암호와 도메인 컨트롤러(DC)의 시각을 확인합니다. |
 
 SSH 호스트 키와 머신 keytab은 `poc_state`에, 홈 디렉터리는 `toolbox_home`에 남습니다. SSSD 캐시는 `/var/lib/sss`의 tmpfs에 있어 Toolbox를 재시작하면 비워집니다.
@@ -89,7 +89,7 @@ docker compose exec -T toolbox poc-runtime wait-backstage
 
 마지막 명령은 Backstage가 준비 상태 확인 요청에 HTTP 200을, 로그인하지 않은 사용자의 `/api/groups` 요청에 HTTP 401을 반환할 때까지 기다립니다. 두 응답 모두 정상입니다. 로그인한 직원의 신청 내역은 브라우저에서 [업무 도구](https://backstage.poc.localhost:8443/grouper)를 열어 확인합니다.
 
-[Toolbox 이미지](../toolbox/Dockerfile)에는 PostgreSQL 17 클라이언트, `egctl`, `kubectl`, `jq`, `yq`, `valkey-cli` 등이 들어 있습니다. [점검 스크립트](../bootstrap/bin/poc-runtime)는 실행 시 읽기 전용으로 마운트합니다. PostgreSQL 서버는 별도 서비스인 `postgres`에서 실행합니다.
+[Toolbox 이미지](../toolbox/image/Dockerfile)에는 PostgreSQL 17 클라이언트, `egctl`, `kubectl`, `jq`, `yq`, `valkey-cli` 등이 들어 있습니다. [점검 스크립트](../bootstrap/bin/poc-runtime)는 실행 시 읽기 전용으로 마운트합니다. PostgreSQL 서버는 별도 서비스인 `postgres`에서 실행합니다.
 
 ## macOS 또는 Linux의 SSH 클라이언트로 접속
 

@@ -31,7 +31,7 @@ curl -siS --cacert .local/ca.pem --noproxy '*' -H 'Host: nxdomain.example.invali
 | 요청 제한 서비스(RLS) 호출 실패 | 503 `RLSE` | RLS 상태. 부하 테스트용 라우트라면 실험을 켰는지도 확인 |
 | DNS 조회에 실패해 사용 가능한 엔드포인트가 없음 | 503 | 백엔드 이름과 준비 상태 |
 | Envoy가 업스트림 응답을 기다리다 시간 초과 | 504 | HTTPRoute의 요청 제한 시간과 백엔드 지연 |
-| Backstage에서 토큰 교환 또는 Grouper 호출 실패 | 502 `via_upstream` | [포털 플러그인](../backstage/src/plugins/grouper-backend/src/index.ts)의 오류 메시지와 Backstage 로그 |
+| Backstage에서 토큰 교환 또는 Grouper 호출 실패 | 502 `via_upstream` | [포털 플러그인](../backstage/image/src/plugins/grouper-backend/src/index.ts)의 오류 메시지와 Backstage 로그 |
 | 백엔드가 직접 보낸 오류 | `via_upstream` | 오류 필터는 백엔드가 보낸 본문과 헤더를 유지합니다. |
 
 [기본 라우트 테스트](../tests/base_routes.py)와 [부하 테스트](../tests/verify.py)는 응답 코드와 본문, 유지해야 하는 헤더를 함께 확인합니다. 전체 검증은 [테스트 실행 절차](gateway.md#자동-검증과-종료)를 따릅니다.
@@ -107,7 +107,7 @@ X-Content-Type-Options: nosniff
 
 ## GatewayErrorPolicy와 Extension Server
 
-게이트웨이의 공통 오류 문구는 [errors.lua](../config/errors.lua)에 있습니다. 설정이 바뀌면 [Go Extension Server](../extension/)가 필터를 추가합니다. 실제 요청을 처리할 때는 Envoy가 직접 Lua를 실행합니다. 사내 앱의 로그인 결과와 로그아웃 문구는 [별도 템플릿](../config/tool-routes.yaml)에서 관리합니다.
+게이트웨이의 공통 오류 문구는 [errors.lua](../config/errors.lua)에 있습니다. 설정이 바뀌면 [Envoy Gateway 오류 확장 서버](../eg-extension/)가 필터를 추가합니다. 실제 요청을 처리할 때는 Envoy가 직접 Lua를 실행합니다. 사내 앱의 로그인 결과와 로그아웃 문구는 [별도 템플릿](../config/tool-routes.yaml)에서 관리합니다.
 
 ### 재시작 없이 Lua 변경하기
 
@@ -134,9 +134,9 @@ curl -siS --cacert .local/ca.pem --noproxy '*' https://app.poc.localhost:8443/mi
 1. [초기화 스크립트](../bootstrap/kcp.sh)가 [CRD](../config/kcp/crds/gatewayerrorpolicy.yaml)를 설치하고 `poc/gateway-errors` ConfigMap의 `data["errors.lua"]`에 원문을 넣습니다. [GatewayErrorPolicy](../config/resource/gateway-errors.yaml)는 같은 네임스페이스의 Gateway를 지정하며 `spec.lua.configMapRef.key`로 원문을 선택합니다.
 2. Extension Server는 `gateway-errors` ConfigMap 하나를 감시합니다. [서비스 계정](../config/kcp/access.yaml)이 ConfigMap을 읽고 정책을 패치할 수 있어야 합니다. 서버가 ConfigMap의 `resourceVersion`을 정책의 `spec.configMapVersion`에 기록하면 Envoy Gateway가 설정을 다시 변환합니다. 이 필드는 서버가 관리합니다.
 3. 정적 패치를 적용한 뒤 [Translation 훅](../gateway/config.yaml)이 공유 Unix 소켓 `/extension/server.sock`으로 리스너와 정책을 보냅니다. 라우트, 클러스터, Secret 목록은 제외합니다. 제한 시간은 3초입니다. `failOpen: false`이므로 최초 배포 때는 훅을 처리할 서버가 필요합니다. 이후에 훅이 실패하면 이전 설정을 유지합니다.
-4. 서버는 기본 필터 체인과 일반 필터 체인에서 RDS를 사용하는 HTTP 연결 관리자를 찾습니다. 각 연결 관리자에 [오류 필터와 진단 설정](../extension/filters.yaml)을 추가합니다. Envoy Gateway가 변환한 설정을 Envoy에 배포합니다. 준비 상태 확인용 인라인 라우트는 유지합니다.
+4. 서버는 기본 필터 체인과 일반 필터 체인에서 RDS를 사용하는 HTTP 연결 관리자를 찾습니다. 각 연결 관리자에 [오류 필터와 진단 설정](../eg-extension/image/filters.yaml)을 추가합니다. Envoy Gateway가 변환한 설정을 Envoy에 배포합니다. 준비 상태 확인용 인라인 라우트는 유지합니다.
 
-Go 코드는 `(cd extension && go test ./...)`로 검증합니다. [이미지 빌드](../extension/Dockerfile) 중에도 Go 1.27.5로 단위 테스트를 실행합니다. `filters.yaml`은 바이너리에 포함되므로 이 파일을 바꾸면 extension 이미지를 다시 빌드하고 설정을 다시 변환합니다. JSON 직렬화 모듈 [rxi/json.lua v0.1.2](https://github.com/rxi/json.lua/tree/v0.1.2)를 바꿀 때는 `docker compose up -d --build gateway`로 [게이트웨이 이미지](../gateway/Dockerfile)를 다시 빌드합니다.
+Go 코드는 `(cd eg-extension/image && go test ./...)`로 검증합니다. [이미지 빌드](../eg-extension/image/Dockerfile) 중에도 Go 1.27.5로 단위 테스트를 실행합니다. `filters.yaml`은 바이너리에 포함되므로 이 파일을 바꾸면 extension 이미지를 다시 빌드하고 설정을 다시 변환합니다. JSON 직렬화 모듈 [rxi/json.lua v0.1.2](https://github.com/rxi/json.lua/tree/v0.1.2)를 바꿀 때는 `docker compose up -d --build gateway`로 [게이트웨이 이미지](../gateway/Dockerfile)를 다시 빌드합니다.
 
 ### 적용 범위와 설정 비용
 

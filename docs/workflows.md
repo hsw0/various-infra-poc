@@ -175,7 +175,7 @@ docker compose exec -T toolbox sh -c 'poc-runtime permissions | jq ".requests[\"
 | [Mailpit 공유 메일함](https://mail.poc.localhost:8443/) | Grouper 기본 신청서의 결재 요청과 결과 메일을 받습니다. 직원의 이메일 주소로 필터링해 확인합니다. |
 | `docker compose logs --tail 50 relay` | 알림을 켠 사내 앱에서 실제 가입·탈퇴가 발생하면 그룹명과 `subjectId`를 기록합니다. 이름과 사내 아이디는 조회할 수 있는 항목만 표시합니다. 반려만으로는 기록이 생기지 않습니다. |
 
-[Backstage 알림 작업](../backstage/src/plugins/grouper-backend/src/notifications.ts)은 15초마다 [전송 대상](../postgres/mounts/workflow-notifications.sql)을 조회해 한 번에 최대 50건을 처리합니다. 승인 요청과 처리 결과 모두 **보내기 직전**에 신청 상태와 수신자를 다시 확인합니다.
+[Backstage 알림 작업](../backstage/image/src/plugins/grouper-backend/src/notifications.ts)은 15초마다 [전송 대상](../postgres/mounts/workflow-notifications.sql)을 조회해 한 번에 최대 50건을 처리합니다. 승인 요청과 처리 결과 모두 **보내기 직전**에 신청 상태와 수신자를 다시 확인합니다.
 
 - **승인 대기 중**이면 현재 결재할 수 있는 담당자에게 보냅니다. 본인이 단독 승인자라면 본인에게 보냅니다. VPN 담당자를 Bob에서 Maya로 바꿨다면 아직 처리하지 않은 신청은 Maya에게 안내합니다.
 - **다음 조회 전에 승인하거나 반려**하면 신청자에게 결과만 보냅니다. 직원이 좌석 신청을 취소하면 승인 요청도 전송 대상에서 빠집니다.
@@ -187,7 +187,7 @@ docker compose exec -T toolbox sh -c 'poc-runtime permissions | jq ".requests[\"
 
 **Slack 계정 자동 등록**은 `slack-roster`의 `spec.automaticGroup`을 따릅니다. 기본값은 `access:org:Employee`입니다. [SCIM 동기화](scim.md)로 직원 프로필을 반영합니다.
 
-**사내 앱 가입·탈퇴 알림**은 앱마다 `spec.application.notifySlack: true`로 켭니다. 기본 설정에서는 VPN과 경영 지표 열람 두 앱의 알림이 켜져 있습니다. [Grouper 이벤트 필터](../grouper/src/rootfs/opt/grouper/grouperWebapp/WEB-INF/classes/grouper-portal-jobs.properties)와 [중계기](../relay/src/main.go)가 같은 목록을 사용합니다. 담당자가 직접 처리한 가입·탈퇴도 알림 대상입니다.
+**사내 앱 가입·탈퇴 알림**은 앱마다 `spec.application.notifySlack: true`로 켭니다. 기본 설정에서는 VPN과 경영 지표 열람 두 앱의 알림이 켜져 있습니다. [Grouper 이벤트 필터](../grouper/image/src/rootfs/opt/grouper/grouperWebapp/WEB-INF/classes/grouper-portal-jobs.properties)와 [중계기](../relay/image/src/main.go)가 같은 목록을 사용합니다. 담당자가 직접 처리한 가입·탈퇴도 알림 대상입니다.
 
 기본 설정에서는 중계기에 로그만 남습니다. Slack을 켜면 채널에 “access:VPN 그룹에 김민지 (minji.kim) 추가”처럼 그룹명과 직원 정보가 전달됩니다. 이름과 사내 아이디를 모두 조회할 수 없으면 **조회할 수 없는 사용자**로 표시합니다.
 
@@ -196,11 +196,11 @@ docker compose exec -T toolbox sh -c 'poc-runtime permissions | jq ".requests[\"
 ## 상태가 바뀌지 않을 때
 
 - **담당자 전용 메뉴입니다.** 승인함에서는 현재 로그인한 직원이 [승인자 그룹](#그룹별-가입-정책)에 등록됐는지 확인합니다. 좌석 배정 화면에서는 배정 담당자인지 확인합니다.
-- **검토할 신청이 없습니다.** 대상 그룹과 현재 승인자를 확인합니다. 공동 승인자가 있으면 본인 신청은 내 승인함에 표시되지 않습니다. [워크플로 데몬](../grouper/src/rootfs/opt/grouper/grouperWebapp/WEB-INF/classes/grouper-portal-jobs.properties)은 15초마다 동작합니다. Grouper 기본 목록은 갱신에 몇 분이 걸릴 수 있습니다.
+- **검토할 신청이 없습니다.** 대상 그룹과 현재 승인자를 확인합니다. 공동 승인자가 있으면 본인 신청은 내 승인함에 표시되지 않습니다. [워크플로 데몬](../grouper/image/src/rootfs/opt/grouper/grouperWebapp/WEB-INF/classes/grouper-portal-jobs.properties)은 15초마다 동작합니다. Grouper 기본 목록은 갱신에 몇 분이 걸릴 수 있습니다.
 - **승인 후 계속 반영 중입니다.** Grouper가 가입 처리를 마쳤는지 먼저 봅니다. 사내 앱은 [30초 주기의 AD 반영 작업](../grouper/mounts/scripts/directory-groups.gsh)과 `Portal-` 그룹, Keycloak의 `signin` 역할을 확인합니다. AWS와 Figma 팀은 [SCIM 디렉터리](scim.md), Figma 좌석은 [배정 내역](licenses.md)을 확인합니다.
 - **승인받은 권한에 반납 버튼이 없습니다.** Grouper가 그룹 가입과 완료 메일 처리를 모두 기록할 때까지 기다립니다. 메일 전송이 반복해서 실패하면 워크플로 작업과 [메일 설정](setup.md#keycloak-로그인과-접근-정책)을 확인합니다. 그룹 가입과 완료 메일 처리가 끝나면 AD·SCIM에 반영되기 전에도 반납할 수 있습니다.
 - **반납 처리 중으로 남아 있습니다.** 서비스 계정이 비활성 상태여도 그룹에 남아 있으면 화면에는 반납 처리 중으로 표시됩니다. 관리 화면에서 해당 그룹의 구성원을 확인합니다. Figma 좌석은 [배정 담당자의 반납 확정](licenses.md#연속-반납과-마지막-한-자리)도 필요합니다.
-- **제출 직후 오류가 났습니다.** 처리 결과를 확인할 수 없다는 안내가 뜨면 **다시 조회**를 누릅니다. 상태가 바뀌었다면 창을 닫고 [내 신청][mine] 또는 [승인함][inbox]에서 처리 여부를 확인합니다. **반영 상태 확인 불가**는 대상 조회에 실패했을 때 표시됩니다. 요청과 응답은 [업무 도구 신청·승인 API](../backstage/src/examples/api/grouper.yaml)에서 확인합니다.
+- **제출 직후 오류가 났습니다.** 처리 결과를 확인할 수 없다는 안내가 뜨면 **다시 조회**를 누릅니다. 상태가 바뀌었다면 창을 닫고 [내 신청][mine] 또는 [승인함][inbox]에서 처리 여부를 확인합니다. **반영 상태 확인 불가**는 대상 조회에 실패했을 때 표시됩니다. 요청과 응답은 [업무 도구 신청·승인 API](../backstage/image/src/examples/api/grouper.yaml)에서 확인합니다.
 
 ## 브라우저로 전 과정 검사하기
 

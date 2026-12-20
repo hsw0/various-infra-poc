@@ -23,11 +23,11 @@ Codex Cloud에서 포털을 실행하려면 `bash scripts/codex-cloud.sh up back
 | --- | --- |
 | 도구 이름, 설명, 검색어, 사내 앱 정보 | [서비스 정의](../config/components.yaml)와 [카탈로그 생성 과정](../docs/backstage-configuration.md#권한-원장과-카탈로그) |
 | 신청 자격, 승인 담당자, 좌석별 월 예산 | [권한 원장](../config/permissions.yaml)과 [Grouper 설정](../docs/grouper-configuration.md) |
-| 도구 카드, 권한 선택, 신청서 | [서비스 목록](src/plugins/grouper/src/catalog.jsx)과 [신청·승인 대화 상자](src/plugins/grouper/src/requests.jsx) |
-| 내 신청, 승인함, 좌석 배정 | [업무 화면](src/plugins/grouper/src/activity.jsx)과 [사용 중·반영 중 등 상태 판정](src/plugins/grouper/src/services.mjs) |
-| 개인 설정의 내 프로필과 서비스 목록의 동료 프로필 | [앱 확장](src/packages/app/src/modules/profiles.tsx), [공통 프로필 카드](src/plugins/grouper/src/profile.jsx), [동료 조회 API](src/plugins/grouper-backend/src/profile.ts)와 [화면별 조회 범위](../docs/backstage-configuration.md#본인과-동료의-프로필-조회) |
-| 첫 화면, 메뉴, 검색·알림 번역 | [앱 등록](src/packages/app/src/App.tsx)과 [화면 구성](../docs/backstage-configuration.md#화면과-메뉴를-바꾸려면) |
-| 사용자 인증과 신청 API | [로그인 모듈](src/plugins/app-module-keycloak/src/index.tsx), [그룹 백엔드](src/plugins/grouper-backend/src/index.ts), [OpenAPI 명세](src/examples/api/grouper.yaml) |
+| 도구 카드, 권한 선택, 신청서 | [서비스 목록](image/src/plugins/grouper/src/catalog.jsx)과 [신청·승인 대화 상자](image/src/plugins/grouper/src/requests.jsx) |
+| 내 신청, 승인함, 좌석 배정 | [업무 화면](image/src/plugins/grouper/src/activity.jsx)과 [사용 중·반영 중 등 상태 판정](image/src/plugins/grouper/src/services.mjs) |
+| 개인 설정의 내 프로필과 서비스 목록의 동료 프로필 | [앱 확장](image/src/packages/app/src/modules/profiles.tsx), [공통 프로필 카드](image/src/plugins/grouper/src/profile.jsx), [동료 조회 API](image/src/plugins/grouper-backend/src/profile.ts)와 [화면별 조회 범위](../docs/backstage-configuration.md#본인과-동료의-프로필-조회) |
+| 첫 화면, 메뉴, 검색·알림 번역 | [앱 등록](image/src/packages/app/src/App.tsx)과 [화면 구성](../docs/backstage-configuration.md#화면과-메뉴를-바꾸려면) |
+| 사용자 인증과 신청 API | [로그인 모듈](image/src/plugins/app-module-keycloak/src/index.tsx), [그룹 백엔드](image/src/plugins/grouper-backend/src/index.ts), [OpenAPI 명세](image/src/examples/api/grouper.yaml) |
 | 카탈로그의 API 명세와 시험 요청 | [API 목록](mounts/examples/catalog.yaml)과 [Scalar 연동](../docs/backstage-configuration.md#api-문서와-요청-시험) |
 
 [설정 변경 후 반영 절차](../docs/setup.md#설정을-바꾼-뒤-반영하기)에 따라 다시 시작해 서비스 정의와 권한 원장을 한 번에 반영합니다.
@@ -36,12 +36,12 @@ Codex Cloud에서 포털을 실행하려면 `bash scripts/codex-cloud.sh up back
 ## 이미지 빌드와 캐시
 
 로컬에서는 `docker compose build backstage`로 이미지만 다시 빌드합니다. 실행 중인 포털에 새 이미지를 적용하려면 `./start.sh backstage`를 실행합니다.
-[Dockerfile](Dockerfile)에서는 빌드를 여러 단계로 나눴습니다. 의존성은 그대로 두고 화면만 수정하면 전체 패키지를 다시 설치하지 않습니다.
+[Dockerfile](image/Dockerfile)에서는 빌드를 여러 단계로 나눴습니다. 의존성은 그대로 두고 화면만 수정하면 전체 패키지를 다시 설치하지 않습니다.
 
 | 단계 | 작업과 캐시가 바뀌는 조건 |
 | --- | --- |
 | `runtime` · `tools` | AlmaLinux 10 minimal에 Node.js 24를 설치합니다. 압축 해제 도구와 아키텍처별 pnpm은 빌드에만 사용합니다. |
-| `dependencies` | 각 워크스페이스의 `package.json`과 [pnpm 설정](src/pnpm-workspace.yaml), [잠금 파일](src/pnpm-lock.yaml)을 사용해 개발 의존성까지 설치합니다. 패키지 저장소 캐시는 CPU 아키텍처별로 나눕니다. |
+| `dependencies` | 각 워크스페이스의 `package.json`과 [pnpm 설정](image/src/pnpm-workspace.yaml), [잠금 파일](image/src/pnpm-lock.yaml)을 사용해 개발 의존성까지 설치합니다. 패키지 저장소 캐시는 CPU 아키텍처별로 나눕니다. |
 | `template` · `catalog` | 공식 앱의 시작 파일과 로고를 비롯해 브라우저용 Scalar 파일과 API 명세를 따로 준비합니다. 외부 파일을 갱신할 때는 버전과 SHA-256을 함께 바꿉니다. |
 | `check` · `build` | 앱과 백엔드의 타입을 확인하고 프런트엔드를 번들로 만듭니다. 백엔드 소스만 수정하면 프런트엔드 빌드 결과를 재사용할 수 있습니다. |
 | `server` · `assets` | `--prod`와 `node-linker=isolated`로 서버용 패키지만 설치합니다. 별도 단계에서 정적 파일과 서버 소스를 모아 `COPY --link` 한 번으로 복사합니다. 이렇게 하면 `node_modules` 위에 쌓이는 레이어 수가 줄어듭니다. |
@@ -62,7 +62,7 @@ Cloud에서 Linux/amd64와 `fuse-overlayfs`를 사용했을 때 Backstage 이미
 
 ## 버전과 점검 순서
 
-[앱](src/package.json)과 [테스트](../test/package.json)는 모두 pnpm 12.30.1을 사용하고 잠금 파일은 따로 관리합니다.
+[앱](image/src/package.json)과 [테스트](../test/package.json)는 모두 pnpm 12.30.1을 사용하고 잠금 파일은 따로 관리합니다.
 앱과 테스트에 같은 버전의 Node.js를 쓴다면 24.x 중 24.15.0 이상을 사용합니다.
 의존성을 바꿀 때는 해당 디렉터리에서 잠금 파일을 갱신한 뒤 `pnpm install --frozen-lockfile`로 다시 확인합니다.
 이미지를 빌드할 때는 패키지 설치 스크립트를 실행하지 않습니다.

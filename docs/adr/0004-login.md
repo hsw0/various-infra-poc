@@ -10,11 +10,11 @@
 
 Keycloak의 `world` realm에서 업무 앱마다 `signin` 역할을 정의하고 로그인 시 `restrict-client-auth-enforce`로 검사합니다. 예를 들어 담당자가 VPN 신청을 승인하면 Grouper가 신청자를 AD의 `Portal-VPN` 그룹에 추가합니다. 이 그룹에 연결된 Keycloak 역할은 `vpn` 클라이언트의 `signin` 하나입니다. 앱 안에서 어떤 데이터를 열 수 있는지는 각 앱이 결정합니다. Gateway 요청 한도 데모(`shedding-client`)는 외주 직원도 로그인할 수 있도록 `signin` 역할을 두지 않습니다.
 
-AD 연결에는 [사용자와 그룹의 Consistency GUID](0003-directory.md)를 사용합니다. Keycloak 26.8.3의 LDAP 모듈은 AD의 바이너리 키 중 `objectGUID`만 별도로 처리합니다. 기본 그룹 매퍼는 이름으로 그룹을 찾습니다. [패치](../../keycloak/ldap/consistency-guid.patch)로 Consistency GUID를 변환하고 이 값으로도 역조회할 수 있게 했습니다. 읽기 전용 그룹은 모두 `/ldap` 바로 아래에 두고 GUID로 연결합니다. Keycloak 자체 사용자 ID는 유지합니다.
+AD 연결에는 [사용자와 그룹의 Consistency GUID](0003-directory.md)를 사용합니다. Keycloak 26.8.3의 LDAP 모듈은 AD의 바이너리 키 중 `objectGUID`만 별도로 처리합니다. 기본 그룹 매퍼는 이름으로 그룹을 찾습니다. [패치](../../keycloak/image/ldap/consistency-guid.patch)로 Consistency GUID를 변환하고 이 값으로도 역조회할 수 있게 했습니다. 읽기 전용 그룹은 모두 `/ldap` 바로 아래에 두고 GUID로 연결합니다. Keycloak 자체 사용자 ID는 유지합니다.
 
 앱을 추가할 때 식별자 설정을 빠뜨리지 않도록 `world`의 [기본 범위](../../keycloak/mounts/realms/world/realm.yaml)에 `subject-from-ConsistencyGuid`를 넣습니다. AD 사용자가 로그인하면 Keycloak은 읽기 전용 속성 `mS-DS-ConsistencyGuid`에서 Consistency GUID를 읽어 OIDC 토큰의 `sub`에 넣습니다. 앱은 발급자와 주체를 묶은 `(iss, sub)`로 계정을 구분합니다. 로컬 사용자와 서비스 계정은 Keycloak의 사용자 ID를 유지합니다.
 
-이름은 [`profile` 범위의 전체 이름 매퍼](../../keycloak/oidc/DirectoryFullNameMapper.java)에서 한 번만 정합니다. `world`에서 AD 사용자의 `displayName`이 있으면 매퍼가 그 값을 표준 `name` 클레임에 넣습니다. 기본 전체 이름 매퍼와 사용자 속성 매퍼가 모두 `name`을 쓰면 두 매퍼의 우선순위가 같아 최종 값이 달라질 수 있습니다. 그래서 기존 전체 이름 매퍼를 확장했습니다. 표시 이름이 없으면 Keycloak의 기본 이름 규칙을 따릅니다. `profile`을 부여하지 않은 앱에는 이 매퍼가 이름을 전달하지 않습니다.
+이름은 [`profile` 범위의 전체 이름 매퍼](../../keycloak/image/oidc/DirectoryFullNameMapper.java)에서 한 번만 정합니다. `world`에서 AD 사용자의 `displayName`이 있으면 매퍼가 그 값을 표준 `name` 클레임에 넣습니다. 기본 전체 이름 매퍼와 사용자 속성 매퍼가 모두 `name`을 쓰면 두 매퍼의 우선순위가 같아 최종 값이 달라질 수 있습니다. 그래서 기존 전체 이름 매퍼를 확장했습니다. 표시 이름이 없으면 Keycloak의 기본 이름 규칙을 따릅니다. `profile`을 부여하지 않은 앱에는 이 매퍼가 이름을 전달하지 않습니다.
 
 SAML 연동은 서비스 제공자와 NameID 형식을 합의하고 별도 매퍼를 설정해야 합니다. 로컬 임시 서비스로 브라우저 로그인과 서명된 NameID를 확인했습니다. 외부 서비스 연결 전에는 [해당 서비스에서 다시 검증](../../keycloak/immutable-id.md#saml-서비스에-같은-식별자-전달하기)합니다.
 

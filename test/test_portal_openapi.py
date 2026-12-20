@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 class PortalOpenAPI(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        spec = yaml.safe_load((ROOT / "backstage/src/examples/api/grouper.yaml").read_bytes())
+        spec = yaml.safe_load((ROOT / "backstage/image/src/examples/api/grouper.yaml").read_bytes())
         cls.schemas = spec["components"]["schemas"]
         cls.paths = spec["paths"]
         response = cls.paths["/api/groups"]["get"]["responses"]["200"]

@@ -110,7 +110,7 @@ class KeycloakConfig(unittest.TestCase):
 
   def test_signin_policy(self):
     role_key = "KC_SPI_RESTRICT_CLIENT_AUTH_ACCESS_PROVIDER__CLIENT_ROLE__CLIENT_ROLE_NAME"
-    dockerfile = (ROOT / "keycloak/Dockerfile").read_text(encoding="utf-8")
+    dockerfile = (ROOT / "keycloak/image/Dockerfile").read_text(encoding="utf-8")
     self.assertIn(f"ENV {role_key}=signin", dockerfile.splitlines())
     compose = yaml.safe_load((ROOT / "compose.yaml").read_text(encoding="utf-8"))
     self.assertNotIn(role_key, compose["services"]["keycloak"]["environment"])

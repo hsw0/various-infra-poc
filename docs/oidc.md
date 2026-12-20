@@ -98,7 +98,7 @@ await Promise.all(Array.from({length: 4}, () =>
 
 ID 토큰 쿠키가 있으면 [라우트 설정](../config/resource/shared-ip.yaml)의 `session` 규칙에 따라 세션과 JWT를 검증합니다. 세션이 유효하지 않으면 로그인 화면으로 돌아갑니다. 쿠키가 없으면 `guest` 규칙을 씁니다. 두 규칙은 같은 라우트 키를 사용합니다. Envoy는 토큰의 `preferred_username` 값을 `proxy-identity-subject` 헤더에 넣습니다. 요청 한도 정책은 이 헤더의 값을 `sub`라는 키로 전달합니다.
 
-[요청 제한 서비스(RLS)](../loadshed/quota/main.go)는 [Valkey 스크립트](../loadshed/quota/admit.lua)를 한 번 실행해 한도를 검사하고 허용한 요청만 셉니다. 인증에 실패하거나 한도를 넘어 429를 받은 요청은 제외합니다. 요청을 허용한 뒤 백엔드에서 오류가 나도 해당 요청은 집계에 남습니다. Valkey의 시각을 기준으로 초를 구분합니다. RLS를 재시작해도 카운터는 다음 초까지 남습니다.
+[요청 제한 서비스(RLS)](../loadshed/image/quota/main.go)는 [Valkey 스크립트](../loadshed/image/quota/admit.lua)를 한 번 실행해 한도를 검사하고 허용한 요청만 셉니다. 인증에 실패하거나 한도를 넘어 429를 받은 요청은 제외합니다. 요청을 허용한 뒤 백엔드에서 오류가 나도 해당 요청은 집계에 남습니다. Valkey의 시각을 기준으로 초를 구분합니다. RLS를 재시작해도 카운터는 다음 초까지 남습니다.
 
 [Compose](../compose.yaml)에서는 `REDIS_URL`과 `QUOTA_VALKEY_ADDR`에 같은 Valkey 주소를 지정합니다. RLS 인스턴스가 여러 개일 때도 모두 같은 주소를 사용합니다. 공유 한도 집계에 실패하면 RLS가 `UNAVAILABLE`을 반환하고 Envoy가 503을 보냅니다.
 

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 // The Backstage workspace checks the plugin against its own SDK. Load the same TypeScript
 // at runtime so these tests can run with only the browser test workspace installed.
-const plugin = new URL('../backstage/src/plugins/grouper-backend/src/notifications.ts', import.meta.url);
+const plugin = new URL('../backstage/image/src/plugins/grouper-backend/src/notifications.ts', import.meta.url);
 const { scheduleNotifications } = await import(plugin.href);
 
 type Receipt = { id: string; action: 'request' | 'approve' | 'disapprove'; recipient: string };

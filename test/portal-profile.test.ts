@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { employeeProfile } from '../backstage/src/plugins/grouper-backend/src/profile.ts';
+import { employeeProfile } from '../backstage/image/src/plugins/grouper-backend/src/profile.ts';
 
 const login = 'minji.kim';
 const profile = {

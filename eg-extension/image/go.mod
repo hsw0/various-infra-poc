@@ -1,4 +1,4 @@
-module github.com/hsw0/various-infra-poc/extension
+module github.com/hsw0/various-infra-poc/eg-extension
 
 go 1.27.5
 

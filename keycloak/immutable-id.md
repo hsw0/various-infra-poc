@@ -16,7 +16,7 @@
 | Keycloak `/ldap` 하위 그룹 `id` | 이 이미지에서는 해당 AD 그룹의 Consistency GUID를 그룹 ID로 씁니다. 그룹 표시 이름은 AD의 `cn`입니다. |
 | 사내 앱의 `sub`와 Grouper의 `subjectId` | 직원의 Consistency GUID입니다. 앱이 확인해야 할 토큰 발급자 주소는 `https://sso.poc.localhost:8443/realms/world`입니다. |
 
-예를 들어 AD의 원본 바이트를 16진수로 표시한 값이 `00840e559be2d441a716446655440000`이면 화면과 토큰에는 `550e8400-e29b-41d4-a716-446655440000`이 표시됩니다. Windows GUID는 처음 세 필드의 바이트 순서가 다르기 때문입니다. [변환 검사](ldap/CheckAdGuid.java)에서도 이 예시로 LDAP 검색과 UUID 변환을 확인합니다.
+예를 들어 AD의 원본 바이트를 16진수로 표시한 값이 `00840e559be2d441a716446655440000`이면 화면과 토큰에는 `550e8400-e29b-41d4-a716-446655440000`이 표시됩니다. Windows GUID는 처음 세 필드의 바이트 순서가 다르기 때문입니다. [변환 검사](image/ldap/CheckAdGuid.java)에서도 이 예시로 LDAP 검색과 UUID 변환을 확인합니다.
 
 ## 신규 직원이 로그인할 수 없을 때
 
@@ -62,7 +62,7 @@
 
 `sub`는 누가 로그인했는지, 액세스 토큰의 `aud`는 어느 서비스가 토큰을 받을 수 있는지 나타냅니다. Grouper가 Keycloak 26.8.3에 토큰 상태를 물으면 Keycloak은 `aud`에 `grouper`가 있는지 확인합니다. 없으면 토큰이 만료되기 전이라도 `active: false`를 반환합니다. 이때 `INTROSPECT_TOKEN_ERROR` 이벤트에서 수신 대상이 일치하는지 확인합니다.
 
-일반 화면에 로그인할 때는 API 범위가 필요 없습니다. [OIDC 검사](../test/oidc.ts)는 Grouper가 직접 상태를 조회할 토큰을 받기 위해 `openid email grouper-ws`를 요청합니다. Backstage는 [토큰 교환](../backstage/src/plugins/grouper-backend/src/index.ts) 때 `grouper-ws`를 요청합니다. 이 선택 범위를 쓰는 클라이언트는 두 개뿐입니다. 클라이언트가 이 범위를 요청한 경우에만 매퍼가 액세스 토큰의 수신 대상에 `grouper`를 추가합니다.
+일반 화면에 로그인할 때는 API 범위가 필요 없습니다. [OIDC 검사](../test/oidc.ts)는 Grouper가 직접 상태를 조회할 토큰을 받기 위해 `openid email grouper-ws`를 요청합니다. Backstage는 [토큰 교환](../backstage/image/src/plugins/grouper-backend/src/index.ts) 때 `grouper-ws`를 요청합니다. 이 선택 범위를 쓰는 클라이언트는 두 개뿐입니다. 클라이언트가 이 범위를 요청한 경우에만 매퍼가 액세스 토큰의 수신 대상에 `grouper`를 추가합니다.
 
 ## 기존 앱을 전환하기 전에
 
@@ -122,7 +122,7 @@ LDAP 공급자의 연결 키까지 바꾸면 결과가 달라집니다. 두 옵�
 
 ### 버전을 올릴 때 다시 확인할 패치
 
-[이미지 빌드](Dockerfile) 단계에서 버전과 체크섬을 고정한 공식 소스에 [패치](ldap/consistency-guid.patch)를 적용합니다. 기존 LDAP 모듈의 다섯 클래스를 다시 컴파일한 뒤 `kc.sh build`를 실행합니다. 별도 LDAP SPI는 설치하지 않습니다.
+[이미지 빌드](image/Dockerfile) 단계에서 버전과 체크섬을 고정한 공식 소스에 [패치](image/ldap/consistency-guid.patch)를 적용합니다. 기존 LDAP 모듈의 다섯 클래스를 다시 컴파일한 뒤 `kc.sh build`를 실행합니다. 별도 LDAP SPI는 설치하지 않습니다.
 
 | 클래스 | 패치를 빼기 전에 확인할 동작 |
 | --- | --- |
@@ -132,7 +132,7 @@ LDAP 공급자의 연결 키까지 바꾸면 결과가 달라집니다. 두 옵�
 | `LDAPStorageProviderFactory` | 전체·증분 동기화에서도 같은 GUID의 DN이 바뀌면 계정을 다시 확인합니다. 사용자가 로그인할 때와 동기화 작업이 사용자를 갱신할 때 실행하는 코드가 다릅니다. |
 | `GroupLDAPStorageMapper` | [기본 매퍼](https://github.com/keycloak/keycloak/blob/26.8.3/federation/ldap/src/main/java/org/keycloak/storage/ldap/mappers/membership/group/GroupLDAPStorageMapper.java#L355-L407)는 이름으로 그룹을 찾습니다. AD 그룹의 이름이 바뀌어도 기존 역할은 유지하고 같은 이름으로 새로 만든 그룹에는 역할을 넘기지 않아야 합니다. 패치는 `/ldap` 아래에서 `cn`을 이름으로 쓰는 읽기 전용 평면 그룹에만 적용합니다. |
 
-버전을 올릴 때는 이미지 다이제스트를 갱신하고 소스 체크섬도 해당 버전에 맞춥니다. 공식 구현에 같은 기능이 추가됐다면 [GUID 변환 검사](ldap/CheckAdGuid.java)와 [사용자·그룹 충돌 검사](ldap/CheckAdGroups.java)를 실행하고 실제 LDAP에도 연동해 해당 패치가 여전히 필요한지 확인합니다.
+버전을 올릴 때는 이미지 다이제스트를 갱신하고 소스 체크섬도 해당 버전에 맞춥니다. 공식 구현에 같은 기능이 추가됐다면 [GUID 변환 검사](image/ldap/CheckAdGuid.java)와 [사용자·그룹 충돌 검사](image/ldap/CheckAdGroups.java)를 실행하고 실제 LDAP에도 연동해 해당 패치가 여전히 필요한지 확인합니다.
 
 ## 저장소에서 검증하기
 

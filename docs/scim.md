@@ -66,7 +66,7 @@ IT 담당자는 [Backstage의 김민지 프로필](https://backstage.poc.localho
 
 ## 새 서비스 추가하기
 
-가상의 **매출 예측** 도구를 추가해 봅니다. 영업팀은 이 도구로 월별 예상 매출을 작성하고 실적과 비교합니다. [정책 테스트](../test/test_permissions.py)와 [API 예시](../backstage/src/examples/api/grouper.yaml)에도 같은 서비스를 사용합니다.
+가상의 **매출 예측** 도구를 추가해 봅니다. 영업팀은 이 도구로 월별 예상 매출을 작성하고 실적과 비교합니다. [정책 테스트](../test/test_permissions.py)와 [API 예시](../backstage/image/src/examples/api/grouper.yaml)에도 같은 서비스를 사용합니다.
 
 업무에 맞는 좌석을 고릅니다. 아래 금액은 회사가 이 도구를 쓰는 직원 한 명당 배정하는 월 예산입니다.
 
@@ -259,7 +259,7 @@ docker compose exec -T postgres psql -Xw -U postgres -d grouper -v ON_ERROR_STOP
 3. **지원하는 필터를 확인합니다.** 아래 요청을 비활성 계정과 두 페이지 이상의 결과로도 시험합니다. `externalId`를 돌려주지 않거나 지원하지 않는 필터를 무시하는 공급자라면 먼저 해당 서비스에 맞는 조회 방법을 마련하세요.
 4. **직원 한 명을 대상으로 전체 절차를 시험합니다.** 사용자 ID와 그룹 목록은 처음 가입할 때, 권한 두 개 중 하나를 반납할 때, 마지막 권한을 돌려줄 때 각각 대조합니다. 휴직과 복직도 같은 ID로 시험합니다. 서비스 관리 화면에서 로그인 가능 여부와 유료 좌석 회수 결과까지 확인한 뒤 적용 대상을 늘립니다.
 
-| 확인할 내용 | [Grouper의 SCIM 조회](../grouper/src/java/io/syscall/identity/grouper/ScimDirectory.java) |
+| 확인할 내용 | [Grouper의 SCIM 조회](../grouper/image/src/java/io/syscall/identity/grouper/ScimDirectory.java) |
 | --- | --- |
 | 계정 식별과 상태 변경 | `Users?filter=externalId eq "<멤버 ID>"`로 계정을 찾습니다. [휴직·복직 처리](../grouper/mounts/scripts/scim-accounts.gsh)에서는 `userName`이 다른 계정과 겹치는지 확인하고, `active`를 바꾼 뒤 같은 ID로 다시 조회합니다. |
 | 포털 표시와 복직 | `Groups?filter=members.value eq "<사용자 ID>"`로 그룹을 찾습니다. [AWS](https://docs.aws.amazon.com/singlesignon/latest/developerguide/listgroups.html)에서는 그룹 응답의 `members`가 비어 있어도 사용자가 속해 있을 수 있습니다. |
@@ -287,7 +287,7 @@ docker compose exec -T postgres psql -Xw -U postgres -d grouper -v ON_ERROR_STOP
 
 - [Gateway 설정 생성기](../bootstrap/tool_routes.py)가 워크스페이스별 `/ws/<UUID>/scim/v2` 경로를 등록합니다. [Toolbox](../bootstrap/bin/poc-init)는 서비스마다 `scim-<서비스 ID>-token`을 한 번 생성해 Grouper에 전달합니다. [DB 초기화](../postgres/mounts/scim/init.sql)는 워크스페이스와 토큰 해시를 등록합니다. 관리자가 폐기한 토큰은 재기동해도 다시 활성화되지 않습니다.
 - [설정 생성기](../bootstrap/sync_access.py)가 [연결 주소와 작업](../grouper/templates/scim-jobs.properties), [공통 SCIM 설정](../grouper/templates/scim-generic.properties)과 [AWS·Slack 예외 설정](../grouper/templates/scim-targets.properties)을 조합합니다. Grouper 7.10.1은 기본 설정에서 사용자 정보 응답의 직책을 읽지 않으므로 `/title`을 직접 매핑합니다.
-- 대상 서비스의 사용자 ID는 `grouper.grouper_sync_member`의 `member_from_id2`에 보관합니다. [ScimAttributes](../grouper/src/java/io/syscall/identity/grouper/ScimAttributes.java)는 Grouper 내장 뷰 `grouper.grouper_prov_user_attr_v`에서 직원 한 명의 디렉터리별 계정 정보를 한 번에 읽습니다. 직원 프로필을 열 때마다 외부 서비스를 호출하지 않습니다. [조회 SQL과 표시 항목](grouper-configuration.md#서비스-계정-조회)을 참고하세요.
+- 대상 서비스의 사용자 ID는 `grouper.grouper_sync_member`의 `member_from_id2`에 보관합니다. [ScimAttributes](../grouper/image/src/java/io/syscall/identity/grouper/ScimAttributes.java)는 Grouper 내장 뷰 `grouper.grouper_prov_user_attr_v`에서 직원 한 명의 디렉터리별 계정 정보를 한 번에 읽습니다. 직원 프로필을 열 때마다 외부 서비스를 호출하지 않습니다. [조회 SQL과 표시 항목](grouper-configuration.md#서비스-계정-조회)을 참고하세요.
 - [업무 도구](../grouper/mounts/scripts/portal-workflow.gsh)를 열면 각 서비스의 SCIM API로 계정과 그룹을 조회합니다. AD 로그인 이름이 바뀌어도 Grouper 멤버 ID는 유지됩니다. 활성 계정의 멤버십만 사용 중으로 표시하고, 비활성 계정도 그룹에서 빠져야 반납이 완료됩니다.
 - 한 번에 최대 100개를 요청합니다. AWS는 `nextCursor`를, 나머지는 `startIndex`와 `totalResults`를 사용합니다. 중복 ID, 불완전한 응답, 요청 실패가 있으면 권한 회수 여부를 판단하지 않습니다.
 

@@ -1,0 +1,5 @@
+**
+!ldap/*.java
+!ldap/*.patch
+!oidc/*.java
+!oidc/META-INF/services/*

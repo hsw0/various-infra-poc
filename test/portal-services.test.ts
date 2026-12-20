@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { PortalData, PortalPermission, PortalProduct } from './portal-types.ts';
-import { recentHistory } from '../backstage/src/plugins/grouper-backend/src/history.ts';
+import { recentHistory } from '../backstage/image/src/plugins/grouper-backend/src/history.ts';
 import {
   access, applicantName, budget, cents, employeeGroups, expectedSeat, history, lastReturn, matchesProduct, pending,
   permissionTitle, permissionsFor, refreshStats, requestState, seatBudget, seatControls, seatDetails, seatLabel,
   seatProduct, stillAvailable, titleFor,
-} from '../backstage/src/plugins/grouper/src/services.mjs';
+} from '../backstage/image/src/plugins/grouper/src/services.mjs';
 
 // Each scenario needs only the fields read by the service under test.
 type Row<T, K extends keyof T> = Pick<T, K> & Partial<T>;

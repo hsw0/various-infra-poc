@@ -17,11 +17,11 @@
 
 메뉴를 숨기는 것만으로 권한을 제한할 수 없습니다. Backstage 백엔드는 직원의 토큰을 Grouper용으로 교환합니다. Grouper는 요청자 본인의 식별자로 신청 자격과 승인 권한을 검사합니다. 프로필에 표시되는 로그인 이름이 바뀌어도 Grouper는 같은 직원으로 인식합니다.
 
-개인 설정과 직원 카탈로그에 [같은 프로필 카드](../../backstage/src/plugins/grouper/src/profile.jsx)를 사용하되 [조회 범위](../backstage-configuration.md#본인과-동료의-프로필-조회)를 구분합니다. 동료를 조회할 때는 인사 정보와 AD 식별자, 서비스별 사용자 ID로 계정을 대조할 수 있습니다. 동료 조회 API는 서비스 로그인 이름과 활성 상태, 추가 SCIM 속성, 개인별 신청·결재 이력과 업무 권한을 반환하지 않습니다.
+개인 설정과 직원 카탈로그에 [같은 프로필 카드](../../backstage/image/src/plugins/grouper/src/profile.jsx)를 사용하되 [조회 범위](../backstage-configuration.md#본인과-동료의-프로필-조회)를 구분합니다. 동료를 조회할 때는 인사 정보와 AD 식별자, 서비스별 사용자 ID로 계정을 대조할 수 있습니다. 동료 조회 API는 서비스 로그인 이름과 활성 상태, 추가 SCIM 속성, 개인별 신청·결재 이력과 업무 권한을 반환하지 않습니다.
 
 같은 세션에서는 사이드바와 업무 화면, 내 프로필이 로그인한 직원의 조회 결과를 공유합니다. 그룹 가입 내역과 좌석 정보는 병렬로 읽고 처리가 끝난 신청은 20건씩 가져옵니다. 결재 요청을 보낸 뒤 연결이 끊기면 같은 결정을 다시 보내기 전에 최신 상태를 확인하도록 안내합니다.
 
-직접 만든 로그인·계정·업무 화면에는 BlueprintJS를 사용합니다. Backstage에서 교체할 수 있는 머리글과 탭, 로딩·오류·404 화면에도 같은 테마를 적용합니다. 개인 설정과 카탈로그는 [프로필 카드만 확장](../../backstage/src/packages/app/src/modules/profiles.tsx)하고 나머지 설정 양식과 검색 필터는 기본 플러그인이 관리합니다.
+직접 만든 로그인·계정·업무 화면에는 BlueprintJS를 사용합니다. Backstage에서 교체할 수 있는 머리글과 탭, 로딩·오류·404 화면에도 같은 테마를 적용합니다. 개인 설정과 카탈로그는 [프로필 카드만 확장](../../backstage/image/src/packages/app/src/modules/profiles.tsx)하고 나머지 설정 양식과 검색 필터는 기본 플러그인이 관리합니다.
 
 ## 대안과 비용
 
@@ -35,4 +35,4 @@ Grouper 화면으로 바로 연결하면 별도로 관리할 UI가 줄어듭니�
 
 대기 중인 신청이 많아 승인 목록이 늦게 뜨거나 권한을 확인하는 동안 화면이 오래 멈춰 있다면 먼저 메뉴별 응답 시간과 조회량을 측정합니다. 직원이 기본 화면을 자주 쓰게 되면 어떤 작업에 쓰는지 확인한 뒤 교체할 범위를 정합니다.
 
-[직원 포털](../portal.md) · [Backstage 설정과 플러그인](../backstage-configuration.md) · [직원 화면](../../backstage/src/plugins/grouper/src/) · [요청 처리](../../backstage/src/plugins/grouper-backend/src/index.ts)
+[직원 포털](../portal.md) · [Backstage 설정과 플러그인](../backstage-configuration.md) · [직원 화면](../../backstage/image/src/plugins/grouper/src/) · [요청 처리](../../backstage/image/src/plugins/grouper-backend/src/index.ts)

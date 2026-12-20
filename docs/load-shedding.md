@@ -56,13 +56,13 @@ endpoint-load-metrics: JSON {"cpu_utilization":0.92,"rps_fractional":12.0}
 
 1. [부하 분산 정책](../config/resource/orca.yaml)이 [BackendUtilization](https://github.com/envoyproxy/gateway/blob/v1.10.1/site/content/en/v1.10/tasks/traffic/backend-utilization.md)으로 엔드포인트 가중치를 정합니다. `keepResponseHeaders: true`로 응답 필터까지 보고서를 유지합니다. Lua가 이를 동적 메타데이터에 복사하고 클라이언트 응답에서는 제거합니다.
 2. 스트림이 끝나면 Envoy가 수신 바이트 수를 `hits_addend`에, 보고서를 `orca` 항목에 담아 RLS에 보냅니다. 요청 본문은 업로드를 마친 뒤에야 차단 순위에 반영됩니다. [완료 통지](https://github.com/envoyproxy/envoy/blob/v1.40.2/api/envoy/config/route/v3/route_components.proto)는 비동기로 보내므로 RLS에 장애가 나면 누락될 수 있습니다.
-3. [RLS](../loadshed/main.go)는 **이전 응답에서 관측한 부하**를 보고 다음 요청을 허용할지 결정합니다. JSON 형식이 올바르고 `cpu_utilization` 값이 0~1 사이일 때만 그 값을 사용합니다. 첫 유효 표본을 받기 전에는 요청을 허용합니다.
+3. [RLS](../loadshed/image/main.go)는 **이전 응답에서 관측한 부하**를 보고 다음 요청을 허용할지 결정합니다. JSON 형식이 올바르고 `cpu_utilization` 값이 0~1 사이일 때만 그 값을 사용합니다. 첫 유효 표본을 받기 전에는 요청을 허용합니다.
 
 ### 어떤 요청부터 차단하는가
 
-[정책 코드](../loadshed/policy.go)는 CPU 표본을 1초에 최대 한 번 반영합니다. 첫 유효 표본을 시작값으로 삼고 이후 평균은 `이전 평균 × 0.65 + 새 표본 × 0.35`로 계산합니다. 이 지수가중이동평균(EWMA)이 85%를 넘으면 차단할 조합을 고릅니다.
+[정책 코드](../loadshed/image/policy.go)는 CPU 표본을 1초에 최대 한 번 반영합니다. 첫 유효 표본을 시작값으로 삼고 이후 평균은 `이전 평균 × 0.65 + 새 표본 × 0.35`로 계산합니다. 이 지수가중이동평균(EWMA)이 85%를 넘으면 차단할 조합을 고릅니다.
 
-1. 아직 차단하지 않은 조합별로 최근 구간과 직전 구간의 요청 건수와 수신 바이트 수를 비교합니다. 감소분은 0으로 봅니다. [실험 설정](../loadshed/dispatch.go)에서 한 구간의 길이는 ORCA가 10초, 모의 Pod CPU가 60초입니다.
+1. 아직 차단하지 않은 조합별로 최근 구간과 직전 구간의 요청 건수와 수신 바이트 수를 비교합니다. 감소분은 0으로 봅니다. [실험 설정](../loadshed/image/dispatch.go)에서 한 구간의 길이는 ORCA가 10초, 모의 Pod CPU가 60초입니다.
 2. 요청 건수와 수신량에 대해 각각 전체 증가분 중 해당 조합이 차지하는 비율을 구합니다. 전체 증가분이 0인 지표의 비중은 0입니다.
 3. 두 비중 중 큰 값을 점수로 삼고 점수가 높은 조합부터 차단합니다. 두 구간을 비교할 이력이 부족하면 최근 구간의 요청 수와 수신량으로 순위를 정합니다. 트래픽이 늘어난 조합을 모두 차단한 뒤에도 과부하가 계속되면 남은 조합도 최근 구간의 요청 수와 수신량으로 비교합니다.
 
@@ -71,7 +71,7 @@ endpoint-load-metrics: JSON {"cpu_utilization":0.92,"rps_fractional":12.0}
 | `(ingest, A)` | 80건 (80%) | 10 MB (10%) | 80% |
 | `(ingest, B)` | 20건 (20%) | 90 MB (90%) | 90% |
 
-B는 A보다 요청 건수가 적게 늘었지만 전체 수신량 증가분의 90%를 차지합니다. 그래서 B를 먼저 차단합니다. [단위 테스트](../loadshed/policy_test.go)는 요청 건수가 그대로이고 본문만 커지는 경우도 확인합니다.
+B는 A보다 요청 건수가 적게 늘었지만 전체 수신량 증가분의 90%를 차지합니다. 그래서 B를 먼저 차단합니다. [단위 테스트](../loadshed/image/policy_test.go)는 요청 건수가 그대로이고 본문만 커지는 경우도 확인합니다.
 
 여기에 `(profile, C)`의 수신량만 100 MB 늘면 전체 수신량 증가분은 200 MB입니다. 이 중 B가 45%, C가 50%를 차지합니다. 이제 요청 건수 증가분의 80%를 차지한 A의 `/ingest`를 먼저 차단합니다. A의 `/profile`은 계속 통과합니다.
 
@@ -90,7 +90,7 @@ B는 A보다 요청 건수가 적게 늘었지만 전체 수신량 증가분의 
 
 `backstage`나 `core`만 새로 설치했다면 먼저 `./start.sh limits`를 실행합니다. [PodMetrics 등록](poc-infra.md#podmetrics-가상-리소스)과 모의 서버 기동은 `limits`, `gateway-tests`, `all` 중 하나를 선택할 때만 이뤄집니다.
 
-테스트가 공유 볼륨의 `/metrics/load`에 상태를 기록하면 [모의 메트릭 서비스](../mock-metrics/main.go)가 그 값을 읽어 Pod 두 개의 표본을 만듭니다. 실제 요청은 로컬 백엔드 한 대에서 처리합니다. 이 실험에서는 **용량이 다른 두 Pod의 CPU 사용량을 어떻게 집계하는지, 오래된 표본이 언제 만료되는지** 확인합니다.
+테스트가 공유 볼륨의 `/metrics/load`에 상태를 기록하면 [모의 메트릭 서비스](../mock-metrics/image/main.go)가 그 값을 읽어 Pod 두 개의 표본을 만듭니다. 실제 요청은 로컬 백엔드 한 대에서 처리합니다. 이 실험에서는 **용량이 다른 두 Pod의 CPU 사용량을 어떻게 집계하는지, 오래된 표본이 언제 만료되는지** 확인합니다.
 
 ```sh
 docker compose exec -T toolbox kubectl get --raw /apis/metrics.k8s.io/v1beta1/namespaces/poc/pods
@@ -107,7 +107,7 @@ docker compose run --rm --no-deps tests python -m tests.verify_metrics
 
 ### CPU 집계와 만료
 
-첫 요청이 들어오면 [수집기](../loadshed/metrics.go)가 별도 고루틴에서 약 1초 간격으로 `shedding-origin`의 EndpointSlice, Pod와 PodMetrics 목록을 읽기 시작합니다. 요청을 처리하는 코드에서는 kcp를 호출하지 않습니다. 이 모드에서 RLS는 완료 통지에 담긴 수신 바이트 수만 반영합니다. Envoy는 부하 분산에 계속 ORCA를 쓸 수 있습니다.
+첫 요청이 들어오면 [수집기](../loadshed/image/metrics.go)가 별도 고루틴에서 약 1초 간격으로 `shedding-origin`의 EndpointSlice, Pod와 PodMetrics 목록을 읽기 시작합니다. 요청을 처리하는 코드에서는 kcp를 호출하지 않습니다. 이 모드에서 RLS는 완료 통지에 담긴 수신 바이트 수만 반영합니다. Envoy는 부하 분산에 계속 ORCA를 쓸 수 있습니다.
 
 1. 준비된 엔드포인트의 `targetRef.uid`로 Pod를 찾고 `PodMetrics.metadata.uid`와 대조합니다. 풀 구성이나 CPU 예산이 바뀌면 기존 평균과 차단을 초기화합니다.
 2. `app` 컨테이너의 CPU limit을 해당 Pod의 CPU 예산으로 씁니다. limit이 없으면 `poc.localhost/cpu-budget` 어노테이션을 사용합니다. 두 설정이 모두 없는 Pod의 사용량과 사이드카의 사용량은 제외합니다.
@@ -137,7 +137,7 @@ descriptors[0].entries = [(route_id, route_id), (rule-0-match-0, flash)]
 
 ## EG 기본 설정과 패치 범위
 
-[EnvoyGateway.rateLimit](../gateway/config.yaml)이 HTTP 필터, 라우트별 descriptor와 RLS 설정을 만듭니다. Envoy는 `ratelimit_cluster` 하나로 연결합니다. [RLS 서버](../loadshed/server.go)가 [공식 Go 패키지](https://github.com/envoyproxy/ratelimit/tree/1a27121a9a93/src)와 로컬 정책을 한 프로세스에서 실행하며 [분기 코드](../loadshed/dispatch.go)가 적용할 정책을 고릅니다.
+[EnvoyGateway.rateLimit](../gateway/config.yaml)이 HTTP 필터, 라우트별 descriptor와 RLS 설정을 만듭니다. Envoy는 `ratelimit_cluster` 하나로 연결합니다. [RLS 서버](../loadshed/image/server.go)가 [공식 Go 패키지](https://github.com/envoyproxy/ratelimit/tree/1a27121a9a93/src)와 로컬 정책을 한 프로세스에서 실행하며 [분기 코드](../loadshed/image/dispatch.go)가 적용할 정책을 고릅니다.
 
 | 요청 | 정책과 상태 저장 위치 | 별도 설정 |
 | --- | --- | --- |
@@ -145,7 +145,7 @@ descriptors[0].entries = [(route_id, route_id), (rule-0-match-0, flash)]
 | `app-quota` 도메인의 [공유 IP](oidc.md#공유-ip-한도)와 [정적 경로](oidc.md#공개-정적-경로) | 같은 Valkey에서 `poc:quota:` 키 사용 | [도메인과 descriptor 패치](../config/resource/shared-ip.yaml) |
 | 부하 실험 `ingest`와 `profile` | 적응형 정책이 관측값과 차단 상태를 RLS 프로세스에 보관 | [완료 통지 패치](../config/resource/rls-patch.yaml)로 수신 바이트와 ORCA 전달 |
 
-[orca.yaml](../config/resource/orca.yaml)에는 `2/Minute`가 설정돼 있지만 부하 실험 라우트에는 적응형 정책이 적용됩니다. 실제 차단 시점은 CPU 사용률에 따라 달라집니다. [이미지 빌드](../loadshed/build.sh) 때 Go 단위 테스트도 실행합니다.
+[orca.yaml](../config/resource/orca.yaml)에는 `2/Minute`가 설정돼 있지만 부하 실험 라우트에는 적응형 정책이 적용됩니다. 실제 차단 시점은 CPU 사용률에 따라 달라집니다. [이미지 빌드](../loadshed/image/build.sh) 때 Go 단위 테스트도 실행합니다.
 
 ### 설정을 이식할 때 확인할 항목
 

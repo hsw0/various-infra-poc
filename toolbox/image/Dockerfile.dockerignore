@@ -1,0 +1,6 @@
+**
+!uv.lock
+!toolbox/image/*.conf
+!toolbox/image/*.run
+!toolbox/image/join-domain
+!toolbox/image/login
