@@ -69,6 +69,8 @@ BuildKit은 공식 배포 이미지의 `WEB-INF/lib`를 읽기 전용으로 마�
 
 클래스를 로드할 때는 배포본 JAR보다 `WEB-INF/classes`를 먼저 확인합니다. 빌드할 때 이 경로에 위 세 클래스와 그 내부 클래스만 생성됐는지 검사합니다. 수정하지 않은 `Group` 클래스는 계속 배포본 JAR에서 읽어야 합니다.
 
+[기본 기능과 확장 코드 대조표](../docs/integrations.md#grouper-7101에서-직접-구현한-범위)에서 기능별로 별도 처리가 필요한 조건과 원본 코드를 확인할 수 있습니다.
+
 ### Java 파일을 추가할 때
 
 먼저 [등록 가능한 확장 지점](../docs/grouper-configuration.md#플러그인과-설정-스키마-검토)을 확인합니다. 사용자 소스나 값 검증 훅이라면 `src/java/io/syscall/identity/grouper/`에 클래스를 추가하고 해당 설정에서 클래스 이름을 등록하세요. [빌드 스크립트](image/src/build-java.sh)가 하위 디렉터리의 Java 파일도 함께 컴파일하므로 [출처 검사](../test/grouper-java.gsh)에 새 클래스를 추가하면 됩니다.

@@ -123,8 +123,14 @@ spec:
               value: :/etc/localtime
       volumes:
         - name: run-secrets
-          secret:
-            secretName: grouper-credentials
+          projected:
+            sources:
+              - secret:
+                  name: grouper-credentials
+              - serviceAccountToken:
+                  audience: https://sso.poc.localhost:8443/realms/world
+                  expirationSeconds: 600
+                  path: keycloak/token
         - name: catalog
           configMap:
             name: grouper-catalog
@@ -172,6 +178,8 @@ spec:
                 path: employment.gsh
               - key: licenseDesk.gsh
                 path: forms/licenseDesk.gsh
+              - key: notifications.gsh
+                path: notifications.gsh
               - key: organization.gsh
                 path: organization.gsh
               - key: portal-licenses.gsh
@@ -188,6 +196,7 @@ spec:
         - name: run
           emptyDir:
             medium: Memory
+      serviceAccountName: grouper-worker
       automountServiceAccountToken: false
       enableServiceLinks: false
       terminationGracePeriodSeconds: 30

@@ -9,5 +9,7 @@ SELECT 'CREATE DATABASE grouper OWNER svc_grouper TEMPLATE template0
 WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'grouper') \gexec
 
 \connect grouper
+REVOKE CONNECT ON DATABASE grouper FROM PUBLIC;
+GRANT CONNECT ON DATABASE grouper TO svc_grouper, svc_license;
 CREATE SCHEMA IF NOT EXISTS grouper AUTHORIZATION svc_grouper;
 CREATE SCHEMA IF NOT EXISTS ext AUTHORIZATION svc_grouper;

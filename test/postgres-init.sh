@@ -164,7 +164,7 @@ Slack"
             AND c.character_maximum_length <> 126))))")" = 0
   done
   test "$(psql -XqAt -v ON_ERROR_STOP=1 -d grouper -c "
-    SET ROLE svc_backstage; SELECT count(*) FROM ext.portal_workflow_notifications")" = 0
+    SELECT has_database_privilege(\$\$svc_backstage\$\$, current_database(), \$\$CONNECT\$\$)")" = f
   test "$(psql -XqAt -d grouper -c "
     SELECT has_schema_privilege(\$\$svc_backstage\$\$, \$\$license\$\$, \$\$USAGE\$\$)")" = f
   for db in keycloak scim grouper backstage; do

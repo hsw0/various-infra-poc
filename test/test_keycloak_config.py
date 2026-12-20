@@ -73,24 +73,33 @@ class KeycloakConfig(unittest.TestCase):
     (idp,) = (p for p in providers if p["providerId"] == "kubernetes")
     self.assertTrue(idp["enabled"] and idp["hideOnLogin"])
     self.assertEqual(idp["config"]["issuer"], "https://kubernetes.default.svc.cluster.local")
-    api, client = settings("workloads.yaml")["clients"]
+    api, probe, notifications = settings("workloads.yaml")["clients"]
     self.assertTrue(api["bearerOnly"])
-    self.assertTrue(client["serviceAccountsEnabled"])
-    self.assertFalse(client["standardFlowEnabled"] or client["directAccessGrantsEnabled"] or client["fullScopeAllowed"])
-    self.assertNotIn("secret", client)
-    self.assertEqual(client["clientAuthenticatorType"], "federated-jwt")
-    self.assertEqual(client["attributes"]["jwt.credential.issuer"], idp["alias"])
-    self.assertEqual(client["protocolMappers"][0]["config"]["included.client.audience"], api["clientId"])
-    account = yaml.safe_load((ROOT / "tests/config/service-account.yaml").read_bytes())["metadata"]
-    self.assertEqual(client["attributes"]["jwt.credential.sub"],
-                     "system:serviceaccount:{namespace}:{name}".format(**account))
-    pod = yaml.safe_load((ROOT / "tests/config/deployment.yaml").read_bytes())["spec"]["template"]["spec"]
-    self.assertEqual(pod["serviceAccountName"], account["name"])
-    self.assertFalse(pod["automountServiceAccountToken"])
-    (token,) = (s["serviceAccountToken"] for v in pod["volumes"] for s in v.get("projected", {}).get("sources", [])
-                if "serviceAccountToken" in s)
-    self.assertEqual(token["audience"], "https://sso.poc.localhost:8443/realms/world")
-    self.assertEqual(token["expirationSeconds"], 600)
+    self.assertEqual(probe["protocolMappers"][0]["config"]["included.client.audience"], api["clientId"])
+    (access,) = settings(ROOT / "backstage/mounts/app-config.backend.yaml")["backend"]["auth"]["externalAccess"]
+    self.assertEqual(notifications["protocolMappers"][0]["config"]["included.custom.audience"],
+                     access["options"]["audience"])
+    self.assertEqual(access["options"]["claims"]["azp"], notifications["clientId"])
+    self.assertEqual(access["accessRestrictions"], [{"plugin": "notifications"}])
+    for client, service, manifest in [(probe, "tests", "deployment.yaml"),
+                                      (notifications, "grouper", "deployment-worker.yaml")]:
+      self.assertTrue(client["serviceAccountsEnabled"])
+      self.assertFalse(client["standardFlowEnabled"] or client["directAccessGrantsEnabled"] or client["fullScopeAllowed"])
+      self.assertNotIn("secret", client)
+      self.assertEqual(client["clientAuthenticatorType"], "federated-jwt")
+      self.assertEqual(client["attributes"]["jwt.credential.issuer"], idp["alias"])
+      self.assertEqual(client["attributes"]["access.token.lifespan"], "120")
+      directory = ROOT / service / "config"
+      account = yaml.safe_load((directory / "service-account.yaml").read_bytes())["metadata"]
+      self.assertEqual(client["attributes"]["jwt.credential.sub"],
+                       "system:serviceaccount:{namespace}:{name}".format(**account))
+      pod = yaml.safe_load((directory / manifest).read_bytes())["spec"]["template"]["spec"]
+      self.assertEqual(pod["serviceAccountName"], account["name"])
+      self.assertFalse(pod["automountServiceAccountToken"])
+      (token,) = (s["serviceAccountToken"] for v in pod["volumes"] for s in v.get("projected", {}).get("sources", [])
+                  if "serviceAccountToken" in s)
+      self.assertEqual(token["audience"], access["options"]["issuer"])
+      self.assertEqual(token["expirationSeconds"], 600)
 
   def test_client_logins(self):
     configs = [self.generated]

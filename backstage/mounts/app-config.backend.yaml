@@ -5,6 +5,19 @@ backend:
   cors:
     origin: ${BACKSTAGE_BASE_URL}
     credentials: true
+  auth:
+    externalAccess:
+      - type: jwks
+        options:
+          url: https://sso.poc.localhost:8443/realms/world/protocol/openid-connect/certs
+          issuer: https://sso.poc.localhost:8443/realms/world
+          audience: backstage-notifications
+          algorithm: RS256
+          subjectPrefix: grouper
+          claims:
+            azp: grouper-notifications
+        accessRestrictions:
+          - plugin: notifications
   database:
     client: pg
     pluginDivisionMode: schema
@@ -12,11 +25,6 @@ backend:
       pool:
         min: 0
         idleTimeoutMillis: 55000
-    plugin:
-      groups:
-        connection:
-          database: grouper
-        ensureExists: false
     connection:
       host: postgres.poc-datastore.svc.cluster.local
       connectionTimeoutMillis: 2000

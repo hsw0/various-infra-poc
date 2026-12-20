@@ -11,7 +11,7 @@ BEGIN
     OR NOT EXISTS (SELECT FROM grouper_groups WHERE id = 'f' AND name = 'app:figma:users')
   THEN RAISE EXCEPTION 'Expected the disposable Grouper tables from test/licenses.sql'; END IF;
 
-  -- Backstage reads notifications. Only Grouper operates on requests and seat snapshots.
+  -- Only Grouper operates on requests and seat snapshots.
   ASSERT NOT EXISTS (SELECT FROM pg_class WHERE relnamespace = 'grouper'::regnamespace AND relname LIKE 'portal_%');
   ASSERT NOT has_table_privilege('svc_backstage', 'ext.portal_seat_requests', 'SELECT,INSERT,UPDATE,DELETE');
   ASSERT NOT has_table_privilege('svc_backstage', 'ext.portal_seat_choices', 'SELECT');

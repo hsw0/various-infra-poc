@@ -19,6 +19,7 @@
 | `OTHER_JOB_adConsistencyGuidInitializer` | 매분 0초 | 신규 AD 사용자와 그룹에 Consistency GUID가 부여됩니다. |
 | `OTHER_JOB_organization` | 매분 0·30초 | AD의 직원·관리자·조직 그룹이 `access:org`에 반영됩니다. |
 | `OTHER_JOB_grouperWorkflowDaemon` | 15초마다 | 승인된 신청은 그룹 가입까지 완료됩니다. |
+| `OTHER_JOB_portalNotifications` | 15초마다 | Backstage를 함께 띄우면 [승인 요청과 결재 결과](backstage-configuration.md#저장-위치와-반영-시점)가 수신자에게 전달됩니다. |
 | `OTHER_JOB_directoryGroups` | 매분 10·40초 | 사내 앱의 회원 명단과 AD의 `Portal-*` 그룹 구성원이 일치합니다. |
 | `provisioner_incremental_<대상>`, `provisioner_full_<대상>` | 변경분 15초마다, 전체 5분마다 | 가입·탈퇴와 프로필 변경이 대상 서비스에 반영됩니다. 서비스마다 작업을 시작하는 시각이 초 단위로 다릅니다. |
 | `OTHER_JOB_membershipBudgetFull`, `OTHER_JOB_figmaPlan` | 한국 시각 08시·20시 | 서비스별 예산 대조 결과와 Figma 좌석 변경표를 봅니다. |
@@ -64,7 +65,7 @@
 
 **그룹은 있는데 신청서가 안 보이나요?** [신청서 조회 뷰](../grouper/mounts/postgres/workflow-notifications.sql) `ext.portal_workflow_forms`에서 그룹 이름과 신청서 ID를 함께 대조하세요. 같은 신청서에서 이름이나 승인 규칙처럼 하나만 있어야 하는 속성에 활성 값이 두 개 있으면 목록에 표시되지 않습니다. Grouper의 원본 양식과 [권한 원장](../portal/config/permissions.yaml)을 대조한 뒤 [디렉터리 검사](testing.md#디렉터리와-관리자-권한)로 기본 API와 뷰의 조회 결과가 같은지 확인합니다.
 
-[Backstage 알림](workflows.md#알림)은 `ext.portal_workflow_notifications`에서 결재 대기 중인 신청의 담당자와 결재 결과를 받을 신청자를 찾습니다. [전송 작업](../backstage/image/src/plugins/grouper-backend/src/notifications.ts)은 수신자를 GUID로 기록하고 전송 직전에 사내 아이디를 조회합니다.
+[Backstage 알림](workflows.md#알림)은 `ext.portal_workflow_notifications`에서 결재 대기 중인 신청의 담당자와 결재 결과를 받을 신청자를 찾습니다. [전송 작업](../grouper/mounts/scripts/notifications.gsh)은 수신자를 GUID로 기록하고 전송 직전에 사내 아이디를 조회합니다.
 
 [Slack 채널 알림](workflows.md#slack-채널로-전달하려면)은 `notifySlack`을 켠 앱의 그룹에 실제로 가입하거나 탈퇴했을 때 보냅니다. 기본 대상은 VPN과 Reporting입니다. 어떤 직원의 Slack 계정을 자동으로 생성할지는 별도 정책인 `spec.automaticGroup`에서 정합니다.
 
@@ -170,7 +171,7 @@ Grouper와 포털에서 같은 로그인 이름이 보여도 과거 신청을 �
 | `grouper` | `grouper` | Grouper 본체의 사용자·그룹·멤버십, 워크플로, 설정, 동기화 결과, 작업 로그 |
 | `grouper` | `ext` | [신청·알림 조회](../grouper/mounts/postgres/workflow-notifications.sql), [좌석 신청](../grouper/mounts/postgres/seat-requests.sql), [휴직 계정 기록](../grouper/mounts/postgres/employment.sql) |
 | `grouper` | `license` | [서비스별 좌석·예산 원장과 변경표](../grouper/mounts/postgres/licenses.sql) |
-| `grouper` | `groups` | Backstage가 알림을 전송한 기록(`notification_receipts`) |
+| `grouper` | `ext` | 워커가 Backstage에 보낸 알림과 재시도 시각(`portal_notification_receipts`) |
 
 ### 공통 예산 작업
 

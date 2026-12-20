@@ -124,6 +124,7 @@ rm "$file"
 KEYCLOAK
 "$engine" exec grouper-worker sh -es <<'WORKER'
 test -r /run/grouper/scripts/ad-consistency-guid.gsh
+test -r /run/grouper/scripts/notifications.gsh
 test -r /run/grouper/scripts/organization.gsh
 test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/grouper/servicesRest/v7_10_001/subjects)" = 404
 WORKER
@@ -133,6 +134,7 @@ test "$(readlink -f "$(command -v java)")" = "$JAVA_HOME/bin/java"
 set -- "$GROUPER_HOME"/lib/byte-buddy-[0-9]*.jar
 test "$#" -eq 1
 test "$1" = "$GROUPER_HOME/lib/byte-buddy-1.18.17.jar"
+test ! -e /run/secrets/keycloak/token
 test -r /run/grouper/scripts/portal-workflow.gsh
 test -r /run/grouper/scripts/portal-licenses.gsh
 test "$(id -u)" -ne 0

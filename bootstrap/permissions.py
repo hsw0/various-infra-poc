@@ -19,7 +19,7 @@ POLICY_NAME = re.compile(r"[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a
 ORG_GROUP = re.compile(r"access:org:(division|department|team)-[\w.-]{1,48}")
 RESERVED = {
     "account", "account-console", "admin-cli", "app", "aspire", "aspire-dashboard", "backstage",
-    "broker", "client", "gateway", "grouper", "headlamp", "httpbun", "idp", "jwks", "kubernetes",
+    "broker", "client", "gateway", "grouper", "grouper-notifications", "headlamp", "httpbun", "idp", "jwks", "kubernetes",
     "load", "local", "mail", "realm-management", "scim", "scim-ui", "security-admin-console",
     "shedding-client", "signed-out", "sso", "sso-admin", "pages", "workload-api", "workload-probe",
 }

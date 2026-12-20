@@ -269,6 +269,9 @@ def workload(name, lab, config, *, credentials, directory=False):
     for volume in pod["volumes"]:
         if "hostPath" in volume:
             check_host_path(volume["hostPath"]["path"])
+        if name == "grouper-worker" and volume["name"] == "run-secrets" and (directory or "backstage" not in lab["images"]):
+            sources = volume["projected"]["sources"]
+            sources[:] = [source for source in sources if "serviceAccountToken" not in source]
         if name == "toolbox" and volume["name"] == "trust":
             # A standalone toolbox may already be running when the first CA is published.
             # Recreate it with required projections before running bootstrap.

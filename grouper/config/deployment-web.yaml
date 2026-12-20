@@ -168,6 +168,8 @@ spec:
                 path: employment.gsh
               - key: licenseDesk.gsh
                 path: forms/licenseDesk.gsh
+              - key: notifications.gsh
+                path: notifications.gsh
               - key: organization.gsh
                 path: organization.gsh
               - key: portal-licenses.gsh

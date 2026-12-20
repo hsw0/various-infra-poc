@@ -405,6 +405,11 @@ class KubernetesLab(unittest.TestCase):
 
         self.assertEqual(mounted_loader(loader["spec"]["template"]["spec"]), "directory-loader.properties")
         self.assertEqual(mounted_loader(self.pod_spec(name)), "grouper-loader.properties")
+        self.assertNotIn("serviceAccountToken", json.dumps(loader))
+        self.assertIn("serviceAccountToken", json.dumps(self.pod_spec(name)))
+        self.assertNotIn("serviceAccountToken", json.dumps(self.pod_spec("grouper-web")))
+        lab = {**self.lab, "images": {k: v for k, v in self.lab["images"].items() if k != "backstage"}}
+        self.assertNotIn("serviceAccountToken", json.dumps(workload(name, lab, ROOT, credentials=credentials_for(name))))
 
     def test_controller_uses_registry_image_for_rls(self):
         refs = images.resolve(manifests.image_refs("limits"))

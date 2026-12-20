@@ -126,6 +126,8 @@ def prepare(target):
     for service in ("keycloak", "tests"):
         if service in refs:
             access.append(ROOT / service / "config/service-account.yaml")
+    if "grouper-worker" in refs:
+        access.append(ROOT / "grouper/config/service-account.yaml")
     if "mock-metrics" in refs:
         access.append(ROOT / "mock-metrics/config/access.yaml")
     apply_bytes(b"\n---\n".join(path.read_bytes() for path in access))

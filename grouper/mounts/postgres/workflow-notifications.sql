@@ -2,7 +2,6 @@
 BEGIN;
 SET LOCAL ROLE svc_grouper;
 -- Use the same Grouper records for the inbox, personal history and notifications.
--- Only the notification projection is readable by Backstage.
 CREATE OR REPLACE VIEW ext.portal_workflow_applications AS
 WITH workflow AS (
   SELECT group_name, attribute_assign_id1 AS id,
@@ -113,4 +112,33 @@ WITH seat_events AS (
 SELECT e.*, p.login AS recipient_login
 FROM events e JOIN employees p ON p.subject_id = e.recipient
 WHERE p.logins = 1 AND p.owners = 1 AND nullif(btrim(p.login), '') IS NOT NULL;
+
+-- The same request can move between reviewers. Keep one delivery per person and action.
+CREATE TABLE IF NOT EXISTS ext.portal_notification_receipts (
+  id varchar(126) NOT NULL,
+  action varchar(32) NOT NULL,
+  recipient varchar(126) NOT NULL,
+  sent_at timestamptz DEFAULT now(),
+  retry_after timestamptz,
+  PRIMARY KEY (id, action, recipient),
+  CHECK ((sent_at IS NULL) <> (retry_after IS NULL))
+);
+CREATE OR REPLACE VIEW ext.portal_pending_notifications AS
+SELECT e.*, r.retry_after
+FROM ext.portal_workflow_notifications e
+LEFT JOIN ext.portal_notification_receipts r USING (id, action, recipient)
+WHERE r.sent_at IS NULL AND (r.retry_after IS NULL OR r.retry_after <= now());
+
+-- Preserve completed deliveries on an existing volume before retiring the reader.
+SELECT EXISTS (SELECT FROM pg_roles WHERE rolname = 'svc_backstage') AS had_reader \gset
+\if :had_reader
+REVOKE SELECT ON ext.portal_workflow_notifications FROM svc_backstage;
+REVOKE USAGE ON SCHEMA ext FROM svc_backstage;
+RESET ROLE;
+SELECT to_regclass('groups.notification_receipts') IS NOT NULL AS had_receipts \gset
+\if :had_receipts
+INSERT INTO ext.portal_notification_receipts (id, action, recipient)
+SELECT id, action, recipient FROM groups.notification_receipts ON CONFLICT DO NOTHING;
+\endif
+\endif
 COMMIT;

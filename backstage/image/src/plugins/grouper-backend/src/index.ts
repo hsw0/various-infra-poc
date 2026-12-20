@@ -1,8 +1,6 @@
 import { coreServices, createBackendPlugin } from '@backstage/backend-plugin-api';
-import { notificationService } from '@backstage/plugin-notifications-node';
 import express from 'express';
 import { recentHistory } from './history.ts';
-import { scheduleNotifications } from './notifications.ts';
 import { employeeProfile } from './profile.ts';
 
 type Result = { status: number; [key: string]: unknown };
@@ -13,9 +11,8 @@ export default createBackendPlugin({
   pluginId: 'groups',
   register(env) {
     env.registerInit({
-      deps: { http: coreServices.httpRouter, config: coreServices.rootConfig, logger: coreServices.logger,
-        database: coreServices.database, scheduler: coreServices.scheduler, notifications: notificationService },
-      async init({ http, config, logger, database, scheduler, notifications }) {
+      deps: { http: coreServices.httpRouter, config: coreServices.rootConfig, logger: coreServices.logger },
+      async init({ http, config, logger }) {
         const endpoint = config.getString('grouper.wsUrl');
         const tokenEndpoint = config.getString('grouper.tokenEndpoint');
         const oidc = config.getConfig('auth.providers.oidc').getConfig(config.getString('auth.environment'));
@@ -162,7 +159,6 @@ export default createBackendPlugin({
           }
         });
         http.use(router);
-        await scheduleNotifications(database, scheduler, notifications, logger);
       },
     });
   },
