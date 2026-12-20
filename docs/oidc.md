@@ -144,6 +144,22 @@ Envoy의 `remote_address`에서 IP 대역을 구합니다. IPv4 매핑 IPv6 주�
 
 노드는 Keycloak보다 먼저 시작합니다. [초기화 단계](../scripts/k8s/engine.py)에서 인증 설정 파일에 발급자 URL과 공개 CA를 넣습니다. 토큰의 대상(`aud`)과 발급을 요청한 클라이언트(`azp`)는 둘 다 `kubernetes`여야 합니다. 사용자 이름은 `idp:<preferred_username>`으로 매핑합니다. API 서버는 갱신된 인증 설정 파일을 다시 읽습니다. 401이 계속되면 [발급자 정보](https://sso.poc.localhost:8443/realms/world/.well-known/openid-configuration)의 `issuer`, 토큰 대상과 [CA 갱신](poc-infra.md#인증서와-키-갱신) 여부를 점검하세요.
 
+## Pod에서 Keycloak으로 인증하기
+
+`./poc up gateway-tests` 또는 `./poc up all` 이후 다음 명령으로 확인합니다. [검사 코드](../tests/verify_workload.py)는 토큰을 출력하거나 호스트에 저장하지 않습니다.
+
+```sh
+./poc kubectl get --raw /.well-known/openid-configuration
+./poc exec tests python -m tests.verify_workload
+```
+
+1. kubelet이 [테스트 Pod](../tests/config/deployment.yaml)에 `/run/secrets/keycloak/token`을 마운트합니다. [ServiceAccount](../tests/config/service-account.yaml)의 토큰은 10분간 유효하며 대상은 Keycloak의 `world` 발급자 URL입니다. 애플리케이션은 매번 파일을 다시 읽습니다.
+2. Keycloak의 [Kubernetes 공급자](../keycloak/mounts/realms/world/identity-providers.yaml)는 API 서버의 발급자 정보와 공개 서명 키를 가져옵니다. [Keycloak 전용 계정](../keycloak/config/service-account.yaml)은 클러스터 기본 검색 권한만 사용합니다.
+3. Pod가 토큰을 `client_assertion`으로 보내면 Keycloak은 서명, 발급자, 대상과 [클라이언트에 등록한 주체](../keycloak/mounts/realms/world/workloads.yaml)를 검증합니다. `client_credentials` 흐름에서 `workload-probe`는 공유 비밀값 없이 인증됩니다.
+4. Keycloak이 발급한 액세스 토큰의 대상은 `workload-api`이고 유효 시간은 120초입니다. [내부 전용 경로](../gateway/config/identity/workload.yml)에서 Envoy가 서명, `iss`, `aud`와 요청 클라이언트 `azp=workload-probe`를 확인합니다. 같은 `GET /workload` 요청은 토큰이 없으면 401, 유효한 토큰이 있으면 204입니다.
+
+다른 Pod를 추가하면 전용 ServiceAccount를 만들고 `jwt.credential.sub`에 `system:serviceaccount:<namespace>:<name>`을 지정하세요. 토큰의 대상도 이 Pod가 호출할 API로 한정합니다. 해당 계정으로 Pod를 만들 수 있는 사용자도 같은 자격으로 인증할 수 있으므로 Pod 생성 권한을 제한하세요.
+
 ## 인증 코드 교환과 JWT 검증
 
 `app.poc.localhost`에서 로그인 후 원래 페이지로 돌아오지 못하면 [앱의 OIDC 정책](../gateway/config/identity/oidc-local.yml)과 [Keycloak 클라이언트 설정](../keycloak/mounts/realms/world/clients/gateway.yaml)을 다음 순서로 대조합니다.

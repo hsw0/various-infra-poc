@@ -124,7 +124,7 @@ TLS 경고가 보이면 해당 환경의 최신 공개 CA를 가져왔는지 확
 
 [Keycloak 라우트](../gateway/config/identity/keycloak.yml)는 직원용 호스트 `sso.poc.localhost`와 관리자용 호스트 `sso-admin.poc.localhost`를 구분합니다. 직원이 사용하는 `world`의 발급자 주소는 브라우저와 컨테이너에서 모두 `https://sso.poc.localhost:8443/realms/world`입니다. `master` 로그인과 `/admin`은 관리자 호스트로 연결합니다.
 
-- **데모 로그인**은 [계정 선택 화면](../mock-idp/mounts/accounts.html)에서 시작합니다. [데모 IdP](../keycloak/mounts/realms/world/idp-demo.yaml)는 첫 로그인 때 `trusted-idp-first-login` 흐름으로 AD 계정을 연결합니다. 이후에는 같은 공급자의 `sub`로 해당 계정을 찾습니다. 토큰 교환과 서명 키 조회 경로는 내부 리스너에 있습니다.
+- **데모 로그인**은 [계정 선택 화면](../mock-idp/mounts/accounts.html)에서 시작합니다. [데모 IdP](../keycloak/mounts/realms/world/identity-providers.yaml)는 첫 로그인 때 `trusted-idp-first-login` 흐름으로 AD 계정을 연결합니다. 이후에는 같은 공급자의 `sub`로 해당 계정을 찾습니다. 토큰 교환과 서명 키 조회 경로는 내부 리스너에 있습니다.
 - **암호 로그인**은 [읽기 전용 AD 연결](../keycloak/mounts/realms/world/federation.yaml)을 사용합니다. Keycloak은 서버 인증서를 검증한 뒤 LDAPS로 사용자를 조회합니다. 암호는 Samba KDC에서 검증합니다. 사용자의 이메일 접미사와 Kerberos realm이 다르므로 `sAMAccountName@DIRECTORY.POC.TEST`를 사용합니다. AD 설정을 두 번 적용하는 이유와 클라이언트별 권한은 [Keycloak 설정 안내](../keycloak/README.md)에서 확인할 수 있습니다.
 - **앱별 권한**은 [`/ldap` 아래의 그룹과 역할](../keycloak/mounts/realms/world/groups.yaml)로 정합니다. Grouper는 Keycloak UserInfo의 [`sub`](../keycloak/immutable-id.md)로 AD 사용자를 찾습니다. Backstage는 AD에서 확인한 이메일 주소로 카탈로그의 사용자와 로그인한 계정을 연결합니다. 로컬에서만 관리할 Keycloak 그룹은 `/ldap` 바깥에 만드세요.
 - **이벤트와 메일**은 [master](../keycloak/mounts/realms/master/realm.yaml)와 [world](../keycloak/mounts/realms/world/realm.yaml)의 정책을 따릅니다. 사용자·관리자 이벤트는 30일간 보존합니다. 변경 내용은 **Events → Admin events**에서, 계정 메일과 결재 메일은 [Mailpit](https://mail.poc.localhost:8443/)에서 확인하세요.

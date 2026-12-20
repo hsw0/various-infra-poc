@@ -111,7 +111,7 @@ def login(client, user, path):
     if user in ("alice", "bob", "seojin.yun"):
         response = demo_login(client, page, user)
     else:
-        response = password_login(client, page, user, "/run/secrets/demo-accounts")
+        response = password_login(client, page, user, "/run/secrets/tests/demo-accounts")
     assert any(r.url.path == CALLBACK and "code" in r.url.params for r in response.history)
     assert response.status_code == 200 and response.url.path == path, response.status_code
     session = {c.name.removeprefix(AUTH_PREFIX): c for c in client.cookies.jar if c.name.startswith(AUTH_PREFIX)}

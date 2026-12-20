@@ -17,6 +17,7 @@ spec:
         app.kubernetes.io/name: tests
         app.kubernetes.io/part-of: infra-poc
     spec:
+      serviceAccountName: workload-probe
       containers:
         - name: tests
           image: localhost/envoygateway-poc-toolbox:0.1.0
@@ -26,7 +27,10 @@ spec:
               mountPath: /poc/tests
               readOnly: true
             - name: run-secrets
-              mountPath: /run/secrets
+              mountPath: /run/secrets/tests
+              readOnly: true
+            - name: keycloak
+              mountPath: /run/secrets/keycloak
               readOnly: true
             - name: trust
               mountPath: /run/configmaps/trust
@@ -49,6 +53,13 @@ spec:
             - name: HOME
               value: /tmp
       volumes:
+        - name: keycloak
+          projected:
+            sources:
+              - serviceAccountToken:
+                  audience: https://sso.poc.localhost:8443/realms/world
+                  expirationSeconds: 600
+                  path: token
         - name: poc-tests
           configMap:
             name: tests-code
@@ -67,6 +78,8 @@ spec:
                 path: verify_oidc.py
               - key: verify_reload.py
                 path: verify_reload.py
+              - key: verify_workload.py
+                path: verify_workload.py
         - name: run-secrets
           hostPath:
             path: /var/lib/poc/client-keys

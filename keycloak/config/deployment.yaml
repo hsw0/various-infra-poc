@@ -20,6 +20,7 @@ spec:
         app.kubernetes.io/name: keycloak
         app.kubernetes.io/part-of: infra-poc
     spec:
+      serviceAccountName: keycloak
       containers:
         - name: keycloak
           image: localhost/envoygateway-poc-keycloak:0.1.0
@@ -27,6 +28,9 @@ spec:
           volumeMounts:
             - name: run-configmaps-keycloak
               mountPath: /run/configmaps/keycloak
+              readOnly: true
+            - name: kubernetes
+              mountPath: /run/secrets/kubernetes.io/serviceaccount
               readOnly: true
             - name: trust
               mountPath: /run/configmaps/trust
@@ -104,6 +108,18 @@ spec:
             - name: TZ
               value: :/etc/localtime
       volumes:
+        - name: kubernetes
+          projected:
+            sources:
+              - serviceAccountToken:
+                  # Keycloak reads the API token only for issuer discovery and JWKS.
+                  expirationSeconds: 600
+                  path: token
+              - configMap:
+                  name: kube-root-ca.crt
+                  items:
+                    - key: ca.crt
+                      path: ca.crt
         - name: run-configmaps-keycloak
           configMap:
             name: keycloak-config
@@ -134,12 +150,14 @@ spec:
                 path: realms/world/federation.yaml
               - key: groups.yaml
                 path: realms/world/groups.yaml
-              - key: idp-demo.yaml
-                path: realms/world/idp-demo.yaml
+              - key: identity-providers.yaml
+                path: realms/world/identity-providers.yaml
               - key: profile.yaml
                 path: realms/world/profile.yaml
               - key: realms.world.realm.yaml
                 path: realms/world/realm.yaml
+              - key: workloads.yaml
+                path: realms/world/workloads.yaml
               - key: reconcile.sh
                 path: reconcile.sh
                 mode: 0555

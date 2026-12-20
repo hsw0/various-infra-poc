@@ -30,6 +30,7 @@ exec k3s server --node-name=poc --snapshotter=fuse-overlayfs --flannel-backend=h
     --disable=traefik,servicelb,metrics-server,local-storage,gateway-api-crd \
     --disable-helm-controller --disable-network-policy \
     --kube-apiserver-arg="authentication-config=$auth" \
+    --kube-apiserver-arg=service-account-jwks-uri=https://kubernetes.default.svc/openid/v1/jwks \
     --kube-proxy-arg=conntrack-max-per-core=0 \
     --kubelet-arg=feature-gates=KubeletInUserNamespace=true \
     --kubelet-arg=cgroups-per-qos=false --kubelet-arg=enforce-node-allocatable=

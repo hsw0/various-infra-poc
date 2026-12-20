@@ -210,6 +210,8 @@ spec:
                 path: identity/keycloak.yml
               - key: oidc-local.yml
                 path: identity/oidc-local.yml
+              - key: workload.yml
+                path: identity/workload.yml
               - key: kubernetes-fixed-quota.yml
                 path: limits/kubernetes-fixed-quota.yml
               - key: orca.yml

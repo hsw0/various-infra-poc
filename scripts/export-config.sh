@@ -10,7 +10,7 @@ files=(
   toolbox/config/kubeconfig.yaml
   portal/config/{components,permissions,tool-routes}.yaml
   gateway/config/routes/{app,example-gateway,example-httpbun,example-naver,grouper}.yml
-  gateway/config/identity/{keycloak,oidc-local}.yml
+  gateway/config/identity/{keycloak,oidc-local,workload}.yml
   gateway/config/limits/{kubernetes-fixed-quota,orca,rls-patch,routes,shared-ip}.yml
   gateway/config/observability/aspire.yml
   gateway/config/errors/gateway-errors.yml
@@ -20,7 +20,7 @@ files=(
   grouper/templates/scim-{generic,jobs,provisioner,targets}.properties
   grouper/mounts/scripts/forms/licenseDesk.gsh
   keycloak/mounts/{krb5.conf,reconcile.sh,realms/master/realm.yaml}
-  keycloak/mounts/realms/world/{api-scopes,application,authentication,federation,groups,idp-demo,profile,realm}.yaml
+  keycloak/mounts/realms/world/{api-scopes,application,authentication,federation,groups,identity-providers,profile,realm,workloads}.yaml
   keycloak/mounts/realms/world/clients/{aspire,backstage,gateway,grouper,kubernetes,scim-ui}.yaml
   mailpit/mounts/smtp-cert.cnf
   mock-idp/mounts/{accounts.html,config.json}
@@ -29,7 +29,7 @@ files=(
   postgres/mounts/scim/schema/sql/{V1__init_common_schema,V2__alter_request_path_to_text,V3__add_case_insensitive_user_name_unique_index}.sql
   postgres/mounts/scim/schema/sql/{V4__create_scim_async_events,V5__security_integrity_constraints}.sql
   bootstrap/bin/{poc-init,poc-runtime}
-  tests/{__init__,base_routes,verify,verify_oidc,verify_login,verify_metrics,verify_reload}.py
+  tests/{__init__,base_routes,verify,verify_oidc,verify_workload,verify_login,verify_metrics,verify_reload}.py
 )
 
 if (($# > 1)); then

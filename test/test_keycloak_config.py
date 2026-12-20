@@ -41,7 +41,10 @@ class KeycloakConfig(unittest.TestCase):
     auth = settings("authentication.yaml")
     flows = {flow["alias"]: flow for flow in auth["authenticationFlows"]}
     self.assertTrue(flows[auth["browserFlow"]]["topLevel"])
-    for idp in settings("idp-demo.yaml")["identityProviders"]:
+    for idp in settings("identity-providers.yaml")["identityProviders"]:
+      if idp["providerId"] == "kubernetes":
+        self.assertTrue(idp["hideOnLogin"])
+        continue
       self.assertTrue(flows[idp["firstBrokerLoginFlowAlias"]]["topLevel"])
     for flow in flows.values():
       for step in flow["authenticationExecutions"]:
@@ -65,11 +68,35 @@ class KeycloakConfig(unittest.TestCase):
     self.assertNotIn("kind: SecurityPolicy", route)
     self.assertNotIn("Cookie", route)
 
+  def test_service_account_and_client_assertion_bindings(self):
+    providers = settings("identity-providers.yaml")["identityProviders"]
+    (idp,) = (p for p in providers if p["providerId"] == "kubernetes")
+    self.assertTrue(idp["enabled"] and idp["hideOnLogin"])
+    self.assertEqual(idp["config"]["issuer"], "https://kubernetes.default.svc.cluster.local")
+    api, client = settings("workloads.yaml")["clients"]
+    self.assertTrue(api["bearerOnly"])
+    self.assertTrue(client["serviceAccountsEnabled"])
+    self.assertFalse(client["standardFlowEnabled"] or client["directAccessGrantsEnabled"] or client["fullScopeAllowed"])
+    self.assertNotIn("secret", client)
+    self.assertEqual(client["clientAuthenticatorType"], "federated-jwt")
+    self.assertEqual(client["attributes"]["jwt.credential.issuer"], idp["alias"])
+    self.assertEqual(client["protocolMappers"][0]["config"]["included.client.audience"], api["clientId"])
+    account = yaml.safe_load((ROOT / "tests/config/service-account.yaml").read_bytes())["metadata"]
+    self.assertEqual(client["attributes"]["jwt.credential.sub"],
+                     "system:serviceaccount:{namespace}:{name}".format(**account))
+    pod = yaml.safe_load((ROOT / "tests/config/deployment.yaml").read_bytes())["spec"]["template"]["spec"]
+    self.assertEqual(pod["serviceAccountName"], account["name"])
+    self.assertFalse(pod["automountServiceAccountToken"])
+    (token,) = (s["serviceAccountToken"] for v in pod["volumes"] for s in v.get("projected", {}).get("sources", [])
+                if "serviceAccountToken" in s)
+    self.assertEqual(token["audience"], "https://sso.poc.localhost:8443/realms/world")
+    self.assertEqual(token["expirationSeconds"], 600)
+
   def test_client_logins(self):
     configs = [self.generated]
     for path in sorted(WORLD.parent.rglob("*.yaml")):
       config = settings(path)
-      if config.get("clients") and path != WORLD / "api-scopes.yaml":
+      if config.get("clients") and path.name not in ("api-scopes.yaml", "workloads.yaml"):
         self.assertEqual(path.parent, WORLD / "clients")
         self.assertEqual(len(config["clients"]), 1)
         configs.append(config)

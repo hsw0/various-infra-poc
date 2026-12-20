@@ -20,3 +20,9 @@ identityProviders:
       pkceEnabled: 'true'
       pkceMethod: S256
       filteredByClaim: 'false'
+  - alias: kubernetes
+    providerId: kubernetes
+    enabled: true
+    hideOnLogin: true
+    config:
+      issuer: https://kubernetes.default.svc.cluster.local

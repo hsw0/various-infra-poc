@@ -21,7 +21,7 @@ RESERVED = {
     "account", "account-console", "admin-cli", "app", "aspire", "aspire-dashboard", "backstage",
     "broker", "client", "gateway", "grouper", "headlamp", "httpbun", "idp", "jwks", "kubernetes",
     "load", "local", "mail", "realm-management", "scim", "scim-ui", "security-admin-console",
-    "shedding-client", "signed-out", "sso", "sso-admin", "pages",
+    "shedding-client", "signed-out", "sso", "sso-admin", "pages", "workload-api", "workload-probe",
 }
 
 

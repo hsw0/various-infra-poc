@@ -62,7 +62,7 @@ Valkey는 공식 차트의 단일 노드 기본값을 따릅니다.
 - `scimsandbox`의 `scim` Service는 `scim-server-impl-go`로, `scim-ui` Service는 `scim-server-ui-spring`으로 연결됩니다. [ReferenceGrant](../scim/config/reference-grant.yaml) 하나로 `poc-gateway`의 HTTPRoute가 두 Service를 참조할 수 있도록 허용합니다.
 - `observability`의 [두 Service](../aspire/config/service.yaml)는 같은 `aspire-dashboard` Pod로 연결됩니다. 브라우저 요청은 `aspire`로, 로그·트레이스·메트릭은 `otel-collector`로 보냅니다.
 - Envoy Gateway가 Gateway와 EnvoyProxy를 읽어 프록시를 배포합니다. 요청 제한을 켜면 RLS도 배포합니다. cert-manager와 Envoy Gateway가 발급한 인증서와 개인 키는 클러스터의 Secret에 저장됩니다. Pod에 필요한 공개 CA는 [ClusterTrustBundle](../docs/poc-infra.md#인증서와-키-갱신)로 배포합니다. 호스트에는 HTTPS 검증용 공개 CA 인증서만 복사합니다.
-- 기본 구성의 HTTPRoute 27개 중 20개는 [Gateway 설정](../gateway/config/)에 있습니다. [포털 동기화](../bootstrap/sync_access.py)는 앱 3개에 각각 로그인용과 로그아웃용 라우트를 하나씩 등록하고 SCIM 라우트 1개를 추가합니다. 생성한 라우트와 정책이 바뀌면 Kubernetes API에서 먼저 검증합니다.
+- 기본 구성의 HTTPRoute 28개 중 21개는 [Gateway 설정](../gateway/config/)에 있습니다. [포털 동기화](../bootstrap/sync_access.py)는 앱 3개에 각각 로그인용과 로그아웃용 라우트를 하나씩 등록하고 SCIM 라우트 1개를 추가합니다. 생성한 라우트와 정책이 바뀌면 Kubernetes API에서 먼저 검증합니다.
 
 ## 배포 결과 확인
 

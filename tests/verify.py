@@ -26,7 +26,7 @@ from starlette.routing import Route
 
 from .base_routes import BROWSER_ACCEPT, active_config, assert_html, assert_problem, verify_base_routes
 
-KEYS = Path("/run/secrets")
+KEYS = Path("/run/secrets/tests")
 GATEWAY_CA = "/run/configmaps/trust/gateway.pem"
 ISSUER = "https://id.example.test"
 AUDIENCE = "shedding-api"

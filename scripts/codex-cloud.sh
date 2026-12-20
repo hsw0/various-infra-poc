@@ -282,6 +282,7 @@ PY
         kube -n tests exec deployment/tests -- python -m tests.verify
         kube -n envoygateway-system create token cpu-reader --duration=10m |
             kube -n tests exec -i deployment/tests -- python -m tests.verify_metrics
+        kube -n tests exec deployment/tests -- python -m tests.verify_workload
         kube -n tests exec deployment/tests -- python -m tests.verify_login
         toolbox /poc/.venv/bin/python - <"$POC_CONFIG_ROOT/tests/verify_oidc.py"
         toolbox /poc/.venv/bin/python - <"$POC_CONFIG_ROOT/tests/verify_reload.py"

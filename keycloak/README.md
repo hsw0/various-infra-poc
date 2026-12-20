@@ -18,7 +18,8 @@ Keycloak은 로그인할 때 **직원이 해당 앱을 열 수 있는지** 확�
 | Backstage와 Grouper가 API를 호출할 때 요청할 수 있는 선택 범위 | [api-scopes.yaml](mounts/realms/world/api-scopes.yaml) |
 | 프로필 편집 권한, 외부 접속 주소, 관리자 이벤트 보존 기간 | [profile.yaml](mounts/realms/world/profile.yaml) |
 | AD 검색 범위, 사용자 속성, 그룹 동기화 | [federation.yaml](mounts/realms/world/federation.yaml) |
-| 브라우저 로그인 단계와 첫 로그인 시 AD 계정 연결 | [authentication.yaml](mounts/realms/world/authentication.yaml) · [idp-demo.yaml](mounts/realms/world/idp-demo.yaml) |
+| 브라우저 로그인 단계와 첫 로그인 시 AD 계정 연결 | [authentication.yaml](mounts/realms/world/authentication.yaml) · [identity-providers.yaml](mounts/realms/world/identity-providers.yaml) |
+| Kubernetes ServiceAccount로 클라이언트 인증 | [공급자](mounts/realms/world/identity-providers.yaml) · [클라이언트와 대상 API](mounts/realms/world/workloads.yaml) · [실행 방법](../docs/oidc.md#pod에서-keycloak으로-인증하기) |
 | Backstage, Grouper 등 개별 앱의 콜백 주소, 역할, 토큰 | [clients/](mounts/realms/world/clients/) · [groups.yaml](mounts/realms/world/groups.yaml) |
 | 포털에서 신청하는 사내 앱의 공통 로그인 설정 | [application.yaml](mounts/realms/world/application.yaml) · [Gateway 정책](../portal/config/tool-routes.yaml) |
 
@@ -32,7 +33,7 @@ Keycloak은 로그인할 때 **직원이 해당 앱을 열 수 있는지** 확�
 
 ### 데모 로그인 중지하기
 
-1. [데모 공급자](mounts/realms/world/idp-demo.yaml)의 `enabled`를 `false`로 바꿔 [적용](#적용과-확인)합니다. 관리 콘솔의 **world → Identity providers**에서 `demo`가 꺼졌는지 확인합니다. 공급자 설정 파일을 교체할 때는 [적용 목록](mounts/reconcile.sh)과 [내보내기 목록](../scripts/export-config.sh)도 함께 갱신합니다.
+1. [데모 공급자](mounts/realms/world/identity-providers.yaml)에서 `alias: demo`의 `enabled`를 `false`로 바꿔 [적용](#적용과-확인)합니다. 관리 콘솔의 **world → Identity providers**에서 `demo`가 꺼졌는지 확인합니다. 공급자 설정 파일을 교체할 때는 [적용 목록](mounts/reconcile.sh)과 [내보내기 목록](../scripts/export-config.sh)도 함께 갱신합니다.
 2. [Gateway 설정](../gateway/config/identity/keycloak.yml)에서 `demo-login`과 `demo-broker` 라우트, `demo-login` 확장 정책, `mock-idp` 백엔드를 제거합니다. `BackendTrafficPolicy`의 두 데모 라우트 참조도 지웁니다. 직원용 `keycloak`과 관리자용 `keycloak-admin` 라우트는 유지합니다.
 3. [서비스 묶음](../scripts/k8s/manifests.py)과 [시작 스크립트](../start.sh)에서 `mock-idp`를 기동하는 부분을 제거합니다. 기존 데모 세션과 계정 연결을 정리한 뒤 브라우저를 새로 열어 계정 선택 버튼이 사라졌는지 확인합니다. 실습 명단과 [공용 암호로 만드는 계정](../bootstrap/roster.py)도 운영 환경에 배포하지 않습니다.
 

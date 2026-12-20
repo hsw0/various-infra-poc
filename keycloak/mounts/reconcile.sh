@@ -34,7 +34,8 @@ world_files=(
   "$world/groups.yaml"
   "/run/secrets/vault/applications.yaml"
   "$world/api-scopes.yaml"
-  "$world/idp-demo.yaml"
+  "$world/identity-providers.yaml"
+  "$world/workloads.yaml"
 )
 IFS=,
 exec java -Xmx256m -jar "$cli" --import.behaviors.sync-user-federation=true \
