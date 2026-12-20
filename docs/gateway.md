@@ -11,7 +11,7 @@
 | 로그인한 직원의 정보와 소속이 백엔드까지 전달되는지 확인 | [Keycloak 로그인과 앱 헤더](oidc.md#브라우저에서-로그인하기) |
 | 여러 직원이 같은 사무실 IP를 쓸 때 요청 한도 확인 | [공유 IP 한도](oidc.md#공유-ip-한도) |
 | 관리자와 일반 직원이 볼 수 있는 kcp 리소스 비교 | [Headlamp에서 kcp 보기](oidc.md#headlamp에서-kcp-보기) |
-| 고객 한 곳의 트래픽이 급증할 때 다른 고객을 보호 | [테넌트별 고정 한도와 CPU 기반 차단](load-shedding.md) · [모의 Pod CPU](load-shedding.md#kubernetes-pod-cpu로-차단하기) |
+| 한 고객사의 트래픽이 급증할 때 다른 고객사에 미치는 영향 확인 | [테넌트별 고정 한도와 CPU 기반 차단](load-shedding.md) · [모의 Pod CPU](load-shedding.md#kubernetes-pod-cpu로-차단하기) |
 | 404·429·503의 원인을 찾고 오류 문구 변경 | [오류 응답과 로그 대조](gateway-errors.md) |
 | 동시 요청 수를 늘리면서 지연 시간과 로그 누락 측정 | [k6로 HTTPbun 부하 측정](robots.md) |
 
@@ -28,7 +28,7 @@ curl --noproxy '*' --cacert .local/ca.pem --resolve sso.poc.localhost:8443:127.0
   -fsS https://sso.poc.localhost:8443/realms/world/.well-known/openid-configuration
 ```
 
-`Ready: gateway-tests`가 뜨면 마지막 요청의 JSON 응답에서 `issuer` 값을 찾아 아래 표와 대조하세요. 연결에 실패하면 [Gateway 준비 상태](poc-infra.md#gateway-준비-상태)에 따라 리스너, 라우트와 HTTPbun 응답을 순서대로 확인합니다.
+시작 명령이 `Ready: gateway-tests`를 출력하고 끝나면 curl 명령을 실행합니다. JSON 응답에서 `issuer` 값을 찾아 아래 표와 대조하세요. 연결에 실패하면 [Gateway 준비 상태](poc-infra.md#gateway-준비-상태)에 따라 리스너, 라우트와 HTTPbun 응답을 순서대로 확인합니다.
 
 브라우저에서는 **테스트 전용 프로필**에만 [공개 CA 인증서를 등록](setup.md#로컬-계정과-tls)하세요. 데모 계정으로 로그인하면 관리자 권한을 얻을 수 있으므로 이 환경을 외부에 공개하면 안 됩니다. [인증서 갱신](poc-infra.md#인증서와-키-갱신)
 
@@ -37,7 +37,7 @@ curl --noproxy '*' --cacert .local/ca.pem --resolve sso.poc.localhost:8443:127.0
 | 주소 | 정상 동작 |
 | --- | --- |
 | [Keycloak 발급자 정보](https://sso.poc.localhost:8443/realms/world/.well-known/openid-configuration) | `issuer`가 `https://sso.poc.localhost:8443/realms/world` |
-| [앱 /ingest](https://app.poc.localhost:8443/ingest) | 첫 로그인 후 HTTP 200과 함께 빈 화면이 나옵니다. 같은 초에 요청을 여러 번 보내면 네 번째부터 429 응답을 받습니다. |
+| [앱 /ingest](https://app.poc.localhost:8443/ingest) | 첫 로그인 후 HTTP 200과 함께 빈 화면이 나옵니다. 같은 초에 여러 요청이 도착하면 네 번째부터 429 응답을 받습니다. |
 | [앱 /profile](https://app.poc.localhost:8443/profile) | 사용자와 테넌트 정보가 담긴 헤더가 표시됩니다. **토큰과 쿠키가 포함되므로 응답이나 화면을 공유하지 않습니다.** |
 | [앱 /quota](https://app.poc.localhost:8443/quota) | 로그인 전후 모두 HTTP 200. 한도는 세션에 따라 달라집니다. |
 | [HTTPbun /get](https://httpbun.poc.localhost:8443/get) | 로그인 없이 요청 정보 표시 |

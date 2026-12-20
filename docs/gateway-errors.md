@@ -6,7 +6,7 @@
 
 오류를 다시 확인하려면 기존 [설정 출처](poc-infra.md#리소스-변경)를 유지한 채 `./start.sh dashboards`를 실행합니다. 그런 다음 목록 조회처럼 데이터를 바꾸지 않는 요청을 보냅니다.
 
-[Aspire 로그](poc-infra.md#한-요청의-로그-읽기)에서 요청 ID를 검색합니다. `via_upstream`이면 백엔드가 보낸 응답입니다. `route_not_found`이면 Envoy가 해당 요청을 전달할 경로를 찾지 못했습니다. [포털 첫 조회](poc-infra.md#업무-도구-목록이-늦게-열릴-때)처럼 백엔드와 게이트웨이에 각각 제한 시간이 있다면 어느 쪽에서 먼저 오류가 발생했는지 확인합니다.
+[Aspire 로그](poc-infra.md#한-요청의-로그-읽기)에서 요청 ID를 검색합니다. `via_upstream`이 기록돼 있으면 백엔드가 보낸 응답입니다. `route_not_found`이면 Envoy가 해당 요청을 전달할 경로를 찾지 못했습니다. [포털 첫 조회](poc-infra.md#업무-도구-목록이-늦게-열릴-때)처럼 백엔드와 게이트웨이에 각각 제한 시간이 있다면 어느 쪽에서 먼저 오류가 발생했는지 확인합니다.
 
 ## 어떤 응답을 바꾸나
 
@@ -44,13 +44,13 @@ curl -siS --cacert .local/ca.pem --noproxy '*' -H 'Host: nxdomain.example.invali
 {"type":"about:blank","title":"Too Many Requests","status":429,"request_id":"f6e9b44a-3eb3-45fc-8438-41b9f76307e6"}
 ```
 
-- JSON의 `request_id` 또는 HTML의 **Request ID**와 같은 값을 접근 로그의 `envoy.request.id`에서 찾습니다. 클라이언트가 보낸 `X-Client-Request-ID`는 JSON의 `client_request_id`에만 넣습니다. 두 ID 모두 길이는 128자 이내로 제한하며 영문자, 숫자, 마침표, 밑줄, 하이픈만 허용합니다.
+- JSON에서 `request_id`를, HTML에서 **Request ID**를 확인합니다. 접근 로그의 `envoy.request.id`에서 같은 값을 찾습니다. 클라이언트가 보낸 `X-Client-Request-ID`는 JSON의 `client_request_id`에만 넣습니다. 두 ID 모두 길이는 128자 이내로 제한하며 영문자, 숫자, 마침표, 밑줄, 하이픈만 허용합니다.
 - HTML의 **Request details**에는 메서드, URL, 클라이언트 IP와 유효한 55자 W3C [traceparent](https://system-pattern-atlas.turastory.com/concepts/distributed-tracing)가 표시됩니다. IP는 Envoy가 판별한 다운스트림 주소에서 포트를 뺀 값입니다. 포트 포워딩을 거치면 프록시 주소가 보일 수 있습니다.
 - URL은 원래 호스트와 경로를 우선 사용합니다. `code`, `state`, `access_token`, `signature` 등 [민감한 매개변수](../config/errors.lua)가 있으면 쿼리 전체를 생략합니다. 다른 경로와 쿼리에도 개인정보가 있을 수 있어 문의할 때는 요청 ID를 먼저 공유합니다.
 
 ## 내부 요청의 진단 정보
 
-Envoy가 내부 요청으로 판정하면 JSON에 `envoy` 객체가 추가됩니다. HTML에서는 **Envoy diagnostics**에 같은 정보가 나옵니다. 아래는 라우트를 찾지 못한 예입니다. 라우트와 업스트림 클러스터는 값이 없어 두 필드 모두 생략됩니다.
+Envoy가 내부 요청으로 판정하면 JSON에 `envoy` 객체가 추가됩니다. HTML에서는 **Envoy diagnostics**에 같은 정보가 나옵니다. 아래 예시에서는 일치하는 라우트를 찾지 못해 라우트와 업스트림 클러스터 필드가 모두 빠져 있습니다.
 
 ```json
 {
@@ -91,7 +91,7 @@ Envoy가 내부 요청으로 판정하면 JSON에 `envoy` 객체가 추가됩니
 Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8
 ```
 
-목록 전체의 품질값을 비교하지 않습니다. `Accept`가 없거나 첫 항목이 `*/*` 또는 `text/html;q=0`이면 JSON을 반환합니다.
+두 번째 항목부터는 품질값(`q`)이 더 높아도 응답 형식에 영향을 주지 않습니다. `Accept`가 없거나 첫 항목이 `*/*` 또는 `text/html;q=0`이면 JSON을 반환합니다.
 
 ## 응답 헤더
 
@@ -132,9 +132,9 @@ curl -siS --cacert .local/ca.pem --noproxy '*' https://app.poc.localhost:8443/mi
 ### 변경이 반영되지 않을 때
 
 1. [초기화 스크립트](../bootstrap/kcp.sh)가 [CRD](../config/kcp/crds/gatewayerrorpolicy.yaml)를 설치하고 `poc/gateway-errors` ConfigMap의 `data["errors.lua"]`에 원문을 넣습니다. [GatewayErrorPolicy](../config/resource/gateway-errors.yaml)는 같은 네임스페이스의 Gateway를 지정하며 `spec.lua.configMapRef.key`로 원문을 선택합니다.
-2. 서버는 같은 이름의 ConfigMap 하나를 감시합니다. [서비스 계정](../config/kcp/access.yaml)이 ConfigMap을 읽고 정책을 패치할 수 있어야 합니다. 서버가 ConfigMap의 `resourceVersion`을 정책의 `spec.configMapVersion`에 기록하면 Envoy Gateway가 설정을 다시 변환합니다. 이 필드는 서버가 관리합니다.
-3. 정적 패치를 적용한 뒤 [Translation 훅](../gateway/config.yaml)이 공유 Unix 소켓 `/extension/server.sock`으로 리스너와 정책을 보냅니다. 라우트, 클러스터, Secret 목록은 제외합니다. 제한 시간은 3초입니다. `failOpen: false`로 설정돼 있어 훅이 실패하면 이전 설정이 유지되며 최초 배포에는 서버가 필요합니다.
-4. 서버가 기본·일반 필터 체인에서 RDS를 쓰는 HTTP 연결 관리자에 [오류 필터와 진단 설정](../extension/filters.yaml)을 추가합니다. Envoy Gateway가 변환한 설정을 Envoy에 배포합니다. 준비 상태 확인용 인라인 라우트는 유지합니다.
+2. Extension Server는 `gateway-errors` ConfigMap 하나를 감시합니다. [서비스 계정](../config/kcp/access.yaml)이 ConfigMap을 읽고 정책을 패치할 수 있어야 합니다. 서버가 ConfigMap의 `resourceVersion`을 정책의 `spec.configMapVersion`에 기록하면 Envoy Gateway가 설정을 다시 변환합니다. 이 필드는 서버가 관리합니다.
+3. 정적 패치를 적용한 뒤 [Translation 훅](../gateway/config.yaml)이 공유 Unix 소켓 `/extension/server.sock`으로 리스너와 정책을 보냅니다. 라우트, 클러스터, Secret 목록은 제외합니다. 제한 시간은 3초입니다. `failOpen: false`이므로 최초 배포 때는 훅을 처리할 서버가 필요합니다. 이후에 훅이 실패하면 이전 설정을 유지합니다.
+4. 서버는 기본 필터 체인과 일반 필터 체인에서 RDS를 사용하는 HTTP 연결 관리자를 찾습니다. 각 연결 관리자에 [오류 필터와 진단 설정](../extension/filters.yaml)을 추가합니다. Envoy Gateway가 변환한 설정을 Envoy에 배포합니다. 준비 상태 확인용 인라인 라우트는 유지합니다.
 
 Go 코드는 `(cd extension && go test ./...)`로 검증합니다. [이미지 빌드](../extension/Dockerfile) 중에도 Go 1.27.5로 단위 테스트를 실행합니다. `filters.yaml`은 바이너리에 포함되므로 이 파일을 바꾸면 extension 이미지를 다시 빌드하고 설정을 다시 변환합니다. JSON 직렬화 모듈 [rxi/json.lua v0.1.2](https://github.com/rxi/json.lua/tree/v0.1.2)를 바꿀 때는 `docker compose up -d --build gateway`로 [게이트웨이 이미지](../gateway/Dockerfile)를 다시 빌드합니다.
 

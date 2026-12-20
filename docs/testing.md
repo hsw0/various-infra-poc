@@ -1,6 +1,6 @@
 # 스타터킷 테스트 가이드
 
-직원 포털을 빠르게 점검하려면 [Backstage를 시작](setup.md#첫-실행)하고 [브라우저 준비](#브라우저)를 마친 뒤 `node test/backstage-smoke.ts alice`를 실행하세요. 이 검사는 좌석이나 권한을 신청하지 않고 로그인, 계정 메뉴, Grouper 통합 로그인, 카탈로그와 API 조회가 정상적으로 작동하는지 확인합니다.
+직원 포털을 빠르게 점검하려면 [Backstage를 시작](setup.md#첫-실행)하고 [브라우저 준비](#브라우저)를 마친 뒤 `node test/backstage-smoke.ts alice`를 실행하세요. 로그인과 계정 메뉴, Grouper 통합 로그인, 카탈로그와 API 조회가 정상적으로 작동하는지 확인합니다. 이 검사에서는 좌석이나 권한을 신청하지 않습니다.
 
 ## 목적별 테스트 선택
 
@@ -24,7 +24,7 @@
 
 1. [새 프로젝트](setup.md#기존-실습-데이터를-보존하고-새-프로젝트로-시작하기)에서 `backstage`를 시작하고 [브라우저](#브라우저)를 준비합니다.
 2. **아무도 신청하기 전에** `python3 -B test/scim-org.py --fresh`를 실행합니다. Slack에만 직원이 등록돼 있고 AWS, ChatGPT Enterprise, Figma에는 사용자가 없어야 합니다.
-3. 이하나와 백노아 계정으로 [좌석 동기화](#grouper에서-좌석-동기화-실행하기)를 먼저 검사합니다. 이어서 `node test/portal-seats.ts minji.kim all --fresh`를 실행해 [포털 신청부터 반납](#브라우저에서-신청과-운영자-화면-확인하기)까지 마칩니다. 이 브라우저 검사의 `--fresh`는 신청자인 김민지의 계정만 확인합니다.
+3. 이하나와 백노아 계정으로 [좌석 동기화](#grouper에서-좌석-동기화-실행하기)를 먼저 검사합니다. 이어서 `node test/portal-seats.ts minji.kim all --fresh`를 실행해 [포털 신청부터 반납](#브라우저에서-신청과-운영자-화면-확인하기)까지 마칩니다. 이 브라우저 검사에서 `--fresh`는 신청자인 김민지에게 기존 SCIM 계정이 없는지만 확인합니다.
 4. [사내 앱 로그인](#로그인한-채로-권한-반납과-만료-확인하기)을 확인합니다. `python3 -B test/scim-org.py`와 [프로필 검사](#브라우저)를 다시 실행하면 반납한 뒤의 계정까지 대조할 수 있습니다.
 
 신청이나 반납이 포함된 검사는 한 번에 하나씩 실행하세요. 다시 검사할 때는 `--fresh`를 뺍니다. 이미 배정된 좌석이나 권한이 있거나 처리 중인 신청이 있다면 해당 검사의 시작 조건을 먼저 확인하세요.
@@ -36,7 +36,7 @@
 - **빈 환경**은 초기화를 마친 뒤 아직 좌석이나 권한을 신청하지 않은 실습 환경입니다. `docker compose down`으로 종료한 뒤 다시 시작해도 이전 멤버십과 이력은 남습니다. 기존 볼륨을 삭제하지 말고 실습 환경을 따로 만드세요. 두 환경을 한 머신에서 동시에 실행하면 [호스트 포트](poc-infra.md#네트워크와-설정-파일)가 충돌합니다.
 - 서비스를 시작할 때와 **같은 실행 환경**을 사용하세요. `COMPOSE_PROJECT_NAME`이나 `CONTAINER_ENGINE`을 따로 지정했다면 테스트 셸에서도 같은 값을 설정합니다. Podman에서는 아래의 `docker compose`를 `podman compose`로 바꿉니다.
 - **계정과 인증서**는 [초기화](setup.md#로컬-계정과-tls)에서 준비합니다. 테스트 계정은 `.local/`에 있고 [브라우저 테스트](../test/browser.ts)는 Toolbox에서 현재 Gateway 인증서를 읽습니다. `*.poc.localhost`를 찾지 못하면 [이름 해석](setup.md#브라우저가-주소를-찾지-못할-때)을 확인하세요.
-- **검사가 실패하면** 다음 단계로 넘어가기 전에 종료 코드와 첫 오류를 확인하세요. 신청이나 승인 직후 연결이 끊겼다면 이력과 멤버십부터 조회하세요. 응답을 받기 전에 변경 사항이 저장됐을 수 있습니다.
+- **검사가 실패하면** 다음 단계로 넘어가기 전에 종료 코드와 첫 오류를 확인하세요. 신청이나 승인 직후 연결이 끊겼다면 이력과 멤버십부터 조회하세요. 응답이 도착하지 않아도 서버에는 변경 사항이 저장됐을 수 있습니다.
 
 ### Codex Cloud에서 호스트 테스트 실행하기
 
@@ -78,10 +78,10 @@ go test relay/src/main.go relay/src/main_test.go
 
 | 대상 | 통과 기준 |
 | --- | --- |
-| Python | 조직 이동과 수동 멤버십 보존, Gateway 인증서 갱신 중단 후 복구, Keycloak 설정 참조, 라이선스 일괄 저장과 재조회가 모두 통과합니다. |
+| Python | 조직을 옮겨도 수동으로 부여한 멤버십이 유지되는지, Gateway 인증서 갱신이 중단돼도 복구되는지 검사합니다. Keycloak 설정 참조와 라이선스 일괄 저장·재조회도 확인합니다. |
 | [포털의 업무 도구](../test/portal-services.test.ts) | 월 예산과 Figma 좌석의 유효 범위를 검사합니다. 신청 이력과 실제 배정 상태가 다를 때 표시할 내용도 확인합니다. |
 | [Backstage 동료 프로필](../test/portal-profile.test.ts) | 사내 아이디 하나만 허용하고 [동료에게 표시할 항목](backstage-configuration.md#본인과-동료의-프로필-조회)만 반환합니다. 서비스 계정이 하나도 없는 경우와 조회 실패를 구분합니다. |
-| Backstage 알림 | 알림 전송이나 수신 기록 저장에 실패해도 다른 수신자에게는 알림을 전달하고 다음 차례에 실패한 작업을 재시도합니다. |
+| Backstage 알림 | 알림을 보내거나 발송 기록을 저장하지 못해도 다른 수신자에게는 알림을 전달합니다. 실패한 작업은 다음 실행 때 다시 시도합니다. |
 | 시작과 내보내기 | 모의 엔진에서 시작 순서와 오류가 난 단계를 확인합니다. 설정 내보내기 검사에서는 Compose CLI로 마운트를 점검하고 사본에서 비공개 파일이 제외되는지 확인합니다. |
 | SMTP 인증서 | 임시 디렉터리에서 만료가 임박한 인증서만 교체하고 SMTP 계정을 유지합니다. OpenSSL과 `sha256sum`을 사용합니다. |
 | Go | 모의 Slack API로 알림 중계기의 중복 처리와 전송 오류를 검사합니다. RLS의 검사 대상은 [부하 차단 정책](load-shedding.md)입니다. |
@@ -109,10 +109,10 @@ export CHROMIUM="$(cd test && node -p "require('playwright').chromium.executable
 
 | 명령 | 확인할 결과 |
 | --- | --- |
-| `node test/backstage-smoke.ts alice` | `backstage`에서 로그인과 계정 메뉴, 서비스 목록과 검색을 검사합니다. **개인 설정 → 일반 → 내 프로필**의 AD 식별자와 서비스 계정은 Scalar API 문서에서 조회한 값과 같아야 합니다. 동료 프로필에는 업무 권한과 좌석 정보가 보이지 않습니다. Grouper에 로그인해 둔 채 포털의 두 메뉴에서 각각 로그아웃합니다. 다른 탭을 열거나 화면을 새로 고쳐도 로그아웃 상태가 유지되고 **다시 로그인**을 눌러야 포털이 열립니다. Keycloak 관리자 API의 예상 응답은 직원 403, 관리자 200입니다. |
+| `node test/backstage-smoke.ts alice` | `backstage`에서 로그인과 계정 메뉴, 서비스 목록과 검색을 검사합니다. **개인 설정 → 일반 → 내 프로필**의 AD 식별자와 서비스 계정은 Scalar API 문서에서 조회한 값과 같아야 합니다. 동료 프로필에는 업무 권한과 좌석 정보가 보이지 않습니다. Grouper에 로그인해 둔 채 포털의 두 메뉴에서 각각 로그아웃합니다. 다른 탭을 열거나 화면을 새로 고쳐도 로그아웃 상태가 유지되고 **다시 로그인**을 눌러야 포털이 열립니다. Keycloak 관리자 API를 호출하면 직원은 403, 관리자는 200을 받아야 합니다. |
 | `node test/ad-profile.ts` | Grouper에서 직원이 본인과 동료, 외주 인력의 SID, Object GUID, Consistency GUID와 서비스 ID를 볼 수 있는지 검사합니다. 조회한 값을 Samba와 각 SCIM 디렉터리의 값과 대조합니다. |
-| `node test/ad-profile-ws.ts` | `backstage` 환경에서 관리자, Alice, Bob, 이하나 계정으로 토큰을 교환합니다. Grouper에서 로그인 이름과 GUID로 조회한 동료 계정과 포털이 반환한 본인 계정을 대조합니다. |
-| `node test/oidc.ts` | 암호 로그인과 데모 로그인, 토큰 갱신 전후에 ID 토큰, 액세스 토큰, UserInfo, 인트로스펙션의 `sub`와 `name`을 AD의 Consistency GUID 및 표시 이름과 대조합니다. 로그아웃 후 토큰 상태도 검사합니다. 외주 직원은 개인 계정에 로그인할 수 있지만 Grouper에 접속하면 403을 받습니다. |
+| `node test/ad-profile-ws.ts` | `backstage` 환경에서 관리자, Alice, Bob, 이하나 계정으로 토큰을 교환합니다. Grouper에서 로그인 이름과 GUID로 동료 계정을 조회하고 포털에서 본인 계정을 조회합니다. 조회한 AD 식별자와 서비스별 사용자 ID가 원본과 일치하는지 대조합니다. |
+| `node test/oidc.ts` | 암호 로그인과 데모 로그인에서 토큰 갱신 전후의 값을 비교합니다. ID 토큰, 액세스 토큰, UserInfo와 인트로스펙션 응답의 `sub`는 AD의 Consistency GUID와, `name`은 표시 이름과 대조합니다. 로그아웃 후 토큰 상태도 검사합니다. 외주 직원은 개인 계정에 로그인할 수 있지만 Grouper에 접속하면 403을 받습니다. |
 | `node test/group-menus.ts` | 부서가 다른 Alice와 김민지의 즉시 가입 목록은 서로 다릅니다. Bob이 관리하는 그룹 목록에는 Community가 보여야 합니다. |
 | `node test/scim-ui.ts` | 관리자가 네 워크스페이스의 그룹과 요청 로그를 볼 수 있는지 확인합니다. 일반 직원은 기존 로그인 세션이 있어도 관리 화면에 들어갈 수 없습니다. |
 | `node test/master-admin.ts` · `node test/world-admin.ts` | 각각 초기 관리자와 AD 관리자로 Keycloak의 realm 설정을 엽니다. |
@@ -134,7 +134,7 @@ export CHROMIUM="$(cd test && node -p "require('playwright').chromium.executable
 
 ### Grouper에서 좌석 동기화 실행하기
 
-`grouper` 이상을 시작한 전용 환경에서 실행하세요. `app:chatgpt:users`와 `app:figma:users`에는 **활성·비활성 멤버가 모두 없어야** 하며 미반영 좌석과 대기 중인 신청도 없어야 합니다. [매출 예측 예시](scim.md#새-서비스-추가하기)를 추가했다면 `app:test-forecast:users`에도 같은 조건이 적용됩니다. Bob은 좌석 운영자입니다. 검사 중에 이하나(`hana.lee`)와 백노아(`noah.baek`)에게 임시로 좌석을 배정합니다. 반납 후에도 SCIM 계정과 처리 이력은 남을 수 있습니다.
+`grouper`, `backstage`, `all` 중 하나로 시작한 전용 환경에서 실행하세요. `app:chatgpt:users`와 `app:figma:users`에는 **활성 여부와 관계없이 구성원이 한 명도 없어야** 하며 미반영 좌석과 대기 중인 신청도 없어야 합니다. [매출 예측 예시](scim.md#새-서비스-추가하기)를 추가했다면 `app:test-forecast:users`에도 같은 조건이 적용됩니다. Bob은 좌석 운영자입니다. 검사 중에 이하나(`hana.lee`)와 백노아(`noah.baek`)에게 임시로 좌석을 배정합니다. 반납 후에도 SCIM 계정과 처리 이력은 남을 수 있습니다.
 
 ```sh
 docker compose exec -T grouper-web tee /tmp/license-sync.gsh < test/license-sync.gsh >/dev/null
@@ -155,7 +155,7 @@ Verified Figma manual approval, ChatGPT read-only mode, budget updates, recovery
 
 ### 브라우저에서 신청과 운영자 화면 확인하기
 
-[브라우저 준비](#브라우저)를 마칩니다. Grouper의 운영자 화면만 확인하려면 `grouper` 이상에서 `node test/licenses.ts`를 실행하세요. Alice는 변경표를 열 수 없고 Bob과 한지수는 조회할 수 있어야 합니다. 잘못된 변경표 번호를 입력해도 실제 배정이 바뀌지 않는지 검사합니다.
+[브라우저 준비](#브라우저)를 마칩니다. Grouper의 운영자 화면만 확인하려면 `grouper`가 포함된 환경에서 `node test/licenses.ts`를 실행하세요. Alice는 변경표를 열 수 없고 Bob과 한지수는 조회할 수 있어야 합니다. 잘못된 변경표 번호를 입력해도 실제 배정이 바뀌지 않는지 검사합니다.
 
 [포털 검사](../test/portal-seats.ts)는 배포한 권한 원장에서 서비스별 승인자를 찾습니다. 기본 설정에서는 Maya Patel과 신엘라가 좌석을 승인하고 Bob이 Figma 배정을 확정합니다. AWS와 Figma 팀은 권한별로 결재 담당자가 다릅니다. 검사할 권한을 아직 받지 않았고 대기 중인 신청도 없는 직원을 신청자로 선택하세요.
 
@@ -181,7 +181,7 @@ node test/portal-seats.ts minji.kim all --fresh
 
 ## 신청과 결재
 
-기본 정책과 대상 그룹은 [신청·승인 안내](workflows.md)를 참고하세요. 아래 검사에는 해당 그룹에 한 번도 가입한 적이 없는 계정을 사용합니다. 검사 시작 시점에 대기 중인 신청도 없는지 확인하세요. 승인 대기 목록이 갱신되는 데 최대 5분 정도 걸릴 수 있습니다.
+기본 정책과 대상 그룹은 [신청·승인 안내](workflows.md)를 참고하세요. 아래 검사에는 해당 그룹에 한 번도 가입한 적이 없는 계정을 사용합니다. 검사 시작 시점에 대기 중인 신청도 없는지 확인하세요. 승인 대기 목록이 갱신되는 데 최대 5분 걸릴 수 있습니다.
 
 ### 포털에서 VPN 신청과 반려 확인
 
@@ -198,7 +198,7 @@ node test/backstage.ts daniel.cho access:VPN reject
 
 ### 로그인한 채로 권한 반납과 만료 확인하기
 
-**이 검사는 세 앱의 권한을 실제로 부여하고 반납합니다.** `backstage`에서 검사를 시작하기 전에 김민지에게 세 앱의 권한과 대기 중인 신청이 모두 없는지 확인하세요. 먼저 세 앱 모두에서 접근이 거절되는지 확인합니다. 이어서 경영 지표 신청을 한 번 반려한 뒤 세 앱의 권한 신청을 승인합니다.
+**이 검사는 세 앱의 권한을 실제로 부여하고 반납합니다.** `backstage`에서 검사를 시작하기 전에 김민지에게 세 앱의 권한과 대기 중인 신청이 모두 없는지 확인하세요. 검사는 먼저 세 앱 모두에 접근할 수 없는지 확인합니다. 경영 지표 열람 신청을 한 번 반려한 다음 다시 신청한 건을 포함해 세 앱의 권한을 모두 승인합니다.
 
 ```sh
 node test/tool-access.ts minji.kim before
@@ -211,7 +211,7 @@ node test/tool-access.ts minji.kim --return-active vpn,reporting,data-research
 node test/tool-access.ts minji.kim returned
 ```
 
-`after --logout`은 앱별 로그인 정보와 로그아웃을 확인합니다. `--return-active`는 새로 로그인해 세 앱을 열어 둔 채 포털에서 권한을 반납합니다. Grouper와 AD에서 권한이 사라지고 [60초짜리 토큰이 만료](oidc.md#업무-도구별-로그인-확인)된 뒤에는 로그아웃하지 않고 같은 탭에서 다시 접속해도 접근이 거절돼야 합니다. VPN 하나만 시험할 때는 [한 가지 권한만 신청하는 예시](workflows.md#브라우저로-전-과정-검사하기)를 참고하세요.
+`after --logout`은 앱별 로그인 정보와 로그아웃을 확인합니다. `--return-active`를 지정하면 새로 로그인한 뒤 세 앱을 열어 둔 채 포털에서 권한을 반납합니다. Grouper와 AD에서 권한이 사라지고 [60초짜리 토큰이 만료](oidc.md#업무-도구별-로그인-확인)된 뒤에는 로그아웃하지 않고 같은 탭에서 다시 접속해도 접근이 거절돼야 합니다. VPN 하나만 시험할 때는 [한 가지 권한만 신청하는 예시](workflows.md#브라우저로-전-과정-검사하기)를 참고하세요.
 
 ### 기본 Grouper 화면에서 신청과 승인 분리하기
 
@@ -234,7 +234,7 @@ Grouper는 승인자별 대기 목록을 최대 5분간 캐시합니다. 같은 
 | --- | --- | --- |
 | `python3 test/keycloak-directory.py` | `sso` | 직원과 외주 인력의 프로필, `Employee` 그룹과 AD에서 상속한 관리자 역할을 조회합니다. |
 | `./test/directory.sh` | `grouper` | 앞의 Keycloak 검사도 실행합니다. 사용자와 그룹별로 AD 원본과 Keycloak의 ID를 대조하고 임시 컴퓨터 개체로 생성 권한을 검증합니다. Grouper에서는 SID와 두 GUID, 조직 멤버십과 신청 자격을 확인합니다. |
-| `python3 test/immutable-directory.py --demo` | `sso` | **전용 실습 환경에서만** 임시 비활성 사용자와 그룹을 만듭니다. [독립 배치](ad-identity.md)가 두 번 실행되는 동안 다른 명단이나 그룹을 변경하지 마세요. 초기화 전 검색에서 제외되는지, 16바이트 원본이 보존되는지 검사합니다. 로그인 이름과 그룹 이름을 바꾼 뒤에는 연결과 `sub`를 확인하고 다시 실행했을 때 변경이 0건인지 살펴봅니다. |
+| `python3 test/immutable-directory.py --demo` | `sso` | **전용 실습 환경에서만** 임시 비활성 사용자와 그룹을 만듭니다. [독립 배치](ad-identity.md)가 두 번 실행되는 동안 다른 명단이나 그룹을 변경하지 마세요. GUID를 초기화하기 전에는 검색 결과에서 빠지는지, 기존 16바이트 값이 보존되는지 검사합니다. 로그인 이름과 그룹 이름을 바꾼 뒤에는 연결과 `sub`를 확인하고 다시 실행했을 때 변경이 0건인지 살펴봅니다. |
 | `python3 test/keycloak-subject.py` | `sso` | 범위를 지정하지 않은 새 앱에서 AD 사용자의 `sub`가 Consistency GUID인지 확인합니다. 로컬 사용자·서비스 계정의 기본 ID, 경량 액세스 토큰과 SAML NameID도 대조합니다. 외부 SAML 서비스 로그인은 별도로 확인합니다. |
 | `python3 test/keycloak-world.py` | `sso` | 임시 사용자로 속성 편집과 관리자 이벤트 기록을 확인한 뒤 해당 사용자를 삭제합니다. 김민지에게 보낸 확인 메일이 Mailpit에 남습니다. |
 | `python3 test/keycloak-reconcile.py` | `sso` | 이벤트 보존 기간을 잠시 바꾸고 YAML을 다시 적용합니다. realm ID와 로컬 그룹이 유지되고 보존 기간이 복원돼야 합니다. 콘솔에서 따로 수정한 관리 대상 값도 덮어쓸 수 있습니다. |
@@ -246,7 +246,7 @@ Grouper는 승인자별 대기 목록을 최대 5분간 캐시합니다. 같은 
 
 ### 디렉터리 동기화 로직만 검사하기
 
-실행 중인 `grouper-web`의 라이브러리를 사용해 [GUID 초기화](../test/ad-consistency-guid.groovy)와 [조직 동기화](../test/organization.groovy)를 따로 실행합니다. 두 검사 모두 모의 디렉터리에만 접근합니다. 잘못된 GUID, 중복, 동시 초기화, 불완전한 조회와 다른 직원의 정상 반납이 겹친 상황을 검사합니다.
+실행 중인 `grouper-web`의 라이브러리를 사용해 [GUID 초기화](../test/ad-consistency-guid.groovy)와 [조직 동기화](../test/organization.groovy)를 따로 실행합니다. 두 검사 모두 모의 디렉터리에만 접근합니다. 잘못된 GUID와 중복 GUID를 처리하는 방법, 여러 작업이 동시에 GUID를 초기화하는 경우를 검사합니다. 한 직원의 정보를 조회하지 못했을 때 다른 직원의 정상적인 탈퇴가 반영되는지도 확인합니다.
 
 ```sh
 for job in ad-consistency-guid organization; do
@@ -260,7 +260,7 @@ done
 
 승인 메일 장애를 재현하려면 **다른 사람이 사용하지 않는 기본 실습 환경**에서 `bash test/workflow-retry.sh`를 실행하세요. 이하나에게 DataResearch 권한이나 미결 신청이 없어야 합니다. 스크립트는 워커를 잠시 멈추고 별도 GSH 프로세스에서만 메일 연결을 실패시킵니다. 가입 직후에는 반납이 보류되고 메일이 복구되면 반납이 완료되는지 검사합니다. 데몬이 다시 실행돼도 권한이 돌아오지 않는지 확인합니다. 워커는 검사 전 상태로 복구하지만 신청·결재 이력과 Mailpit 메일은 남습니다.
 
-`grouper` 이상에서 아래 검사를 하나씩 실행합니다. 첫 전체 동기화는 최대 5분 정도 걸릴 수 있습니다.
+`grouper`가 포함된 환경에서 아래 검사를 하나씩 실행합니다. 첫 전체 동기화까지 최대 5분이 걸릴 수 있습니다.
 
 - `python3 -B test/scim-org.py`는 Slack의 직원 명단과 프로필, 서비스별 그룹, 네 워크스페이스의 분리 상태와 계정 연결을 대조합니다. 멤버십은 변경하지 않습니다.
 - `python3 -B test/slack-profile.py`는 서유나의 AD 직책을 잠시 바꿔 기존 Slack 사용자 ID에 변경 사항이 반영되는지 검사합니다. 종료할 때는 원래 직책을 복원하고 동기화를 기다립니다. 두 번의 변경이 모두 반영되기까지 약 10분이 걸릴 수 있습니다.
@@ -313,7 +313,7 @@ docker compose exec -T grouper-web "$gsh" /tmp/esb-membership.gsh
 | Keycloak, AD와 데모 IdP | `node test/oidc.ts`로 암호 로그인과 데모 로그인을 모두 검사합니다. 이전 DB 연결이 끊어져 있어도 발급자 정보 조회는 성공할 수 있습니다. |
 | Grouper 웹과 워커 | `./test/directory.sh`로 DB·LDAP 연결을 대조하고 Grouper **All daemon jobs**에서 예약 작업의 최근 결과를 확인합니다. 포털에서 승인 결과가 불분명하면 이력을 조회한 뒤 재처리 여부를 정합니다. |
 | kcp와 오류 처리 확장 | 기존 라우트가 응답해도 설정 감시는 중단됐을 수 있습니다. 아래 명령으로 오류 정책 변경이 반영된 뒤 원래대로 돌아오는지 검사합니다. |
-| Valkey와 RLS | [앱의 `/quota`](https://app.poc.localhost:8443/quota) 응답과 RLS 시작 시각을 비교해 서비스가 복구될 때마다 RLS도 함께 재시작하지 않았는지 확인하세요. |
+| Valkey와 RLS | [앱의 `/quota`](https://app.poc.localhost:8443/quota)의 응답을 확인합니다. 복구 전후의 RLS 시작 시각이 같으면 RLS는 재시작되지 않은 것입니다. |
 | Headlamp와 Aspire | [Gateway 검사](gateway.md)로 사용자별 HTTPRoute 조회와 Aspire 로그인 요청을 점검합니다. |
 
 아래 검사는 현재 설정을 잠시 변경합니다. 다른 라우트 변경이나 게이트웨이 테스트와 동시에 실행하지 마세요.
@@ -324,7 +324,7 @@ docker compose exec -T toolbox /poc/.venv/bin/python - < tests/verify_reload.py
 
 ## 지연이 사라진 뒤에도 장애가 이어지는지 확인하기
 
-`all`을 실행한 전용 환경에서 다른 부하 테스트를 중단한 뒤 시작하세요. [지연 복구 검사](../test/metastability.py)는 Valkey의 명령 처리를 8초간 멈춥니다. 별도 구간에서는 PostgreSQL의 `scim_users` 테이블에 8초간 배타 잠금을 건 뒤 롤백합니다. 두 상황을 번갈아 두 번씩 재현합니다.
+`all`을 실행한 전용 환경에서 다른 부하 테스트를 중단한 뒤 시작하세요. [지연 복구 검사](../test/metastability.py)는 Valkey의 명령 처리를 8초간 멈춥니다. PostgreSQL을 검사할 때는 `scim_users` 테이블에 8초간 배타 잠금을 건 뒤 롤백합니다. 두 상황을 번갈아 두 번씩 재현합니다.
 
 ```sh
 uv run --frozen --package tests python test/metastability.py
