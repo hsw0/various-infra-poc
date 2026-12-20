@@ -35,8 +35,10 @@ set -eu
 microdnf -y --setopt=cachedir=/var/cache/dnf --setopt=install_weak_deps=0 install \
   java-21-openjdk-devel patch
 RUNEOF
+# Mounting the root of a multi-layer stage requires kernel overlayfs in the
+# containerd worker. Copy only the two checksum-verified JARs instead.
+COPY --from=deps --chmod=0644 /*.jar /deps/
 RUN --network=none \
-    --mount=type=bind,from=deps,target=/deps \
     --mount=type=bind,from=distribution,source=/opt/grouper/grouperWebapp/WEB-INF/lib,target=/grouper-lib \
     --mount=type=bind,from=patch-source,target=/upstream \
     --mount=type=bind,source=src/java,target=/src/java \
@@ -52,11 +54,11 @@ ENV GROUPER_CHOWN_DIRS=false GROUPER_UI_GROUPER_AUTH=false \
   GROUPER_JAVA_HOME=/usr/lib/jvm/java-21-openjdk
 
 COPY --chmod=0755 src/grouperScriptHooks.sh /usr/local/bin/
-RUN --network=none --mount=type=bind,from=deps,target=/deps <<'RUNEOF'
+COPY --from=deps --chmod=0644 /*.jar /opt/grouper/grouperWebapp/WEB-INF/lib/
+RUN --network=none <<'RUNEOF'
 set -e
 webinf=/opt/grouper/grouperWebapp/WEB-INF
 rm "$webinf/lib/byte-buddy-1.12.18.jar"
-install -m 644 /deps/*.jar "$webinf/lib/"
 bash -ec '
   . /usr/local/bin/library.sh
   prep_conf
