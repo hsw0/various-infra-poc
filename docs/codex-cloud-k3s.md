@@ -29,3 +29,9 @@
 [GatewayClass](../gateway/config/infrastructure/system.yml)의 `parametersRef`가 가리키는 `EnvoyProxy`도 감시 대상이어야 합니다. GatewayClass에서 EnvoyProxy를 참조할 때는 별도 ReferenceGrant가 필요 없습니다. 모든 HTTPRoute는 `poc-gateway`에 있으며 각 백엔드의 `config/reference-grant.yaml`이 해당 Service만 허용합니다. [관측용 ReferenceGrant](../aspire/config/reference-grant.yaml)는 `envoygateway-system`의 EnvoyProxy가 `observability`의 [OTLP Backend](../aspire/config/otlp.yaml)를 참조하도록 허용합니다. 이 Backend는 `otel-collector`의 DNS 이름을 사용하므로 Aspire Pod가 없는 구성에서도 Gateway가 시작됩니다. EG에서 `PermissiveTelemetryReferenceGrant`를 껐기 때문에 로그와 트레이스, 메트릭 전송에 이 권한이 필요합니다.
 
 프록시 Pod는 네트워크 네임스페이스 안에서만 `net.ipv4.ip_unprivileged_port_start=1`을 설정합니다. EG의 기본 설정에서 두 컨테이너는 일반 사용자로 실행되며 Linux capability가 모두 제거됩니다. 루트 파일시스템은 [읽기 전용으로 명시](https://github.com/envoyproxy/gateway/blob/v1.10.1/internal/infrastructure/kubernetes/proxy/resource.go#L512-L554)합니다. 미리 만든 Service 세 개는 EG가 붙인 `gateway.networking.k8s.io/gateway-name: example` 레이블로 프록시 Pod를 찾습니다.
+
+## 노드 안에서 직접 빌드할 때
+
+빌드마다 `image/`에 있는 Dockerfile과 제외 규칙을 함께 사용합니다. 기본 컨텍스트는 각 서비스의 `image/`이며 `.dockerignore`로 입력을 제한합니다. [Backstage](../backstage/image/Dockerfile.dockerignore)는 설정 검사를 위해 `backstage/`를, [Toolbox](../toolbox/image/Dockerfile.dockerignore)는 `uv.lock`을 읽기 위해 저장소 루트를 컨텍스트로 씁니다. 이 두 서비스에서는 [Dockerfile 전용 제외 파일](https://docs.docker.com/build/concepts/context/#filename-and-location)인 `image/Dockerfile.dockerignore`에 빌드 컨텍스트를 기준으로 제외할 경로를 적습니다.
+
+[빌드 클라이언트](../scripts/k3s/build.py)는 `type=image,unpack=true`로 이미지를 등록합니다. 이때 kubelet과 같은 containerd의 `k8s.io` 네임스페이스와 `fuse-overlayfs` 스냅샷을 사용합니다. 로컬 태그는 kubelet이 회수하지 않도록 고정합니다.

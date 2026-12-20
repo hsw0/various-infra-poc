@@ -1,0 +1,5 @@
+[plugins.'io.containerd.cri.v1.runtime'.containerd.runtimes.runc.options]
+  BinaryName = "/opt/poc/crun.sh"
+
+[plugins.'io.containerd.cri.v1.images']
+  discard_unpacked_layers = true

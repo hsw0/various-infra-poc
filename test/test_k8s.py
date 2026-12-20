@@ -2,14 +2,17 @@
 
 import base64
 import json
+import os
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import yaml
 
-from scripts.k8s import manifests, upstream
+from scripts.k8s import images, manifests, upstream
+from scripts.k3s.build import CONTEXTS, build
 from scripts.k8s.manifests import GROUPS, image_refs, services, workload
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -89,6 +92,51 @@ class NativeResources(unittest.TestCase):
             self.assertEqual(namespace, expected, name)
 
 
+class NodeRuntime(unittest.TestCase):
+    def builds(self, target, **env):
+        with (
+            patch.dict(os.environ, env, clear=True),
+            patch("scripts.k3s.build.subprocess.run") as run,
+            patch("builtins.print"),
+        ):
+            run.return_value.returncode = 0
+            build("node", target)
+        return [call.args[0] for call in run.call_args_list]
+
+    def test_builds_in_the_runtime_store_and_preserves_cache_by_default(self):
+        calls = self.builds("all")
+        refs = manifests.build_refs("all")
+        self.assertEqual(len(calls), 2 * len(CONTEXTS))
+        for name, compile_cmd, pin in zip(CONTEXTS, calls[::2], calls[1::2], strict=True):
+            self.assertIn("docker-container://node", compile_cmd)
+            self.assertIn(f"type=image,name={refs[name]},unpack=true", compile_cmd)
+            self.assertIn(f"context={CONTEXTS[name]}", compile_cmd)
+            self.assertEqual(pin[-3:], ["label", refs[name], "io.cri-containerd.pinned=pinned"])
+            if name in images.DOCKERFILES:
+                self.assertIn("filename=" + images.DOCKERFILES[name], compile_cmd)
+        self.assertGreater(len(self.builds("backstage")), 2)
+
+    def test_compact_build_prunes_only_after_pinning(self):
+        compile_cmd, pin, prune = self.builds("eg-extension", POC_COMPACT_BUILD="1")
+        self.assertIn("context=eg-extension/image", compile_cmd)
+        self.assertIn("io.cri-containerd.pinned=pinned", pin)
+        self.assertEqual(prune[-2:], ["prune", "--all"])
+        with (
+            patch("scripts.k3s.build.subprocess.run") as run,
+            patch.dict(os.environ, {"POC_COMPACT_BUILD": "1"}, clear=True),
+            patch("builtins.print"),
+        ):
+            run.return_value.returncode = 1
+            with self.assertRaisesRegex(SystemExit, "Build failed"):
+                build("node", "eg-extension")
+            run.assert_called_once()
+
+    def test_check_target_does_not_publish_an_image(self):
+        (check,) = self.builds("backstage:config-check")
+        self.assertIn("target=config-check", check)
+        self.assertNotIn("--output", check)
+
+
 class KubernetesLab(unittest.TestCase):
     def test_stateful_services_keep_a_single_writer_and_a_stable_identity(self):
         by_name = {s["metadata"]["name"]: s for s in services()}
@@ -157,6 +205,23 @@ class KubernetesLab(unittest.TestCase):
 
         self.assertEqual(mounted_loader(loader["spec"]["template"]["spec"]), "directory-loader.properties")
         self.assertEqual(mounted_loader(self.pod_spec(name)), "grouper-loader.properties")
+
+    def test_build_covers_every_local_image_once(self):
+        self.assertSetEqual(set(GROUPS["all"]) - manifests.HELM_WORKLOADS, set(manifests.WORKLOAD_FILES))
+        self.assertCountEqual(
+            manifests.WORKLOAD_FILES.values(),
+            [*ROOT.glob("*/config/deployment*.yaml"), *ROOT.glob("*/config/statefulset*.yaml")],
+        )
+        for group in GROUPS:
+            refs = image_refs(group)
+            expected = set()
+            for ref in refs.values():
+                if ref.startswith("localhost/"):
+                    expected.add(ref)
+                else:
+                    self.assertRegex(ref, r"@sha256:[0-9a-f]{64}$")
+            builds = manifests.build_refs(group)
+            self.assertCountEqual(expected, [builds[name] for name in CONTEXTS if name in builds])
 
     def test_workload_scopes(self):
         for name in GROUPS["all"]:
