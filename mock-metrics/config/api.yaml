@@ -1,0 +1,17 @@
+apiVersion: apiregistration.k8s.io/v1
+kind: APIService
+metadata:
+  name: v1beta1.metrics.k8s.io
+  labels:
+    app.kubernetes.io/part-of: infra-poc
+  annotations:
+    cert-manager.io/inject-ca-from: mock-metrics/mock-metrics
+spec:
+  group: metrics.k8s.io
+  version: v1beta1
+  groupPriorityMinimum: 100
+  versionPriority: 100
+  service:
+    name: mock-metrics
+    namespace: mock-metrics
+    port: 19081

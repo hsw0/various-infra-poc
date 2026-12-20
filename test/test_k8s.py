@@ -32,6 +32,27 @@ def helm_resources(name, values):
     return [obj for obj in yaml.safe_load_all(content) if obj]
 
 
+class NativeResources(unittest.TestCase):
+    def test_manifests_have_unique_identities_and_no_generated_objects(self):
+        keys = set()
+        for path in ROOT.glob("*/config/**/*.y*ml"):
+            for doc in yaml.safe_load_all(path.read_bytes()):
+                if not doc or "kind" not in doc:
+                    continue
+                for obj in doc["items"] if doc["kind"] == "List" else [doc]:
+                    self.assertNotIn(obj["kind"], {"Secret", "EndpointSlice"}, path)
+                    if "metadata" not in obj:
+                        continue
+                    meta = obj["metadata"]
+                    key = obj["kind"], meta.get("namespace"), meta["name"]
+                    self.assertNotIn(key, keys, path)
+                    keys.add(key)
+        self.assertEqual(upstream.CRDS, ("gateway-api-crds", "envoy-gateway-crds", "cert-manager-crds"))
+        self.assertNotIn(("Deployment", "poc-gateway", "envoy"), keys)
+        self.assertNotIn(("Deployment", upstream.EG_NAMESPACE, "rls"), keys)
+        self.assertIn(("APIService", None, "v1beta1.metrics.k8s.io"), keys)
+
+
 class KubernetesLab(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -41,6 +62,22 @@ class KubernetesLab(unittest.TestCase):
         for name in upstream.CHARTS:
             rendered = helm_resources(name, manifests.chart_values(name, cls.lab))
             cls.charts[name] = {(o["kind"], o["metadata"]["name"]): o for o in rendered}
+
+    def test_real_endpoints_and_authenticated_metrics(self):
+        resources = yaml.safe_load((ROOT / "mock-metrics/config/origins.yaml").read_bytes())
+        service, *pods = resources["items"]
+        self.assertEqual(service["spec"]["ports"], [{"name": "http", "port": 80}])
+        self.assertCountEqual([p["metadata"]["name"] for p in pods], ["origin-a", "origin-b"])
+        httpbun = yaml.safe_load((ROOT / "httpbun/config/deployment.yaml").read_bytes())
+        for pod in pods:
+            self.assertTrue(service["spec"]["selector"].items() <= pod["metadata"]["labels"].items())
+            self.assertEqual(pod["spec"]["containers"][0]["name"], "app")
+            self.assertEqual(pod["spec"]["containers"][0]["image"], httpbun["spec"]["template"]["spec"]["containers"][0]["image"])
+        self.assertEqual([p["metadata"]["annotations"]["poc.localhost/cpu-budget"] for p in pods], ["500m", "1"])
+        api = yaml.safe_load((ROOT / "mock-metrics/config/api.yaml").read_bytes())
+        self.assertEqual(api["metadata"]["annotations"]["cert-manager.io/inject-ca-from"], "mock-metrics/mock-metrics")
+        self.assertNotIn("caBundle", api["spec"])
+        self.assertNotIn("insecureSkipTLSVerify", api["spec"])
 
     def test_controller_and_gateway_use_separate_namespaces(self):
         ns = "envoygateway-system"

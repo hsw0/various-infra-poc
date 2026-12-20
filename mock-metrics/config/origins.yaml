@@ -1,0 +1,58 @@
+# Keep two distinct Pod identities for the mock CPU metrics API.
+apiVersion: v1
+kind: List
+items:
+  - apiVersion: v1
+    kind: Service
+    metadata:
+      name: shedding-origin
+      namespace: mock-metrics
+      labels:
+        app.kubernetes.io/part-of: infra-poc
+    spec:
+      selector:
+        app.kubernetes.io/name: shedding-origin
+      ports:
+        - name: http
+          port: 80
+  - apiVersion: v1
+    kind: Pod
+    metadata:
+      name: origin-a
+      namespace: mock-metrics
+      labels: &originLabels
+        app.kubernetes.io/name: shedding-origin
+        app.kubernetes.io/part-of: infra-poc
+      annotations:
+        poc.localhost/cpu-budget: 500m
+    spec: &originSpec
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: app
+          image: docker.io/sharat87/httpbun:e6260370f331ac1a5c150ff6aa516a9ca1ca34c8@sha256:f1e541351c10b51639595c92405ade3c77efba792578cb845c409f635be44695
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            readOnlyRootFilesystem: true
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: run
+              mountPath: /run
+      volumes:
+        - name: tmp
+          emptyDir:
+            medium: Memory
+        - name: run
+          emptyDir:
+            medium: Memory
+  - apiVersion: v1
+    kind: Pod
+    metadata:
+      name: origin-b
+      namespace: mock-metrics
+      labels: *originLabels
+      annotations:
+        poc.localhost/cpu-budget: "1"
+    spec: *originSpec
