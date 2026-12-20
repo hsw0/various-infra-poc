@@ -63,6 +63,16 @@ class KubernetesLab(unittest.TestCase):
             rendered = helm_resources(name, manifests.chart_values(name, cls.lab))
             cls.charts[name] = {(o["kind"], o["metadata"]["name"]): o for o in rendered}
 
+    def test_api_and_network_boundaries(self):
+        access = [obj for path in ROOT.glob("*/config/**/access.y*ml") for obj in yaml.safe_load_all(path.read_bytes())]
+        viewer = next(o for o in access if o["kind"] == "ClusterRole" and o["metadata"]["name"] == "poc-headlamp-view")
+        for rule in viewer["rules"]:
+            self.assertTrue(set(rule["verbs"]) <= {"get", "list", "watch"})
+            self.assertNotIn("*", rule["apiGroups"])
+            if "" in rule["apiGroups"]:
+                self.assertNotIn("*", rule["resources"])
+                self.assertFalse({r for r in rule["resources"] if "/" in r and r != "pods/log"})
+
     def test_real_endpoints_and_authenticated_metrics(self):
         resources = yaml.safe_load((ROOT / "mock-metrics/config/origins.yaml").read_bytes())
         service, *pods = resources["items"]
@@ -129,12 +139,26 @@ class KubernetesLab(unittest.TestCase):
         hook = chart["Job", "cert-manager-startupapicheck"]
         self.assertEqual(hook["metadata"]["annotations"]["helm.sh/hook"], "post-install,post-upgrade")
 
+    def test_headlamp_chart_uses_user_identity(self):
+        chart = self.charts["headlamp"]
+        self.assertFalse({"ClusterRoleBinding", "Secret"} & {kind for kind, _ in chart})
+        pod = self.pod_spec("headlamp")
+        container = pod["containers"][0]
+        self.assertIn("-in-cluster-context-name=this", container["args"])
+        self.assertIn("-oidc-ca-file=/run/configmaps/trust/gateway.pem", container["args"])
+        for flag in ("-unsafe-use-service-account-token", "-proxy-auth", "-oidc-client-secret"):
+            self.assertNotIn(flag, " ".join(container["args"]))
+        projections = [s for v in pod["volumes"] for s in v.get("projected", {}).get("sources", [])]
+        self.assertEqual([s["serviceAccountToken"]["audience"] for s in projections if "serviceAccountToken" in s], ["headlamp"])
+        self.assertIn({"clusterTrustBundle": {"name": "gateway", "path": "gateway.pem"}}, projections)
+
     def test_official_charts_use_native_selectors_and_manual_metrics(self):
         for name in upstream.APP_CHARTS:
             docs = self.charts[name]
             dep = docs["Deployment", name]
             self.assertEqual(dep["metadata"]["labels"][manifests.MANAGED_BY], "Helm")
-            self.assertEqual(dep["spec"]["strategy"]["type"], "Recreate")
+            if name in {"envoy-gateway", "valkey"}:
+                self.assertEqual(dep["spec"]["strategy"]["type"], "Recreate")
             metadata = dep["spec"]["template"]["metadata"]
             self.assertFalse({"app", manifests.MANAGED_BY} & metadata["labels"].keys())
             self.assertFalse(any(k.startswith("prometheus.io/") for k in metadata.get("annotations", {})))

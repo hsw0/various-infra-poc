@@ -13,6 +13,10 @@ envoy-gateway:
   url: oci://docker.io/envoyproxy/gateway-helm
   version: v1.10.1
   sha256: dfbd40989c21e3a75434e45c5bbf0ecd4cdf5a05443861eaa4f1d80782cc3148
+headlamp:
+  url: https://github.com/kubernetes-sigs/headlamp/releases/download/headlamp-helm-0.46.0/headlamp-0.46.0.tgz
+  version: 0.46.0
+  sha256: faa471a8c5c55125b3dceed1cf73000e1ced18f07e2088e5e12e75292fb9ae62
 valkey:
   url: https://github.com/valkey-io/valkey-helm/releases/download/valkey-1.1.1/valkey-1.1.1.tgz
   version: 1.1.1

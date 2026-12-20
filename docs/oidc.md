@@ -120,7 +120,7 @@ Envoy의 `remote_address`에서 IP 대역을 구합니다. IPv4 매핑 IPv6 주�
 **Bob은 `root:gateway` 워크스페이스 관리자입니다.** [역할 바인딩](../config/kcp/access.yaml)에서 `keycloak:bob`에게 `cluster-admin`을 부여합니다. Bob은 모든 네임스페이스에서 Secret을 조회하고 리소스를 변경하거나 삭제할 수 있습니다. 데모 로그인에서는 누구나 Bob을 고를 수 있으므로 이 환경은 로컬에서만 사용합니다.
 
 1. [Headlamp](https://headlamp.poc.localhost:8443/)에 Bob으로 로그인합니다. `gateway` 컨텍스트는 kcp의 `root:gateway` 워크스페이스를 가리킵니다.
-2. [HTTPRoutes](https://headlamp.poc.localhost:8443/c/gateway/httproutes)에서 `headlamp` 라우트를 찾습니다. 개요 화면의 노드 메트릭 요청은 404여도 정상입니다. [모의 메트릭 서비스](poc-infra.md#podmetrics-가상-리소스)는 Pod 메트릭만 제공합니다.
+2. [HTTPRoutes](https://headlamp.poc.localhost:8443/c/this/httproutes)에서 `headlamp` 라우트를 찾습니다. 개요 화면의 노드 메트릭 요청은 404여도 정상입니다. [모의 메트릭 서비스](poc-infra.md#podmetrics-가상-리소스)는 Pod 메트릭만 제공합니다.
 3. 다른 브라우저 프로필에서 Alice로 로그인합니다. 같은 목록을 요청하면 kcp가 403을 반환합니다. Alice에게는 [Headlamp 로그인 권한](../keycloak/README.md#앱-로그인-권한-변경)이 있지만 해당 워크스페이스를 관리할 권한은 없습니다.
 
 [Headlamp 전용 정책](../config/resource/headlamp.yaml)에 따라 로그인한 사용자의 ID 토큰으로 `Authorization` 헤더를 설정합니다. Envoy는 발급자와 대상 클라이언트 `kubernetes`를 검증한 뒤 쿠키와 `X-Forwarded-Id-Token`을 제거합니다. Headlamp는 [프록시 인증](https://github.com/kubernetes-sigs/headlamp/blob/v0.46.0/docs/installation/in-cluster/identity-aware-proxy.md)을 통해 ID 토큰을 담은 인증 헤더를 kcp로 넘깁니다. [전용 kubeconfig](../bootstrap/kcp.sh)는 서버 주소, CA, 컨텍스트만 제공합니다. kcp는 토큰의 `preferred_username`에 `keycloak:`을 붙여 사용자별 권한을 검사합니다.

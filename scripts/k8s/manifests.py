@@ -15,6 +15,7 @@ GATEWAY = ROOT / "gateway/config"
 VALUES = {
     "envoy-gateway": GATEWAY / "controller/values.yml",
     "rls": GATEWAY / "controller/values-limits.yml",
+    "headlamp": ROOT / "headlamp/config/values.yaml",
     "valkey": ROOT / "valkey/config/values.yaml",
     "cert-manager": ROOT / "cert-manager/config/values.yaml",
 }
@@ -36,6 +37,8 @@ def build_refs(target):
 def chart_values(name, lab):
     """Helm receives public settings only, never the generated ACL or client passwords."""
     values = values_file(name)
+    if name == "headlamp":
+        values["hostAliases"] = lab["aliases"]
     if name != "envoy-gateway":
         return values
     settings = values["config"]["envoyGateway"]

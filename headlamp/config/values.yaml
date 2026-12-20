@@ -1,0 +1,59 @@
+image:
+  tag: v0.46.0@sha256:8a0ef97527544baa2b35825940ddf4db6e2d09c30cd5aa31fd269ff604cc8b75
+
+# Use the logged-in user's permissions. The chart otherwise grants cluster-admin.
+clusterRoleBinding:
+  create: false
+automountServiceAccountToken: false
+config:
+  oidc:
+    secret:
+      create: false
+    clientID: kubernetes
+    issuerURL: https://sso.poc.localhost:8443/realms/world
+    callbackURL: https://headlamp.poc.localhost:8443/oidc-callback
+    usePKCE: true
+    autoLogin: true
+  extraArgs:
+    - -oidc-ca-file=/run/configmaps/trust/gateway.pem
+securityContext:
+  readOnlyRootFilesystem: true
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop: [ALL]
+# Headlamp creates its plugin directories under os.UserConfigDir() on startup.
+env:
+  - name: XDG_CONFIG_HOME
+    value: /tmp
+volumeMounts:
+  - name: tmp
+    mountPath: /tmp
+  - name: kubernetes
+    mountPath: /run/secrets/kubernetes.io/serviceaccount
+    readOnly: true
+  - name: trust
+    mountPath: /run/configmaps/trust
+    readOnly: true
+volumes:
+  - name: trust
+    projected:
+      sources:
+        - clusterTrustBundle:
+            name: gateway
+            path: gateway.pem
+  - name: kubernetes
+    projected:
+      sources:
+        # InClusterConfig needs a token file. This audience cannot authenticate to the API server.
+        - serviceAccountToken:
+            audience: headlamp
+            expirationSeconds: 600
+            path: token
+        - configMap:
+            name: kube-root-ca.crt
+            items:
+              - key: ca.crt
+                path: ca.crt
+  - name: tmp
+    emptyDir:
+      medium: Memory
