@@ -90,6 +90,6 @@ COPY --from=prepared /opt/ /opt/
 COPY --from=java-build /webinf/ ${GROUPER_HOME}/
 COPY --chmod=u=rwX,go=rX src/rootfs/opt/ /opt/
 COPY --chmod=0755 src/rootfs/usr/local/bin/ /usr/local/bin/
-USER tomcat
+USER 996:994
 ENTRYPOINT ["/usr/local/bin/tini", "-s", "-v", "-g", "--", "/usr/local/bin/start-tomcat"]
 CMD ["ui-ws"]
