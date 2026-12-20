@@ -1,48 +1,72 @@
 #!/bin/bash
-set -eu
+set -euo pipefail
 cd "$(dirname "$0")/.."
-engine=${CONTAINER_ENGINE:-docker}
-for service in $("$engine" compose config --services); do
-  id=$("$engine" compose ps -q "$service")
-  "$engine" inspect "$id" | python3 -c '
+engine=${CONTAINER_ENGINE:-$PWD/scripts/k8s/engine.py}
+"$engine" kubectl get pods -A -o json | python3 -c '
 import json, sys
-container, = json.load(sys.stdin)
-assert container["State"]["Running"], container["Name"]
-service = container["Config"]["Labels"]["com.docker.compose.service"]
-assert container["HostConfig"]["ReadonlyRootfs"], container["Name"]
-tmpfs = set(container["HostConfig"].get("Tmpfs") or {})
-tmpfs.update(m["Destination"] for m in container["Mounts"] if m["Type"] == "tmpfs")
-if service not in {"extension", "headlamp", "mock-metrics"}:
-  assert {"/tmp", "/run"} <= tmpfs, (container["Name"], tmpfs)
-if service == "toolbox":
-  assert "/var/lib/sss" in tmpfs, tmpfs
-mounted = {m["Destination"] for m in container["Mounts"] if m["Type"] == "bind" and not m["RW"]}
+from scripts.k8s.manifests import GROUPS, by_namespace
 expected = {
+  "envoy-gateway": {"/config", "/certs", "/eg-extension"},
+  "envoy": {"/certs"},
+  "valkey": {"/run/secrets/valkey"},
+  "rls": {"/run/secrets/rls", "/run/secrets/valkey"},
+  "mock-metrics": {"/run/secrets/mock-metrics", "/run/configmaps/metrics-proxy"},
+  "headlamp": {"/run/secrets/kubernetes.io/serviceaccount", "/run/configmaps/trust"},
+  "tests": {"/run/configmaps/trust"},
+  "aspire-dashboard": {"/run/configmaps/trust"},
+  "ad": {"/run/configmaps/trust", "/run/secrets/ldaps"},
   "toolbox": {"/poc/bootstrap", "/opt/poc/ad", "/opt/poc/grouper", "/opt/poc/keycloak",
-              "/run/configmaps/kcp", "/run/configmaps/resource", "/run/configmaps/errors.lua", "/run/configmaps/portal",
-              "/run/configmaps/crds", "/run/configmaps/gateway/errors", "/run/configmaps/gateway/identity",
-              "/run/configmaps/gateway/limits", "/run/configmaps/gateway/routes"},
+              "/run/configmaps/portal", "/run/configmaps/gateway", "/run/configmaps/errors.lua",
+              "/run/configmaps/kubeconfig.yaml", "/run/configmaps/trust"},
   "keycloak": {"/run/configmaps/keycloak"},
   "grouper-web": {"/run/grouper/scripts", "/run/configmaps/grouper"},
   "grouper-worker": {"/run/grouper/scripts", "/run/configmaps/grouper"},
-  "mock-idp": {"/config"},
+  "mock-idp": {"/run/configmaps/mock-idp"},
   "postgres": {"/opt/poc"},
-  "backstage": {"/app/app-config.backend.yaml", "/app/app-config.integrations.yaml",
-                "/app/examples/api/catalog.yaml"},
-}.get(service, set())
-assert expected <= mounted, (service, expected - mounted)
-if service == "relay":
-  volumes = [m for m in container["Mounts"] if m["Type"] == "volume"]
-  assert [(m["Destination"], m["RW"]) for m in volumes] == [("/run/notifications", False)]
-if service in {"keycloak", "backstage", "grouper-web", "grouper-worker", "scim-ui"}:
-  volumes = {m["Destination"] for m in container["Mounts"] if m["Type"] == "volume" and not m["RW"]}
-  assert "/run/configmaps/trust" in volumes, service
-  if service == "keycloak":
-    assert {"/run/secrets/keytabs", "/run/secrets/vault"} <= volumes, volumes
-print(container["Name"], "filesystem checks passed")
+  "backstage": {"/run/configmaps/backstage", "/run/configmaps/catalog", "/run/secrets"},
+}
+namespaces = by_namespace(GROUPS["all"])
+observed = set()
+for pod in json.load(sys.stdin)["items"]:
+  if pod["metadata"]["namespace"] not in namespaces or pod["metadata"].get("deletionTimestamp"):
+    continue
+  assert pod["status"]["phase"] == "Running", pod["metadata"]["name"]
+  volumes = {v["name"]: v for v in pod["spec"]["volumes"]}
+  for container in pod["spec"]["containers"]:
+    service = container["name"]
+    observed.add(service)
+    security = container["securityContext"]
+    assert security["readOnlyRootFilesystem"], service
+    if service in {"envoy", "shutdown-manager"}:
+      assert security["runAsNonRoot"] and not security["allowPrivilegeEscalation"], service
+      assert security["capabilities"] == {"drop": ["ALL"]}, service
+      assert "app" not in pod["metadata"]["labels"]
+      sysctls = {item["name"]: item["value"] for item in pod["spec"]["securityContext"]["sysctls"]}
+      assert sysctls["net.ipv4.ip_unprivileged_port_start"] == "1"
+    mounts = {m["mountPath"]: m for m in container["volumeMounts"]}
+    tmpfs = {p for p, m in mounts.items() if volumes[m["name"]].get("emptyDir", {}).get("medium") == "Memory"}
+    if service == "envoy-gateway":
+      assert {"/tmp", "/var/lib/eg/wasm"} <= tmpfs, tmpfs
+    elif service == "shutdown-manager":
+      assert "emptyDir" in volumes[mounts["/tmp"]["name"]]
+    elif service not in {"custom-extension", "headlamp", "mock-metrics", "envoy"}:
+      assert {"/tmp", "/run"} <= tmpfs, (service, tmpfs)
+    if service == "toolbox":
+      assert "/var/lib/sss" in tmpfs, tmpfs
+    readonly = {p for p, m in mounts.items() if m.get("readOnly")}
+    assert expected.get(service, set()) <= readonly, (service, readonly)
+    if service == "relay":
+      assert readonly == {"/run/configmaps/notifications"}, readonly
+    if service in {"keycloak", "backstage", "grouper-web", "grouper-worker", "scim-server-ui-spring"}:
+      assert "/run/configmaps/trust" in readonly, service
+    if service == "keycloak":
+      assert {"/run/secrets/keytabs", "/run/secrets/vault"} <= readonly, readonly
+    print(service, "filesystem checks passed")
+required = set(GROUPS["all"]) | {"envoy", "shutdown-manager"}
+assert not required - observed, required - observed
 '
-done
-"$engine" compose exec -T toolbox sh -es <<'TOOLBOX'
+"$engine" exec toolbox sh -es <<'TOOLBOX'
+test "$(hostname -f)" = toolbox.directory.poc.test
 test "$(command -v poc-init)" = /poc/bootstrap/bin/poc-init
 test "$(command -v poc-runtime)" = /poc/bootstrap/bin/poc-runtime
 test -s "$KUBECONFIG"
@@ -53,12 +77,13 @@ rpm -qf "$(command -v kubectl)" --queryformat '%{NAME}\n' | grep -Fx kubectl
 kubectl version --client
 if command -v postgres || command -v envoy-gateway; then exit 1; fi
 TOOLBOX
-"$engine" compose exec -T postgres sh -es <<'POSTGRES'
+"$engine" exec postgres sh -es <<'POSTGRES'
+test ! -e /opt/poc/scim/schema/LICENSE
 for file in init-db.sql scim/init.sql scim/check.sql employment.sql workflow-notifications.sql licenses.sql seat-requests.sql backstage.sql; do
   test -s "/opt/poc/$file" || { echo "Missing SQL file: /opt/poc/$file" >&2; exit 1; }
 done
 POSTGRES
-"$engine" compose exec -T keycloak sh -es <<'KEYCLOAK'
+"$engine" exec keycloak sh -es <<'KEYCLOAK'
 test "$(id -u)" -ne 0
 test -r /run/secrets/keytabs/keycloak.keytab
 test -r "$KC_VAULT_DIR/world_keycloak-ldap"
@@ -66,12 +91,12 @@ test -r /run/configmaps/keycloak/krb5.conf
 file=$(mktemp /opt/keycloak/data/.write-test.XXXXXX)
 rm "$file"
 KEYCLOAK
-"$engine" compose exec -T grouper-worker sh -es <<'WORKER'
+"$engine" exec grouper-worker sh -es <<'WORKER'
 test -r /run/grouper/scripts/ad-consistency-guid.gsh
 test -r /run/grouper/scripts/organization.gsh
 test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/grouper/servicesRest/v7_10_001/subjects)" = 404
 WORKER
-"$engine" compose exec -T grouper-web sh -es <<'GROUPER'
+"$engine" exec grouper-web sh -es <<'GROUPER'
 rpm -q java-21-openjdk-headless
 test "$(readlink -f "$(command -v java)")" = "$JAVA_HOME/bin/java"
 set -- "$GROUPER_HOME"/lib/byte-buddy-[0-9]*.jar

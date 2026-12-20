@@ -35,7 +35,7 @@ class ToolConfig(unittest.TestCase):
     for obj in yaml.safe_load_all(rendered["tools.yaml"]):
       configs = resources[obj["kind"]]
       name = obj["metadata"]["name"]
-      if obj["metadata"]["namespace"] != "poc" or name in configs:
+      if obj["metadata"]["namespace"] != "poc-gateway" or name in configs:
         raise AssertionError(f"Unexpected namespace or duplicate {obj['kind']} {name}")
       configs[name] = obj["spec"]
     cls.routes = resources["HTTPRoute"]

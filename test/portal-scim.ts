@@ -13,8 +13,8 @@ function settings(service: string) {
 // Use the local simulator as an independent oracle, including inactive accounts without memberships.
 function readAccount(directory: string, employeeLogin: string) {
   const { workspace, directory: name } = settings(directory);
-  const result = spawnSync(process.env.CONTAINER_ENGINE || 'docker', [
-    'compose', 'exec', '-T', 'postgres', 'psql', '-XqAtw', '-U', 'postgres', '-d', 'scim',
+  const result = spawnSync(process.env.CONTAINER_ENGINE || './scripts/k8s/engine.py', [
+    'exec', '-T', 'postgres', 'psql', '-XqAtw', '-U', 'postgres', '-d', 'scim',
     '-v', 'ON_ERROR_STOP=1', '-v', 'workspace=' + workspace, '-v', 'employeeLogin=' + employeeLogin, '-v', 'service=' + directory,
   ], {
     encoding: 'utf8', stdio: 'pipe', timeout: 30000,

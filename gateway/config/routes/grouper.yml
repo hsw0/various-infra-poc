@@ -1,19 +1,8 @@
-apiVersion: gateway.envoyproxy.io/v1alpha1
-kind: Backend
-metadata:
-  name: grouper
-  namespace: poc
-spec:
-  endpoints:
-    - fqdn:
-        hostname: grouper-web.poc.svc.cluster.local
-        port: 8080
----
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
   name: grouper
-  namespace: poc
+  namespace: poc-gateway
 spec:
   parentRefs:
     - {name: example, sectionName: https}
@@ -29,7 +18,7 @@ spec:
               replaceFullPath: /grouper/
             port: 8443
             statusCode: 302
-    # Backstage calls WS directly on the Compose network.
+    # Backstage calls WS directly using cluster DNS.
     - matches:
         - path: {type: PathPrefix, value: /grouper/servicesRest}
         - path: {type: PathPrefix, value: /grouper/services}
@@ -67,13 +56,13 @@ spec:
                 value: SAMEORIGIN
               - name: Referrer-Policy
                 value: same-origin
-      backendRefs: [{group: gateway.envoyproxy.io, kind: Backend, name: grouper}]
+      backendRefs: [{name: grouper-web, namespace: grouper, port: 8080}]
 ---
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: EnvoyExtensionPolicy
 metadata:
   name: grouper-session
-  namespace: poc
+  namespace: poc-gateway
 spec:
   targetRefs: [{group: gateway.networking.k8s.io, kind: HTTPRoute, name: grouper}]
   lua:
@@ -95,22 +84,11 @@ spec:
           for _, cookie in ipairs(cookies) do headers:add("set-cookie", cookie) end
         end
 ---
-apiVersion: gateway.envoyproxy.io/v1alpha1
-kind: Backend
-metadata:
-  name: backstage
-  namespace: poc
-spec:
-  endpoints:
-    - fqdn:
-        hostname: backstage.poc.svc.cluster.local
-        port: 8080
----
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
   name: backstage
-  namespace: poc
+  namespace: poc-gateway
 spec:
   parentRefs:
     - {name: example, sectionName: https}
@@ -141,27 +119,16 @@ spec:
                 value: no-referrer
               - name: X-Content-Type-Options
                 value: nosniff
-      backendRefs: &backstageBackend [{group: gateway.envoyproxy.io, kind: Backend, name: backstage}]
+      backendRefs: &backstageBackend [{name: backstage, namespace: portal, port: 8080}]
     - timeouts: {request: 45s}
       filters: *backstageHeaders
       backendRefs: *backstageBackend
----
-apiVersion: gateway.envoyproxy.io/v1alpha1
-kind: Backend
-metadata:
-  name: mailpit
-  namespace: poc
-spec:
-  endpoints:
-    - fqdn:
-        hostname: mail.poc.svc.cluster.local
-        port: 8025
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
   name: mailpit
-  namespace: poc
+  namespace: poc-gateway
 spec:
   parentRefs:
     - {name: example, sectionName: https}
@@ -195,36 +162,14 @@ spec:
                 value: SAMEORIGIN
               - name: Referrer-Policy
                 value: same-origin
-      backendRefs: [{group: gateway.envoyproxy.io, kind: Backend, name: mail}]
----
-apiVersion: gateway.envoyproxy.io/v1alpha1
-kind: Backend
-metadata:
-  name: scim
-  namespace: poc
-spec:
-  endpoints:
-    - fqdn:
-        hostname: scim.poc.svc.cluster.local
-        port: 8080
----
-apiVersion: gateway.envoyproxy.io/v1alpha1
-kind: Backend
-metadata:
-  name: scim-ui
-  namespace: poc
-spec:
-  endpoints:
-    - fqdn:
-        hostname: scim-ui.poc.svc.cluster.local
-        port: 8080
+      backendRefs: [{name: mailpit, namespace: mailpit, port: 8025}]
 ---
 # bootstrap.tool_routes publishes the SCIM API route from the approved workspace list.
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
   name: scim-ui
-  namespace: poc
+  namespace: poc-gateway
 spec:
   parentRefs:
     - {name: example, sectionName: https}
@@ -258,13 +203,13 @@ spec:
                 value: SAMEORIGIN
               - name: Referrer-Policy
                 value: same-origin
-      backendRefs: [{group: gateway.envoyproxy.io, kind: Backend, name: scim-ui}]
+      backendRefs: [{name: scim-ui, namespace: scimsandbox, port: 8080}]
 ---
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: EnvoyExtensionPolicy
 metadata:
   name: scim-ui
-  namespace: poc
+  namespace: poc-gateway
 spec:
   targetRefs: [{group: gateway.networking.k8s.io, kind: HTTPRoute, name: scim-ui}]
   lua:
@@ -278,20 +223,3 @@ spec:
           local html = body:getBytes(0, body:length()):gsub("</head>", css .. "</head>", 1)
           body:setBytes(html)
         end
----
-apiVersion: gateway.envoyproxy.io/v1alpha1
-kind: BackendTrafficPolicy
-metadata:
-  name: grouper
-  namespace: poc
-spec:
-  mergeType: StrategicMerge
-  targetRefs:
-    - {group: gateway.networking.k8s.io, kind: HTTPRoute, name: grouper}
-    - {group: gateway.networking.k8s.io, kind: HTTPRoute, name: scim}
-    - {group: gateway.networking.k8s.io, kind: HTTPRoute, name: scim-ui}
-    - {group: gateway.networking.k8s.io, kind: HTTPRoute, name: mail}
-    - {group: gateway.networking.k8s.io, kind: HTTPRoute, name: backstage}
-  dns:
-    dnsRefreshRate: 1s
-    respectDnsTtl: false

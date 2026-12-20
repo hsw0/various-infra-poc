@@ -35,7 +35,7 @@ func (l *limiter) ShouldRateLimit(_ context.Context, r *rls.RateLimitRequest) (*
 		return nil, status.Error(codes.InvalidArgument, "unexpected descriptor entries")
 	}
 	path := strings.Split(e[0].Value, "/")
-	if e[0].Key != e[0].Value || len(path) < 4 || path[0] != "httproute" || path[1] != "poc" || e[1].Key != "rule-0-match-0" {
+	if e[0].Key != e[0].Value || len(path) < 4 || path[0] != "httproute" || path[1] != gatewayNamespace || e[1].Key != "rule-0-match-0" {
 		return nil, status.Error(codes.InvalidArgument, "unexpected route or selector")
 	}
 	k := key{path[2], e[1].Value}

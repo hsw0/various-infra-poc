@@ -3,7 +3,7 @@ apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: BackendTrafficPolicy
 metadata:
   name: per-route-tenant
-  namespace: poc
+  namespace: poc-gateway
 spec:
   mergeType: StrategicMerge
   targetRefs:

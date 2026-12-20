@@ -1,9 +1,9 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/.."
-"${CONTAINER_ENGINE:-docker}" compose exec -T toolbox sh -eu <<'SH'
+"${CONTAINER_ENGINE:-./scripts/k8s/engine.py}" exec -T toolbox sh -eu <<'SH'
 kv() {
-  valkey-cli --raw -e -h valkey.poc.svc.cluster.local "$@"
+  valkey-cli --raw -e -h valkey.poc-gateway.svc.cluster.local "$@"
 }
 denied() {
   if output=$(kv "$@" 2>&1) || ! printf '%s' "$output" | grep -q NOPERM; then

@@ -41,8 +41,10 @@ func (d *dispatcher) ShouldRateLimit(ctx context.Context, r *rls.RateLimitReques
 	}
 }
 
+const gatewayNamespace = "poc-gateway"
+
 func isGatewayDomain(domain string) bool {
-	return domain == "poc/example/http" || domain == "poc/example/https"
+	return domain == gatewayNamespace+"/example/http" || domain == gatewayNamespace+"/example/https"
 }
 
 // Both listener domains also contain ordinary routes managed by EG.
@@ -53,7 +55,7 @@ func isExperiment(r *rls.RateLimitRequest) bool {
 	for _, desc := range r.Descriptors {
 		for _, entry := range desc.GetEntries() {
 			key := entry.GetKey()
-			if strings.HasPrefix(key, "httproute/poc/ingest/") || strings.HasPrefix(key, "httproute/poc/profile/") {
+			if strings.HasPrefix(key, "httproute/"+gatewayNamespace+"/ingest/") || strings.HasPrefix(key, "httproute/"+gatewayNamespace+"/profile/") {
 				return true
 			}
 		}

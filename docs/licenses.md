@@ -90,9 +90,9 @@ Figma의 **팀 권한**은 [제품 디자인과 브랜드 디자인](workflows.m
 사내 원장에 월 예산을 기록하는 실습은 **첫 30달러 승인 직후**, 45달러로 변경하기 전에 시작합니다. **쓰기를 켜면 모든 `groupBudget` 서비스에 적용됩니다.** 기본 구성에서는 ChatGPT Enterprise가 해당합니다.
 
 1. Grouper 관리자가 [Daemon jobs][jobs]에서 `OTHER_JOB_membershipBudgetFull`을 한 번 실행합니다. Bob은 [서비스 라이선스 변경표][desk]에서 번호 칸을 비워 둔 채 **조회**를 누릅니다. 김민지의 30달러 예산이 **추가 · 반영 대기**로 표시되는지 확인합니다.
-2. 대상 서비스별로 변경표에 있는 **모든 직원**의 배정 내역을 대조합니다. 쓰기를 허용하려면 [로더 설정](../grouper/mounts/connections/grouper-loader.properties)에서 `provisioner.membershipBudget.readOnly`를 `false`로 바꾸고 `docker compose restart grouper-web grouper-worker`를 실행합니다. 값이 달라지지 않으면 [설정 우선순위](grouper-configuration.md)를 확인합니다.
+2. 대상 서비스별로 변경표에 있는 **모든 직원**의 배정 내역을 대조합니다. 쓰기를 허용하려면 [로더 설정](../grouper/mounts/connections/grouper-loader.properties)에서 `provisioner.membershipBudget.readOnly`를 `false`로 바꾸고 `./poc up backstage`를 실행합니다. 값이 달라지지 않으면 [설정 우선순위](grouper-configuration.md)를 확인합니다.
 3. 같은 작업을 다시 실행하고 새 변경표에서 **반영 확인**을 찾습니다. 45달러 변경을 승인한 다음 한 번 더 실행하면 **변경** 한 건이 나와야 합니다. 원장과 멤버십의 예산이 일치한 뒤 다시 실행하면 해당 직원의 변경은 0건입니다.
-4. [마지막 예산 해제](#연속-반납과-마지막-한-자리)까지 마친 뒤 `readOnly`를 `true`로 복원하고 두 서비스를 다시 시작합니다.
+4. [마지막 예산 해제](#연속-반납과-마지막-한-자리)까지 마친 뒤 `readOnly`를 `true`로 복원하고 `./poc up backstage`를 다시 실행해 Grouper 웹과 워커에 적용합니다.
 
 예산 작업은 실행할 때마다 그 시점의 차이를 새로 계산합니다. 예산 원장이 읽기 전용이어도 각 서비스의 SCIM 디렉터리에는 그룹 가입과 탈퇴가 반영됩니다. **사용 중**인데 예산 변경표가 비어 있다면 먼저 수집 시각과 승인 시각을 대조하세요. 이미 원장에 같은 금액이 기록돼 있어도 변경표에 나오지 않습니다.
 
@@ -207,7 +207,7 @@ ChatGPT Enterprise의 기본 정책은 `Enterprise` 등급만 허용합니다. �
 정책을 적용한 뒤 아래 명령으로 게시된 처리 방식과 등급을 확인합니다. 기본 구성에서는 `chatgpt`가 `groupBudget`, `figma`가 `manual`입니다. 실습 서비스를 추가했다면 `test-forecast`에 `groupBudget`이 두 줄 표시됩니다.
 
 ```sh
-docker compose exec -T postgres psql -Xw -U postgres -d grouper -v ON_ERROR_STOP=1 \
+./poc exec postgres psql -Xw -U postgres -d grouper -v ON_ERROR_STOP=1 \
   -c "SET ROLE svc_grouper" \
   -c "SELECT service, group_name, fulfillment, jsonb_object_keys(seats) AS code
       FROM ext.portal_seat_products ORDER BY service, code"
@@ -220,7 +220,7 @@ docker compose exec -T postgres psql -Xw -U postgres -d grouper -v ON_ERROR_STOP
 3. 아래 두 쿼리의 결과가 모두 `0`이면 정책에서 이전 코드를 빼고 다시 적용합니다. 매출 예측 도구의 `Planner2`를 교체하는 예입니다.
 
 ```sh
-docker compose exec -T postgres psql -Xw -U postgres -d grouper -v ON_ERROR_STOP=1 \
+./poc exec postgres psql -Xw -U postgres -d grouper -v ON_ERROR_STOP=1 \
   -c "SET ROLE svc_grouper" \
   -c "SELECT count(*) AS pending FROM ext.portal_seat_requests
       WHERE service = 'test-forecast' AND state = 'pending' AND 'Planner2' IN (seat, previous->>'seat')" \
@@ -259,7 +259,7 @@ docker compose exec -T postgres psql -Xw -U postgres -d grouper -v ON_ERROR_STOP
 DB 관리자가 결과를 CSV로 확인할 때는 아래 `1`을 실제 변경표 번호로 바꿉니다. CSV에는 사용자 ID와 예산이 들어 있으므로 운영 담당자에게만 공유하세요.
 
 ```sh
-docker compose exec -T postgres psql -X -U postgres -d grouper -v ON_ERROR_STOP=1 -c \
+./poc exec postgres psql -X -U postgres -d grouper -v ON_ERROR_STOP=1 -c \
   "COPY (SELECT * FROM license.worklist WHERE plan_id = 1 ORDER BY subject_id) TO STDOUT WITH CSV HEADER"
 ```
 
@@ -272,7 +272,7 @@ docker compose exec -T postgres psql -X -U postgres -d grouper -v ON_ERROR_STOP=
 AD에서 SID와 Object GUID를 확인하려면 아래 명령을 씁니다. Consistency GUID는 [웹 서비스](#web-services)로 조회할 수 있습니다.
 
 ```sh
-docker compose exec -T ad samba-tool user show minji.kim --attributes=objectSid,objectGUID
+./poc exec ad samba-tool user show minji.kim --attributes=objectSid,objectGUID
 ```
 
 ### Web Services
@@ -282,16 +282,16 @@ docker compose exec -T ad samba-tool user show minji.kim --attributes=objectSid,
 일반적인 확인에는 위 자동 검사를 사용하세요. [허용한 호출자](../grouper/mounts/connections/grouper.properties)는 `backstage`입니다. 아래 예시는 [Backstage 백엔드](../backstage/image/src/plugins/grouper-backend/src/index.ts)를 통해 본인의 토큰을 이미 교환한 경우에만 사용하세요. `world`에서 교환한 토큰의 대상은 `grouper`, 필요한 범위는 `grouper-ws`입니다. [WS 클라이언트](../scripts/license_ws.py)는 내부 네트워크의 Toolbox에서 `GROUPER_WS_TOKEN` 환경변수를 읽습니다. 토큰 값을 명령행이나 문서에 남기지 마세요.
 
 ```sh
-docker compose exec -T -e GROUPER_WS_TOKEN toolbox /poc/.venv/bin/python - sid minji.kim < scripts/license_ws.py
-docker compose exec -T -e GROUPER_WS_TOKEN toolbox /poc/.venv/bin/python - guid minji.kim < scripts/license_ws.py
-docker compose exec -T -e GROUPER_WS_TOKEN toolbox /poc/.venv/bin/python - consistency-guid minji.kim < scripts/license_ws.py
+./poc exec -e GROUPER_WS_TOKEN toolbox /poc/.venv/bin/python - sid minji.kim < scripts/license_ws.py
+./poc exec -e GROUPER_WS_TOKEN toolbox /poc/.venv/bin/python - guid minji.kim < scripts/license_ws.py
+./poc exec -e GROUPER_WS_TOKEN toolbox /poc/.venv/bin/python - consistency-guid minji.kim < scripts/license_ws.py
 unset GROUPER_WS_TOKEN
 ```
 
 아래 명령은 **별도 실습 환경**에서 Figma Dev 좌석과 월 예산 15달러를 직접 지정합니다. 멤버십 편집 권한이 있는 운영자가 본인의 토큰을 설정한 뒤 실행합니다.
 
 ```sh
-docker compose exec -T -e GROUPER_WS_TOKEN toolbox /poc/.venv/bin/python - \
+./poc exec -e GROUPER_WS_TOKEN toolbox /poc/.venv/bin/python - \
   set figma minji.kim Dev 1500 < scripts/license_ws.py
 unset GROUPER_WS_TOKEN
 ```

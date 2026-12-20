@@ -24,7 +24,7 @@ homes = {
   "backstage": ("업무 도구", "https://backstage.poc.localhost:8443/grouper"),
   "grouper": ("Grouper", "https://grouper.poc.localhost:8443/grouper/"),
   "shedding-client": ("Gateway 요청 한도 데모", "https://app.poc.localhost:8443/ingest"),
-  "kubernetes": ("Headlamp", "https://headlamp.poc.localhost:8443/"),
+  "kubernetes": ("Kubernetes", "https://headlamp.poc.localhost:8443/"),
   "aspire-dashboard": ("Aspire", "https://aspire.poc.localhost:8443/"),
   "scim-ui": ("SCIM 관리 UI", "https://scim.poc.localhost:8443/"),
   **{app: (group.removeprefix("Portal-"), f"https://{app}.poc.localhost:8443/") for group, app in tools.items()},

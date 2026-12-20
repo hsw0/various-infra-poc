@@ -5,7 +5,9 @@
 # 사내 앱의 가입·탈퇴를 Slack에 알리려면 해당 application에서 notifySlack을 켭니다.
 apiVersion: portal.syscall.io/v1alpha1
 kind: AccessPolicy
-metadata: {namespace: poc, name: chatgpt-seats}
+metadata:
+  name: chatgpt-seats
+  namespace: portal
 spec:
   targetRef: {group: portal.syscall.io, kind: Component, name: chatgpt}
   seats:
@@ -20,7 +22,9 @@ spec:
 ---
 apiVersion: portal.syscall.io/v1alpha1
 kind: AccessPolicy
-metadata: {namespace: poc, name: figma-seats}
+metadata:
+  name: figma-seats
+  namespace: portal
 spec:
   targetRef: {group: portal.syscall.io, kind: Component, name: figma}
   seats:
@@ -47,7 +51,9 @@ spec:
 ---
 apiVersion: portal.syscall.io/v1alpha1
 kind: AccessPolicy
-metadata: {namespace: poc, name: figma-permissions}
+metadata:
+  name: figma-permissions
+  namespace: portal
 spec:
   targetRef: {group: portal.syscall.io, kind: Component, name: figma}
   permissions:
@@ -64,7 +70,9 @@ spec:
 ---
 apiVersion: portal.syscall.io/v1alpha1
 kind: AccessPolicy
-metadata: {namespace: poc, name: aws-permissions}
+metadata:
+  name: aws-permissions
+  namespace: portal
 spec:
   targetRef: {group: portal.syscall.io, kind: Component, name: aws}
   permissions:
@@ -86,7 +94,9 @@ spec:
 ---
 apiVersion: portal.syscall.io/v1alpha1
 kind: AccessPolicy
-metadata: {namespace: poc, name: vpn-signin}
+metadata:
+  name: vpn-signin
+  namespace: portal
 spec:
   targetRef: {group: portal.syscall.io, kind: Component, name: vpn}
   application:
@@ -97,7 +107,9 @@ spec:
 ---
 apiVersion: portal.syscall.io/v1alpha1
 kind: AccessPolicy
-metadata: {namespace: poc, name: reporting-signin}
+metadata:
+  name: reporting-signin
+  namespace: portal
 spec:
   targetRef: {group: portal.syscall.io, kind: Component, name: reporting}
   application:
@@ -108,7 +120,9 @@ spec:
 ---
 apiVersion: portal.syscall.io/v1alpha1
 kind: AccessPolicy
-metadata: {namespace: poc, name: data-research-signin}
+metadata:
+  name: data-research-signin
+  namespace: portal
 spec:
   targetRef: {group: portal.syscall.io, kind: Component, name: data-research}
   application:
@@ -119,14 +133,18 @@ spec:
 ---
 apiVersion: portal.syscall.io/v1alpha1
 kind: AccessPolicy
-metadata: {namespace: poc, name: slack-roster}
+metadata:
+  name: slack-roster
+  namespace: portal
 spec:
   targetRef: {group: portal.syscall.io, kind: Component, name: slack}
   automaticGroup: access:org:Employee
 ---
 apiVersion: portal.syscall.io/v1alpha1
 kind: AccessPolicy
-metadata: {namespace: poc, name: grouper-operators}
+metadata:
+  name: grouper-operators
+  namespace: portal
 spec:
   targetRef: {group: portal.syscall.io, kind: Component, name: grouper}
   licenseOperators: [bob, jisoo.han]

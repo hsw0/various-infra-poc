@@ -2,7 +2,7 @@ apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: EnvoyPatchPolicy
 metadata:
   name: shedding-rls
-  namespace: poc
+  namespace: poc-gateway
 spec:
   targetRef: {group: gateway.networking.k8s.io, kind: Gateway, name: example}
   type: JSONPatch
@@ -22,7 +22,7 @@ spec:
       name: tcp-80
       operation: *rls_error
     - type: type.googleapis.com/envoy.config.route.v3.RouteConfiguration
-      name: &https poc/example/https
+      name: &https poc-gateway/example/https
       operation: &completion_bytes
         op: replace
         jsonPath: &done "$.virtual_hosts[?(@.domains[0]=='load.poc.localhost')].routes[*].typed_per_filter_config['envoy.filters.http.ratelimit'].rate_limits[?(@.apply_on_stream_done==true)]"

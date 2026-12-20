@@ -34,7 +34,7 @@ Keycloak은 로그인할 때 **직원이 해당 앱을 열 수 있는지** 확�
 
 1. [데모 공급자](mounts/realms/world/idp-demo.yaml)의 `enabled`를 `false`로 바꿔 [적용](#적용과-확인)합니다. 관리 콘솔의 **world → Identity providers**에서 `demo`가 꺼졌는지 확인합니다. 공급자 설정 파일을 교체할 때는 [적용 목록](mounts/reconcile.sh)과 [내보내기 목록](../scripts/export-config.sh)도 함께 갱신합니다.
 2. [Gateway 설정](../gateway/config/identity/keycloak.yml)에서 `demo-login`과 `demo-broker` 라우트, `demo-login` 확장 정책, `mock-idp` 백엔드를 제거합니다. `BackendTrafficPolicy`의 두 데모 라우트 참조도 지웁니다. 직원용 `keycloak`과 관리자용 `keycloak-admin` 라우트는 유지합니다.
-3. [Compose](../compose.yaml)와 [시작 스크립트](../start.sh)에서 `mock-idp`를 기동하는 부분을 제거합니다. 기존 데모 세션과 계정 연결을 정리한 뒤 브라우저를 새로 열어 계정 선택 버튼이 사라졌는지 확인합니다. 실습 명단과 [공용 암호로 만드는 계정](../bootstrap/roster.py)도 운영 환경에 배포하지 않습니다.
+3. [서비스 묶음](../scripts/k8s/manifests.py)과 [시작 스크립트](../start.sh)에서 `mock-idp`를 기동하는 부분을 제거합니다. 기존 데모 세션과 계정 연결을 정리한 뒤 브라우저를 새로 열어 계정 선택 버튼이 사라졌는지 확인합니다. 실습 명단과 [공용 암호로 만드는 계정](../bootstrap/roster.py)도 운영 환경에 배포하지 않습니다.
 
 ### 사내 인증 방식 선택하기
 
@@ -65,7 +65,7 @@ Keycloak은 로그인할 때 **직원이 해당 앱을 열 수 있는지** 확�
 | [업무 도구](mounts/realms/world/clients/backstage.yaml) | `backstage` | `Employee` |
 | [Grouper](mounts/realms/world/clients/grouper.yaml) | `grouper` | `Employee` |
 | [Gateway 요청 한도 데모](mounts/realms/world/clients/gateway.yaml) | `shedding-client` | 역할 없이 로그인 가능 |
-| [Headlamp](mounts/realms/world/clients/kubernetes.yaml) | `kubernetes` | `Employee` |
+| [Kubernetes API](mounts/realms/world/clients/kubernetes.yaml) · [Headlamp와 kubelogin](../docs/oidc.md#kubernetes-로그인-확인) | `kubernetes` | `Employee` |
 | [Aspire](mounts/realms/world/clients/aspire.yaml) | `aspire-dashboard` | `Employee` |
 | [SCIM 관리 UI](mounts/realms/world/clients/scim-ui.yaml) | `scim-ui` | `KC Realm Admin` |
 | [사내망 원격 접속](https://vpn.poc.localhost:8443/) | `vpn` | `Portal-VPN` |
@@ -76,7 +76,7 @@ Keycloak은 로그인할 때 **직원이 해당 앱을 열 수 있는지** 확�
 
 **요청 한도 데모**는 외주 직원도 사용할 수 있습니다. 이 앱도 [OIDC 로그인과 테넌트 검증](../docs/oidc.md#인증-코드-교환과-jwt-검증)을 거칩니다. 기존 환경에서 역할을 없앨 때는 그룹 연결과 앱의 역할 정의를 모두 지우세요. [설정 적용 스크립트](mounts/reconcile.sh)가 기존 역할을 보존하므로 관리 콘솔의 **Clients → shedding-client → Roles**에 `signin`이 남아 있다면 `shedding-client`의 `signin` 역할만 삭제합니다.
 
-아홉 앱 모두 `alwaysDisplayInConsole: true`로 등록하므로 [계정 콘솔](https://sso.poc.localhost:8443/realms/world/account/applications)에서 처음 쓰는 앱도 찾을 수 있습니다. Keycloak은 앱 링크를 열 때 로그인 권한을 검사합니다. 앱 안에서 쓸 수 있는 권한은 별도로 확인합니다. 예를 들어 Alice와 Bob은 모두 Headlamp에 로그인할 수 있지만 [kcp 워크스페이스 관리자](../docs/oidc.md#headlamp에서-kcp-보기)는 Bob입니다.
+아홉 앱 모두 `alwaysDisplayInConsole: true`로 등록하므로 [계정 콘솔](https://sso.poc.localhost:8443/realms/world/account/applications)에서 처음 쓰는 앱도 찾을 수 있습니다. Keycloak은 앱 링크를 열 때 로그인 권한을 검사합니다. 앱 안에서 쓸 수 있는 권한은 별도로 확인합니다. 예를 들어 Alice와 Bob은 모두 Headlamp에 로그인할 수 있지만 [라우트 조회 권한](../docs/oidc.md#headlamp에서-라우트-보기)은 Bob에게만 부여합니다.
 
 ### 새 앱을 연결할 때
 
@@ -126,8 +126,8 @@ uv run --frozen --package bootstrap python -m unittest discover -s test -p test_
 uv run --frozen --package bootstrap python -m unittest discover -s test -p test_tool_config.py
 ```
 
-- **Keycloak 설정만 바꿨다면** `./start.sh sso`로 적용합니다. 실행 중인 Keycloak에 마운트된 파일로 개별 앱과 realm 설정을 다시 적용할 때는 `docker compose exec -T keycloak bash /run/configmaps/keycloak/reconcile.sh`를 사용할 수 있습니다. [LDAP 공급자 패치](immutable-id.md)가 들어 있는 이미지를 먼저 빌드해야 합니다.
-- **권한 원장이나 공통 앱 템플릿을 바꿨다면** `./start.sh backstage`로 생성 파일까지 갱신합니다. [Codex Cloud](../docs/poc-infra.md#codex-cloud)에서는 `bash scripts/codex-cloud.sh up backstage`로 설정 사본도 갱신합니다.
+- **Keycloak 설정만 바꿨다면** `./start.sh sso`로 적용합니다. 실행 중인 Keycloak에 마운트된 파일로 개별 앱과 realm 설정을 다시 적용할 때는 `./poc exec keycloak bash /run/configmaps/keycloak/reconcile.sh`를 사용할 수 있습니다. 기본 이미지에 포함된 [LDAP 공급자 패치](immutable-id.md)를 직접 수정했다면 이미지를 먼저 다시 빌드해야 합니다.
+- **권한 원장이나 공통 앱 템플릿을 바꿨다면** `./start.sh backstage`로 생성 파일까지 갱신합니다. [Codex Cloud](../docs/poc-infra.md#codex-cloud)에서는 이 명령이 `bash scripts/codex-cloud.sh up backstage`를 호출해 설정 사본도 갱신합니다.
 
 [reconcile.sh](mounts/reconcile.sh)는 먼저 `master`와 AD 공급자를 준비합니다. 공급자를 만들 때 Keycloak은 `krbPrincipalAttribute=userPrincipalName`을 설정합니다. 이 실습에서는 이메일 도메인과 [Kerberos 영역](mounts/krb5.conf)이 달라 이 설정이 맞지 않습니다. 두 번째로 설정을 적용할 때 `krbPrincipalAttribute`를 비워 `sAMAccountName@DIRECTORY.POC.TEST`로 인증합니다. [그룹과 사용자를 GUID로 동기화](immutable-id.md)한 뒤 클라이언트를 만들고 해당 그룹에 역할을 연결합니다.
 

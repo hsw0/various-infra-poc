@@ -58,7 +58,7 @@ clientScopes:
           id.token.claim: 'false'
 
 smtpServer:
-  host: mail
+  host: mailpit.mailpit.svc.cluster.local
   port: '1025'
   from: keycloak@example.org
   auth: 'true'

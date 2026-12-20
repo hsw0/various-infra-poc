@@ -1,16 +1,19 @@
 realm: world
 clients:
   - clientId: kubernetes
-    name: Headlamp
+    name: Kubernetes
+    description: Kubernetes API에 로그인할 때 사용합니다.
     baseUrl: https://headlamp.poc.localhost:8443/
     alwaysDisplayInConsole: true
     fullScopeAllowed: false
-    publicClient: false
-    secret: '${vault.headlamp-oidc}'
+    publicClient: true
     redirectUris:
-      - https://headlamp.poc.localhost:8443/.proxy/oauth2/callback
+      - https://headlamp.poc.localhost:8443/oidc-callback
+      # Keycloak matches ephemeral HTTP loopback ports when the registered URI omits the port.
+      - http://localhost
     attributes:
       pkce.code.challenge.method: S256
+      post.logout.redirect.uris: https://headlamp.poc.localhost:8443/encoded-clusters/Z2F0ZXdheQ/login
 roles:
   client:
     kubernetes:

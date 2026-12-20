@@ -3,12 +3,11 @@
 from contextlib import ExitStack
 import json
 import re
-import ssl
 import sys
 
-from ldap3 import BASE, MODIFY_REPLACE, NONE, Connection, Server, Tls
+from ldap3 import BASE, MODIFY_REPLACE, NONE, Connection, Server
 
-from bootstrap.directory import ACCOUNT_DISABLED, GROUPS, NORMAL_ACCOUNT, PEOPLE, SECRETS
+from bootstrap.directory import ACCOUNT_DISABLED, GROUPS, NORMAL_ACCOUNT, PEOPLE, SECRETS, directory_tls
 
 label, = sys.argv[1:]
 base = "OU=World,DC=directory,DC=poc,DC=test"
@@ -16,7 +15,7 @@ if not re.fullmatch(r"guid[0-9a-f]{12}", label) or (PEOPLE, GROUPS) != ("OU=User
     sys.exit("Expected a temporary account in the demo directory")
 
 settings = dict(line.split("=", 1) for line in (SECRETS / "ad.env").read_text().splitlines())
-tls = Tls(version=ssl.PROTOCOL_TLS_CLIENT, validate=ssl.CERT_REQUIRED, ca_certs_file="/poc-volumes/trust/ad-ca.pem")
+tls = directory_tls()
 server = Server("dc.directory.poc.test", use_ssl=True, tls=tls, get_info=NONE, connect_timeout=10)
 dns = {"user": f"CN={label},{PEOPLE}", "group": f"CN=g{label},{GROUPS}"}
 original = {}

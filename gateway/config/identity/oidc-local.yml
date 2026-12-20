@@ -2,18 +2,18 @@ apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: Backend
 metadata:
   name: local-idp
-  namespace: poc
+  namespace: poc-gateway
 spec:
   endpoints:
     - fqdn:
-        hostname: gateway.poc.svc.cluster.local
+        hostname: gateway.poc-gateway.svc.cluster.local
         port: 8443
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: BackendTLSPolicy
 metadata:
   name: local-idp
-  namespace: poc
+  namespace: poc-gateway
 spec:
   targetRefs: [{group: gateway.envoyproxy.io, kind: Backend, name: local-idp}]
   validation:
@@ -24,7 +24,7 @@ apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
   name: app-oidc-callback
-  namespace: poc
+  namespace: poc-gateway
 spec:
   parentRefs: [{name: example, sectionName: https}]
   hostnames: [app.poc.localhost]
@@ -39,7 +39,7 @@ apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: SecurityPolicy
 metadata:
   name: app-identity
-  namespace: poc
+  namespace: poc-gateway
 spec:
   targetRefs:
     - {group: gateway.networking.k8s.io, kind: HTTPRoute, name: app-oidc-callback}
@@ -100,7 +100,7 @@ apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: EnvoyExtensionPolicy
 metadata:
   name: app-oidc-cookies
-  namespace: poc
+  namespace: poc-gateway
 spec:
   targetRefs:
     - {group: gateway.networking.k8s.io, kind: HTTPRoute, name: app-ingest}

@@ -64,7 +64,7 @@ async function verifyCatalog(page: Page, data: PortalData) {
     if (name === 'grouper') {
       assert.ok(spec.providesApis?.length === 1 && spec.providesApis[0] === 'grouper-portal', label + ' API');
     }
-    assert.ok(metadata.annotations['portal.syscall.io/component'] === 'poc/' + name, label + ' source');
+    assert.ok(metadata.annotations['portal.syscall.io/component'] === 'portal/' + name, label + ' source');
     assert.ok(metadata.annotations['github.com/project-slug'] === 'hsw0/various-infra-poc', label + ' project');
     const link = metadata.links.find(item => item.url === origin + '/grouper?system=' + name);
     assert.ok(link, label + ' portal link');

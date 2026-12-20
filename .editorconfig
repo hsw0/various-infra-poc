@@ -12,6 +12,10 @@ indent_size = 2
 
 max_line_length = 120
 
+[*.{yaml,yml}]
+# JetBrains YAML formatter. The portable indentation check is in .yamllint.
+ij_yaml_indent_sequence_value = true
+
 [postgres/mounts/scim/schema/**]
 max_line_length = off
 

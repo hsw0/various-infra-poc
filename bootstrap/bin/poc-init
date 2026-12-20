@@ -9,21 +9,21 @@ flock 9
 prepare_smtp() (
   local credentials=$1
   # Also replace the original 90-day certificates on the first upgrade.
-  if [ -s "$credentials/smtp/mail.key" ] &&
-     openssl x509 -in "$credentials/smtp/mail.crt" -noout -checkend 7776000 >/dev/null 2>&1; then
+  if [ -s "$credentials/smtp/mailpit.key" ] &&
+     openssl x509 -in "$credentials/smtp/mailpit.crt" -noout -checkend 7776000 >/dev/null 2>&1; then
     return
   fi
   tmp=$(mktemp -d "$credentials/.smtp.XXXXXXXX")
   trap 'rm -rf "$tmp"' EXIT
   dir=$tmp/smtp
   mkdir "$dir"
-  openssl req -x509 -newkey rsa:3072 -nodes -days 1825 -config mail/smtp-cert.cnf \
-    -keyout "$dir/mail.key" -out "$dir/mail.crt"
-  chmod 0444 "$dir"/{mail.crt,mail.key}
+  openssl req -x509 -newkey rsa:3072 -nodes -days 1825 -config mailpit/smtp-cert.cnf \
+    -keyout "$dir/mailpit.key" -out "$dir/mailpit.crt"
+  chmod 0444 "$dir"/{mailpit.crt,mailpit.key}
   if [ -d "$credentials/smtp" ]; then
     # Leave the expiring certificate in place until the new key is ready.
-    mv "$dir/mail.key" "$credentials/smtp/"
-    mv "$dir/mail.crt" "$credentials/smtp/"
+    mv "$dir/mailpit.key" "$credentials/smtp/"
+    mv "$dir/mailpit.crt" "$credentials/smtp/"
     return
   fi
   for app in keycloak grouper; do
@@ -126,27 +126,22 @@ prepare_backstage "$root"
 prepare_smtp "$root"
 prepare_scim "$root"
 
-cert=/resources/ca.pem
 install -o 10001 -g 10001 -m 0400 "$root/demo-accounts" /client/demo-accounts
 
 # The Gateway's OIDC filters and Keycloak vault must use the same generated secrets.
 application_clients=$(jq -r '.requests[] | .client // empty' "$state/kube/permissions.json")
-for client in client headlamp $application_clients; do
+for client in client $application_clients; do
   yq -r '.data."client-secret"' "/resources/credentials/$client.yaml" | base64 -d >"$root/$client-oidc"
   test -s "$root/$client-oidc"
   publish 0444 "$root/$client-oidc" "keycloak/world_$client-oidc"
 done
-truststore=/poc-volumes/trust/localhost.p12
-if [ ! -s "$truststore" ] || ! cmp -s "$cert" /poc-volumes/trust/gateway.pem; then
-  openssl pkcs12 -export -jdktrust anyExtendedKeyUsage -name poc -in "$cert" \
-    -passout pass:changeit -out "$truststore.new"
-  chmod 0644 "$truststore.new"
-  mv "$truststore.new" "$truststore"
-fi
-publish 0644 "$cert" trust/gateway.pem
-publish 0644 "$root/smtp/mail.crt" trust/mail.pem
-for file in users mail.key mail.crt; do
-  publish 0444 "$root/smtp/$file" "mail/$file"
+# SMTP uses a self-signed leaf, which cannot be a ClusterTrustBundle anchor.
+for namespace in grouper keycloak; do
+  kubectl -n "$namespace" create configmap mailpit --from-file=mailpit.pem="$root/smtp/mailpit.crt" --dry-run=client -o yaml |
+    kubectl apply --server-side -f -
+done
+for file in users mailpit.key mailpit.crt; do
+  publish 0444 "$root/smtp/$file" "mailpit/$file"
 done
 publish 0444 "$root/keycloak-ldap" keycloak/world_keycloak-ldap
 publish 0444 "$root/grouper-oidc" keycloak/world_grouper-oidc
@@ -154,8 +149,11 @@ publish 0444 "$root/backstage-oidc" keycloak/world_backstage-oidc
 publish 0444 "$root/smtp/keycloak" keycloak/world_keycloak-smtp
 publish 0444 "$root/grouper-oidc" grouper/grouper-oidc
 publish 0444 "$root/smtp/grouper" grouper/grouper-smtp
-publish 0444 "$root/backstage-oidc" backstage/backstage-oidc
-publish 0444 "$root/backstage-people.yaml" catalog/people.yaml
+kubectl -n portal create secret generic backstage-oidc --from-file="$root/backstage-oidc" --dry-run=client -o yaml |
+  kubectl apply --server-side -f -
+kubectl -n portal create configmap backstage-catalog --dry-run=client -o yaml \
+  --from-file=people.yaml="$root/backstage-people.yaml" --from-file="$state/kube/components.yaml" |
+  kubectl apply --server-side -f -
 publish 0444 "$state/kube/employment.json" grouper/employment.json
 publish 0444 "$state/kube/permissions.json" grouper/permissions.json
 if [[ -s $state/kube/candidate/permissions.json ]]; then
@@ -167,4 +165,3 @@ fi
 install -d -m 0755 /poc-volumes/grouper/notifications
 publish 0444 "$state/kube/notifications.json" grouper/notifications/groups.json
 publish 0444 "$state/kube/applications.yaml" keycloak/applications.yaml
-publish 0444 "$state/kube/components.yaml" catalog/components.yaml

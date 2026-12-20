@@ -27,7 +27,7 @@ func fixture(t *testing.T) *pb.PostTranslateModifyRequest {
 		}
 		return &listener.FilterChain{Filters: []*listener.Filter{{Name: "hcm", ConfigType: &listener.Filter_TypedConfig{TypedConfig: typed}}}}
 	}
-	ref := &pb.ExtensionResource{UnstructuredBytes: []byte(`{"apiVersion":"extension.envoygateway.syscall.io/v1alpha1","kind":"GatewayErrorPolicy","metadata":{"namespace":"poc","name":"gateway-errors"},"spec":{"lua":{"configMapRef":{"name":"gateway-errors","key":"errors.lua"}}}}`)}
+	ref := &pb.ExtensionResource{UnstructuredBytes: []byte(`{"apiVersion":"extension.envoygateway.syscall.io/v1alpha1","kind":"GatewayErrorPolicy","metadata":{"namespace":"poc-gateway","name":"gateway-errors"},"spec":{"lua":{"configMapRef":{"name":"gateway-errors","key":"errors.lua"}}}}`)}
 	return &pb.PostTranslateModifyRequest{
 		PostTranslateContext: &pb.PostTranslateExtensionContext{ExtensionResources: []*pb.ExtensionResource{ref}},
 		Listeners: []*listener.Listener{

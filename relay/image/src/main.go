@@ -192,7 +192,7 @@ func (s *relay) post(r *http.Request, text string) error {
 func main() {
   s := &relay{
     token: os.Getenv("SLACK_BOT_TOKEN"), channel: os.Getenv("SLACK_CHANNEL_ID"),
-    groupsFile: "/run/notifications/groups.json",
+    groupsFile: "/run/configmaps/notifications/groups.json",
     client: &http.Client{Timeout: 4 * time.Second},
   }
   if (s.token == "") != (s.channel == "") {

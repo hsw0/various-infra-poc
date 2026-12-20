@@ -1,16 +1,11 @@
 import base64
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
-from cryptography import x509
-from cryptography.hazmat.primitives import serialization
 import yaml
 
-from bootstrap import __main__ as bootstrap
 from scripts.k8s import engine, manifests
-
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -79,6 +74,15 @@ class GatewayTLS(unittest.TestCase):
                     engine.install_ca("cert-manager/config/ca.yaml", "poc-ca", "gateway")
             publish.assert_called_once()
 
+    def test_toolbox_waits_for_the_ca_bundles_in_the_selected_target(self):
+        for target, required in [("toolbox", set()), ("core", {"gateway"}), ("ad", {"gateway", "ad-dc"})]:
+            lab = {"images": manifests.image_refs(target), "aliases": []}
+            deployment = manifests.workload("toolbox", lab, ROOT, credentials={})[-1]
+            volumes = deployment["spec"]["template"]["spec"]["volumes"]
+            trust = next(v for v in volumes if v["name"] == "trust")
+            anchors = [s["clusterTrustBundle"] for s in trust["projected"]["sources"]]
+            self.assertEqual({a["name"] for a in anchors if not a.get("optional")}, required)
+
     def test_projected_trust_has_only_the_certificates_each_app_needs(self):
         directory_apps = {"keycloak", "grouper-web", "grouper-worker"}
         for name in {"backstage", "aspire-dashboard", "tests", "toolbox", "scim-server-ui-spring", "ad"} | directory_apps:
@@ -109,22 +113,3 @@ class GatewayTLS(unittest.TestCase):
             self.assertTrue(mount["readOnly"])
             self.assertEqual(mount["mountPath"], "/run/configmaps/trust")
             self.assertNotIn("subPath", mount)
-
-    def test_interrupted_renewal(self):
-        with TemporaryDirectory() as tmp, patch.multiple(bootstrap, GATEWAY=Path(tmp), MANIFESTS=Path(tmp)):
-            ca = Path(tmp, "ca.pem")
-            secret = Path(tmp, "gateway.yaml")
-            bootstrap.gateway_tls(False)
-            old_ca = ca.read_bytes()
-            with patch.object(bootstrap, "save", side_effect=InterruptedError), self.assertRaises(InterruptedError):
-                bootstrap.gateway_tls(True)
-            self.assertNotEqual(old_ca, ca.read_bytes())
-            bootstrap.gateway_tls(False)
-            data = yaml.safe_load(secret.read_bytes())["data"]
-            cert = x509.load_pem_x509_certificate(base64.b64decode(data["tls.crt"]))
-            cert.verify_directly_issued_by(x509.load_pem_x509_certificate(ca.read_bytes()))
-            key = serialization.load_pem_private_key(base64.b64decode(data["tls.key"]), password=None)
-            self.assertEqual(cert.public_key(), key.public_key())
-            recovered = ca.read_bytes(), secret.read_bytes()
-            bootstrap.gateway_tls(False)
-            self.assertEqual(recovered, (ca.read_bytes(), secret.read_bytes()))

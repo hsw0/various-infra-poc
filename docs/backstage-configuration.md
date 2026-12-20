@@ -18,18 +18,20 @@
 | 순서와 원본 | 설정하는 내용 | 반영 방법 |
 | --- | --- | --- |
 | 1. [공통 설정](../backstage/image/src/app-config.yaml) | 포털·회사 이름, 메뉴와 탭, 바로가기, 인증 환경, 프런트엔드 플러그인 검색 | 프런트엔드 빌드에도 사용하므로 이미지를 다시 만듭니다. |
-| 2. [백엔드 설정](../backstage/mounts/app-config.backend.yaml) | 8080 포트, CORS, PostgreSQL 연결과 스키마, 로그인 세션, 이벤트 전달, 권한 검사 | 실행 시 `/app/app-config.backend.yaml`로 마운트합니다. |
-| 3. [외부 연동 설정](../backstage/mounts/app-config.integrations.yaml) | Keycloak OIDC 공급자, Grouper 토큰 교환·웹 서비스 주소, 카탈로그 위치와 허용 유형 | 실행 시 `/app/app-config.integrations.yaml`로 마운트합니다. |
+| 2. [백엔드 설정](../backstage/mounts/app-config.backend.yaml) | 8080 포트, CORS, PostgreSQL 연결과 스키마, 로그인 세션, 이벤트 전달, 권한 검사 | 실행 시 `/run/configmaps/backstage/app-config.backend.yaml`을 읽습니다. |
+| 3. [외부 연동 설정](../backstage/mounts/app-config.integrations.yaml) | Keycloak OIDC 공급자, Grouper 토큰 교환·웹 서비스 주소, 카탈로그 위치와 허용 유형 | 실행 시 `/run/configmaps/backstage/app-config.integrations.yaml`을 읽습니다. |
 
-[Compose의 backstage 서비스](../compose.yaml)에서 `BACKSTAGE_BASE_URL`을 바꾸면 CORS와 [Keycloak 로그인 콜백](../keycloak/mounts/realms/world/clients/backstage.yaml), [Gateway 호스트](../gateway/config/routes/grouper.yml)도 확인합니다.
+[Backstage Deployment](../backstage/config/deployment.yaml)는 [설정 디렉터리](../backstage/mounts/)를 `/run/configmaps/backstage`에 통째로 마운트합니다. 이 디렉터리는 읽기 전용입니다. Backstage는 여기서 `examples/catalog.yaml`을 읽고 이미지의 `/app/examples/api/`에서 API 명세 파일을 읽습니다.
+
+`BACKSTAGE_BASE_URL`을 바꾸면 CORS와 [Keycloak 로그인 콜백](../keycloak/mounts/realms/world/clients/backstage.yaml), [Gateway 호스트](../gateway/config/routes/grouper.yml)도 확인합니다.
 DB 암호와 세션 키는 Backstage를 시작할 때 환경 변수로 전달합니다. OIDC 클라이언트 비밀값은 백엔드가 `/run/secrets/backstage-oidc`에서 읽습니다.
-마운트한 파일을 변경했다면 [변경 후 반영 절차](setup.md#설정을-바꾼-뒤-반영하기)에 따라 Backstage가 파일을 다시 읽도록 합니다. Cloud에서 파일을 추가하거나 옮길 때는 [내보내기 목록](../scripts/export-config.sh)도 함께 수정합니다.
+마운트한 파일을 변경했다면 [변경 후 반영 절차](setup.md#설정을-바꾼-뒤-반영하기)에 따라 Backstage가 파일을 다시 읽도록 합니다. Codex Cloud에서 파일을 추가하거나 옮길 때는 [내보내기 목록](../scripts/export-config.sh)도 함께 수정합니다.
 
 ## 권한 원장과 카탈로그
 
 예를 들어 Figma의 설명은 [서비스 정의](../portal/config/components.yaml)에서 바꿉니다. Dev 좌석의 월 예산과 제품 디자인 팀의 승인자는 [권한 원장](../portal/config/permissions.yaml)에서 변경합니다.
 [AccessPolicy 스키마](../portal/config/crds/accesspolicies.yaml)의 `spec.targetRef.name`에는 같은 네임스페이스에 있는 [Component](../portal/config/crds/components.yaml)의 `metadata.name`을 적습니다.
-기본값인 `PORTAL_CATALOG_SOURCE=file`에서는 [동기화 작업](../bootstrap/sync_access.py)이 두 파일을 kcp에 적용하고 해당 객체를 다시 읽습니다. 이 설정을 `cluster`로 바꾸면 `poc` 네임스페이스에 있는 모든 Component와 AccessPolicy를 읽습니다.
+기본값인 `PORTAL_CATALOG_SOURCE=file`에서는 [동기화 작업](../bootstrap/sync_access.py)이 두 파일을 클러스터에 적용하고 해당 객체를 다시 읽습니다. 이 설정을 `cluster`로 바꾸면 `portal` 네임스페이스에 있는 모든 Component와 AccessPolicy를 읽습니다.
 
 | 사용할 곳 | 생성 과정과 경로 |
 | --- | --- |
@@ -222,14 +224,14 @@ AWS IAM Identity Center의 계정별 권한은 Grouper 승인 결과를 대상 �
 - `config-check`는 임시 파일과 일회용 환경 변수를 사용해 플러그인 설정과 설정 파일 세 개를 함께 검사합니다.
 
 ```sh
-docker buildx build --target check --output type=cacheonly -f backstage/image/Dockerfile backstage
-docker buildx build --target config-check --output type=cacheonly -f backstage/image/Dockerfile backstage
+./poc build backstage:check
+./poc build backstage:config-check
 ```
 
 병합된 스키마를 직접 살펴보려면 [프로젝트 지정 버전](../backstage/image/src/package.json)에 맞춰 Node.js 24.15.0 이상의 24.x 버전과 pnpm 12.30.1을 준비합니다.
 
 ```sh
-cd backstage/src
+cd backstage/image/src
 pnpm install --frozen-lockfile --ignore-scripts
 pnpm exec backstage-cli config:schema --merge --format json
 ```

@@ -77,7 +77,7 @@ IT 담당자는 [Backstage의 김민지 프로필](https://backstage.poc.localho
 
 어느 좌석이든 실적 파일을 내려받으려면 **실적 내보내기** 권한을 따로 신청합니다.
 
-이전 버전의 실습 환경이 있다면 [새 프로젝트와 볼륨](setup.md#기존-실습-데이터를-보존하고-새-프로젝트로-시작하기)을 준비합니다. 현재 버전으로 기동한 프로젝트에 서비스를 추가할 때는 기존 볼륨과 프로젝트 이름을 유지합니다. 아래 예시는 YAML 파일에서 정책을 관리하는 경우입니다. [kcp에서 정책을 직접 관리할 때](poc-infra.md#리소스-변경)에는 같은 리소스를 `poc` 네임스페이스에 적용하고 기동할 때마다 `PORTAL_CATALOG_SOURCE=cluster`를 지정합니다.
+이전 버전으로 실습했다면 [새 볼륨](setup.md#기존-실습-데이터를-보존하고-새-프로젝트로-시작하기)에서 시작합니다. 현재 버전으로 실습 중이라면 쓰던 볼륨에 서비스를 추가합니다. 아래 예시는 YAML 파일에서 정책을 관리하는 경우입니다. [Kubernetes API로 정책을 직접 관리할 때](poc-infra.md#리소스-변경)에는 같은 리소스를 `portal` 네임스페이스에 적용하고 기동할 때마다 `PORTAL_CATALOG_SOURCE=cluster`를 지정합니다.
 
 ### 1. 서비스와 디렉터리 등록
 
@@ -87,7 +87,9 @@ IT 담당자는 [Backstage의 김민지 프로필](https://backstage.poc.localho
 ---
 apiVersion: portal.syscall.io/v1alpha1
 kind: Component
-metadata: {namespace: poc, name: test-forecast}
+metadata:
+  namespace: portal
+  name: test-forecast
 spec:
   type: saas
   lifecycle: experimental
@@ -116,7 +118,9 @@ spec:
 ---
 apiVersion: portal.syscall.io/v1alpha1
 kind: AccessPolicy
-metadata: {namespace: poc, name: forecast-seats}
+metadata:
+  namespace: portal
+  name: forecast-seats
 spec:
   targetRef: {group: portal.syscall.io, kind: Component, name: test-forecast}
   seats:
@@ -128,7 +132,9 @@ spec:
 ---
 apiVersion: portal.syscall.io/v1alpha1
 kind: AccessPolicy
-metadata: {namespace: poc, name: forecast-export}
+metadata:
+  namespace: portal
+  name: forecast-export
 spec:
   targetRef: {group: portal.syscall.io, kind: Component, name: test-forecast}
   permissions:
@@ -149,9 +155,9 @@ spec:
 처음 설치할 때는 아래 명령 중 **첫 줄을 건너뛰고** `./start.sh backstage`부터 실행합니다. 실행 중인 환경에서 SCIM 연결을 추가하거나 바꿀 때는 [설정 반영 절차](setup.md#설정을-바꾼-뒤-반영하기)에 따라 첫 줄부터 실행합니다. Grouper 웹과 워커를 멈췄다가 다시 시작해야 새 작업 설정을 읽습니다.
 
 ```sh
-docker compose stop grouper-worker grouper-web
+./poc kubectl -n grouper scale deployment/grouper-worker deployment/grouper-web --replicas=0
 ./start.sh backstage
-docker compose exec -T toolbox sh -c 'poc-runtime permissions | jq ".directories.forecastDirectory"'
+./poc exec toolbox sh -c 'poc-runtime permissions | jq ".directories.forecastDirectory"'
 ```
 
 1. 출력의 `service`가 `test-forecast`, `workspace`가 `047b7480-a321-5ead-8472-f2d61c024491`인지 확인합니다. 관리자가 [매출 예측 워크스페이스](https://scim.poc.localhost:8443/workspaces/047b7480-a321-5ead-8472-f2d61c024491)를 엽니다. 서비스 등록만으로 직원 계정이 생기지는 않습니다.
@@ -167,7 +173,7 @@ docker compose exec -T toolbox sh -c 'poc-runtime permissions | jq ".directories
 다음 명령은 토큰을 출력하지 않고 등록 당시 이름과 현재 워크스페이스 이름을 대조합니다. 기존 디렉터리와 이름이 겹치거나 UUID가 다르면 원래 설정부터 확인합니다.
 
 ```sh
-docker compose exec -T postgres psql -Xw -U postgres -d scim -v ON_ERROR_STOP=1 \
+./poc exec postgres psql -Xw -U postgres -d scim -v ON_ERROR_STOP=1 \
   -c "SET ROLE svc_scim" \
   -c "SELECT d.service, d.workspace_id, d.label, w.name
       FROM ext.portal_directories d LEFT JOIN scim.workspaces w ON w.id = d.workspace_id
@@ -207,7 +213,7 @@ docker compose exec -T postgres psql -Xw -U postgres -d scim -v ON_ERROR_STOP=1 
 - **`Check the linked account IDs`가 나오면** 한 서비스에 같은 이름의 계정이 여럿 있는지, 저장한 ID가 실제 계정과 일치하는지 확인합니다. 위 조회 결과에서 서비스별 `user_id`와 `member_id`를 찾아 아래 휴직 기록과 대조하세요. 기록에는 휴직 당시 로그인 이름이 남습니다. 계정 연결을 확인한 뒤 같은 명령을 다시 실행합니다.
 
 ```sh
-docker compose exec -T postgres psql -Xw -U postgres -d grouper -v ON_ERROR_STOP=1 \
+./poc exec postgres psql -Xw -U postgres -d grouper -v ON_ERROR_STOP=1 \
   -c "SET ROLE svc_grouper" \
   -c "SELECT service, subject_id, member_id, user_id, paused_at
       FROM ext.portal_paused_accounts WHERE login = 'hana.lee' ORDER BY service"
@@ -226,7 +232,7 @@ docker compose exec -T postgres psql -Xw -U postgres -d grouper -v ON_ERROR_STOP
 아래 예시의 `hana.lee`는 Grouper가 마지막으로 기록한 로그인 이름입니다. 현재 직원의 **Consistency GUID**와 `subject_id`가 일치하는 행에서 `member_id`를 읽습니다. 이름으로 찾을 수 없으면 `a.login = 'hana.lee'` 대신 `a.subject_id = '확인한 Consistency GUID'`를 지정합니다.
 
 ```sh
-docker compose exec -T postgres psql -Xw -U postgres -d grouper -v ON_ERROR_STOP=1 \
+./poc exec postgres psql -Xw -U postgres -d grouper -v ON_ERROR_STOP=1 \
   -c "SET ROLE svc_grouper" \
   -c "SELECT a.login, a.subject_id, m.id AS member_id
       FROM ext.portal_ad_subjects a JOIN grouper.grouper_members m USING (subject_id)
@@ -291,7 +297,7 @@ docker compose exec -T postgres psql -Xw -U postgres -d grouper -v ON_ERROR_STOP
 - [업무 도구](../grouper/mounts/scripts/portal-workflow.gsh)를 열면 각 서비스의 SCIM API로 계정과 그룹을 조회합니다. AD 로그인 이름이 바뀌어도 Grouper 멤버 ID는 유지됩니다. 활성 계정의 멤버십만 사용 중으로 표시하고, 비활성 계정도 그룹에서 빠져야 반납이 완료됩니다.
 - 한 번에 최대 100개를 요청합니다. AWS는 `nextCursor`를, 나머지는 `startIndex`와 `totalResults`를 사용합니다. 중복 ID, 불완전한 응답, 요청 실패가 있으면 권한 회수 여부를 판단하지 않습니다.
 
-[워크스페이스 등록 검사](../postgres/mounts/scim/check.sql)는 기동할 때 PostgreSQL에서 실행합니다. Grouper에는 SCIM 데이터베이스 접속 권한이 없습니다. 로컬 서버는 [Compose 설정](../compose.yaml)에서 `scim-server-impl-go` 0.2.4와 [고정한 DB 스키마](https://github.com/scimsandbox/scim-server-db/tree/79e42dd903a740c633694c0f4f038c89dcbfd34a)를 씁니다.
+[워크스페이스 등록 검사](../postgres/mounts/scim/check.sql)는 기동할 때 PostgreSQL에서 실행합니다. Grouper에는 SCIM 데이터베이스 접속 권한이 없습니다. 로컬 서버는 [SCIM Deployment](../scim/config/deployment.yaml)에서 `scim-server-impl-go` 0.2.4와 [고정한 DB 스키마](https://github.com/scimsandbox/scim-server-db/tree/79e42dd903a740c633694c0f4f038c89dcbfd34a)를 씁니다.
 
 ## 동기화가 늦거나 결과가 다를 때
 
@@ -322,8 +328,8 @@ docker compose exec -T postgres psql -Xw -U postgres -d grouper -v ON_ERROR_STOP
 ```sh
 gsh=/opt/grouper/grouperWebapp/WEB-INF/bin/gsh.sh
 for check in scim-protocol scim-membership; do
-  docker compose exec -T grouper-web tee "/tmp/$check.gsh" < "test/$check.gsh" >/dev/null || break
-  docker compose exec -T grouper-web "$gsh" "/tmp/$check.gsh" || break
+  ./poc exec grouper-web tee "/tmp/$check.gsh" < "test/$check.gsh" >/dev/null || break
+  ./poc exec grouper-web "$gsh" "/tmp/$check.gsh" || break
 done
 ```
 

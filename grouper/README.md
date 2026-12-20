@@ -2,7 +2,7 @@
 
 [직원 프로필과 웹 서비스](../docs/grouper.md) · [설정과 플러그인](../docs/grouper-configuration.md) · [접속 설정](../docs/setup.md#grouper-접속-설정) · [통합 테스트](../docs/testing.md)
 
-[한 이미지](image/Dockerfile)로 웹과 워커를 실행합니다. `grouper-web`은 [Grouper 화면](https://grouper.poc.localhost:8443/)과 Backstage가 호출하는 Web Services를 제공합니다. `grouper-worker`는 AD 식별자를 초기화하고 조직도를 가져오며 권한을 반영합니다. [Compose 설정](../compose.yaml)에서 두 서비스에 같은 스크립트를 연결합니다. 워커에 마운트하는 로더 설정 파일은 시작 단계에 따라 달라집니다.
+[한 이미지](image/Dockerfile)로 웹과 워커를 실행합니다. `grouper-web`은 [Grouper 화면](https://grouper.poc.localhost:8443/)과 Backstage가 호출하는 Web Services를 제공합니다. `grouper-worker`는 AD 식별자를 초기화하고 조직도를 가져오며 권한을 반영합니다. [Deployment 설정](../k8s/README.md)에서 두 서비스에 같은 스크립트를 연결합니다. 워커에 마운트하는 로더 설정 파일은 시작 단계에 따라 달라집니다.
 
 ## 변경할 파일 찾기
 
@@ -19,19 +19,19 @@
 
 **서비스 계정을 프로필에 추가할 때**는 `Component.spec.scim.attributes`에 서비스가 반환하는 필드를 적으세요. [프로필 조회](../docs/grouper-configuration.md#서비스-계정-조회)에서는 서비스별 계정 정보를 같은 `serviceAccounts` 항목에 담으므로 서비스마다 Java 클래스나 UI 속성을 추가할 필요가 없습니다.
 
-런타임에 마운트할 파일을 추가하면 [설정 내보내기 목록](../scripts/export-config.sh)도 갱신합니다. Cloud에서 작업할 때는 [환경 준비](../docs/poc-infra.md#codex-cloud)를 먼저 마칩니다.
+런타임에 마운트할 파일을 추가하면 [설정 내보내기 목록](../scripts/export-config.sh)도 갱신합니다. Codex Cloud에서 작업할 때는 [환경 준비](../docs/poc-infra.md#codex-cloud)를 먼저 마칩니다.
 
 ## 빌드하고 확인하기
 
-저장소 루트에서 아래 명령을 실행합니다. [Dockerfile](image/Dockerfile)의 빌드 단계에 JDK가 포함돼 있어 호스트에 따로 설치할 필요가 없습니다.
+저장소 루트에서 아래 명령을 실행하면 기본으로 배포하는 이미지의 클래스를 검사합니다. 로컬에서 수정한 코드로 빌드해 검사하려면 첫 명령을 `POC_IMAGES=local ./start.sh grouper`로 바꾸세요. [Dockerfile](image/Dockerfile)의 빌드 단계에 JDK가 포함돼 있어 호스트에 따로 설치할 필요가 없습니다.
 
 ```sh
 ./start.sh grouper
-docker compose exec -T grouper-web tee /tmp/grouper-java.gsh <test/grouper-java.gsh >/dev/null
-docker compose exec -T grouper-web /opt/grouper/grouperWebapp/WEB-INF/bin/gsh.sh /tmp/grouper-java.gsh
+./poc exec grouper-web tee /tmp/grouper-java.gsh <test/grouper-java.gsh >/dev/null
+./poc exec grouper-web /opt/grouper/grouperWebapp/WEB-INF/bin/gsh.sh /tmp/grouper-java.gsh
 ```
 
-[출처 검사](../test/grouper-java.gsh)는 실행 중인 컨테이너의 Grouper Shell(GSH)에서 각 클래스를 어느 JAR이나 디렉터리에서 불러왔는지 확인합니다. 검사에 성공하면 `Verified Grouper extension JAR and class overrides`가 출력됩니다. 이미지만 빌드하려면 `docker compose build grouper-web`을 실행합니다.
+[출처 검사](../test/grouper-java.gsh)는 실행 중인 컨테이너의 Grouper Shell(GSH)에서 각 클래스를 어느 JAR이나 디렉터리에서 불러왔는지 확인합니다. 검사에 성공하면 `Verified Grouper extension JAR and class overrides`가 출력됩니다. 이미지만 빌드하려면 `./poc build grouper-worker`를 실행합니다.
 
 [시작 스크립트](../start.sh)를 처음 실행하면 워커가 [디렉터리 전용](mounts/connections/directory-loader.properties) 설정으로 먼저 기동합니다. `[identity]` 단계에서 [AD 식별자 작업](../docs/ad-identity.md)이 끝나면 Keycloak과 웹을 시작합니다. `[seed]` 단계에서는 경량 GSH를 한 번 실행해 [조직과 관리자 그룹](mounts/scripts/bootstrap.gsh), [권한과 신청서](mounts/scripts/seed.gsh)를 차례로 준비합니다. [좌석 원장](../postgres/mounts/licenses.sql)과 신청·알림 테이블까지 준비되면 워커가 [전체 작업](mounts/connections/grouper-loader.properties)을 맡습니다. 포털까지 확인할 때는 `./start.sh backstage`를 사용합니다.
 
@@ -46,7 +46,7 @@ docker compose exec -T grouper-web /opt/grouper/grouperWebapp/WEB-INF/bin/gsh.sh
 
 ## Java 코드가 들어가는 위치
 
-Docker는 공식 배포 이미지의 `WEB-INF/lib`를 읽기 전용으로 마운트합니다. [빌드 스크립트](image/src/build-java.sh)는 클래스 경로에서 추가 라이브러리를 배포본 라이브러리 앞에 둡니다. 네트워크를 끈 빌드 단계에서 `javac --release 21 -encoding UTF-8 -proc:none -implicit:none`을 두 번 실행합니다.
+BuildKit은 공식 배포 이미지의 `WEB-INF/lib`를 읽기 전용으로 마운트합니다. [빌드 스크립트](image/src/build-java.sh)는 클래스 경로에서 추가 라이브러리를 배포본 라이브러리 앞에 둡니다. 네트워크를 끈 빌드 단계에서 `javac --release 21 -encoding UTF-8 -proc:none -implicit:none`을 두 번 실행합니다.
 
 **첫 번째 컴파일에서는 프로젝트 확장을 만듭니다.** `io.syscall.identity.grouper` 패키지 아래의 코드를 컴파일한 뒤 항목 순서와 시각을 고정해 `WEB-INF/lib/syscall-grouper-extensions.jar` 하나로 묶습니다.
 
@@ -61,7 +61,7 @@ Docker는 공식 배포 이미지의 `WEB-INF/lib`를 읽기 전용으로 마운
 | [ScimDirectory](image/src/java/io/syscall/identity/grouper/ScimDirectory.java) | Grouper에 등록한 SCIM 연결로 계정과 실제 소속 그룹을 확인합니다. [API 요청](../docs/scim.md#연결과-조회)에 실패하면 반납이나 복직을 완료로 처리하지 않습니다. |
 | [GrouperDataSource](image/src/java/io/syscall/identity/grouper/GrouperDataSource.java) | 같은 JVM의 Hibernate와 기본 DB 로더가 HikariCP 연결 풀을 공유합니다. 원장 쓰기에는 [전용 연결](../docs/grouper-configuration.md#원장-연결과-쓰기-권한)을 씁니다. |
 
-**두 번째 컴파일에서는 원본 수정이 필요한 클래스만 교체합니다.** Docker가 Maven Central에서 [Grouper 7.10.1 소스 JAR](https://repo.maven.apache.org/maven2/edu/internet2/middleware/grouper/grouper/7.10.1/grouper-7.10.1-sources.jar)을 내려받고 `ADD --checksum`으로 SHA-256을 검증합니다. 빌드 스크립트는 지정한 파일만 꺼내 줄바꿈을 LF로 통일한 뒤 `patch --batch --forward --fuzz=0`으로 패치를 적용합니다. 컴파일할 때는 첫 단계에서 만든 확장 JAR도 클래스 경로에 넣습니다.
+**두 번째 컴파일에서는 원본 수정이 필요한 클래스만 교체합니다.** BuildKit이 Maven Central에서 [Grouper 7.10.1 소스 JAR](https://repo.maven.apache.org/maven2/edu/internet2/middleware/grouper/grouper/7.10.1/grouper-7.10.1-sources.jar)을 내려받고 `ADD --checksum`으로 SHA-256을 검증합니다. 빌드 스크립트는 지정한 파일만 꺼내 줄바꿈을 LF로 통일한 뒤 `patch --batch --forward --fuzz=0`으로 패치를 적용합니다. 컴파일할 때는 첫 단계에서 만든 확장 JAR도 클래스 경로에 넣습니다.
 
 - [GrouperLoaderDb 패치](image/src/patches/loader-datasource.patch)는 기본 DB 로더가 Hibernate와 같은 풀을 쓰도록 `DatabaseConfigType.grouper` 연결만 HikariCP로 보냅니다.
 - [GrouperScim2ApiCommands 패치](image/src/patches/scim-provider-compatibility.patch)는 IAM Identity Center에서 커서로 다음 페이지를 찾고 AWS가 지원하는 형식으로 그룹 구성원을 제거합니다. 한글 이름을 보낼 때는 SCIM 요청 본문을 UTF-8로 인코딩합니다. 멤버십은 [공통 설정](templates/scim-provisioner.properties)의 `replaceMemberships = false`로 변경분만 전송하고 [AWS 설정](templates/scim-targets.properties)의 `scimMembershipBatchSize = 100`으로 나눠 보냅니다. [프로토콜 테스트](../test/scim-protocol.gsh)는 101명분의 변경이 100건과 1건으로 나뉘는지 확인합니다.

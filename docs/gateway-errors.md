@@ -2,7 +2,13 @@
 
 직원 포털에서 신청이나 반납 직후 오류가 나면 [내 신청](https://backstage.poc.localhost:8443/my-requests)에서 먼저 처리 결과를 확인합니다. 운영자에게 문의할 때는 오류 시각, 앱 이름과 화면에 표시된 **Request ID**를 알려 주세요. 로그인 주소의 쿼리 문자열이나 토큰은 공유하지 않습니다.
 
-**`./start.sh backstage`만 실행하면 Aspire는 시작되지 않습니다.** 운영자는 `docker compose ps aspire`로 실행 여부를 확인합니다. Aspire가 꺼져 있었다면 `docker compose logs --since 15m gateway backstage grouper-web`로 실행 로그를 열어 오류가 발생한 시각의 기록을 찾습니다. [대시보드](poc-infra.md#aspire-대시보드)를 뒤늦게 켜도 이전 접근 로그는 복원되지 않습니다.
+**`./start.sh backstage`만 실행하면 Aspire는 시작되지 않습니다.** 운영자는 `./poc kubectl -n observability get deploy aspire-dashboard`로 실행 여부를 확인합니다. 오류가 났을 때 Aspire가 꺼져 있었다면 [대시보드](poc-infra.md#aspire-대시보드)를 나중에 켜도 이전 접근 로그는 복원되지 않습니다. 아래 명령으로 Envoy, Backstage, Grouper 웹의 최근 15분간 로그를 열어 오류 시각의 기록을 대조하세요.
+
+```sh
+./poc kubectl -n poc-gateway logs deploy/envoy -c envoy --since=15m --prefix
+./poc kubectl -n portal logs deploy/backstage --since=15m --prefix
+./poc kubectl -n grouper logs deploy/grouper-web --since=15m --prefix
+```
 
 오류를 다시 확인하려면 기존 [설정 출처](poc-infra.md#리소스-변경)를 유지한 채 `./start.sh dashboards`를 실행합니다. 그런 다음 목록 조회처럼 데이터를 바꾸지 않는 요청을 보냅니다.
 
@@ -13,10 +19,10 @@
 [빠른 실행](gateway.md#빠른-실행)을 마치고 저장소 루트에서 아래 세 요청을 보내 응답을 비교합니다. 마지막 요청은 게이트웨이에 직접 연결하므로 `.invalid` 도메인을 DNS로 조회하지 않습니다.
 
 ```sh
-curl -siS --cacert .local/ca.pem --noproxy '*' https://app.poc.localhost:8443/missing
-curl -siS --cacert .local/ca.pem --noproxy '*' -H 'Accept: text/html' \
+curl -siS --cacert local/codex-cloud/ca.pem --noproxy '*' https://app.poc.localhost:8443/missing
+curl -siS --cacert local/codex-cloud/ca.pem --noproxy '*' -H 'Accept: text/html' \
   https://app.poc.localhost:8443/missing
-curl -siS --cacert .local/ca.pem --noproxy '*' -H 'Host: nxdomain.example.invalid' \
+curl -siS --cacert local/codex-cloud/ca.pem --noproxy '*' -H 'Host: nxdomain.example.invalid' \
   https://httpbun.poc.localhost:8443/ingest
 ```
 
@@ -78,9 +84,9 @@ Envoy가 내부 요청으로 판정하면 JSON에 `envoy` 객체가 추가됩니
 
 ### 내부 여부를 판정하는 과정
 
-1. [EnvoyProxy](../config/resource/system.yml)에서 `header_prefix`를 `proxy-envoy`로 지정합니다. [ClientTrafficPolicy](../gateway/config/routes/example-gateway.yml)의 `earlyRequestHeaders` 설정에 따라 클라이언트가 보낸 `x-envoy-*`와 `proxy-envoy-*` 헤더를 지웁니다.
+1. [EnvoyProxy](../gateway/config/infrastructure/system.yml)에서 `header_prefix`를 `proxy-envoy`로 지정합니다. [ClientTrafficPolicy](../gateway/config/routes/example-gateway.yml)의 `earlyRequestHeaders` 설정에 따라 클라이언트가 보낸 `x-envoy-*`와 `proxy-envoy-*` 헤더를 지웁니다.
 2. [Envoy HTTP 연결 관리자](https://github.com/envoyproxy/envoy/blob/v1.40.2/source/common/http/conn_manager_utility.cc#L126-L280)가 주소와 `X-Forwarded-For`를 검사합니다. [내부 요청](https://github.com/envoyproxy/envoy/blob/v1.40.2/source/common/http/header_utility.cc#L355-L359)에만 `proxy-envoy-internal: true`를 설정합니다.
-3. 첫 번째 필터인 `header_to_metadata`가 판정 결과를 `gateway-errors.internal`에 저장합니다. [HTTPbun 라우트](../config/resource/example-httpbun.yml)가 헤더를 지워도 판정 결과는 남습니다. 저장된 값이 없거나 `true`가 아니면 진단 정보를 생략합니다.
+3. 첫 번째 필터인 `header_to_metadata`가 판정 결과를 `gateway-errors.internal`에 저장합니다. [HTTPbun 라우트](../gateway/config/routes/example-httpbun.yml)가 헤더를 지워도 판정 결과는 남습니다. 저장된 값이 없거나 `true`가 아니면 진단 정보를 생략합니다.
 4. 내부 요청에서 오류가 났을 때만 `local_reply_config`가 상세 사유, 플래그, 클러스터 이름을 `x-poc-error-*` 헤더로 전달합니다. Lua는 값을 읽는 즉시 이 헤더를 지웁니다.
 
 ## HTML과 JSON 선택
@@ -105,7 +111,7 @@ X-Content-Type-Options: nosniff
 
 변환한 HTML과 내부 JSON, 게이트웨이가 생성한 [429 응답](https://www.rfc-editor.org/rfc/rfc6585#section-4)은 `Cache-Control: no-store`를 씁니다. 나머지 외부 JSON은 `private, max-age=1`을 사용합니다. `WWW-Authenticate`, `Set-Cookie`, `Retry-After`는 유지합니다. 본문을 바꾸면 `setBytes()`가 `Content-Length`를 갱신합니다. `HEAD`에는 본문과 `Content-Length`가 없습니다.
 
-## GatewayErrorPolicy와 Extension Server
+## GatewayErrorPolicy와 오류 확장 서버
 
 게이트웨이의 공통 오류 문구는 [errors.lua](../gateway/mounts/errors.lua)에 있습니다. 설정이 바뀌면 [Envoy Gateway 오류 확장 서버](../eg-extension/)가 필터를 추가합니다. 실제 요청을 처리할 때는 Envoy가 직접 Lua를 실행합니다. 사내 앱의 로그인 결과와 로그아웃 문구는 [별도 템플릿](../portal/config/tool-routes.yaml)에서 관리합니다.
 
@@ -114,29 +120,29 @@ X-Content-Type-Options: nosniff
 기본 설정에서 [변경·복구 테스트](../tests/verify_reload.py)를 먼저 실행합니다. 이 테스트는 404 응답의 제목 `Not Found`를 잠시 바꿨다가 복원합니다. 변경과 복원 결과는 각각 새 HTTPS 연결로 확인합니다. 다른 작업자가 수정한 버전은 덮어쓰지 않습니다.
 
 ```sh
-docker compose exec -T toolbox /poc/.venv/bin/python - < tests/verify_reload.py
+./poc exec toolbox /poc/.venv/bin/python - < tests/verify_reload.py
 ```
 
 직접 수정할 때는 저장소의 `gateway/mounts/errors.lua`를 바꾼 다음 아래 명령으로 반영합니다. 초기화할 때도 이 파일을 다시 적용합니다. ConfigMap에 쓰기 권한이 있으면 Envoy에서 실행되는 코드도 바꿀 수 있으므로 관리자만 수정합니다.
 
 ```sh
-docker compose exec -T toolbox kubectl -n poc create configmap gateway-errors \
+./poc exec toolbox kubectl -n poc-gateway create configmap gateway-errors \
   --from-file=errors.lua=/dev/stdin --dry-run=client -o yaml < gateway/mounts/errors.lua | \
-  docker compose exec -T toolbox kubectl apply --server-side -f -
-docker compose exec -T toolbox kubectl -n poc get gatewayerrorpolicy gateway-errors -o yaml
-curl -siS --cacert .local/ca.pem --noproxy '*' https://app.poc.localhost:8443/missing
+  ./poc exec toolbox kubectl apply --server-side -f -
+./poc exec toolbox kubectl -n poc-gateway get gatewayerrorpolicy gateway-errors -o yaml
+curl -siS --cacert local/codex-cloud/ca.pem --noproxy '*' https://app.poc.localhost:8443/missing
 ```
 
 `Accepted`는 정책이 대상에 연결됐다는 뜻입니다. 변경이 반영되기까지 시간이 걸릴 수 있으므로 새 연결로 해당 경로를 다시 호출해 응답을 확인하세요. 복구할 때는 이전 Lua 원문으로 되돌리고 같은 명령을 실행합니다.
 
 ### 변경이 반영되지 않을 때
 
-1. [초기화 스크립트](../bootstrap/kcp.sh)가 [CRD](../gateway/config/crds/gatewayerrorpolicy.yml)를 설치하고 `poc/gateway-errors` ConfigMap의 `data["errors.lua"]`에 원문을 넣습니다. [GatewayErrorPolicy](../gateway/config/errors/gateway-errors.yml)는 같은 네임스페이스의 Gateway를 지정하며 `spec.lua.configMapRef.key`로 원문을 선택합니다.
-2. Extension Server는 `gateway-errors` ConfigMap 하나를 감시합니다. [서비스 계정](../config/kcp/access.yaml)이 ConfigMap을 읽고 정책을 패치할 수 있어야 합니다. 서버가 ConfigMap의 `resourceVersion`을 정책의 `spec.configMapVersion`에 기록하면 Envoy Gateway가 설정을 다시 변환합니다. 이 필드는 서버가 관리합니다.
-3. 정적 패치를 적용한 뒤 [Translation 훅](../gateway/config.yaml)이 공유 Unix 소켓 `/extension/server.sock`으로 리스너와 정책을 보냅니다. 라우트, 클러스터, Secret 목록은 제외합니다. 제한 시간은 3초입니다. `failOpen: false`이므로 최초 배포 때는 훅을 처리할 서버가 필요합니다. 이후에 훅이 실패하면 이전 설정을 유지합니다.
+1. [노드 초기화](../scripts/k8s/engine.py)가 [CRD](../gateway/config/crds/gatewayerrorpolicy.yml)를 설치합니다. [Toolbox](../bootstrap/policies.sh)는 `poc-gateway/gateway-errors` ConfigMap의 `data["errors.lua"]`에 원문을 넣습니다. [GatewayErrorPolicy](../gateway/config/errors/gateway-errors.yml)는 같은 네임스페이스의 Gateway를 지정하며 `spec.lua.configMapRef.key`로 원문을 선택합니다.
+2. `envoygateway-system`의 [확장 서버](../eg-extension/config/deployment.yaml) `custom-extension`은 `poc-gateway`의 `gateway-errors` ConfigMap을 감시합니다. [RoleBinding](../eg-extension/config/access.yaml)은 확장 서버의 서비스 계정에 이 ConfigMap을 읽고 같은 이름의 오류 정책을 패치할 권한을 부여합니다. 서버가 ConfigMap의 `resourceVersion`을 정책의 `spec.configMapVersion`에 기록하면 Envoy Gateway가 설정을 다시 변환합니다. 이 필드는 서버가 관리합니다.
+3. 정적 패치를 적용한 뒤 [Translation 훅](../gateway/config/controller/values.yml)이 공유 Unix 소켓 `/eg-extension/server.sock`으로 리스너와 정책을 보냅니다. 라우트, 클러스터, Secret 목록은 제외합니다. 제한 시간은 3초입니다. `failOpen: false`이므로 최초 배포 때는 훅을 처리할 서버가 필요합니다. 이후에 훅이 실패하면 이전 설정을 유지합니다.
 4. 서버는 기본 필터 체인과 일반 필터 체인에서 RDS를 사용하는 HTTP 연결 관리자를 찾습니다. 각 연결 관리자에 [오류 필터와 진단 설정](../eg-extension/image/filters.yaml)을 추가합니다. Envoy Gateway가 변환한 설정을 Envoy에 배포합니다. 준비 상태 확인용 인라인 라우트는 유지합니다.
 
-Go 코드는 `(cd eg-extension/image && go test ./...)`로 검증합니다. [이미지 빌드](../eg-extension/image/Dockerfile) 중에도 Go 1.27.5로 단위 테스트를 실행합니다. `filters.yaml`은 바이너리에 포함되므로 이 파일을 바꾸면 extension 이미지를 다시 빌드하고 설정을 다시 변환합니다. JSON 직렬화 모듈 [rxi/json.lua v0.1.2](https://github.com/rxi/json.lua/tree/v0.1.2)를 바꿀 때는 `docker compose up -d --build gateway`로 [게이트웨이 이미지](../gateway/Dockerfile)를 다시 빌드합니다.
+Go 코드는 `(cd eg-extension/image && go test ./...)`로 검증합니다. [이미지 빌드](../eg-extension/image/Dockerfile) 중에도 Go 1.27.5로 단위 테스트를 실행합니다. `filters.yaml`은 바이너리에 포함되므로 이 파일을 바꾸면 [확장 이미지를 갱신](codex-cloud-k3s.md#프로젝트-이미지-갱신)한 뒤 다시 기동합니다. [오류 필터](../gateway/mounts/errors.lua)는 응답에 쓰는 문자열, 상태 코드, 진단 정보만 직접 직렬화합니다. 공식 Envoy 이미지에 외부 Lua 모듈을 설치할 필요가 없습니다.
 
 ### 적용 범위와 설정 비용
 

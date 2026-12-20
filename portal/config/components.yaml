@@ -7,7 +7,7 @@
 apiVersion: portal.syscall.io/v1alpha1
 kind: Component
 metadata:
-  namespace: poc
+  namespace: portal
   name: chatgpt
   annotations:
     github.com/project-slug: hsw0/various-infra-poc
@@ -29,7 +29,7 @@ spec:
 apiVersion: portal.syscall.io/v1alpha1
 kind: Component
 metadata:
-  namespace: poc
+  namespace: portal
   name: figma
   annotations:
     github.com/project-slug: hsw0/various-infra-poc
@@ -51,7 +51,7 @@ spec:
 apiVersion: portal.syscall.io/v1alpha1
 kind: Component
 metadata:
-  namespace: poc
+  namespace: portal
   name: aws
   annotations:
     github.com/project-slug: hsw0/various-infra-poc
@@ -74,7 +74,7 @@ spec:
 apiVersion: portal.syscall.io/v1alpha1
 kind: Component
 metadata:
-  namespace: poc
+  namespace: portal
   name: vpn
   annotations:
     github.com/project-slug: hsw0/various-infra-poc
@@ -91,7 +91,7 @@ spec:
 apiVersion: portal.syscall.io/v1alpha1
 kind: Component
 metadata:
-  namespace: poc
+  namespace: portal
   name: reporting
   annotations:
     github.com/project-slug: hsw0/various-infra-poc
@@ -108,7 +108,7 @@ spec:
 apiVersion: portal.syscall.io/v1alpha1
 kind: Component
 metadata:
-  namespace: poc
+  namespace: portal
   name: data-research
   annotations:
     github.com/project-slug: hsw0/various-infra-poc
@@ -125,7 +125,7 @@ spec:
 apiVersion: portal.syscall.io/v1alpha1
 kind: Component
 metadata:
-  namespace: poc
+  namespace: portal
   name: slack
   annotations:
     github.com/project-slug: hsw0/various-infra-poc
@@ -150,7 +150,7 @@ spec:
 apiVersion: portal.syscall.io/v1alpha1
 kind: Component
 metadata:
-  namespace: poc
+  namespace: portal
   name: grouper
   annotations:
     github.com/project-slug: hsw0/various-infra-poc

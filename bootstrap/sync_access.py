@@ -1,4 +1,4 @@
-"""Render kcp policies and keep the last deployment until Grouper accepts a change."""
+"""Render portal policies and keep the last deployment until Grouper accepts a change."""
 import argparse
 import json
 import os
@@ -30,7 +30,7 @@ def read_components(source: str):
     elif source != "cluster":
         raise ValueError("PORTAL_CATALOG_SOURCE must be file or cluster")
     response = subprocess.check_output([
-        "kubectl", "-n", "poc", "get", "components.portal.syscall.io,accesspolicies.portal.syscall.io", "-o", "json",
+        "kubectl", "-n", "portal", "get", "components.portal.syscall.io,accesspolicies.portal.syscall.io", "-o", "json",
     ])
     resources = json.loads(response)["items"]
     if source == "file":
@@ -120,7 +120,7 @@ def promote():
     candidate = STATE / "candidate"
     if not candidate.is_dir():
         return
-    # Never reread kcp here. Publish exactly the files checked by this seed run.
+    # Never reread the cluster here. Publish exactly the files checked by this seed run.
     files = {name: (candidate / name).read_text(encoding="utf-8") for name in OUTPUTS}
     for name, contents in files.items():
         publish(STATE / name, contents)

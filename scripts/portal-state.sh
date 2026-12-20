@@ -6,7 +6,7 @@ if [[ $# != 1 || ($1 != file && $1 != cluster) ]]; then
   echo "Usage: bash scripts/portal-state.sh file|cluster" >&2
   exit 2
 fi
-read_service() { "${CONTAINER_ENGINE:-docker}" compose exec -T "$@"; }
+read_service() { "${CONTAINER_ENGINE:-./scripts/k8s/engine.py}" exec -T "$@"; }
 query() { read_service postgres psql -XqAt -v ON_ERROR_STOP=1 -U postgres -d "$1"; }
 digest() {
   local hash
@@ -17,7 +17,7 @@ digest() {
 if [[ $1 == file ]]; then
   read_service toolbox sha256sum /run/configmaps/portal/{components,permissions}.yaml | digest file
 else
-  read_service toolbox kubectl -n poc get components.portal.syscall.io,accesspolicies.portal.syscall.io -o json |
+  read_service toolbox kubectl -n portal get components.portal.syscall.io,accesspolicies.portal.syscall.io -o json |
     jq -ceS '.items | select(any(.kind == "Component") and any(.kind == "AccessPolicy"))
       | map({kind, name: .metadata.name, spec}) | sort_by(.kind, .name)' |
     digest cluster

@@ -13,7 +13,7 @@
 ./start.sh backstage
 ```
 
-Codex Cloud에서 포털을 실행하려면 `bash scripts/codex-cloud.sh up backstage`를 사용합니다. Podman과 인증서 설치는 [첫 실행](../docs/setup.md#첫-실행)을 참고합니다.
+Codex Cloud에서 위 명령은 `bash scripts/codex-cloud.sh up backstage`를 호출합니다. 실행 조건과 인증서 설치는 [첫 실행](../docs/setup.md#첫-실행)을 참고합니다.
 `Ready: backstage`가 표시되고 명령이 끝나면 [로컬 계정과 TLS](../docs/setup.md#로컬-계정과-tls)를 확인하고 [업무 도구](https://backstage.poc.localhost:8443/grouper)를 엽니다.
 시작 도중 멈추면 어느 단계에서 오류가 났는지 확인합니다. 이미지 준비가 끝났는데도 포털이 열리지 않으면 [Backstage 로그와 서버 응답](../docs/setup.md#backstage가-열리지-않을-때)을 확인하세요.
 
@@ -35,7 +35,7 @@ Codex Cloud에서 포털을 실행하려면 `bash scripts/codex-cloud.sh up back
 
 ## 이미지 빌드와 캐시
 
-로컬에서는 `docker compose build backstage`로 이미지만 다시 빌드합니다. 실행 중인 포털에 새 이미지를 적용하려면 `./start.sh backstage`를 실행합니다.
+`./poc build backstage`로 포털과 포털 실행에 필요한 서비스의 이미지를 빌드합니다. 노드에서 직접 빌드한 이미지를 적용하려면 `POC_PREBUILT=1 ./start.sh backstage`를 실행합니다.
 [Dockerfile](image/Dockerfile)에서는 빌드를 여러 단계로 나눴습니다. 의존성은 그대로 두고 화면만 수정하면 전체 패키지를 다시 설치하지 않습니다.
 
 | 단계 | 작업과 캐시가 바뀌는 조건 |
@@ -46,11 +46,11 @@ Codex Cloud에서 포털을 실행하려면 `bash scripts/codex-cloud.sh up back
 | `check` · `build` | 앱과 백엔드의 타입을 확인하고 프런트엔드를 번들로 만듭니다. 백엔드 소스만 수정하면 프런트엔드 빌드 결과를 재사용할 수 있습니다. |
 | `server` · `assets` | `--prod`와 `node-linker=isolated`로 서버용 패키지만 설치합니다. 별도 단계에서 정적 파일과 서버 소스를 모아 `COPY --link` 한 번으로 복사합니다. 이렇게 하면 `node_modules` 위에 쌓이는 레이어 수가 줄어듭니다. |
 
-Cloud에서 Linux/amd64와 `fuse-overlayfs`를 사용했을 때 Backstage 이미지 크기는 **1.86GB에서 455MB로 약 76% 감소**했습니다. 로컬 이미지 크기는 `docker compose images backstage`로 확인합니다.
+Codex Cloud에서 Linux/amd64와 `fuse-overlayfs`를 사용했을 때 Backstage 이미지 크기는 **1.86GB에서 455MB로 약 76% 감소**했습니다. 현재 노드의 디스크 사용량은 [빌드와 저장소](../docs/codex-cloud-k3s.md#이미지-저장소)에서 확인하세요.
 
 디버깅에 쓰는 소스맵은 `build` 단계에 남기고 포털이 공개하는 파일에서는 제외했습니다. 같은 번들을 기준으로 배포용 파일 레이어의 크기가 69.2MB에서 23.4MB로 줄었습니다. 이미지 레이어를 저장하는 데 첫 번째 측정에서는 49초, 두 번째 측정에서는 26초가 걸렸습니다. 실행 중인 서비스와 디스크 상태에 따라 시간은 달라집니다.
 
-**무엇을 바꿨을 때 얼마나 걸리나요?** Cloud에서 조건별로 한 번씩 이미지를 다시 빌드해 시간을 쟀습니다. 처음 설치할 때는 패키지를 내려받고 설치하는 시간도 필요합니다. 아래 표에는 포털 기동과 로그인 준비 시간을 포함하지 않았습니다.
+**무엇을 바꿨을 때 얼마나 걸리나요?** Codex Cloud에서 조건별로 한 번씩 이미지를 다시 빌드해 시간을 쟀습니다. 처음 설치할 때는 패키지를 내려받고 설치하는 시간도 필요합니다. 아래 표에는 포털 기동과 로그인 준비 시간을 포함하지 않았습니다.
 
 | 다시 빌드한 조건 | 소요 시간 | 빌드 로그에서 확인한 내용 |
 | --- | ---: | --- |
@@ -58,7 +58,7 @@ Cloud에서 Linux/amd64와 `fuse-overlayfs`를 사용했을 때 Backstage 이미
 | 업무 도구 화면의 CSS 색상 한 줄 변경 | 105.2초 | 타입 검사와 프런트엔드 번들 생성은 병렬로 실행됐고 각각 22.4초와 44.1초가 걸렸습니다. 이미지 레이어 저장에는 23.5초가 걸렸습니다. |
 | 알림 백엔드의 로그 문구 한 줄 변경 | 95.0초 | 프런트엔드 번들과 서버 의존성 설치 결과를 재사용했습니다. 타입 검사에 16.0초, 이미지 레이어 저장에 37.2초가 걸렸습니다. |
 
-로컬에서는 `time docker compose --progress plain build backstage`로 시간을 재세요. 예상보다 느리면 먼저 `dependencies`와 `build` 단계에 `CACHED`가 표시됐는지 확인한 뒤 마지막 `exporting layers`에 걸린 시간을 따로 살펴보세요.
+로컬에서는 `time ./poc build backstage`로 시간을 재세요. 예상보다 느리면 먼저 `dependencies`와 `build` 단계에 `CACHED`가 표시됐는지 확인한 뒤 마지막 `exporting layers`에 걸린 시간을 따로 살펴보세요.
 
 ## 버전과 점검 순서
 

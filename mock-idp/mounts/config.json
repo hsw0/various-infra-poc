@@ -1,6 +1,6 @@
 {
   "interactiveLogin": true,
-  "loginPagePath": "/config/accounts.html",
+  "loginPagePath": "/run/configmaps/mock-idp/accounts.html",
   "tokenCallbacks": [{
     "issuerId": "mockidp",
     "requestMappings": [{

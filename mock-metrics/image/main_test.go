@@ -7,10 +7,11 @@ import (
 	"testing"
 	"time"
 
+	"k8s.io/apimachinery/pkg/types"
 	metrics "k8s.io/metrics/pkg/apis/metrics/v1beta1"
 )
 
-func TestVirtualMetrics(t *testing.T) {
+func TestAggregatedMetrics(t *testing.T) {
 	dir := t.TempDir()
 	write := func(file, value string) {
 		t.Helper()
@@ -18,9 +19,9 @@ func TestVirtualMetrics(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write("pool.json", `{"cluster":"demo","pods":{"origin-a":"a","origin-b":"b"}}`)
-	h := handler(dir)
-	const url = "/clusters/demo/apis/metrics.k8s.io/v1beta1/namespaces/poc/pods"
+	write("pool.json", `{"origin-a":"a","origin-b":"b"}`)
+	h := handler(dir, dir+"/pool.json")
+	const url = "/apis/metrics.k8s.io/v1beta1/namespaces/mock-metrics/pods"
 	request := func(method string, code int) metrics.PodMetricsList {
 		t.Helper()
 		out := httptest.NewRecorder()
@@ -40,8 +41,8 @@ func TestVirtualMetrics(t *testing.T) {
 		return list
 	}
 	request("PATCH", 405)
-	if _, err := sample(dir, "another", time.Now()); err == nil {
-		t.Fatal("wrong cluster")
+	if _, err := sample(dir, nil, time.Now()); err == nil {
+		t.Fatal("incomplete pool")
 	}
 	for mode, want := range map[string][2]int64{"": {0, 0}, "full": {500, 1000}, "frozen": {350, 1000}} {
 		write("load", mode)
@@ -51,7 +52,7 @@ func TestVirtualMetrics(t *testing.T) {
 				t.Fatal(item)
 			}
 		}
-		later, err := sample(dir, "demo", time.Now().Add(time.Minute))
+		later, err := sample(dir, map[string]types.UID{"origin-a": "a", "origin-b": "b"}, time.Now().Add(time.Minute))
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -25,10 +25,10 @@
 ```sh
 base='OU=World,DC=directory,DC=poc,DC=test'
 for account in svc_grouper svc_keycloak; do
-  docker compose exec -T ad samba-tool user show "$account" --attributes=objectSid
+  ./poc exec ad samba-tool user show "$account" --attributes=objectSid
 done
 for ou in Users Groups; do
-  docker compose exec -T ad samba-tool dsacl get --objectdn="OU=$ou,$base"
+  ./poc exec ad samba-tool dsacl get --objectdn="OU=$ou,$base"
 done
 ```
 

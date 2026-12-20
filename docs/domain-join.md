@@ -11,14 +11,14 @@
 
 ## 가입 전에 확인할 사항
 
-Compose 호스트에서 저장소 루트로 이동해 DC를 준비합니다. 포털이 이미 실행 중이면 두 번째 명령으로 상태만 확인합니다.
+실습 호스트에서 저장소 루트로 이동해 DC를 준비합니다. 포털이 이미 실행 중이면 두 번째 명령으로 상태만 확인합니다.
 
 ```sh
 ./start.sh ad
-docker compose ps ad
+./poc kubectl -n ad get pods -l app.kubernetes.io/name=ad
 ```
 
-`healthy`는 DC 내부에서 LDAPS 응답을 확인한 결과입니다. **기본 Compose 설정에서는 AD 포트를 호스트에 공개하지 않습니다.** 대상 PC나 VM과 DC가 서로 통신할 수 있는 격리된 실습망을 먼저 준비하세요. 브라우저용 `localhost:8443`은 AD 가입에 사용할 수 없습니다.
+`READY`가 `1/1`이면 DC 내부에서 LDAPS 응답을 확인한 상태입니다. **기본 설정에서는 AD 포트를 호스트에 공개하지 않습니다.** 대상 PC나 VM과 DC가 서로 통신할 수 있는 격리된 실습망을 먼저 준비하세요. 브라우저용 `localhost:8443`은 AD 가입에 사용할 수 없습니다.
 
 - **DNS와 시각**을 확인합니다. PC의 DNS 서버로 DC를 지정합니다. 도메인은 `directory.poc.test`, DC는 `dc.directory.poc.test`입니다. PC와 DC의 시각을 동기화합니다.
 - **통신 요건**을 확인합니다. DNS, Kerberos, LDAP, SMB와 RPC 통신을 허용해야 합니다. RPC 통신에는 동적 포트도 필요합니다. [Microsoft의 통신 요건](https://learn.microsoft.com/en-us/troubleshoot/windows-server/active-directory/active-directory-domain-join-troubleshooting-guidance#port-requirements)과 [DC 설정](../ad/mounts/dc-policy.conf)을 대조합니다. Kerberos 영역은 `DIRECTORY.POC.TEST`이고 DC는 AES128·AES256과 서명된 SMB 3.1.1 이상을 사용합니다.
@@ -83,14 +83,14 @@ id alice@directory.poc.test
 | Kerberos 인증에 실패합니다. | 시각, 도메인 이름, AES 지원 여부를 확인합니다. 필요하면 별도 환경에서 [KDC 암호화 유형 검사](testing.md#kdc-암호화-유형)를 실행합니다. |
 | EL10의 `testjoin`은 성공하지만 `id`가 실패합니다. | `realm list`의 로그인 형식과 `sudo systemctl status sssd`를 확인합니다. `sudo journalctl -u sssd -n 50 --no-pager`로 사용자 조회 오류를 찾습니다. |
 
-**Compose 호스트**에서 DC 로그와 컴퓨터 목록, 정책을 조회합니다. 기존 컴퓨터 이름이 다른 장비에 속한다면 새 이름으로 가입합니다.
+**실습 호스트**에서 DC 로그와 컴퓨터 목록, 정책을 조회합니다. 기존 컴퓨터 이름이 다른 장비에 속한다면 새 이름으로 가입합니다.
 
 ```sh
-docker compose logs --tail 60 ad
-docker compose exec -T ad samba-tool computer list
-docker compose exec -T ad ldbsearch -H /var/lib/samba/private/sam.ldb \
+./poc kubectl -n ad logs --tail=60 statefulset/ad
+./poc exec ad samba-tool computer list
+./poc exec ad ldbsearch -H /var/lib/samba/private/sam.ldb \
   -b DC=directory,DC=poc,DC=test -s base ms-DS-MachineAccountQuota
-docker compose exec -T ad samba-tool forest directory_service show
+./poc exec ad samba-tool forest directory_service show
 ```
 
 기본값은 `ms-DS-MachineAccountQuota: 0`이고 `dSHeuristics`의 3·28·29번째 문자는 모두 `1`입니다. [도메인 설계](domain.md#컴퓨터-계정-생성과-위임)와 대조하세요.

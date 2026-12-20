@@ -39,7 +39,7 @@ AD에는 **원본 16바이트**를 기록합니다. 예를 들어 `00 84 0e 55 9
 | `deployment.ldap.consistencyGuid.dryRun` | 실습 환경의 설정값은 `false`입니다. `true`로 바꾸면 LDAP에서 값을 읽고 쓰기 예정 건수만 집계합니다. 이 설정이 없을 때도 모의 실행만 합니다. |
 | `otherJob.adConsistencyGuidInitializer.quartzCron` | `0 * * * * ?`로 설정하면 매분 실행합니다. 실제 환경에서는 신입 직원의 계정이 언제부터 검색돼야 하는지 먼저 정합니다. 전체 조회에 걸리는 시간과 DC 부하를 고려해 실행 주기를 조정하세요. |
 
-**처음 연결하는 도메인에서는 모의 실행부터** 합니다. 설정 파일의 `dryRun`을 `true`로 바꿔 워커에 반영한 뒤 다음 주기의 `wouldInitialize`와 오류를 확인합니다. 모의 실행 중에는 신규 사용자와 그룹이 계속 검색 대상에서 제외됩니다. 대상을 확인한 뒤 `false`로 되돌리고 워커를 다시 시작합니다. 워커가 계속 이전 설정을 읽는다면 `docker compose stop grouper-worker`로 중지한 뒤 사용 중인 시작 명령을 다시 실행합니다. 워커가 멈춘 동안에는 다른 정기 작업도 멈춥니다.
+**처음 연결하는 도메인에서는 모의 실행부터** 합니다. 설정 파일의 `dryRun`을 `true`로 바꿔 워커에 반영한 뒤 다음 주기의 `wouldInitialize`와 오류를 확인합니다. 모의 실행 중에는 신규 사용자와 그룹이 계속 검색 대상에서 제외됩니다. 대상을 확인한 뒤 `false`로 되돌리고 워커를 다시 시작합니다. 워커가 계속 이전 설정을 읽는다면 `./poc kubectl -n grouper scale deployment/grouper-worker --replicas=0`로 중지한 뒤 사용 중인 시작 명령을 다시 실행합니다. 워커가 멈춘 동안에는 다른 정기 작업도 멈춥니다.
 
 ## 무엇을 확인하고 무엇을 기록하나요?
 
@@ -57,7 +57,7 @@ AD에는 **원본 16바이트**를 기록합니다. 예를 들어 `00 84 0e 55 9
 아래 쿼리로 Grouper가 기록한 처리 건수와 최근 실행 메시지를 확인합니다. 오류 메시지에는 해당 객체의 DN이 포함될 수 있으므로 외부에 공유하기 전에 내용을 확인합니다.
 
 ```sh
-docker compose exec -T postgres psql -X -U postgres -d grouper -c "
+./poc exec postgres psql -X -U postgres -d grouper -c "
   SELECT started_time, ended_time, status, total_count, update_count, left(job_message, 1600)
   FROM grouper.grouper_loader_log
   WHERE job_name = 'OTHER_JOB_adConsistencyGuidInitializer'

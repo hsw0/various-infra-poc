@@ -18,7 +18,7 @@ def render(applications: dict, directories: dict, root: Path) -> list[dict]:
     scim = templates["scim"]
     api, deny = scim["spec"]["rules"]
     workspaces = sorted(directory["workspace"] for directory in directories.values())
-    # Gateway API v1.6.3 permits 64 matches per rule and 128 per HTTPRoute.
+    # Gateway API v1.7.1 permits 64 matches per rule and 128 per HTTPRoute.
     # Always reserve one match for /ws, even if no workspace is registered.
     if len(workspaces) > 127:
         raise ValueError("The SCIM HTTPRoute supports at most 127 workspaces")

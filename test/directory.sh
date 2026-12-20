@@ -1,13 +1,17 @@
 #!/bin/bash
 set -eu
 cd "$(dirname "$0")/.."
-engine=${CONTAINER_ENGINE:-docker}
-members=$("$engine" compose exec -T ad samba-tool group listmembers 'Pre-Windows 2000 Compatible Access')
+engine=${CONTAINER_ENGINE:-./scripts/k8s/engine.py}
+if [[ -z $("$engine" running grouper-web) ]]; then
+  echo 'Wait for ./poc up grouper (or all) to finish, including the scheduled AD identity check.' >&2
+  exit 1
+fi
+members=$("$engine" exec -T ad samba-tool group listmembers 'Pre-Windows 2000 Compatible Access')
 if printf '%s\n' "$members" | grep -Fxq 'S-1-5-11'; then
   echo 'Authenticated Users is in the AD compatibility group' >&2
   exit 1
 fi
-identifiers=$("$engine" compose exec -T -e "STAFF=$(<ad/mounts/staff.psv)" \
+identifiers=$("$engine" exec -T -e "STAFF=$(<ad/mounts/staff.psv)" \
   -e "CONTRACTORS=$(<ad/mounts/contractors.psv)" ad python3 - <<'PY'
 import csv
 import io
@@ -76,7 +80,7 @@ group_ids=${identifiers##*$'\n'}
 identifiers=${identifiers%$'\n'*}
 test -n "$identifiers"
 echo 'Forest, UPN suffixes, contractor profiles and Employee membership verified'
-"$engine" compose exec -T toolbox /poc/.venv/bin/python - <<'PY' |
+"$engine" exec -T toolbox /poc/.venv/bin/python - <<'PY' |
 import json
 from pathlib import Path
 root = Path("/var/lib/poc/credentials")
@@ -85,14 +89,14 @@ accounts = dict(line.split() for line in (root / "demo-accounts").read_text().sp
 print(json.dumps([accounts["alice@example.org"], env["DOMAIN_ADMIN_PASSWORD"],
                   (root / "keycloak-ldap").read_text(), env["GROUPER_LDAP_PASSWORD"]]))
 PY
-  "$engine" compose exec -T ad python3 -c "$(<test/machine-account.py)"
+  "$engine" exec -T ad python3 -c "$(<test/machine-account.py)"
 AD_IDENTIFIERS="$identifiers" AD_GROUP_IDS="$group_ids" python3 test/keycloak-directory.py
 python3 -c 'import csv, json, sys; json.dump(list(csv.DictReader(sys.stdin, delimiter="|")), sys.stdout)' \
-  <ad/mounts/staff.psv | "$engine" compose exec -T grouper-web sh -c 'cat > /tmp/staff.json'
+  <ad/mounts/staff.psv | "$engine" exec -T grouper-web sh -c 'cat > /tmp/staff.json'
 log=$(mktemp)
 trap 'rm -f "$log"' EXIT
 gsh=/opt/grouper/grouperWebapp/WEB-INF/bin/gsh.sh
-"$engine" compose exec -T -e "AD_IDENTIFIERS=$identifiers" -e "VERIFY_DIRECTORY=$(<test/grouper-directory.gsh)" \
+"$engine" exec -T -e "AD_IDENTIFIERS=$identifiers" -e "VERIFY_DIRECTORY=$(<test/grouper-directory.gsh)" \
   grouper-web "$gsh" -lightWeightProfile -runarg 'evaluate(System.getenv("VERIFY_DIRECTORY"))' >"$log" 2>&1 || {
   tail -40 "$log" >&2
   exit 1

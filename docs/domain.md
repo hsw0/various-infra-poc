@@ -50,7 +50,7 @@ hana.lee|하나|이|이하나|Technology|Data|Pipelines|Data Engineer|선임|개
 
 ```sh
 ./start.sh backstage
-docker compose exec -T ad samba-tool user show hana.lee \
+./poc exec ad samba-tool user show hana.lee \
   --attributes=employeeID,objectGUID,mS-DS-ConsistencyGuid,userAccountControl,memberOf
 ```
 
@@ -68,7 +68,7 @@ docker compose exec -T ad samba-tool user show hana.lee \
 명단을 갱신하고 `./start.sh backstage`를 실행합니다. 다음 명령으로 조회한 메일과 소속을 Backstage의 [김민지 프로필](https://backstage.poc.localhost:8443/catalog/default/user/minji.kim)과 대조합니다.
 
 ```sh
-docker compose exec -T ad samba-tool user show minji.kim --attributes=mail,department,manager,memberOf
+./poc exec ad samba-tool user show minji.kim --attributes=mail,department,manager,memberOf
 ```
 
 부서·직급·직무·직책은 각각 `department`, `personalTitle`, `businessCategory`, `title`에 기록합니다. `manager`에는 상사의 AD 경로(DN)가 들어갑니다. 자동으로 추가한 구성원과 그룹의 `objectGUID`는 `poc_state`의 `directory-memberships.json`에 남습니다. 수동으로 추가한 별도 멤버십과 빈 팀은 유지합니다.
@@ -134,4 +134,4 @@ docker compose exec -T ad samba-tool user show minji.kim --attributes=mail,depar
 
 ### Samba gMSA
 
-새 Samba 4.23.14 포리스트에서 그룹 관리 서비스 계정(gMSA)을 시험하려면 `docker compose exec -T ad samba-tool domain kds root-key list`로 키를 사용할 수 있는 시각을 확인합니다. [별도 시험](../test/gmsa.py)에서 암호 조회는 지정한 호스트나 보안 그룹에만 위임합니다. 기본 Keycloak과 Grouper는 전용 LDAP 서비스 계정을 사용합니다.
+새 Samba 4.23.14 포리스트에서 그룹 관리 서비스 계정(gMSA)을 시험하려면 `./poc exec ad samba-tool domain kds root-key list`로 키를 사용할 수 있는 시각을 확인합니다. [별도 시험](../test/gmsa.py)에서 암호 조회는 지정한 호스트나 보안 그룹에만 위임합니다. 기본 Keycloak과 Grouper는 전용 LDAP 서비스 계정을 사용합니다.

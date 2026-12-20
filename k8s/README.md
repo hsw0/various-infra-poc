@@ -2,19 +2,22 @@
 
 각 서비스의 `config/`에서 Kubernetes 매니페스트와 Helm values를 수정합니다. 예를 들어 [Backstage의 Service](../backstage/config/service.yaml)에서 수신 포트를, [Deployment](../backstage/config/deployment.yaml)에서 환경 변수와 마운트를 변경합니다. 이미지를 직접 만드는 서비스는 [Dockerfile과 빌드 소스](../backstage/image/)를 `image/`에 둡니다. 실행 중에 읽는 [설정 파일](../backstage/mounts/)은 `mounts/`에 있습니다.
 
-공통 설정과 버전은 이 디렉터리에 둡니다. [실행기](../scripts/k8s/engine.py)는 선택한 서비스의 파일을 읽습니다.
+공통 설정과 버전은 이 디렉터리에 둡니다. [Codex Cloud 실행기](../scripts/k8s/engine.py)가 `./poc up`으로 선택한 서비스의 파일을 읽습니다. 매니페스트를 미리 생성할 필요가 없습니다.
 
 ## 설정 위치
 
 | 변경할 내용 | 수정할 파일 |
 | --- | --- |
 | 클러스터 공통 설정 | [네임스페이스](config/namespaces.yaml) · [API 서버의 OIDC 인증](config/authentication.yaml) |
-| 버전과 다이제스트 | [공식 차트와 CRD](upstream.yaml) |
+| 버전과 다이제스트 | [공식 차트와 CRD](upstream.yaml) · [프로젝트 이미지](images.lock.json) |
 | Envoy Gateway와 요청 제한 서버 | [컨트롤러 values](../gateway/config/controller/values.yml) · [RLS 추가 설정](../gateway/config/controller/values-limits.yml) |
-| GatewayClass, EnvoyProxy와 진입점 | [기반 리소스](../gateway/config/infrastructure/system.yml) · [Service](../gateway/config/infrastructure/services.yml) |
+| GatewayClass, EnvoyProxy와 진입점 | [기반 리소스](../gateway/config/infrastructure/system.yml) · [Service](../gateway/config/infrastructure/services.yml) · [Gateway](../gateway/config/routes/example-gateway.yml) |
+| 라우팅과 정책 | [라우트](../gateway/config/routes/) · [로그인](../gateway/config/identity/) · [요청 제한](../gateway/config/limits/) · [관측](../gateway/config/observability/) |
+| 오류 응답 | [GatewayErrorPolicy CRD](../gateway/config/crds/) · [정책](../gateway/config/errors/) · [Lua 필터](../gateway/mounts/errors.lua) |
 | Headlamp | [Helm values](../headlamp/config/values.yaml) · [사용자별 조회 권한](../headlamp/config/access.yaml) |
 | 인증서 | [cert-manager values](../cert-manager/config/values.yaml) · [실습용 CA](../cert-manager/config/ca.yaml) · [외부 HTTPS](../gateway/config/infrastructure/certificate.yml) · [모의 메트릭](../mock-metrics/config/certificate.yaml) · [AD CA](../ad/config/issuer.yaml)와 [LDAPS](../ad/config/certificate.yaml) |
 | Valkey와 ACL 마운트 | [Valkey values](../valkey/config/values.yaml) |
+| 포털의 앱 목록과 권한 | [CRD](../portal/config/crds/) · [Component](../portal/config/components.yaml) · [AccessPolicy](../portal/config/permissions.yaml) · [앱별 라우트 규칙](../portal/config/tool-routes.yaml) |
 | 부하 실험 | [실험용 Pod](../mock-metrics/config/origins.yaml) · [집계 API](../mock-metrics/config/api.yaml) · [모의 메트릭 서버](../mock-metrics/config/deployment.yaml) |
 
 ## 접근 권한
@@ -24,6 +27,8 @@
 [공식 차트](../docs/codex-cloud-k3s.md#crd와-helm-릴리스)가 Envoy Gateway의 기본 권한을 설치합니다. [Gateway 추가 권한](../gateway/config/infrastructure/access.yml)은 오류 정책 CRD에만 사용합니다. 나머지 권한은 [오류 확장 서버](../eg-extension/config/access.yaml), [Toolbox](../toolbox/config/access.yaml), [Headlamp 사용자](../headlamp/config/access.yaml), [CPU 수집기](../mock-metrics/config/access.yaml)별로 확인할 수 있습니다.
 
 ## 서비스 선택과 포트
+
+[HTTPRoute](../gateway/config/routes/)와 라우트 정책은 `poc-gateway`에 둡니다. 각 백엔드의 `config/reference-grant.yaml`에서 라우트가 참조할 수 있는 Service를 지정합니다. [HTTPbun의 공통 한도](../httpbun/config/traffic-policy.yaml)는 Service를 직접 가리키므로 `httpbun`에 둡니다. 이 정책을 라우트별로 나누면 여러 라우트에 걸쳐 동시 요청을 총 64개로 제한할 수 없습니다.
 
 - 앱은 `app.kubernetes.io/name`으로 선택합니다. Grouper는 [웹과 WS](../grouper/config/deployment-web.yaml)에 `app.kubernetes.io/component: ws`, [백그라운드 작업](../grouper/config/deployment-worker.yaml)에 `daemon`을 지정합니다. [Service](../grouper/config/service.yaml)는 `ws`만 선택합니다.
 - 실행기가 직접 정리할 리소스에는 `app.kubernetes.io/part-of: infra-poc`를 붙입니다. Helm과 Envoy Gateway가 관리하는 리소스에는 각 도구가 지정한 레이블을 유지합니다.
@@ -56,3 +61,25 @@ Valkey는 공식 차트의 단일 노드 기본값을 따릅니다.
 - [네임스페이스](config/namespaces.yaml)는 대체로 서비스 이름을 따릅니다. Backstage는 `portal`, PostgreSQL은 `poc-datastore`에 두고 Valkey는 Gateway와 함께 `poc-gateway`에 둡니다. 기동 스크립트에서 `eg-extension`으로 부르는 오류 확장 서버는 `envoygateway-system`에서 `custom-extension`이라는 이름으로 배포합니다.
 - `scimsandbox`의 `scim` Service는 `scim-server-impl-go`로, `scim-ui` Service는 `scim-server-ui-spring`으로 연결됩니다. [ReferenceGrant](../scim/config/reference-grant.yaml) 하나로 `poc-gateway`의 HTTPRoute가 두 Service를 참조할 수 있도록 허용합니다.
 - `observability`의 [두 Service](../aspire/config/service.yaml)는 같은 `aspire-dashboard` Pod로 연결됩니다. 브라우저 요청은 `aspire`로, 로그·트레이스·메트릭은 `otel-collector`로 보냅니다.
+- Envoy Gateway가 Gateway와 EnvoyProxy를 읽어 프록시를 배포합니다. 요청 제한을 켜면 RLS도 배포합니다. cert-manager와 Envoy Gateway가 발급한 인증서와 개인 키는 클러스터의 Secret에 저장됩니다. Pod에 필요한 공개 CA는 [ClusterTrustBundle](../docs/poc-infra.md#인증서와-키-갱신)로 배포합니다. 호스트에는 HTTPS 검증용 공개 CA 인증서만 복사합니다.
+- 기본 구성의 HTTPRoute 27개 중 20개는 [Gateway 설정](../gateway/config/)에 있습니다. [포털 동기화](../bootstrap/sync_access.py)는 앱 3개에 각각 로그인용과 로그아웃용 라우트를 하나씩 등록하고 SCIM 라우트 1개를 추가합니다. 생성한 라우트와 정책이 바뀌면 Kubernetes API에서 먼저 검증합니다.
+
+## 배포 결과 확인
+
+저장소 루트에서 [실행 환경](../docs/codex-cloud-k3s.md)을 준비하고 아래 명령으로 실제 릴리스와 리소스를 확인합니다.
+
+```sh
+./poc up all
+./poc helm list
+./poc helm get values envoy-gateway -n envoygateway-system
+./poc helm get values headlamp -n headlamp
+./poc helm get values valkey -n poc-gateway
+./poc helm get values cert-manager -n cert-manager
+./poc helm get manifest envoy-gateway -n envoygateway-system
+./poc helm get manifest headlamp -n headlamp
+./poc helm get manifest valkey -n poc-gateway
+./poc helm get manifest cert-manager -n cert-manager
+./poc kubectl get gateway,httproute,envoyproxy -A
+./poc kubectl get deploy,statefulset,certificate -A
+./poc kubectl get clustertrustbundles
+```

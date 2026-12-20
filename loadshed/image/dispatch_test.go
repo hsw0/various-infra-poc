@@ -30,21 +30,21 @@ func TestDispatch(t *testing.T) {
 		domain, route string
 		want          *recordingService
 	}{
-		{"poc/example/https", "app-ingest", base},
-		{"poc/example/http", "ingest-extra", base},
-		{"poc/example/https", "app-profile", base},
+		{"poc-gateway/example/https", "app-ingest", base},
+		{"poc-gateway/example/http", "ingest-extra", base},
+		{"poc-gateway/example/https", "app-profile", base},
 		{"other", "profile", base},
 		{"app-quota", "app-static", quota},
 	} {
-		id := "httproute/poc/" + tc.route + "/rule/0"
+		id := "httproute/poc-gateway/" + tc.route + "/rule/0"
 		r := &rls.RateLimitRequest{Domain: tc.domain, HitsAddend: 7, Descriptors: []*descriptor.RateLimitDescriptor{{Entries: []*descriptor.RateLimitDescriptor_Entry{{Key: id, Value: id}}}}}
 		out, err := d.ShouldRateLimit(t.Context(), r)
 		if err != nil || tc.want.got != r || out != tc.want.reply {
 			t.Fatal(tc, err)
 		}
 	}
-	id := "httproute/poc/ingest/rule/0"
-	r := &rls.RateLimitRequest{Domain: "poc/example/https", Descriptors: []*descriptor.RateLimitDescriptor{{Entries: []*descriptor.RateLimitDescriptor_Entry{{Key: id, Value: id}, {Key: "rule-0-match-0", Value: "flash"}}}}}
+	id := "httproute/poc-gateway/ingest/rule/0"
+	r := &rls.RateLimitRequest{Domain: "poc-gateway/example/https", Descriptors: []*descriptor.RateLimitDescriptor{{Entries: []*descriptor.RateLimitDescriptor_Entry{{Key: id, Value: id}, {Key: "rule-0-match-0", Value: "flash"}}}}}
 	if _, err := d.ShouldRateLimit(t.Context(), r); status.Code(err) != codes.Unavailable {
 		t.Fatal(err)
 	}

@@ -1,4 +1,4 @@
-"""Keep component and policy manifests compatible with kcp pruning and server-side apply."""
+"""Keep component and policy manifests compatible with Kubernetes pruning and server-side apply."""
 from pathlib import Path
 import unittest
 
@@ -27,7 +27,7 @@ class PortalCRDs(unittest.TestCase):
                 entries[name] = obj["spec"]
                 self.assertEqual(obj["apiVersion"], api)
                 self.assertEqual(obj["kind"], definition["names"]["kind"])
-                self.assertEqual(obj["metadata"]["namespace"], "poc")
+                self.assertEqual(obj["metadata"]["namespace"], "portal")
                 self.check_fields(obj["spec"], schema)
         self.assertTrue(entries)
         return entries, schema

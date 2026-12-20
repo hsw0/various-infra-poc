@@ -28,8 +28,8 @@ interface Catalog {
 let loaded: Catalog | undefined;
 function catalog(): Catalog {
   if (loaded) return loaded;
-  const result = spawnSync(process.env.CONTAINER_ENGINE || 'docker', [
-    'compose', 'exec', '-T', 'grouper-web', 'cat', '/run/secrets/permissions.json',
+  const result = spawnSync(process.env.CONTAINER_ENGINE || './scripts/k8s/engine.py', [
+    'exec', '-T', 'grouper-web', 'cat', '/run/secrets/permissions.json',
   ], { encoding: 'utf8', stdio: 'pipe', timeout: 30000 });
   if (result.status !== 0) throw new Error('Grouper의 권한 설정을 읽을 수 없습니다.');
   let data: Catalog;

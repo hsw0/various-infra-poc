@@ -19,6 +19,8 @@ import (
 	metrics "k8s.io/metrics/pkg/apis/metrics/v1beta1"
 )
 
+const poolNamespace = "mock-metrics"
+
 type member struct {
 	uid   types.UID
 	cores float64
@@ -30,21 +32,23 @@ type collector struct {
 }
 
 func newCollector() (*collector, error) {
-	ca, err := os.ReadFile("/run/secrets/kcp.crt")
+	const account = "/var/run/secrets/kubernetes.io/serviceaccount/"
+	ca, err := os.ReadFile(account + "ca.crt")
 	if err != nil {
 		return nil, err
 	}
 	roots := x509.NewCertPool()
 	if !roots.AppendCertsFromPEM(ca) {
-		return nil, fmt.Errorf("invalid kcp CA")
+		return nil, fmt.Errorf("invalid Kubernetes CA")
 	}
-	token, err := os.ReadFile("/run/secrets/cpu-reader.token")
-	if err != nil {
-		return nil, err
-	}
-	client := http.Client{Timeout: 2 * time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots, ServerName: "localhost"}}}
+	client := http.Client{Timeout: 2 * time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots}}}
 	get := func(path string, dst any) error {
-		req, err := http.NewRequest("GET", "https://kcp.poc.svc.cluster.local/clusters/root:gateway"+path, nil)
+		// Kubelet rotates the projected token while long-running experiments are active.
+		token, err := os.ReadFile(account + "token")
+		if err != nil {
+			return err
+		}
+		req, err := http.NewRequest("GET", "https://kubernetes.default.svc"+path, nil)
 		if err != nil {
 			return err
 		}
@@ -67,7 +71,7 @@ func pool(slices []discovery.EndpointSlice, pods []core.Pod) map[string]member {
 	for _, slice := range slices {
 		for _, ep := range slice.Endpoints {
 			ref := ep.TargetRef
-			if ep.Conditions.Ready != nil && *ep.Conditions.Ready && ref != nil && ref.Kind == "Pod" && (ref.Namespace == "" || ref.Namespace == "poc") && ref.UID != "" {
+			if ep.Conditions.Ready != nil && *ep.Conditions.Ready && ref != nil && ref.Kind == "Pod" && (ref.Namespace == "" || ref.Namespace == poolNamespace) && ref.UID != "" {
 				ready[ref.UID] = ref.Name
 			}
 		}
@@ -97,10 +101,10 @@ func (c *collector) poll(l *limiter) error {
 	var slices discovery.EndpointSliceList
 	var pods core.PodList
 	var samples metrics.PodMetricsList
-	if err := c.get("/apis/discovery.k8s.io/v1/namespaces/poc/endpointslices?labelSelector=kubernetes.io%2Fservice-name%3Dshedding-origin", &slices); err != nil {
+	if err := c.get("/apis/discovery.k8s.io/v1/namespaces/"+poolNamespace+"/endpointslices?labelSelector=kubernetes.io%2Fservice-name%3Dshedding-origin", &slices); err != nil {
 		return err
 	}
-	if err := c.get("/api/v1/namespaces/poc/pods", &pods); err != nil {
+	if err := c.get("/api/v1/namespaces/"+poolNamespace+"/pods", &pods); err != nil {
 		return err
 	}
 	members := pool(slices.Items, pods.Items)
@@ -114,7 +118,7 @@ func (c *collector) poll(l *limiter) error {
 	if len(members) == 0 {
 		return nil
 	}
-	if err := c.get("/apis/metrics.k8s.io/v1beta1/namespaces/poc/pods", &samples); err != nil {
+	if err := c.get("/apis/metrics.k8s.io/v1beta1/namespaces/"+poolNamespace+"/pods", &samples); err != nil {
 		return err
 	}
 	now := time.Now()

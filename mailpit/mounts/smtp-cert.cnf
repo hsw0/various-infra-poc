@@ -4,9 +4,9 @@ distinguished_name = subject
 x509_extensions = server
 
 [subject]
-CN = mail
+CN = mailpit
 
 [server]
 basicConstraints = critical,CA:FALSE
 extendedKeyUsage = serverAuth
-subjectAltName = DNS:mail
+subjectAltName = DNS:mailpit, DNS:mailpit.mailpit.svc.cluster.local

@@ -21,7 +21,7 @@ metadata:
   title: Keycloak Admin REST API
   annotations:
     portal.example.org/test-server: https://sso-admin.poc.localhost:8443/admin
-    portal.example.org/test-upstream: http://keycloak:8080
+    portal.example.org/test-upstream: http://keycloak.keycloak.svc.cluster.local:8080
     portal.example.org/token-scopes: kc-admin-api
 spec:
   type: openapi
@@ -37,7 +37,7 @@ metadata:
   title: SCIM 2.0
   annotations:
     portal.example.org/test-server: https://scim.poc.localhost:8443/ws/c3c2b806-418b-4e41-8643-02427334327c/scim/v2
-    portal.example.org/test-upstream: http://scim:8080
+    portal.example.org/test-upstream: http://scim.scimsandbox.svc.cluster.local:8080
 spec:
   type: openapi
   lifecycle: experimental
@@ -52,7 +52,7 @@ metadata:
   title: SCIM 2.0 (ChatGPT Enterprise)
   annotations:
     portal.example.org/test-server: https://scim.poc.localhost:8443/ws/164c630f-4f2a-45e3-914f-e2b77be139a5/scim/v2
-    portal.example.org/test-upstream: http://scim:8080
+    portal.example.org/test-upstream: http://scim.scimsandbox.svc.cluster.local:8080
 spec:
   type: openapi
   lifecycle: experimental
@@ -67,7 +67,7 @@ metadata:
   title: SCIM 2.0 (Slack)
   annotations:
     portal.example.org/test-server: https://scim.poc.localhost:8443/ws/bd1c0add-d379-4390-97ce-7efb2ba359d2/scim/v2
-    portal.example.org/test-upstream: http://scim:8080
+    portal.example.org/test-upstream: http://scim.scimsandbox.svc.cluster.local:8080
 spec:
   type: openapi
   lifecycle: experimental
@@ -82,7 +82,7 @@ metadata:
   title: SCIM 2.0 (Figma)
   annotations:
     portal.example.org/test-server: https://scim.poc.localhost:8443/ws/ef2c2c4f-1668-47ac-85a5-b5643fc951bc/scim/v2
-    portal.example.org/test-upstream: http://scim:8080
+    portal.example.org/test-upstream: http://scim.scimsandbox.svc.cluster.local:8080
 spec:
   type: openapi
   lifecycle: experimental

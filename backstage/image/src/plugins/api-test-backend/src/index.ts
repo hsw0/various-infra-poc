@@ -13,6 +13,7 @@ export default createBackendPlugin({
       deps: { router: coreServices.httpRouter, auth: coreServices.httpAuth, config: coreServices.rootConfig },
       async init({ router, auth, config }) {
         const catalog = await readFile(config.getString('apiTest.catalog'), 'utf8');
+        const trustedProxy = config.getString('apiTest.trustedProxy');
         const targets = parseAllDocuments(catalog).flatMap(doc => {
           const { name, annotations } = doc.toJS().metadata;
           if (!annotations?.['portal.example.org/test-upstream']) return [];
@@ -39,7 +40,7 @@ export default createBackendPlugin({
             if (!isIP(peer)) throw new Error('클라이언트 IP를 확인할 수 없습니다.');
             let hops = [peer];
             const client = req.get('x-forwarded-for');
-            if (client && isIP(client) && (await lookup('gateway', { all: true })).some(ip => ip.address === peer)) {
+            if (client && isIP(client) && (await lookup(trustedProxy, { all: true })).some(ip => ip.address === peer)) {
               hops = [client, peer];
             }
             headers.set('x-forwarded-for', hops.join(', '));

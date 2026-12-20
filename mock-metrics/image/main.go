@@ -1,12 +1,15 @@
-// Serve the PoC's virtual PodMetrics resource on the internal Compose network.
+// Serve synthetic PodMetrics through the Kubernetes aggregation layer.
 package main
 
 import (
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"log"
 	"net/http"
 	"os"
+	"slices"
 	"time"
 
 	core "k8s.io/api/core/v1"
@@ -16,24 +19,12 @@ import (
 	metrics "k8s.io/metrics/pkg/apis/metrics/v1beta1"
 )
 
+const namespace = "mock-metrics"
 const version = "metrics.k8s.io/v1beta1"
 
-type pool struct {
-	Cluster string
-	Pods    map[string]types.UID
-}
-
-func sample(dir, cluster string, now time.Time) (metrics.PodMetricsList, error) {
+func sample(dir string, pods map[string]types.UID, now time.Time) (metrics.PodMetricsList, error) {
 	list := metrics.PodMetricsList{TypeMeta: meta.TypeMeta{Kind: "PodMetricsList", APIVersion: version}}
-	var p pool
-	data, err := os.ReadFile(dir + "/pool.json")
-	if err != nil {
-		return list, err
-	}
-	if err := json.Unmarshal(data, &p); err != nil {
-		return list, err
-	}
-	if p.Cluster != cluster || p.Pods["origin-a"] == "" || p.Pods["origin-b"] == "" {
+	if pods["origin-a"] == "" || pods["origin-b"] == "" {
 		return list, errors.New("pool not ready")
 	}
 	mode, err := os.ReadFile(dir + "/load")
@@ -58,7 +49,7 @@ func sample(dir, cluster string, now time.Time) (metrics.PodMetricsList, error) 
 	}
 	for i, name := range []string{"origin-a", "origin-b"} {
 		list.Items = append(list.Items, metrics.PodMetrics{
-			ObjectMeta: meta.ObjectMeta{Name: name, Namespace: "poc", UID: p.Pods[name]},
+			ObjectMeta: meta.ObjectMeta{Name: name, Namespace: namespace, UID: pods[name]},
 			Timestamp:  meta.NewTime(now.UTC()), Window: meta.Duration{Duration: time.Second},
 			Containers: []metrics.ContainerMetrics{{Name: "app", Usage: core.ResourceList{core.ResourceCPU: resource.MustParse(usage[i])}}},
 		})
@@ -66,9 +57,9 @@ func sample(dir, cluster string, now time.Time) (metrics.PodMetricsList, error) 
 	return list, nil
 }
 
-func handler(dir string) http.Handler {
+func handler(dir, poolFile string) http.Handler {
 	mux := http.NewServeMux()
-	const base = "/clusters/{cluster}/apis/" + version
+	const base = "/apis/" + version
 	mux.HandleFunc("GET "+base, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(meta.APIResourceList{
@@ -76,8 +67,16 @@ func handler(dir string) http.Handler {
 			APIResources: []meta.APIResource{{Name: "pods", Kind: "PodMetrics", Namespaced: true, Verbs: meta.Verbs{"list"}}},
 		})
 	})
-	mux.HandleFunc("GET "+base+"/namespaces/poc/pods", func(w http.ResponseWriter, r *http.Request) {
-		list, err := sample(dir, r.PathValue("cluster"), time.Now())
+	mux.HandleFunc("GET "+base+"/namespaces/"+namespace+"/pods", func(w http.ResponseWriter, r *http.Request) {
+		// The node publishes the UIDs of the two real Pods. Only the load
+		// scenario is writable from the experiments.
+		var pods map[string]types.UID
+		data, err := os.ReadFile(poolFile)
+		if err != nil || json.Unmarshal(data, &pods) != nil {
+			http.Error(w, "pool not ready", http.StatusServiceUnavailable)
+			return
+		}
+		list, err := sample(dir, pods, time.Now())
 		if err != nil {
 			http.Error(w, "metrics unavailable", 503)
 			return
@@ -90,6 +89,40 @@ func handler(dir string) http.Handler {
 }
 
 func main() {
-	server := http.Server{Addr: ":19081", Handler: handler("/metrics"), ReadHeaderTimeout: 3 * time.Second}
-	log.Fatal(server.ListenAndServe())
+	// Only the authenticated API aggregation proxy may access the synthetic data.
+	ca, err := os.ReadFile("/run/configmaps/metrics-proxy/ca.crt")
+	if err != nil {
+		log.Fatal(err)
+	}
+	pool := x509.NewCertPool()
+	if !pool.AppendCertsFromPEM(ca) {
+		log.Fatal("invalid request header CA")
+	}
+	names, err := os.ReadFile("/run/configmaps/metrics-proxy/allowed-names.json")
+	if err != nil {
+		log.Fatal(err)
+	}
+	var allowed []string
+	if json.Unmarshal(names, &allowed) != nil || len(allowed) == 0 || slices.Contains(allowed, "") {
+		log.Fatal("expected the API server's requestheader-allowed-names")
+	}
+	server := http.Server{
+		Addr: ":19081", Handler: handler("/metrics", "/run/configmaps/metrics-proxy/pool.json"), ReadHeaderTimeout: 3 * time.Second,
+		TLSConfig: &tls.Config{
+			ClientCAs: pool, ClientAuth: tls.RequireAndVerifyClientCert, MinVersion: tls.VersionTLS12,
+			// Kubelet updates the mounted Secret when cert-manager renews it.
+			GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
+				const dir = "/run/secrets/mock-metrics/"
+				cert, err := tls.LoadX509KeyPair(dir+"tls.crt", dir+"tls.key")
+				return &cert, err
+			},
+			VerifyConnection: func(state tls.ConnectionState) error {
+				if !slices.Contains(allowed, state.PeerCertificates[0].Subject.CommonName) {
+					return errors.New("expected the cluster's aggregation proxy")
+				}
+				return nil
+			},
+		},
+	}
+	log.Fatal(server.ListenAndServeTLS("", ""))
 }

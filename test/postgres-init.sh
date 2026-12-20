@@ -1,20 +1,12 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-engine=${CONTAINER_ENGINE:-docker}
-# Start a throwaway cluster with no published port, app credentials or shared volumes.
-images=$("$engine" compose config --format json | jq -er '.services | .postgres.image, .["grouper-web"].image')
-postgres_image=$(head -n1 <<<"$images")
-grouper_image=$(tail -n1 <<<"$images")
+engine=${CONTAINER_ENGINE:-$PWD/scripts/k8s/engine.py}
+kube() { "$engine" kubectl -n poc-datastore "$@"; }
 export POSTGRES_PASSWORD LICENSE_DATABASE_PASSWORD GROUPER_DATABASE_PASSWORD
 POSTGRES_PASSWORD=$(openssl rand -hex 24)
 LICENSE_DATABASE_PASSWORD=$(openssl rand -hex 24)
 GROUPER_DATABASE_PASSWORD=$(openssl rand -hex 24)
-cluster=$("$engine" run --rm -d --network none -e POSTGRES_PASSWORD \
-  -e 'POSTGRES_INITDB_ARGS=--locale=C --lc-collate=C.UTF-8 --encoding=UTF8 --auth-host=scram-sha-256' \
-  "$postgres_image" -c listen_addresses=127.0.0.1)
-trap '"$engine" rm -fv "$cluster" >/dev/null 2>&1 || true' EXIT
-
 # Add a fifth, hyphenated service to detect hidden lists of supported directories.
 export SCIM_DIRECTORIES
 SCIM_DIRECTORIES=$(jq -nc '[
@@ -25,11 +17,44 @@ SCIM_DIRECTORIES=$(jq -nc '[
   workspace_id: ("10000000-0000-4000-8000-00000000000" + (.key|tostring))
 })')
 
+# A disposable Pod owns both processes. It uses no application credentials,
+# service account token, published port, persistent storage or Service selector.
+cluster=$(python3 - <<'PY' | kube create -f - -o name
+import json
+import os
+from pathlib import Path
+
+images = json.loads(Path("local/codex-cloud/k3s-lab.json").read_text())["images"]
+credentials = {k: os.environ[k] for k in ("LICENSE_DATABASE_PASSWORD", "GROUPER_DATABASE_PASSWORD")}
+
+
+def container(name, image, env, **options):
+    return dict(name=name, image=images[image], imagePullPolicy="Never",
+                env=[dict(name=k, value=v) for k, v in env.items()], **options)
+
+
+postgres = container("postgres", "postgres", dict(
+    credentials, POSTGRES_PASSWORD=os.environ["POSTGRES_PASSWORD"],
+    POSTGRES_INITDB_ARGS="--locale=C --lc-collate=C.UTF-8 --encoding=UTF8 --auth-host=scram-sha-256",
+    SCIM_DIRECTORIES=os.environ["SCIM_DIRECTORIES"]),
+    securityContext=dict(runAsUser=999, runAsGroup=999),
+    args=["-c", "listen_addresses=127.0.0.1"])
+java = container("java", "grouper-web", dict(
+    credentials, TEST_DB_ADMIN_PASSWORD=os.environ["POSTGRES_PASSWORD"],
+    TEST_JDBC_URL="jdbc:postgresql://127.0.0.1:5432/ledger"), command=["sleep", "infinity"])
+print(json.dumps(dict(apiVersion="v1", kind="Pod", metadata=dict(generateName="postgres-test-"),
+                      spec=dict(automountServiceAccountToken=False, restartPolicy="Never",
+                                terminationGracePeriodSeconds=3, containers=[postgres, java]))))
+PY
+)
+trap 'kube delete "$cluster" --ignore-not-found --timeout=60s >/dev/null' EXIT
+kube wait --for=condition=Ready "$cluster" --timeout=90s
+
 # Test the checkout against the same PostgreSQL and Java runtime as the stack.
 # shellcheck disable=SC2016
 tar -cf - postgres/mounts/*.sql postgres/mounts/scim/{check.sql,init.sql,schema/sql/*.sql} \
   test/{licenses,workflow-notifications,seat-requests}.sql |
-  "$engine" exec -i --user postgres -e LICENSE_DATABASE_PASSWORD -e GROUPER_DATABASE_PASSWORD -e SCIM_DIRECTORIES "$cluster" sh -eu -c '
+  kube exec -i "$cluster" -c postgres -- sh -eu -c '
   cd "$(mktemp -d)"
   tar -xf -
   sql=$PWD/postgres/mounts
@@ -136,10 +161,6 @@ Slack"
     WHERE EXISTS (SELECT FROM unnest(setconfig) AS setting WHERE setting LIKE \$\$search_path=%\$\$)")" = 0
 '
 
-export TEST_DB_ADMIN_PASSWORD=$POSTGRES_PASSWORD
 webinf=/opt/grouper/grouperWebapp/WEB-INF
-"$engine" run --rm -i --network "container:$cluster" --entrypoint /usr/bin/java \
-  -e TEST_DB_ADMIN_PASSWORD -e LICENSE_DATABASE_PASSWORD -e GROUPER_DATABASE_PASSWORD \
-  -e TEST_JDBC_URL=jdbc:postgresql://127.0.0.1:5432/ledger \
-  "$grouper_image" -cp "$webinf/classes:$webinf/lib/*" groovy.ui.GroovyMain \
+kube exec -i "$cluster" -c java -- /usr/bin/java -cp "$webinf/classes:$webinf/lib/*" groovy.ui.GroovyMain \
   -e 'evaluate(System.in.getText("UTF-8"))' <test/seat-ledger.groovy

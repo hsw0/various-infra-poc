@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Inspect the selected environment without pulling images or starting containers.
 set -u
+cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")/../../../.." || exit 1
 printf 'kernel=%s arch=%s uid=%s pid1=%s\n' "$(uname -r)" "$(uname -m)" "$(id -u)" "$(cat /proc/1/comm)"
 df -h .
 df -i .
@@ -11,13 +12,12 @@ for metric in memory.current memory.max memory.events; do
   fi
 done
 curl -V | grep '^Features:' || echo 'Check curl HTTP2/HTTP3 support'
-for ca in "${CODEX_BUILD_CA:-/etc/ssl/certs/ca-certificates.crt}" "${CODEX_PROXY_CERT:-}"; do
-  [[ -z $ca ]] || test -s "$ca" || echo "CA file missing or empty: $ca"
-done
-for name in docker python3 podman runsc crun newuidmap newgidmap; do
+ca=${CODEX_BUILD_CA:-/etc/ssl/certs/ca-certificates.crt}
+test -s "$ca" || echo "CA file missing or empty: $ca"
+for name in docker python3 jq flock tar sha256sum getent; do
   command -v "$name" || printf '%s missing\n' "$name"
 done
-for path in /sys/fs/cgroup /dev/kvm /dev/fuse; do
+for path in /sys/fs/cgroup /dev/kvm; do
   if [[ ! -e $path ]]; then
     echo "$path missing"
   elif [[ -w $path ]]; then
@@ -26,6 +26,11 @@ for path in /sys/fs/cgroup /dev/kvm /dev/fuse; do
     echo "$path not writable"
   fi
 done
+if [[ -c /dev/fuse ]]; then
+  echo 'Current shell sees /dev/fuse'
+else
+  echo 'Current shell cannot see /dev/fuse. Check test -c /dev/fuse on the Codex Cloud host outside the sandbox.'
+fi
 if [[ -f /sys/fs/cgroup/cgroup.controllers ]]; then
   echo "cgroup v2 controllers: $(cat /sys/fs/cgroup/cgroup.controllers)"
 fi
@@ -36,17 +41,24 @@ for file in /etc/subuid /etc/subgid; do
   fi
 done
 if command -v docker >/dev/null; then
-  docker compose version || echo 'Docker Compose unavailable'
+  # Match the launcher even when the caller selected a different Docker context.
+  unset DOCKER_CONTEXT DOCKER_TLS DOCKER_TLS_VERIFY DOCKER_CERT_PATH
+  export DOCKER_HOST=unix:///var/run/docker.sock
   docker info --format 'storage={{.Driver}} cgroup={{.CgroupDriver}} version={{.CgroupVersion}} security={{.SecurityOptions}}' ||
     echo 'Docker daemon unavailable'
   engine="envoygateway-cloud-$(printf '%s' "$PWD" | sha256sum | cut -c1-12)"
-  data=${CODEX_CLOUD_DATA_VOLUME:-$engine-data}
-  echo "Expected outer container=$engine data=$data"
-  docker ps -a --filter name=envoygateway-cloud- --format '{{.Names}} {{.Status}} {{.Ports}}'
-  docker volume ls -q --filter "name=^$data$"
+  volume="$engine-k3s-data-v3"
+  echo "Expected k3s node=$engine-k3s data=$volume"
+  docker ps -a --filter name="$engine-k3s" --format '{{.Names}} {{.Status}} {{.Ports}}'
+  if [[ $(docker container inspect -f '{{.State.Running}}' "$engine-k3s" 2>/dev/null) == true ]]; then
+    docker exec "$engine-k3s" sh -c '
+      if [ -c /dev/fuse ]; then echo "Node sees /dev/fuse"; else echo "Node cannot see /dev/fuse"; fi
+      k3s ctr plugins ls | grep -E "snapshotter.*fuse-overlayfs" || echo "No fuse-overlayfs plugin status"
+    '
+  fi
+  docker volume ls -q --filter "name=^$volume$"
   if command -v ss >/dev/null; then
-    ss -H -lntu '( sport = :6443 or sport = :8443 or sport = :19000 or sport = :19001 )'
+    ss -H -lntu '( sport = :8443 or sport = :19000 or sport = :19001 )'
   fi
 fi
-if command -v podman >/dev/null; then podman --version; fi
-if command -v runsc >/dev/null; then runsc --version; fi
+python3 -c 'import yaml; print("PyYAML", yaml.__version__)'

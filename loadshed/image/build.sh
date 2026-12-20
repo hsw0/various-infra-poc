@@ -1,5 +1,5 @@
 #!/bin/sh
-# Build the Compose image without ElastiCache IAM. Go forbids overlays in
+# Build the RLS image without ElastiCache IAM. Go forbids overlays in
 # GOMODCACHE, so replace only the pinned module in a disposable module file.
 set -eu
 out=${1:?output binary required}

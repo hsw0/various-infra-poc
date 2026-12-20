@@ -154,4 +154,4 @@ FROM server
 COPY --link --from=assets --chmod=u=rwX,go=rX / /
 USER 1000:1000
 ENTRYPOINT ["/usr/local/bin/tini", "-s", "-v", "-g", "--"]
-CMD ["sh", "-ec", "node plugins/api-test-backend/api-catalog.mjs && exec node packages/backend/src/index.ts --config app-config.yaml --config app-config.backend.yaml --config app-config.integrations.yaml"]
+CMD ["sh", "-ec", "node plugins/api-test-backend/api-catalog.mjs && exec node packages/backend/src/index.ts --config app-config.yaml --config /run/configmaps/backstage/app-config.backend.yaml --config /run/configmaps/backstage/app-config.integrations.yaml"]

@@ -115,13 +115,13 @@ Grouper 기본 화면에서는 Grouper의 승인 규칙과 관리자 권한이 �
 | 좌석 승인자, 등급별 기본 예산, [승인 후 처리 방식](licenses.md#서비스별-좌석-처리-방식) | [AccessPolicy][policy]의 `spec.seats.request.approvers`, `spec.seats.options[].budget`, `spec.seats.fulfillment` |
 | 좌석 배정과 원장 관리 담당자 | `grouper-operators` 정책의 `spec.licenseOperators` |
 
-Component와 AccessPolicy는 kcp의 `poc` 네임스페이스에 있습니다. `AccessPolicy.spec.targetRef.name`이 같은 네임스페이스의 `Component.metadata.name`을 가리킵니다. Component의 `spec.owner`는 유지보수 팀입니다.
+Component와 AccessPolicy는 `portal` 네임스페이스에 있습니다. `AccessPolicy.spec.targetRef.name`이 같은 네임스페이스의 `Component.metadata.name`을 가리킵니다. Component의 `spec.owner`는 유지보수 팀입니다.
 
 승인자와 배정 담당자는 [직원 명단](../ad/mounts/staff.psv)의 `bob`, `maya.patel`처럼 **사내 아이디**로 지정합니다. 재직 상태가 `active`이고 `access:org:Employee`에 직접 가입한 직원이어야 합니다. [Grouper 초기화 스크립트](../grouper/mounts/scripts/seed.gsh)는 AD에서 아이디를 조회해 **Consistency GUID**로 담당자를 등록합니다. 신청서와 결정 기록에서도 이 GUID로 직원을 구분합니다. [식별자와 조직 동기화](ad-identity.md)에서 로그인 ID와 GUID의 관계를 확인할 수 있습니다.
 
 예를 들어 `data-research-signin` 정책의 `eligible`은 `access:org:department-Data`입니다. 데이터 부서 직원 김민지는 신청할 수 있고 영업 부서 직원 Maya Patel은 신청할 수 없습니다. 이 조건은 Grouper의 그룹 열람 권한과 신청 단계에 모두 적용됩니다.
 
-기본 설정으로 기동하면 [Toolbox](../bootstrap/sync_access.py)가 YAML을 검증해 kcp에 적용합니다. 그런 다음 kcp에서 Component와 AccessPolicy를 다시 읽어 서비스별 설정 파일을 만듭니다. Grouper가 담당자 그룹과 신청서를 갱신하고 실제 멤버십을 확인해 신청·결재 자격을 판단합니다. Backstage는 그 결과를 보여 줍니다. [서비스 목록](https://backstage.poc.localhost:8443/catalog)에는 도구 소개와 신청 화면으로 가는 링크를 공개합니다.
+기본 설정으로 기동하면 [Toolbox](../bootstrap/sync_access.py)가 YAML을 검증해 클러스터에 적용합니다. 그런 다음 클러스터에서 Component와 AccessPolicy를 다시 읽어 서비스별 설정 파일을 만듭니다. Grouper가 담당자 그룹과 신청서를 갱신하고 실제 멤버십을 확인해 신청·결재 자격을 판단합니다. Backstage는 그 결과를 보여 줍니다. [서비스 목록](https://backstage.poc.localhost:8443/catalog)에는 도구 소개와 신청 화면으로 가는 링크를 공개합니다.
 
 ### AWS 개발 환경을 엔지니어링 부서만 신청하도록 바꾸기
 
@@ -143,17 +143,17 @@ Component와 AccessPolicy는 kcp의 `poc` 네임스페이스에 있습니다. `A
 시작 명령을 실행할 때마다 승인자·운영자 그룹을 원장에 맞게 갱신합니다. 일반 직원의 기존 그룹 가입은 유지합니다. Grouper에서 수동으로 추가한 담당자는 다음 기동 때 빠질 수 있습니다. 컨테이너만 재시작하면 원장을 다시 적용하지 않습니다.
 
 ```sh
-docker compose exec -T toolbox kubectl -n poc get accesspolicies.portal.syscall.io vpn-signin -o yaml
-docker compose exec -T toolbox sh -c 'poc-runtime permissions | jq ".requests[\"access:VPN\"]"'
+./poc exec toolbox kubectl -n portal get accesspolicies.portal.syscall.io vpn-signin -o yaml
+./poc exec toolbox sh -c 'poc-runtime permissions | jq ".requests[\"access:VPN\"]"'
 ```
 
-첫 명령은 kcp에 저장된 정책을, 두 번째는 Toolbox가 현재 게시한 설정을 보여 줍니다. `[seed]` 단계에서 변경이 거부됐다면 두 결과가 다를 수 있습니다. 실제 승인자는 Grouper의 `app:approvers:requestVPN`에서 확인합니다.
+첫 명령은 클러스터에 저장된 정책을, 두 번째는 Toolbox가 현재 게시한 설정을 보여 줍니다. `[seed]` 단계에서 변경이 거부됐다면 두 결과가 다를 수 있습니다. 실제 승인자는 Grouper의 `app:approvers:requestVPN`에서 확인합니다.
 
-[kcp에 직접 정책을 등록하는 환경](poc-infra.md#리소스-변경)에서는 kcp의 리소스를 바꾸고 `PORTAL_CATALOG_SOURCE=cluster ./start.sh backstage`를 실행합니다. 이 모드는 네임스페이스의 전체 Component와 AccessPolicy를 읽습니다. 기본 모드는 파일에 선언된 리소스만 다시 읽습니다.
+[클러스터에 직접 정책을 등록하는 환경](poc-infra.md#리소스-변경)에서는 클러스터의 리소스를 바꾸고 `PORTAL_CATALOG_SOURCE=cluster ./start.sh backstage`를 실행합니다. 이 모드는 네임스페이스의 전체 Component와 AccessPolicy를 읽습니다. 기본 모드는 파일에 선언된 리소스만 다시 읽습니다.
 
 ### 인계나 정책 변경이 멈췄을 때
 
-같은 작업 폴더에서 기동 명령이 끝나기 전에 다시 실행하면 두 번째 명령은 설정을 읽기 전에 종료됩니다. 서로 다른 체크아웃을 같은 Compose 프로젝트에 연결할 때도 한 번에 한 곳에서만 배포하세요. `flock`이 없는 환경에서 강제 종료로 `.local/start.lock.d`가 남으면 초기화나 배포가 실행 중인지 먼저 확인합니다. 둘 다 실행 중이 아니고 디렉터리가 비어 있을 때만 `rmdir .local/start.lock.d`로 정리합니다.
+같은 작업 폴더에서 기동 명령이 끝나기 전에 다시 실행하면 두 번째 명령은 `flock` 잠금을 얻지 못해 바로 종료됩니다. 첫 번째 명령이 끝난 뒤 다시 배포하세요. `flock`이 없는 환경에서 강제 종료로 `.local/start.lock.d`가 남으면 초기화나 배포가 실행 중인지 먼저 확인합니다. 둘 다 실행 중이 아니고 디렉터리가 비어 있을 때만 `rmdir .local/start.lock.d`로 정리합니다.
 
 담당자가 휴직하면 **후임자에게 먼저 인계**하는 편이 안전합니다. 휴직과 정책 변경을 함께 적용할 때 `[seed]` 단계에서 정책 변경이 거부돼도 AD에는 이미 휴직이 반영됐을 수 있습니다. 설치가 끝난 환경에서는 기존 정책을 유지한 채 휴직자의 미결 신청을 닫고 권한을 회수하며 서비스 계정을 중지합니다. 기동 결과는 실패로 기록됩니다. 로그에서 `[employment]`와 `[accounts]`를 확인하세요. 거절된 변경을 되돌릴 때는 재직 중인 후임자를 남겨 두고 `./start.sh backstage`로 다시 적용하세요. 휴직자를 다시 활성화해서 처리하지 마세요.
 
@@ -165,7 +165,7 @@ docker compose exec -T toolbox sh -c 'poc-runtime permissions | jq ".requests[\"
 | `AD identity changed` | 같은 이름의 사내 앱 그룹이 예전과 다른 GUID를 사용합니다. 이전 AD 그룹과 현재 그룹을 대조하세요. 계정·그룹을 복구하거나 옮길 때는 [식별자 관리 절차](ad-identity.md)를 따릅니다. |
 | 권한 삭제, 그룹·신청서·전송 대상 변경 | 이전 설정을 유지한 채 미결 신청을 처리하고 그룹을 비웁니다. AD나 SCIM에서도 해당 그룹에 남은 구성원이 없는지 확인한 뒤 새 설정을 적용합니다. 기동 도중에 멈췄다면 이전 원장을 복원하고 다시 기동해 해당 권한을 반납할 수 있는지부터 확인합니다. |
 
-**사내 앱을 폐기할 때**는 반납을 마친 뒤에도 AD의 `Portal-*` 그룹과 `svc_grouper`의 쓰기 위임, [Keycloak 클라이언트와 역할](../keycloak/README.md#적용과-확인), kcp의 앱 전용 Secret이 남아 있는지 확인하세요. 정책에서 항목을 지워도 이 리소스가 모두 자동으로 삭제되지는 않습니다. 같은 이름을 다른 앱에 다시 쓰기 전에 이전 앱의 설정을 정리합니다.
+**사내 앱을 폐기할 때**는 반납을 마친 뒤에도 AD의 `Portal-*` 그룹과 `svc_grouper`의 쓰기 위임, [Keycloak 클라이언트와 역할](../keycloak/README.md#적용과-확인), 클러스터의 앱 전용 Secret이 남아 있는지 확인하세요. 정책에서 항목을 지워도 이 리소스가 모두 자동으로 삭제되지는 않습니다. 같은 이름을 다른 앱에 다시 쓰기 전에 이전 앱의 설정을 정리합니다.
 
 ## 알림
 
@@ -173,7 +173,7 @@ docker compose exec -T toolbox sh -c 'poc-runtime permissions | jq ".requests[\"
 | --- | --- |
 | [Backstage 알림][notifications] | 승인자가 **승인 요청**을 누르면 승인함이 열립니다. 신청자가 **신청 승인** 또는 **신청 반려**를 누르면 내 신청이 열립니다. 좌석 신청도 포함합니다. |
 | [Mailpit 공유 메일함](https://mail.poc.localhost:8443/) | Grouper 기본 신청서의 결재 요청과 결과 메일을 받습니다. 직원의 이메일 주소로 필터링해 확인합니다. |
-| `docker compose logs --tail 50 relay` | 알림을 켠 사내 앱에서 실제 가입·탈퇴가 발생하면 그룹명과 `subjectId`를 기록합니다. 이름과 사내 아이디는 조회할 수 있는 항목만 표시합니다. 반려만으로는 기록이 생기지 않습니다. |
+| `./poc kubectl -n relay logs --tail=50 deploy/relay` | 알림을 켠 사내 앱에서 실제 가입·탈퇴가 발생하면 그룹명과 `subjectId`를 기록합니다. 이름과 사내 아이디는 조회할 수 있는 항목만 표시합니다. 반려만으로는 기록이 생기지 않습니다. |
 
 [Backstage 알림 작업](../backstage/image/src/plugins/grouper-backend/src/notifications.ts)은 15초마다 [전송 대상](../postgres/mounts/workflow-notifications.sql)을 조회해 한 번에 최대 50건을 처리합니다. 승인 요청과 처리 결과 모두 **보내기 직전**에 신청 상태와 수신자를 다시 확인합니다.
 
@@ -191,7 +191,7 @@ docker compose exec -T toolbox sh -c 'poc-runtime permissions | jq ".requests[\"
 
 기본 설정에서는 중계기에 로그만 남습니다. Slack을 켜면 채널에 “access:VPN 그룹에 김민지 (minji.kim) 추가”처럼 그룹명과 직원 정보가 전달됩니다. 이름과 사내 아이디를 모두 조회할 수 없으면 **조회할 수 없는 사용자**로 표시합니다.
 
-그룹명과 직원 정보를 외부 채널에 전달해도 되는 경우에만 Slack 앱에 `chat:write`를 부여하고 봇을 채널에 초대합니다. Git에서 제외된 `.env`에 `SLACK_BOT_TOKEN`과 `SLACK_CHANNEL_ID`를 함께 설정하고 `docker compose up -d relay`를 실행합니다. Slack 알림을 끌 때는 두 값을 모두 비우고 같은 명령을 실행합니다. 중계기는 마지막으로 전송에 성공한 메시지의 순번을 메모리에 보관하므로 재시작하거나 전송을 재시도할 때 메시지가 중복될 수 있습니다.
+기본 설정에서 노드는 Pod가 외부로 여는 새 연결을 차단합니다. 실습에서는 외부 Slack 채널로 보내는 기능을 끄고 [로컬 중계기](../relay/config/deployment.yaml)와 테스트 수신기로 메시지 내용을 확인합니다.
 
 ## 상태가 바뀌지 않을 때
 

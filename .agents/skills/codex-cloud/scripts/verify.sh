@@ -30,31 +30,11 @@ step() {
 features=$(curl -V | grep '^Features:' || true)
 for feature in HTTP2 HTTP3; do
   if ! grep -qw "$feature" <<<"$features"; then
-    echo "curl needs $feature for the Cloud listener test" >&2
+    echo "curl needs $feature for the Codex Cloud listener test" >&2
     exit 1
   fi
 done
-export BUILDKIT_PROGRESS=plain
-step prepare
-grep -E '^(engine=|inner storage=|inner volumes=)' "$log"
-required=(toolbox kcp gateway extension httpbun ad postgres mail keycloak mock-idp
-  headlamp aspire valkey rls mock-metrics)
-if [[ $target == all ]]; then
-  required+=(grouper-web grouper-worker scim scim-ui relay backstage)
-fi
 step up "$target"
 step test
-cloud compose ps -a --format json | python3 -c '
-import json, sys
-expected = set(sys.argv[1:])
-ready = set()
-for line in sys.stdin:
-    row = json.loads(line)
-    if row["State"] == "running" and row.get("Health") in ("", None, "healthy"):
-        ready.add(row["Service"])
-if expected - ready:
-    sys.exit("Not ready: " + ", ".join(sorted(expected - ready)))
-print(f"Ready: {len(expected)} required services")
-' "${required[@]}"
-grep -E '^HTTP/[23] 200$|^GatewayErrorPolicy:' "$log"
+grep -E '^HTTP/[23] 200$|^GatewayErrorPolicy:|^Ready: [0-9]+ required workloads' "$log"
 echo "Verified: $target"

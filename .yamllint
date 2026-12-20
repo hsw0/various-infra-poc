@@ -1,0 +1,7 @@
+ignore: |
+  **/pnpm-lock.yaml
+
+rules:
+  indentation:
+    spaces: 2
+    indent-sequences: true

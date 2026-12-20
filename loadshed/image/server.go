@@ -28,7 +28,7 @@ import (
 )
 
 // Use the same components as envoyproxy/ratelimit's runner. Its Run method
-// registers the reference service directly, so compose the handlers here.
+// registers the reference service directly, so combine the handlers here.
 func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
 	defer cancel()

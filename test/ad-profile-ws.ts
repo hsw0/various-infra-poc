@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { profileReferences } from './ad-profile.ts';
 import { launchBrowser, readAccounts } from './browser.ts';
 
-const engine = process.env.CONTAINER_ENGINE || 'docker';
+const engine = process.env.CONTAINER_ENGINE || './scripts/k8s/engine.py';
 const client = readFileSync(new URL('./profile-ws-client.ts', import.meta.url), 'utf8');
 const callback = 'https://backstage.poc.localhost:8443/api/auth/oidc/handler/frame';
 const authorize = 'https://sso.poc.localhost:8443/realms/world/protocol/openid-connect/auth';
@@ -48,7 +48,7 @@ async function main() {
       // Only the fixed test program is passed on the command line. The client secret and tokens stay in Backstage.
       step = user + ' WS check';
       const check = spawnSync(engine, [
-        'compose', 'exec', '-T', 'backstage', 'node', '--input-type=module-typescript', '--eval', client,
+        'exec', '-T', 'backstage', 'node', '--input-type=module-typescript', '--eval', client,
       ], {
         input: JSON.stringify({ code, verifier, callback, user, people }),
         stdio: ['pipe', 'inherit', 'pipe'], timeout: 110000,

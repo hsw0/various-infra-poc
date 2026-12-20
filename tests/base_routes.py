@@ -5,7 +5,7 @@ from ipaddress import ip_address
 import httpx2
 
 BROWSER_ACCEPT = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
-HTTPBUN_CLUSTER = "service/poc/httpbun/80/http"
+HTTPBUN_CLUSTER = "service/httpbun/httpbun/80/http"
 
 
 def assert_forwarded(headers, authority):
@@ -68,19 +68,19 @@ def assert_problem(response, status, *, internal=True, client_request_id=None):
         if status == 429:
             assert envoy["response_flags"] == ["RL"]
         if status != 404:
-            assert envoy["route"].startswith("httproute/poc/")
+            assert envoy["route"].startswith("httproute/poc-gateway/")
     assert problem == {"type": "about:blank", "title": HTTPStatus(status).phrase, "status": status}
 
 
 def active_config(client, resource):
-    response = client.get("http://127.0.0.1:19001/config_dump", params={"resource": resource})
+    response = client.get("http://gateway.poc-gateway.svc.cluster.local:19001/config_dump", params={"resource": resource})
     return response.raise_for_status().json()["configs"]
 
 
 def verify_base_routes(tls):
     with httpx2.Client(verify=tls, trust_env=False, timeout=5) as client:
         https = "https://httpbun.poc.localhost"
-        for base in ("http://localhost", https):
+        for base in ("http://gateway.poc-gateway.svc.cluster.local", https):
             # A valid app path on an unknown host selects the wildcard direct response.
             host = {"Host": "nxdomain.example.invalid"}
             health = client.get(base + "/.internal/proxy/health", headers=host)
@@ -111,7 +111,7 @@ def verify_base_routes(tls):
         assert_problem(challenge, 401)
         assert challenge.json()["envoy"]["response_code_details"].startswith("jwt_authn_access_denied")
         assert "response_flags" not in challenge.json()["envoy"]
-        assert challenge.json()["envoy"]["upstream_cluster"].startswith("httproute/poc/ingest/")
+        assert challenge.json()["envoy"]["upstream_cluster"].startswith("httproute/poc-gateway/ingest/")
         assert challenge.headers["www-authenticate"].startswith("Bearer ")
 
         naver = client.get(https + "/robots.txt", headers={"Host": "naver.com"})
@@ -123,7 +123,7 @@ def verify_base_routes(tls):
         assert_html(client.get(https + "/missing", headers={**browser, "Host": "app.poc.localhost"}), 404)
         login = client.get("https://load.poc.localhost/ingest", headers=browser)
         assert_html(login, 401)
-        assert "jwt_authn_access_denied" in login.text and "httproute/poc/ingest/" in login.text
+        assert "jwt_authn_access_denied" in login.text and "httproute/poc-gateway/ingest/" in login.text
         assert "<dt>Upstream cluster</dt>" in login.text
         assert login.headers["www-authenticate"].startswith("Bearer ")
         unsafe = client.get("https://load.poc.localhost/ingest", headers={"X-Request-ID": "<script>"})
@@ -207,9 +207,9 @@ def verify_base_routes(tls):
                     assert any("endpoint-load-metrics" in script for script in scripts) == is_load, route["name"]
                     limits = per_filter.get("envoy.filters.http.ratelimit", {}).get("rate_limits", [])
                     assert any(rule.get("apply_on_stream_done") for rule in limits) == is_load, route["name"]
-        for name in ("http-80", "poc/example/https"):
+        for name in ("http-80", "poc-gateway/example/https"):
             assert routes[name]["ignore_path_parameters_in_path_matching"], name
-        hosts = routes["poc/example/https"]["virtual_hosts"]
+        hosts = routes["poc-gateway/example/https"]["virtual_hosts"]
         # HTTP/2 may reuse the app connection for IdP redirects and HTTPbun.
         domains = {domain for v in hosts for domain in v["domains"]}
         assert {"app.poc.localhost", "sso.poc.localhost", "grouper.poc.localhost",
@@ -221,7 +221,7 @@ def verify_base_routes(tls):
             assert "random_sampling" not in rule.get("tracing", {})
         for name in ("httpbun", "app-ingest", "app-profile", "app-quota", "app-static"):
             rules = [r["route"] for v in hosts for r in v["routes"]
-                     if r["name"].startswith(f"httproute/poc/{name}/")]
+                     if r["name"].startswith(f"httproute/poc-gateway/{name}/")]
             assert rules, name
             for rule in rules:
                 assert rule["cluster"] == HTTPBUN_CLUSTER, name
@@ -232,29 +232,31 @@ def verify_base_routes(tls):
         configs = active_config(client, "dynamic_active_clusters")
         clusters = {c["cluster"]["name"]: c["cluster"] for c in configs}
         for name in (
-            HTTPBUN_CLUSTER,
-            "httproute/poc/keycloak/rule/1",
-            "httproute/observability/aspire-ui/rule/0",
-            "securitypolicy/poc/app-identity/oidc/0",
-            "securitypolicy/poc/app-identity/jwt/0",
-            "ratelimit_cluster",
+            "securitypolicy/poc-gateway/app-identity/oidc/0",
+            "securitypolicy/poc-gateway/app-identity/jwt/0",
         ):
             dns = clusters[name]["cluster_type"]["typed_config"]
             assert dns["dns_refresh_rate"] == "1s" and not dns.get("respect_dns_ttl", False), name
-        origins = [name for name, c in clusters.items()
-                   if any(lb["endpoint"]["address"].get("socket_address", {}).get("address")
-                          == "httpbun.poc.svc.cluster.local"
-                          for group in c.get("load_assignment", {}).get("endpoints", [])
-                          for lb in group.get("lb_endpoints", []))]
-        assert origins == [HTTPBUN_CLUSTER], origins
+        # Services publish Pod IPs through controller-managed EndpointSlices.
+        response = client.get("http://gateway.poc-gateway.svc.cluster.local:19001/config_dump?include_eds&resource=dynamic_endpoint_configs")
+        assignments = [c["endpoint_config"] for c in response.raise_for_status().json()["configs"]]
+        for name, port in (
+            (HTTPBUN_CLUSTER, 80),
+            ("service/keycloak/keycloak/8080/http", 8080),
+            ("service/observability/aspire/8080/http", 8080),
+            ("ratelimit_cluster", 8081),
+        ):
+            assert clusters[name]["type"] == "EDS", name
+            (assignment,) = (item for item in assignments if item["cluster_name"] == name)
+            (endpoint,) = (ep["endpoint"] for group in assignment["endpoints"] for ep in group["lb_endpoints"])
+            address = endpoint["address"]["socket_address"]
+            assert ip_address(address["address"]).is_private and address["port_value"] == port, name
+        assert clusters["ratelimit_cluster"]["transport_socket"]["name"] == "envoy.transport_sockets.tls"
         cluster = clusters[HTTPBUN_CLUSTER]
         limits = cluster["circuit_breakers"]["thresholds"][0]
         assert limits["max_requests"] == 64
         assert limits["max_pending_requests"] == 64
         assert limits["max_retries"] == 2
-        endpoint = cluster["load_assignment"]["endpoints"][0]["lb_endpoints"][0]["endpoint"]
-        address = endpoint["address"]["socket_address"]
-        assert (address["address"], address["port_value"]) == ("httpbun.poc.svc.cluster.local", 80)
         assert cluster["connect_timeout"] == "2s"
         assert cluster["upstream_connection_options"]["tcp_keepalive"] == {
             "keepalive_time": 180, "keepalive_interval": 17, "keepalive_probes": 5,

@@ -11,8 +11,9 @@ import time
 import httpx2
 
 from poc_runtime import root, runtime
+from recovery import check_running, stack_pods
 
-COMPOSE = [os.environ.get("CONTAINER_ENGINE", "docker"), "compose", "exec", "-T"]
+POD_EXEC = [os.environ.get("CONTAINER_ENGINE", "./scripts/k8s/engine.py"), "exec", "-T"]
 ROUTES = {
     "valkey": ("app.poc.localhost", "/quota"),
     "postgres": ("scim.poc.localhost", "/ws/c3c2b806-418b-4e41-8643-02427334327c/scim/v2/Users?count=1"),
@@ -24,7 +25,7 @@ TRANSITION = 10
 
 
 def execute(*args):
-    return subprocess.check_output([*COMPOSE, *args], cwd=root, text=True, timeout=15).strip()
+    return subprocess.check_output([*POD_EXEC, *args], cwd=root, text=True, timeout=15).strip()
 
 
 def sql(query):
@@ -109,6 +110,7 @@ def sample(pool, clients, fault=None):
 
 
 def main():
+    ids = stack_pods()
     tls = ssl.create_default_context(cadata=runtime("gateway-ca").decode())
     with ExitStack() as stack, ThreadPoolExecutor(16) as pool:
         clients = {}
@@ -125,8 +127,8 @@ def main():
             for fault in ("valkey", "postgres"):
                 print(f"Cycle {cycle}, delaying {fault} for 8s", flush=True)
                 if fault == "valkey":
-                    pause = 'VALKEYCLI_AUTH=$(cat /run/secrets/fault) valkey-cli -e --user fault CLIENT PAUSE 8000 ALL'
-                    if execute("valkey", "sh", "-ec", pause) != "OK":
+                    pause = 'VALKEYCLI_AUTH=$(cat /valkey/fault) valkey-cli -h valkey.poc-gateway.svc.cluster.local -e --user fault CLIENT PAUSE 8000 ALL'
+                    if execute("toolbox", "sh", "-ec", pause) != "OK":
                         raise RuntimeError("CLIENT PAUSE failed")
                 rows = sample(pool, clients, fault)
                 # Discard the first second for fault activation. Observe the
@@ -139,6 +141,7 @@ def main():
                 print(f"  SCIM connections={total}, lock waiters={waiting}", flush=True)
                 if waiting or total > 5:
                     raise RuntimeError("SCIM connection pool did not settle")
+    check_running(ids)
     print("All repeated delays recovered without a restart")
 
 

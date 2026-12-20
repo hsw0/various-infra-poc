@@ -71,7 +71,7 @@ class NativeResources(unittest.TestCase):
         self.assertNotIn(("Deployment", upstream.EG_NAMESPACE, "rls"), keys)
         self.assertIn(("APIService", None, "v1beta1.metrics.k8s.io"), keys)
 
-    def test_service_namespaces(self):
+    def test_service_namespaces_and_backend_grants(self):
         namespaces = {o["metadata"]["name"] for o in manifests.namespaces()}
         self.assertFalse(namespaces & {"poc", "scim", "scim-ui", "aspire", "mail"})
         for name in [*GROUPS["all"], "envoy"]:
@@ -92,6 +92,68 @@ class NativeResources(unittest.TestCase):
                 "aspire-dashboard": "observability",
             }.get(name, name)
             self.assertEqual(namespace, expected, name)
+
+        ports = {
+            (svc["metadata"]["namespace"], svc["metadata"]["name"]): {p["port"] for p in svc["spec"].get("ports", [])}
+            for svc in services()
+        }
+        self.assertEqual(ports["observability", "aspire"], {8080})
+        self.assertEqual(ports["observability", "otel-collector"], {4317, 4318})
+        headlamp = helm_resources("headlamp", manifests.chart_values("headlamp", {"aliases": []}))
+        service = next(obj for obj in headlamp if obj["kind"] == "Service")
+        ports[service["metadata"]["namespace"], service["metadata"]["name"]] = {p["port"] for p in service["spec"]["ports"]}
+        grants = set()
+        for path in ROOT.glob("*/config/reference-grant.yaml"):
+            for grant in yaml.safe_load_all(path.read_bytes()):
+                self.assertEqual(grant["kind"], "ReferenceGrant")
+                for target in grant["spec"]["to"]:
+                    target_id = (grant["metadata"]["namespace"], target["name"])
+                    if target["kind"] == "Service":
+                        self.assertEqual(target["group"], "")
+                        self.assertIn(target_id, ports)
+                    else:
+                        self.assertEqual(target_id, ("observability", "otlp"))
+                        self.assertEqual((target["group"], target["kind"]), ("gateway.envoyproxy.io", "Backend"))
+                    for source in grant["spec"]["from"]:
+                        grants.add((source["group"], source["kind"], source["namespace"], target_id))
+
+        def backend_refs(item):
+            if isinstance(item, list):
+                for value in item:
+                    yield from backend_refs(value)
+            elif isinstance(item, dict):
+                yield from item.get("backendRefs", [])
+                for value in item.values():
+                    yield from backend_refs(value)
+
+        needed = set()
+        documents = list(yaml.safe_load((ROOT / "portal/config/tool-routes.yaml").read_bytes()).values())
+        for path in manifests.GATEWAY.glob("*/*.yml"):
+            documents.extend(yaml.safe_load_all(path.read_bytes()))
+        for obj in documents:
+            if not isinstance(obj, dict) or "kind" not in obj:
+                continue
+            kind = obj["kind"]
+            ns = obj["metadata"].get("namespace")
+            if kind in {"Gateway", "HTTPRoute", "BackendTrafficPolicy", "ClientTrafficPolicy", "SecurityPolicy"}:
+                self.assertEqual(ns, "poc-gateway", obj["metadata"])
+            for ref in backend_refs(obj):
+                if ref["name"] == "local-idp":
+                    self.assertEqual(ref["kind"], "Backend")
+                    self.assertNotIn("namespace", ref)
+                    continue
+                target_id = (ref["namespace"], ref["name"])
+                if ref.get("kind", "Service") == "Service":
+                    self.assertIn(ref["port"], ports[target_id])
+                else:
+                    self.assertEqual((kind, ref["kind"], ref["port"]), ("EnvoyProxy", "Backend", 4317))
+                needed.add((obj["apiVersion"].split("/")[0], kind, ns, target_id))
+        self.assertEqual(grants, needed)
+
+        policy = yaml.safe_load((ROOT / "httpbun/config/traffic-policy.yaml").read_bytes())
+        self.assertEqual(policy["metadata"]["namespace"], manifests.namespace_for("httpbun"))
+        self.assertEqual(policy["spec"]["targetRefs"], [{"group": "", "kind": "Service", "name": "httpbun"}])
+        self.assertEqual(policy["spec"]["circuitBreaker"]["maxParallelRequests"], 64)
 
     def test_api_authentication_uses_the_gateway_service_and_public_ca(self):
         ips = {"gateway": "192.0.2.1", "ad": "192.0.2.2", "toolbox": "192.0.2.3"}
@@ -320,7 +382,8 @@ class KubernetesLab(unittest.TestCase):
             values = manifests.chart_values("envoy-gateway", self.lab)
             rls = values["config"]["envoyGateway"]["provider"]["kubernetes"]["rateLimitDeployment"]
             return rls["patch"]["value"]["spec"]["template"]["spec"]
-        return manifests.template(name)["spec"]["template"]["spec"]
+        resources = workload(name, self.lab, ROOT, credentials=credentials_for(name))
+        return resources[-1]["spec"]["template"]["spec"]
 
     def test_grouper_worker_loads_the_directory_only_during_initialization(self):
         name = "grouper-worker"
@@ -330,6 +393,18 @@ class KubernetesLab(unittest.TestCase):
 
         self.assertEqual(mounted_loader(loader["spec"]["template"]["spec"]), "directory-loader.properties")
         self.assertEqual(mounted_loader(self.pod_spec(name)), "grouper-loader.properties")
+
+    def test_controller_uses_registry_image_for_rls(self):
+        refs = images.resolve(manifests.image_refs("limits"))
+        lab = {"images": refs, "target": "limits", "aliases": []}
+        values = manifests.chart_values("envoy-gateway", lab)
+        config = next(o for o in helm_resources("envoy-gateway", values) if o["kind"] == "ConfigMap")
+        provider = yaml.safe_load(config["data"]["envoy-gateway.yaml"])["provider"]["kubernetes"]
+        rls = provider["rateLimitDeployment"]
+        pod = rls["patch"]["value"]["spec"]["template"]["spec"]
+        self.assertEqual(rls["container"]["image"], refs["rls"])
+        self.assertEqual(pod["containers"][0]["image"], refs["rls"])
+        self.assertEqual(pod["containers"][0]["imagePullPolicy"], "IfNotPresent")
 
     def test_build_covers_every_local_image_once(self):
         self.assertSetEqual(set(GROUPS["all"]) - manifests.HELM_WORKLOADS, set(manifests.WORKLOAD_FILES))
@@ -374,6 +449,15 @@ class KubernetesLab(unittest.TestCase):
                             self.assertTrue(m["readOnly"])
                 self.assertEqual(mounted, set(volumes))
 
+    def test_toolbox_registers_the_same_fqdn_as_its_ssh_service(self):
+        ips = {("toolbox", "toolbox"): "192.0.2.1", ("ad", "ad"): "192.0.2.2", ("poc-gateway", "gateway"): "192.0.2.3"}
+        lab = {**self.lab, "aliases": manifests.host_aliases(ips)}
+        toolbox = workload("toolbox", lab, ROOT, credentials={})[-1]["spec"]["template"]["spec"]
+        self.assertEqual(toolbox["hostnameOverride"], "toolbox.directory.poc.test")
+        self.assertNotIn("hostname", toolbox)
+        self.assertNotIn(toolbox["hostnameOverride"], json.dumps(toolbox["hostAliases"]))
+        self.assertIn("dc.directory.poc.test", json.dumps(toolbox["hostAliases"]))
+
     def test_gateway_token_and_test_credentials_are_separate(self):
         controller = self.pod_spec("envoy-gateway")
         tests = self.pod_spec("tests")
@@ -404,6 +488,8 @@ class KubernetesLab(unittest.TestCase):
         env = credentials_for(name)
         config, secret, dep = workload(name, self.lab, ROOT, credentials=env)
         self.assertEqual(config["metadata"], {"namespace": "portal", "name": "backstage-config"})
+        integrations = yaml.safe_load(config["data"]["app-config.integrations.yaml"])
+        self.assertEqual(integrations["apiTest"]["trustedProxy"], "gateway-pods.poc-gateway.svc.cluster.local")
         self.assertEqual(set(config["data"]), {"app-config.backend.yaml", "app-config.integrations.yaml", "catalog.yaml"})
         self.assertNotIn("test-sentinel", json.dumps(config))
         self.assertEqual(secret["metadata"]["namespace"], "portal")
@@ -425,6 +511,15 @@ class KubernetesLab(unittest.TestCase):
             (src / "examples/catalog.yaml").symlink_to(src / "unlisted.yaml")
             with self.assertRaisesRegex(ValueError, "Invalid public config"):
                 workload(name, self.lab, root, credentials=env)
+
+    def test_config_checksum_preserves_pod_annotations(self):
+        obj = manifests.template("toolbox")
+        obj["spec"]["template"]["metadata"]["annotations"] = {"example.org/team": "platform"}
+        with patch.object(manifests, "template", return_value=obj):
+            deployment = workload("toolbox", self.lab, ROOT, credentials={})[-1]
+        annotations = deployment["spec"]["template"]["metadata"]["annotations"]
+        self.assertEqual(annotations["example.org/team"], "platform")
+        self.assertIn("poc.localhost/config", annotations)
 
     def test_services_select_their_workload(self):
         pods = {}

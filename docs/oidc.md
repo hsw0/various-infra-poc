@@ -7,9 +7,10 @@
 | [김민지가 VPN을 승인받고 반납하면 언제부터 접속이 거절되나요?](#업무-도구별-로그인-확인) | `./start.sh backstage` |
 | [앱이 로그인한 직원과 소속을 어떻게 구별하나요?](#브라우저에서-로그인하기) | `./start.sh gateway-tests` |
 | [사무실 IP가 같으면 요청 한도도 함께 쓰나요?](#공유-ip-한도) | `./start.sh gateway-tests` |
-| [Bob과 Alice 모두 Headlamp에 로그인했는데 왜 Bob만 라우트를 볼 수 있나요?](#headlamp에서-kcp-보기) | `./start.sh dashboards` |
+| [Alice와 Bob은 Headlamp에서 무엇을 볼 수 있나요?](#headlamp에서-라우트-보기) | `./start.sh dashboards` |
+| [kubectl에서도 직원 계정으로 로그인할 수 있나요?](#kubernetes-로그인-확인) | `./start.sh dashboards` |
 
-모두 확인하려면 `./start.sh all`로 시작합니다. [게이트웨이 빠른 실행](gateway.md#빠른-실행)에는 Podman과 Codex Cloud 실행 방법도 있습니다.
+모두 확인하려면 `./start.sh all`로 시작합니다. [게이트웨이 빠른 실행](gateway.md#빠른-실행)에는 Codex Cloud 실행 방법도 있습니다.
 
 ## 업무 도구별 로그인 확인
 
@@ -100,7 +101,7 @@ ID 토큰 쿠키가 있으면 [라우트 설정](../gateway/config/limits/shared
 
 [요청 제한 서비스(RLS)](../loadshed/image/quota/main.go)는 [Valkey 스크립트](../loadshed/image/quota/admit.lua)를 한 번 실행해 한도를 검사하고 허용한 요청만 셉니다. 인증에 실패하거나 한도를 넘어 429를 받은 요청은 제외합니다. 요청을 허용한 뒤 백엔드에서 오류가 나도 해당 요청은 집계에 남습니다. Valkey의 시각을 기준으로 초를 구분합니다. RLS를 재시작해도 카운터는 다음 초까지 남습니다.
 
-[Compose](../compose.yaml)에서는 `REDIS_URL`과 `QUOTA_VALKEY_ADDR`에 같은 Valkey 주소를 지정합니다. RLS 인스턴스가 여러 개일 때도 모두 같은 주소를 사용합니다. 공유 한도 집계에 실패하면 RLS가 `UNAVAILABLE`을 반환하고 Envoy가 503을 보냅니다.
+[RLS Deployment](../gateway/config/controller/values-limits.yml)에서는 `REDIS_URL`과 `QUOTA_VALKEY_ADDR`에 같은 Valkey 주소를 지정합니다. RLS 인스턴스가 여러 개일 때도 모두 같은 주소를 사용합니다. 공유 한도 집계에 실패하면 RLS가 `UNAVAILABLE`을 반환하고 Envoy가 503을 보냅니다.
 
 ## 공개 정적 경로
 
@@ -115,31 +116,33 @@ Envoy의 `remote_address`에서 IP 대역을 구합니다. IPv4 매핑 IPv6 주�
 
 [k6 측정](robots.md)은 `httpbun.poc.localhost`를 직접 사용합니다. 위 한도는 `app.poc.localhost`에만 적용됩니다.
 
-## Headlamp에서 kcp 보기
+## Headlamp에서 라우트 보기
 
-**Bob은 `root:gateway` 워크스페이스 관리자입니다.** [역할 바인딩](../config/kcp/access.yaml)에서 `keycloak:bob`에게 `cluster-admin`을 부여합니다. Bob은 모든 네임스페이스에서 Secret을 조회하고 리소스를 변경하거나 삭제할 수 있습니다. 데모 로그인에서는 누구나 Bob을 고를 수 있으므로 이 환경은 로컬에서만 사용합니다.
+[Headlamp](https://headlamp.poc.localhost:8443/)는 [Keycloak 공개 클라이언트](../keycloak/mounts/realms/world/clients/kubernetes.yaml) `kubernetes`로 직접 로그인합니다. PKCE(S256)를 사용해 `/oidc-callback`에서 인증 코드를 교환합니다. [Gateway](../gateway/config/observability/headlamp.yml)는 Headlamp의 쿠키를 전달합니다. [Headlamp 차트 설정](../headlamp/config/values.yaml)에서 서비스 계정에 `cluster-admin`을 부여하는 옵션을 끕니다. 클러스터 내부 컨텍스트는 차트 기본값인 `main`을 사용합니다. 기본 네임스페이스는 지정하지 않습니다.
 
-1. [Headlamp](https://headlamp.poc.localhost:8443/)에 Bob으로 로그인합니다. `gateway` 컨텍스트는 kcp의 `root:gateway` 워크스페이스를 가리킵니다.
-2. [HTTPRoutes](https://headlamp.poc.localhost:8443/c/main/httproutes)에서 `headlamp` 라우트를 찾습니다. 개요 화면의 노드 메트릭 요청은 404여도 정상입니다. [모의 메트릭 서비스](poc-infra.md#podmetrics-가상-리소스)는 Pod 메트릭만 제공합니다.
-3. 다른 브라우저 프로필에서 Alice로 로그인합니다. 같은 목록을 요청하면 kcp가 403을 반환합니다. Alice에게는 [Headlamp 로그인 권한](../keycloak/README.md#앱-로그인-권한-변경)이 있지만 해당 워크스페이스를 관리할 권한은 없습니다.
+[Headlamp가 클러스터 접속 정보를 만들 때](https://github.com/kubernetes-sigs/headlamp/blob/v0.46.0/backend/pkg/kubeconfig/kubeconfig.go#L1270-L1345) 사용하는 `InClusterConfig()`는 토큰 파일을 읽습니다. 이 파일이 없으면 Pod는 준비 상태가 돼도 `main` 컨텍스트가 생기지 않습니다. 그래서 수신자가 `headlamp`인 10분짜리 서비스 계정 토큰을 마운트합니다. API 서버는 이 토큰을 받지 않습니다. 사용자가 화면에서 리소스를 조회할 때는 Keycloak이 발급한 ID 토큰으로 사용자별 권한을 확인합니다.
 
-[Headlamp 전용 정책](../config/resource/headlamp.yaml)에 따라 로그인한 사용자의 ID 토큰으로 `Authorization` 헤더를 설정합니다. Envoy는 발급자와 대상 클라이언트 `kubernetes`를 검증한 뒤 쿠키와 `X-Forwarded-Id-Token`을 제거합니다. Headlamp는 [프록시 인증](https://github.com/kubernetes-sigs/headlamp/blob/v0.46.0/docs/installation/in-cluster/identity-aware-proxy.md)을 통해 ID 토큰을 담은 인증 헤더를 kcp로 넘깁니다. [전용 kubeconfig](../bootstrap/kcp.sh)는 서버 주소, CA, 컨텍스트만 제공합니다. kcp는 토큰의 `preferred_username`에 `keycloak:`을 붙여 사용자별 권한을 검사합니다.
+1. Alice나 Bob으로 로그인합니다. **Overview**에서 노드와 이벤트를 확인합니다. 경고가 없을 때는 **Only warnings**를 끄면 일반 이벤트도 표시됩니다.
+2. [HTTPRoute 목록](https://headlamp.poc.localhost:8443/c/main/httproutes)에서 `poc-gateway` 네임스페이스의 라우트를 확인합니다. 두 계정 모두 워크로드와 Pod 로그, 네트워크, 스토리지, RBAC 설정을 조회할 수 있습니다.
+3. [데모 조회 역할](../headlamp/config/access.yaml)은 `idp:alice`와 `idp:bob`에만 연결됩니다. 리소스 변경이나 Pod 안에서 명령 실행은 허용하지 않습니다. **모든 네임스페이스에서 Secret의 값까지 읽을 수 있으므로 개인 실습 클러스터에서만 사용하세요.**
 
-## kcp에서 로그인 확인
+노드 메트릭을 조회할 권한이 있어도 CPU와 메모리 그래프는 비어 있을 수 있습니다. 이 실습에는 Metrics Server가 없고, [부하 실험용 API](poc-infra.md#podmetrics)는 실험 대상 Pod 두 개의 CPU 값만 제공합니다.
 
-저장소 루트에서 아래 명령을 실행합니다. [kcp 테스트](../tests/verify_kcp_oidc.py)는 Bob과 Alice가 받은 토큰으로 워크스페이스에 직접 요청을 보냅니다. 이전에 Alice에게 관리자 권한을 부여한 바인딩이 남아 있지 않은지도 확인합니다.
+## Kubernetes 로그인 확인
+
+[공개 클라이언트 `kubernetes`](../keycloak/mounts/realms/world/clients/kubernetes.yaml)는 Headlamp와 [kubelogin](https://github.com/int128/kubelogin)에서 함께 사용합니다. 두 앱 모두 PKCE(S256)로 로그인하고 발급받은 ID 토큰으로 Kubernetes API를 호출합니다.
+
+[kubelogin의 기본 주소](https://github.com/int128/kubelogin/blob/v1.36.5/docs/usage.md)는 `http://localhost:8000`입니다. 8000번이 사용 중이면 18000번을 씁니다. [Keycloak의 HTTP 루프백 처리](https://github.com/keycloak/keycloak/blob/26.8.3/services/src/main/java/org/keycloak/protocol/oidc/utils/RedirectUtils.java#L132-L137) 덕분에 `http://localhost` 한 항목으로 포트가 바뀌어도 로그인할 수 있습니다. 콜백에 경로를 추가하거나 호스트를 `127.0.0.1`로 바꾸면 해당 주소를 따로 등록하세요.
+
+### 토큰과 권한 검사
 
 ```sh
-docker compose exec -T toolbox /poc/.venv/bin/python < tests/verify_kcp_oidc.py
+./poc exec toolbox /poc/.venv/bin/python - < tests/verify_oidc.py
 ```
 
-| ID 토큰 대상 | 사용자 | 요청 | 예상 상태 |
-| --- | --- | --- | --- |
-| `kubernetes` | Bob | HTTPRoute, 네임스페이스, `kube-system` ResourceQuota 목록 | 모두 200 |
-| `kubernetes` | Alice | HTTPRoute 목록 | 403 · 조회 권한 없음 |
-| `shedding-client` | Bob | HTTPRoute 목록 | 401 · 다른 앱에 발급한 토큰 |
+[로그인 검사](../tests/verify_oidc.py)는 Alice와 Bob이 각각 라우트와 네임스페이스를 조회하는지 확인합니다. Secret 열람과 노드 메트릭 조회, 변경 작업의 허용 여부는 `SelfSubjectAccessReview`로 확인하므로 Secret 값은 읽지 않습니다. 다른 클라이언트용 토큰으로 Kubernetes API를 호출하면 401이 반환됩니다.
 
-kcp가 게이트웨이보다 먼저 시작되면 처음에는 발급자 정보를 가져오지 못할 수 있습니다. 이 경우 kcp가 자동으로 재시도합니다. 대상이 올바른 토큰을 사용해도 401이 계속되면 [발급자 정보](https://sso.poc.localhost:8443/realms/world/.well-known/openid-configuration)의 `issuer`와 토큰의 `iss`를 비교합니다. kcp는 초기화 때 복사한 게이트웨이 CA로 HTTPS를 검증하므로 [CA를 갱신](poc-infra.md#인증서와-키-갱신)한 뒤에는 kcp도 재시작합니다.
+노드는 Keycloak보다 먼저 시작합니다. [초기화 단계](../scripts/k8s/engine.py)에서 인증 설정 파일에 발급자 URL과 공개 CA를 넣습니다. 토큰의 대상(`aud`)과 발급을 요청한 클라이언트(`azp`)는 둘 다 `kubernetes`여야 합니다. 사용자 이름은 `idp:<preferred_username>`으로 매핑합니다. API 서버는 갱신된 인증 설정 파일을 다시 읽습니다. 401이 계속되면 [발급자 정보](https://sso.poc.localhost:8443/realms/world/.well-known/openid-configuration)의 `issuer`, 토큰 대상과 [CA 갱신](poc-infra.md#인증서와-키-갱신) 여부를 점검하세요.
 
 ## 인증 코드 교환과 JWT 검증
 
@@ -171,7 +174,7 @@ kcp가 게이트웨이보다 먼저 시작되면 처음에는 발급자 정보�
 **요청 한도와 대시보드**는 `gateway-tests`에서 다음 명령으로 확인합니다.
 
 ```sh
-docker compose run --rm --no-deps tests python -m tests.verify_login
+./poc kubectl -n tests exec deployment/tests -- python -m tests.verify_login
 ```
 
-[로그인 테스트](../tests/verify_login.py)는 헤더와 쿠키, 공유 IP와 테넌트 한도, Headlamp와 Aspire 로그인을 확인합니다. HTTPbun의 동시 요청 한도를 채운 뒤 응답이 503에서 200으로 돌아오는 과정도 검사하므로 다른 부하 테스트와 동시에 실행하지 않습니다. [게이트웨이 전체 검사](gateway.md#자동-검증과-종료)에는 kcp 권한 검사 명령도 있습니다.
+[로그인 테스트](../tests/verify_login.py)는 헤더와 쿠키, 공유 IP와 테넌트 한도, Headlamp와 Aspire 로그인을 확인합니다. HTTPbun의 동시 요청 한도를 채운 뒤 응답이 503에서 200으로 돌아오는 과정도 검사하므로 다른 부하 테스트와 동시에 실행하지 않습니다. [게이트웨이 전체 검사](gateway.md#자동-검증과-종료)에는 Kubernetes 권한 검사 명령도 있습니다.

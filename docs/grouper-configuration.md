@@ -28,8 +28,8 @@
 화면을 열 수 없을 때는 저장소 루트에서 아래 명령으로 워커 상태와 최근 작업을 확인합니다. `[identity]` 단계에서 멈췄다면 [식별자 작업의 범위와 한도](ad-identity.md)를 먼저 확인하세요.
 
 ```sh
-docker compose logs --tail 80 grouper-worker
-docker compose exec -T postgres psql -X -U postgres -d grouper -v ON_ERROR_STOP=1 \
+./poc kubectl -n grouper logs --tail=80 deploy/grouper-worker
+./poc exec postgres psql -X -U postgres -d grouper -v ON_ERROR_STOP=1 \
   -c "SELECT job_name, status, started_time, ended_time, insert_count, delete_count
       FROM grouper.grouper_loader_log
       WHERE job_name IN ('OTHER_JOB_adConsistencyGuidInitializer', 'OTHER_JOB_organization',
@@ -43,7 +43,7 @@ docker compose exec -T postgres psql -X -U postgres -d grouper -v ON_ERROR_STOP=
 
 **권한 정책을 바꿨다면 `./start.sh backstage`를 실행합니다.** [components.yaml](../portal/config/components.yaml)에는 앱 소개와 SCIM 연결 정보를 적고 [permissions.yaml](../portal/config/permissions.yaml)에는 신청 자격과 승인자를 지정합니다. `AccessPolicy.spec.targetRef`는 같은 네임스페이스의 `Component`를 가리킵니다. [새 서비스 추가](scim.md#새-서비스-추가하기) 예시를 참고하세요.
 
-1. [Toolbox](../bootstrap/kcp.sh)가 kcp에 두 파일을 적용합니다. [설정 생성기](../bootstrap/sync_access.py)가 `root:gateway` 워크스페이스의 `poc` 네임스페이스에서 리소스를 다시 읽고 정책과 직원 명단을 대조합니다. `PORTAL_CATALOG_SOURCE=cluster ./start.sh backstage`를 실행하면 파일을 적용하는 단계는 건너뛰고 이미 등록된 Component와 AccessPolicy를 모두 읽습니다.
+1. [Toolbox](../bootstrap/policies.sh)가 클러스터에 두 파일을 적용합니다. [설정 생성기](../bootstrap/sync_access.py)가 `portal` 네임스페이스에서 리소스를 다시 읽고 정책과 직원 명단을 대조합니다. `PORTAL_CATALOG_SOURCE=cluster ./start.sh backstage`를 실행하면 파일을 적용하는 단계는 건너뛰고 이미 등록된 Component와 AccessPolicy를 모두 읽습니다.
 2. [시작 스크립트](../start.sh)는 AD 계정을 준비한 뒤 예약된 식별자 작업이 성공할 때까지 기다립니다. 처음 시작할 때는 워커가 [디렉터리 전용 설정](../grouper/mounts/connections/directory-loader.properties)으로 먼저 실행됩니다. `./start.sh sso`만 실행했다면 워커가 동작해도 포털의 신청과 전송 작업은 아직 등록되지 않습니다.
 3. `[seed]` 단계에서 [조직 가져오기](../grouper/mounts/scripts/bootstrap.gsh)가 직원·관리자 그룹을 확인합니다. [신청서 등록](../grouper/mounts/scripts/seed.gsh) 단계에서는 새 설정이 현재 설정과 다를 때 `/run/secrets/permissions.candidate.json`을 검사합니다. 검사를 통과하면 신청서와 승인자 그룹, `portal.syscall.catalog`를 한 트랜잭션에서 갱신합니다. 포털은 Grouper가 저장한 목록과 현재 승인자 그룹을 읽습니다.
 4. `[publish]` 단계에서는 검사를 통과한 설정을 Gateway와 Keycloak, Backstage 카탈로그와 SCIM 디렉터리에 반영합니다. [일반 워커 설정](../grouper/mounts/connections/grouper-loader.properties)에서 `/run/secrets/provisioning.properties`를 읽어 서비스별 동기화 작업을 실행합니다. `core`나 `sso`만 다시 시작하면 이전에 적용한 정책이 유지됩니다.
@@ -100,7 +100,7 @@ docker compose exec -T postgres psql -X -U postgres -d grouper -v ON_ERROR_STOP=
 
 1. Grouper의 [`access:Reporting`][reporting]에서 **Members**를 확인하세요. 신청이 승인된 직원이 목록에 없다면 [예약 작업](#작업-주기)에서 `grouperWorkflowDaemon`의 실행 결과를 봅니다. 그룹 가입과 완료 메일 처리가 끝나기 전에는 같은 신청이 다시 처리될 수 있어 포털이 반납을 잠시 막습니다.
 2. [`directoryGroups` 작업](../grouper/mounts/scripts/directory-groups.gsh)에서 `Failed groups`와 해당 그룹의 상세 오류를 읽습니다. 한 앱의 동기화가 실패해도 다른 앱은 계속 처리합니다.
-3. `docker compose exec -T ad samba-tool group listmembers Portal-Reporting`으로 AD의 실제 멤버를 확인합니다. AD 그룹에 직접 추가한 사람은 다음 동기화가 정상적으로 끝나면 그룹에서 빠질 수 있습니다.
+3. `./poc exec ad samba-tool group listmembers Portal-Reporting`으로 AD의 실제 멤버를 확인합니다. AD 그룹에 직접 추가한 사람은 다음 동기화가 정상적으로 끝나면 그룹에서 빠질 수 있습니다.
 4. [Keycloak의 앱별 역할](../bootstrap/tool_clients.py)에서 `/ldap/Portal-Reporting`에 `reporting` 클라이언트의 `signin` 역할이 연결됐는지 확인합니다. 기존 로그인 세션에는 이전 권한이 남을 수 있으니 새 세션에서 앱이 열리는지 다시 확인하세요.
 
 Grouper에 `access:Reporting`을 처음 등록할 때는 AD 그룹 `Portal-Reporting`의 Consistency GUID를 그룹 UUID로 지정합니다. 이후에는 이름과 GUID가 모두 일치하는지 확인한 뒤 해당 AD 개체의 Object GUID를 지정해 멤버십을 수정합니다. 기존 그룹을 지우고 같은 이름으로 다시 만들면 자동으로 연결되지 않습니다.
@@ -150,7 +150,7 @@ AD 사용자의 `subjectId`는 소문자 UUID로 표기한 Consistency GUID입�
 ```sh
 printf 'AD Consistency GUID > '
 read -r guid
-docker compose exec -T postgres psql -X -U postgres -d grouper -v ON_ERROR_STOP=1 -v guid="$guid" <<'SQL'
+./poc exec postgres psql -X -U postgres -d grouper -v ON_ERROR_STOP=1 -v guid="$guid" <<'SQL'
 SELECT provisioner_name, member_id, target_user_id, provisionable, in_target,
        max(value_integer) FILTER (WHERE attribute_name = 'active') AS active
 FROM grouper.grouper_prov_user_attr_v

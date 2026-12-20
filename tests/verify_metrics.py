@@ -1,30 +1,33 @@
-"""Exercise the adaptive RLS with mock PodMetrics served by kcp."""
+"""Exercise the adaptive RLS with mock PodMetrics served by the Kubernetes aggregation layer."""
 from contextlib import ExitStack
 import logging
 from pathlib import Path
 import ssl
+import sys
 
 from cryptography.hazmat.primitives import serialization
 import httpx2
 
 from .verify import GATEWAY_CA, KEYS, eventually, start_experiment, start_origin, token
 
-METRICS = "/apis/metrics.k8s.io/v1beta1/namespaces/poc/pods"
+METRICS = "/apis/metrics.k8s.io/v1beta1/namespaces/mock-metrics/pods"
 
 
-def kcp(stack):
-    bearer = (KEYS / "cpu-reader.token").read_text().strip()
-    tls = ssl.create_default_context(cafile=str(KEYS / "kcp.crt"))
+def api_client(stack):
+    # Receive a short-lived CPU reader token via stdin. No Gateway credentials are mounted.
+    bearer = sys.stdin.readline().strip()
+    assert bearer
+    tls = ssl.create_default_context(cafile=str(KEYS / "api.crt"))
     return stack.enter_context(httpx2.Client(
-        base_url="https://kcp.poc.svc.cluster.local/clusters/root:gateway",
+        base_url="https://kubernetes.default.svc",
         headers={"Authorization": "Bearer " + bearer}, verify=tls, trust_env=False, timeout=2))
 
 
 def verify():
     with ExitStack() as stack:
-        reader = kcp(stack)
-        # kcp's generated serving certificate has a localhost SAN.
-        sni = {"sni_hostname": "localhost"}
+        reader = api_client(stack)
+        metrics = reader.get(METRICS).raise_for_status().json()
+        assert {m["metadata"]["name"] for m in metrics["items"]} == {"origin-a", "origin-b"}
 
         # Select a scenario without granting write access to the Metrics API.
         load = Path("/metrics/load")
@@ -35,7 +38,7 @@ def verify():
             pending.write_text(mode)
             pending.replace(load)
 
-        assert reader.patch(METRICS + "/origin-a", extensions=sni, json={},
+        assert reader.patch(METRICS + "/origin-a", json={},
                             headers={"Content-Type": "application/merge-patch+json"}).status_code == 403
         start_origin(stack)
         _, snapshot = start_experiment(stack, "pod-cpu")

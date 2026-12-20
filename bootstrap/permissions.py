@@ -140,7 +140,7 @@ def index_resources(resources):
         meta = resource["metadata"]
         name = meta.get("name")
         if (resource.get("apiVersion") != "portal.syscall.io/v1alpha1" or kind not in ("Component", "AccessPolicy")
-                or meta.get("namespace") != "poc" or not isinstance(name, str)
+                or meta.get("namespace") != "portal" or not isinstance(name, str)
                 or (kind == "Component" and not COMPONENT_NAME.fullmatch(name))
                 or (kind == "AccessPolicy" and (len(name) > 253 or not POLICY_NAME.fullmatch(name)))
                 or name in kinds[kind]):
@@ -302,7 +302,7 @@ def backstage(data: dict) -> list[dict]:
     linked = {policy["spec"]["targetRef"]["name"] for policy in data["policies"].values()}
     for name, resource in data["systems"].items():
         spec = resource["spec"]
-        annotations = {"portal.syscall.io/component": f"poc/{name}"}
+        annotations = {"portal.syscall.io/component": f"portal/{name}"}
         allowed = {"github.com/project-slug", "backstage.io/source-location", "backstage.io/view-url",
                    "backstage.io/edit-url"}
         annotations.update({key: value for key, value in resource["metadata"].get("annotations", {}).items()

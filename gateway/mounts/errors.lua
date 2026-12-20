@@ -1,4 +1,20 @@
-local json = require("json")
+-- The stock Envoy image has no external Lua modules. Problem details contain
+-- strings, an integer status, nested objects and a non-empty list of flags.
+local function encode(value)
+  if type(value) == "number" then return tostring(value) end
+  if type(value) == "string" then
+    return '"' .. value:gsub('[%z\1-\31"\\]', function(c)
+      return string.format("\\u%04x", string.byte(c))
+    end) .. '"'
+  end
+  local parts = {}
+  if value[1] then
+    for i, v in ipairs(value) do parts[i] = encode(v) end
+    return "[" .. table.concat(parts, ",") .. "]"
+  end
+  for k, v in pairs(value) do parts[#parts + 1] = encode(k) .. ":" .. encode(v) end
+  return "{" .. table.concat(parts, ",") .. "}"
+end
 
 local errors = {
   [400] = {"Bad Request", "Check your request and try again."},
@@ -157,7 +173,7 @@ function envoy_on_response(h)
       body = page:format(status, title, status, title, html_escape(message[2]),
                          html_request(request, h:streamInfo(), id), html_diagnostics(envoy))
     else
-      body = json.encode({
+      body = encode({
         type = "about:blank", title = message[1], status = status,
         request_id = id, client_request_id = request_id(request, "x-client-request-id"),
         envoy = envoy,

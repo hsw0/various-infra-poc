@@ -8,14 +8,14 @@ import httpx2
 
 
 def kubectl(*args, body=None):
-    result = subprocess.run(["kubectl", "-n", "poc", *args, "-o", "json"],
+    result = subprocess.run(["kubectl", "-n", "poc-gateway", *args, "-o", "json"],
                             input=body, stdout=subprocess.PIPE, check=True)
     return json.loads(result.stdout)
 
 
 def update(version, source):
     # A concurrent edit must win over this test, even during cleanup.
-    # Use the same field manager and apply operation as bootstrap/kcp.sh.
+    # Use the same field manager and apply operation as bootstrap/policies.sh.
     config = {
         "apiVersion": "v1", "kind": "ConfigMap",
         "metadata": {"name": "gateway-errors", "resourceVersion": version},
@@ -25,7 +25,7 @@ def update(version, source):
 
 
 def wait_for_title(title):
-    tls = ssl.create_default_context(cafile="/resources/ca.pem")
+    tls = ssl.create_default_context(cafile="/run/configmaps/trust/gateway.pem")
     end = time.monotonic() + 20
     while time.monotonic() < end:
         # LDS updates drain old connections. Observe the active listener each time.

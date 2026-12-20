@@ -1,0 +1,39 @@
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  namespace: poc-gateway
+  name: httpbun
+spec:
+  parentRefs:
+    - name: example
+      sectionName: https
+  hostnames:
+    - httpbun.poc.localhost
+  rules:
+    - backendRefs: [{name: httpbun, namespace: httpbun, port: 80}]
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            hostname: httpbun.poc.localhost
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            remove:
+              - Proxy-Envoy-Original-Host
+              - Proxy-Envoy-Internal
+              - Proxy-Envoy-External-Address
+              - Proxy-Envoy-Expected-Rq-Timeout-Ms
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  namespace: poc-gateway
+  name: httpbun-retry
+spec:
+  mergeType: StrategicMerge
+  targetRefs:
+    - {group: gateway.networking.k8s.io, kind: HTTPRoute, name: httpbun}
+  retry:
+    retryOn:
+      triggers: [connect-failure, reset-before-request, refused-stream, unavailable, cancelled, retriable-status-codes]
+      httpStatusCodes: [408, 500, 502, 503, 504]

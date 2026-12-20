@@ -1,8 +1,26 @@
-# 직원 포털을 Kubernetes로 옮기기 전에
+# Kubernetes 클러스터에 직원 포털 배포하기
 
-현재 스타터킷은 [Docker Compose](../compose.yaml) 환경에서 실행하고 통합 테스트도 같은 환경에서 수행합니다. 로컬과 Codex Cloud 모두 Compose가 컨테이너를 띄웁니다. [kcp](poc-infra.md#kcp-워크스페이스)는 Gateway 설정과 포털의 카탈로그·권한 정책을 저장하는 Kubernetes API를 제공합니다. kcp에는 kubelet이 없어 Pod를 등록해도 프로세스가 실행되지 않습니다.
+[Kubernetes 매니페스트와 Helm values](../k8s/README.md)가 배포 원본입니다. Pod, Service, Gateway와 포털 정책은 같은 Kubernetes API를 사용합니다.
 
-플랫폼 담당자는 아래 목록을 참고해 실습 환경을 실제 클러스터로 옮기는 작업을 나누고 검증 순서를 정할 수 있습니다. `gateway/config/`와 `config/resource/`에는 로컬 DNS와 포트 설정, 테스트용 정책이 들어 있습니다. 디렉터리 전체를 운영 클러스터에 적용하면 안 됩니다.
+플랫폼 담당자는 아래 목록을 참고해 실습 환경을 실제 클러스터로 옮기는 작업을 나누고 검증 순서를 정할 수 있습니다. `gateway/config/`에는 로컬 DNS와 포트 설정, 테스트용 정책이 들어 있습니다. 디렉터리 전체를 운영 클러스터에 적용하면 안 됩니다.
+
+## 로컬 클러스터에서 확인할 항목
+
+로컬 PC에서는 kind 등으로 클러스터를 구성할 수 있습니다. 이 저장소의 [Codex Cloud 실행기](codex-cloud-k3s.md)는 전용 노드를 만들며 현재 kubectl 컨텍스트를 사용하지 않습니다. 아래는 별도 클러스터에 적용하기 전 점검 항목입니다.
+
+- `ClusterTrustBundle` API와 Pod 볼륨 투영을 지원하는지 확인합니다. [인증 설정](../k8s/config/authentication.yaml)에 지정한 Keycloak 발급자 주소와 CA를 API 서버에 등록하고 Keycloak에서 ServiceAccount 토큰 발급자의 JWKS에 접근할 수 있도록 설정해야 합니다.
+- [공개 파일 목록](../scripts/export-config.sh)을 기준으로 Pod 템플릿의 `configMap.items`에 맞춰 설정을 준비합니다. 앱 이미지의 `localhost/` 참조에는 [GHCR 다이제스트](../k8s/images.lock.json)를 적용합니다. 서비스에 필요한 계정과 Secret도 준비합니다.
+- 단일 노드에서 공유하는 AD·DB 데이터와 확장 소켓의 경로를 정합니다. 여러 노드에 배치한다면 데이터에는 영속 볼륨을 쓰고 유닉스 소켓을 공유하는 Pod는 같은 노드에 배치합니다.
+- [진입점 Service](../gateway/config/infrastructure/services.yml)의 HTTPS NodePort는 TCP와 UDP를 함께 사용합니다. kind의 `extraPortMappings`를 쓴다면 TCP와 UDP 각각에 대해 노드의 30443 포트를 호스트의 `127.0.0.1:8443`에 연결합니다.
+
+아래 명령은 선택한 클러스터의 API 지원과 네임스페이스 정의를 확인합니다. 클러스터에 리소스를 저장하지 않습니다.
+
+```sh
+kubectl config current-context
+kubectl api-resources --api-group=certificates.k8s.io
+kubectl explain pod.spec.hostnameOverride
+kubectl apply --server-side --dry-run=server -f k8s/config/namespaces.yaml
+```
 
 ## 먼저 정할 세 가지
 
@@ -16,7 +34,7 @@
 
 ## 카탈로그와 권한 정책을 옮길 때
 
-1. [Component](../portal/config/crds/components.yaml)와 [AccessPolicy](../portal/config/crds/accesspolicies.yaml) CRD를 설치합니다. [앱 목록](../portal/config/components.yaml)과 [신청 정책](../portal/config/permissions.yaml)은 모두 `poc` 네임스페이스에 있습니다. 네임스페이스 이름을 바꾼다면 [조회 범위](../bootstrap/sync_access.py), [정책 검증과 카탈로그 참조](../bootstrap/permissions.py), [Secret·ConfigMap 생성 위치](../bootstrap/__main__.py)와 [앱 라우트](../portal/config/tool-routes.yaml)의 네임스페이스를 함께 바꿉니다.
+1. [Component](../portal/config/crds/components.yaml)와 [AccessPolicy](../portal/config/crds/accesspolicies.yaml) CRD를 설치합니다. [앱 목록](../portal/config/components.yaml)과 [신청 정책](../portal/config/permissions.yaml)은 모두 `portal` 네임스페이스에 있습니다. 네임스페이스 이름을 바꾼다면 [조회 범위](../bootstrap/sync_access.py), [카탈로그 참조](../bootstrap/permissions.py)와 [Toolbox의 `cluster-admin` 바인딩](../toolbox/config/access.yaml)을 함께 수정합니다. [앱 라우트](../portal/config/tool-routes.yaml)와 OIDC 클라이언트 Secret은 Gateway와 함께 `poc-gateway`에 둡니다.
 2. [설정 출처](poc-infra.md#리소스-변경)를 정합니다. `PORTAL_CATALOG_SOURCE=cluster`를 지정하면 이미 저장된 리소스를 읽습니다. 이 옵션만으로 로컬 실행 대상이 외부 Kubernetes 클러스터로 바뀌지는 않습니다.
 3. [설정 생성](../bootstrap/sync_access.py)을 배포 과정에 넣고 생성한 라우트와 앱별 로그인 설정이 함께 반영되는지 확인합니다. 이 코드는 시작할 때 한 번만 실행되므로 정책을 편집한 뒤 누가 언제 다시 적용할지 정합니다.
 
@@ -26,7 +44,7 @@
 
 | 구성 요소 | 권장하는 전환 방법 |
 | --- | --- |
-| [Gateway](../gateway/Dockerfile)와 kcp | 클러스터의 Kubernetes API를 사용합니다. Envoy Gateway의 Kubernetes infrastructure provider와 공식 Envoy 이미지를 사용하고 로컬의 Host provider와 kcp 초기화는 제외합니다. |
+| [Gateway](../gateway/config/infrastructure/system.yml) | 컨트롤러와 프록시에는 공식 이미지를 사용합니다. 외부 공개 시 Service 타입, 관리 포트 접근 범위와 [확장 소켓](../gateway/config/controller/values.yml)의 공유 방식을 결정합니다. |
 | [Keycloak](../keycloak/image/Dockerfile) | 현재 앱별 로그인 정책을 유지하려면 이미지에 `keycloak-restrict-client-auth` 제공자를 포함하고 `signin` 역할을 검사하도록 설정합니다. 환경별 realm과 클라이언트 설정은 배포 단계에서 적용합니다. |
 | [Grouper](../grouper/image/Dockerfile) | 웹(`ui-ws`)과 워커(`daemon`)에 같은 버전의 이미지를 사용합니다. 초기화 스크립트는 별도 Job으로 관리합니다. |
 | [Backstage](../backstage/image/Dockerfile) | 화면과 플러그인을 함께 빌드합니다. 카탈로그와 사용자 데이터, 백엔드 설정은 배포할 환경에 맞게 설정합니다. |
@@ -55,15 +73,16 @@
 
 ## 라우팅과 이름 해석
 
-- [HTTPRoute](../gateway/config/routes/)의 호스트, 경로, 로그인 콜백과 헤더 정책을 새 도메인에 맞춥니다. Compose의 `<서비스>.poc.svc.cluster.local` 별칭은 `poc` 네임스페이스의 Service에 대응합니다. 가능하면 `backendRefs`에서 Service 이름과 포트를 지정하고 EndpointSlice 관리는 클러스터에 맡깁니다.
+- [HTTPRoute](../gateway/config/)의 호스트, 경로, 로그인 콜백과 헤더 정책을 새 도메인에 맞춥니다. 클러스터 내부 주소는 `<서비스>.<네임스페이스>.svc.cluster.local`입니다. 다른 네임스페이스의 Service를 연결할 때는 `backendRefs`의 이름, 네임스페이스와 포트를 지정하고 Service가 있는 네임스페이스에 [ReferenceGrant](../backstage/config/reference-grant.yaml)를 둡니다.
 - [사내 앱별 라우트](poc-infra.md#사내-앱의-라우트와-로그인-정책)는 로컬에서 로그인 결과만 표시합니다. 실제 보고서 앱을 연결하려면 [공통 템플릿](../portal/config/tool-routes.yaml)의 응답용 Lua를 검토하고 앱의 요청 경로와 백엔드를 지정합니다. 콜백과 로그아웃도 새 주소로 검증합니다.
 - [로컬의 두 HTTPS 리스너](poc-infra.md#https-리스너와-http2)를 쓰는 환경에서는 Keycloak 발급자 URL은 같아도 호스트 이름을 조회하면 클러스터 안팎에서 서로 다른 IP가 나옵니다. 클러스터에서는 DNS, Service, TLS 인증서 SAN, OIDC 리다이렉트 URI를 함께 설정합니다.
+- [Keycloak](../keycloak/config/deployment.yaml)은 시작할 때 [헤드리스 Service `gateway-pods`](../gateway/config/infrastructure/services.yml)의 주소를 조회해 Envoy의 전달 헤더를 신뢰합니다. Envoy만 교체해 Pod IP가 바뀌면 Keycloak도 재시작하세요. Keycloak은 `KC_PROXY_TRUSTED_ADDRESSES`에 호스트 이름을 쓰는 방식을 폐기할 예정이므로 운영 환경에서는 프록시 전용 IP나 CIDR을 지정하세요.
 - [EnvoyPatchPolicy](../gateway/config/limits/rls-patch.yml)는 로컬 리스너와 클러스터 이름에 의존할 수 있습니다. 변환된 xDS에서 실제 이름을 확인하세요. [오류 처리 확장](gateway-errors.md)은 같은 Pod에서 Unix 소켓을 공유하거나 인증된 gRPC 서비스로 분리합니다.
 - [부하 차단 실험](load-shedding.md)에서는 `mock-metrics`가 실험용 Pod의 CPU 사용량으로 미리 설정한 값을 반환합니다. 배포할 때는 실제 Pod의 메트릭을 수집하고 EndpointSlice로 트래픽을 받는 Pod를 확인합니다. 메트릭 수집 주기와 누락 시 처리 방식, 복구 시점을 다시 검증합니다.
 
 ## 외부에 열기 전 확인할 항목
 
-- [ ] 데모 IdP와 예제 사용자, [Bob과 Toolbox에 부여한 워크스페이스 관리자 권한](../config/kcp/access.yaml), 로컬 관리자 kubeconfig를 배포 대상에서 제외했습니다.
+- [ ] 데모 IdP와 예제 사용자, [데모 사용자 역할](../headlamp/config/access.yaml)과 [Toolbox 역할](../toolbox/config/access.yaml), 실습용 인증서와 모의 메트릭 API를 배포 대상에서 제외했습니다.
 - [ ] 프록시가 전달하는 사용자 정보를 신뢰하는 서비스는 NetworkPolicy로 수신 경로를 제한했습니다. 메일과 알림 중계기처럼 외부 연결이 필요한 서비스는 송신 범위를 별도로 정했습니다.
 - [ ] 설정과 공개 CA는 ConfigMap에, 암호와 개인 키는 Secret 또는 조직의 비밀 관리 시스템에 분리해 저장했습니다. 서비스마다 필요한 파일만 마운트하고 인증서를 교체할 때 사용할 신뢰 저장소와 서비스 재시작 순서를 확인했습니다.
 - [ ] 영속 데이터의 저장 위치를 정하고 AD, PostgreSQL과 관련 설정을 함께 복구해 봤습니다. [연결 풀 크기](setup.md#postgresql과-연결-풀)에 웹·워커 복제 수와 초기화 Job을 반영했습니다.

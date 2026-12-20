@@ -13,14 +13,16 @@ import httpx2
 ISSUER = "https://sso.poc.localhost:8443/realms/world"
 OIDC = ISSUER + "/protocol/openid-connect"
 CALLBACK = "/.proxy/oauth2/callback"
-BINDINGS = "apis/rbac.authorization.k8s.io/v1/clusterrolebindings/"
-HEADLAMP_BINDING = BINDINGS + "keycloak-headlamp-admin"
+HEADLAMP_BINDING = "apis/rbac.authorization.k8s.io/v1/clusterrolebindings/poc-headlamp-view"
 
 
-def assert_headlamp_admin(binding):
+def assert_headlamp_view(binding):
     rbac = "rbac.authorization.k8s.io"
-    assert binding["roleRef"] == {"apiGroup": rbac, "kind": "ClusterRole", "name": "cluster-admin"}
-    assert binding["subjects"] == [{"apiGroup": rbac, "kind": "User", "name": "keycloak:bob"}]
+    assert binding["roleRef"] == {"apiGroup": rbac, "kind": "ClusterRole", "name": "poc-headlamp-view"}
+    assert binding["subjects"] == [
+        {"apiGroup": rbac, "kind": "User", "name": "idp:alice"},
+        {"apiGroup": rbac, "kind": "User", "name": "idp:bob"},
+    ]
 
 
 class LoginPage(HTMLParser):
@@ -52,11 +54,8 @@ def password_login(browser, page, user, accounts, *, follow_redirects=True):
                         follow_redirects=follow_redirects)
 
 
-def login(user, client="kubernetes"):
-    ctx = ssl.create_default_context(cafile="/resources/ca.pem")
-    app = client == "shedding-client"
-    redirect = ("https://app.poc.localhost:8443" if app else "https://headlamp.poc.localhost:8443") + CALLBACK
-    secret = Path("/var/lib/poc/credentials", "client-oidc" if app else "headlamp-oidc").read_text()
+def login(user, client, redirect):
+    ctx = ssl.create_default_context(cafile="/run/configmaps/trust/gateway.pem")
     state = secrets.token_urlsafe()
     verifier = secrets.token_urlsafe(48)
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
@@ -76,47 +75,67 @@ def login(user, client="kubernetes"):
         assert location.startswith(redirect + "?")
         query = parse_qs(urlsplit(location).query)
         assert query["state"] == [state]
-        response = browser.post(OIDC + "/token", data=dict(grant_type="authorization_code",
-                                code=query["code"][0], code_verifier=verifier, redirect_uri=redirect,
-                                client_id=client, client_secret=secret))
+        form = dict(grant_type="authorization_code", code=query["code"][0], code_verifier=verifier,
+                    redirect_uri=redirect, client_id=client)
+        if client == "shedding-client":
+            form["client_secret"] = Path("/var/lib/poc/credentials/client-oidc").read_text()
+        response = browser.post(OIDC + "/token", data=form)
         assert response.status_code == 200, response.status_code
         return response.json()["id_token"]
 
 
-def check(token, resource, expected, retry=False):
-    ctx = ssl.create_default_context(cafile="/extension-keys/ca.crt")
+def check(token, resource, expected, retry=False, *, body=None):
+    ctx = ssl.create_default_context(cafile="/var/run/secrets/kubernetes.io/serviceaccount/ca.crt")
     deadline = time.monotonic() + 45
-    with httpx2.Client(base_url="https://kcp.poc.svc.cluster.local/clusters/root:gateway",
+    with httpx2.Client(base_url="https://kubernetes.default.svc",
                        verify=ctx, trust_env=False, timeout=10,
-                       headers={"Authorization": "Bearer " + token, "Host": "localhost"}) as client:
+                       headers={"Authorization": "Bearer " + token}) as client:
         while True:
-            # Same TLS server name as the toolbox kubeconfig.
-            response = client.get("/" + resource, extensions={"sni_hostname": "localhost"})
-            # kcp starts before the issuer and retries discovery asynchronously.
+            response = client.get("/" + resource) if body is None else client.post("/" + resource, json=body)
+            # The node starts before the issuer and retries discovery asynchronously.
             if not retry or response.status_code != 401 or time.monotonic() >= deadline:
                 break
             time.sleep(2)
     data = response.json()
     assert response.status_code == expected, (response.status_code, data.get("message"))
-    print(resource, response.status_code)
+    if body is None:
+        print(resource, response.status_code)
     return data
 
 
+def allowed(token, verb, resource, group=""):
+    # Ask the authorizer without reading Secret values or changing the cluster.
+    name, _, subresource = resource.partition("/")
+    review = {
+        "apiVersion": "authorization.k8s.io/v1",
+        "kind": "SelfSubjectAccessReview",
+        "spec": {"resourceAttributes": {
+            "verb": verb, "group": group, "resource": name, "subresource": subresource,
+        }},
+    }
+    result = check(token, "apis/authorization.k8s.io/v1/selfsubjectaccessreviews", 201, body=review)
+    return result["status"]["allowed"]
+
+
 def main():
-    routes = "apis/gateway.networking.k8s.io/v1/namespaces/poc/httproutes"
-    bob = login("bob")
-    result = check(bob, routes, 200, retry=True)
-    assert result["items"]
-    namespaces = check(bob, "api/v1/namespaces", 200)
-    assert any(ns["metadata"]["name"] == "poc" for ns in namespaces["items"])
-    quotas = check(bob, "api/v1/namespaces/kube-system/resourcequotas", 200)
-    assert quotas["kind"] == "ResourceQuotaList"
-    assert_headlamp_admin(check(bob, HEADLAMP_BINDING, 200))
-    for old_name in ("keycloak-alice-admin", "mock-alice-admin"):
-        check(bob, BINDINGS + old_name, 404)
-    denied = check(login("alice"), routes, 403)
-    assert "keycloak:alice" in denied["message"]
-    check(login("bob", "shedding-client"), routes, 401)
+    routes = "apis/gateway.networking.k8s.io/v1/namespaces/poc-gateway/httproutes"
+    # Use both kubelogin callbacks. The browser stops at Location before the loopback redirect.
+    for user, port in (("alice", 8000), ("bob", 18000)):
+        token = login(user, "kubernetes", f"http://localhost:{port}")
+        assert check(token, routes, 200, retry=True)["items"]
+        namespaces = check(token, "api/v1/namespaces", 200)
+        assert {"poc-gateway", "headlamp", "keycloak", "portal"} <= {ns["metadata"]["name"] for ns in namespaces["items"]}
+        quotas = check(token, "api/v1/namespaces/kube-system/resourcequotas", 200)
+        assert quotas["kind"] == "ResourceQuotaList"
+        assert_headlamp_view(check(token, HEADLAMP_BINDING, 200))
+        assert allowed(token, "list", "nodes", "metrics.k8s.io")
+        assert allowed(token, "get", "secrets")
+        assert not allowed(token, "patch", "deployments", "apps")
+        assert not allowed(token, "delete", "secrets")
+        assert not allowed(token, "create", "pods/exec")
+        assert not allowed(token, "get", "nodes/proxy")
+        print(user, "has read access to Secrets and node metrics but cannot patch Deployments or exec into Pods")
+    check(login("bob", "shedding-client", "https://app.poc.localhost:8443" + CALLBACK), routes, 401)
 
 
 if __name__ == "__main__":

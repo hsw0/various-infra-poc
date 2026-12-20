@@ -2,7 +2,7 @@
 apiVersion: gateway.networking.k8s.io/v1
 kind: Gateway
 metadata:
-  namespace: poc
+  namespace: poc-gateway
   name: example
 spec:
   gatewayClassName: envoy-gateway
@@ -13,16 +13,6 @@ spec:
     - name: https
       protocol: HTTPS
       port: 443
-      allowedRoutes:
-        namespaces:
-          from: Selector
-          selector:
-            matchExpressions:
-              - key: kubernetes.io/metadata.name
-                operator: In
-                values:
-                  - poc
-                  - observability
       tls:
         certificateRefs:
           - name: cert-1
@@ -38,7 +28,7 @@ spec:
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: EnvoyPatchPolicy
 metadata:
-  namespace: poc
+  namespace: poc-gateway
   name: custom-patch-policy
 spec:
   targetRef:
@@ -184,7 +174,7 @@ spec:
         value: true
 
     - type: "type.googleapis.com/envoy.config.route.v3.RouteConfiguration"
-      name: poc/example/https # HTTPS uses the Gateway listener name.
+      name: poc-gateway/example/https # HTTPS uses the Gateway listener name.
       operation: *ignore_path_parameters_in_path_matching
 
     - type: "type.googleapis.com/envoy.config.listener.v3.Listener"
@@ -237,7 +227,7 @@ spec:
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: ClientTrafficPolicy
 metadata:
-  namespace: poc
+  namespace: poc-gateway
   name: example
 spec:
   targetRefs:
@@ -323,7 +313,7 @@ spec:
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
-  namespace: poc
+  namespace: poc-gateway
   name: catch-all
 spec:
   parentRefs:
@@ -352,7 +342,7 @@ spec:
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: HTTPRouteFilter
 metadata:
-  namespace: poc
+  namespace: poc-gateway
   name: catch-all-response
 spec:
   directResponse:
@@ -371,7 +361,7 @@ spec:
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: HTTPRouteFilter
 metadata:
-  namespace: poc
+  namespace: poc-gateway
   name: catch-all-robots
 spec:
   directResponse:

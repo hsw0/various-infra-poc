@@ -10,10 +10,10 @@ from urllib.parse import urlencode
 from keycloak_admin import admin_token, opener, world_request
 from poc_runtime import runtime
 
-compose = [os.environ.get("CONTAINER_ENGINE", "docker"), "compose", "exec", "-T"]
+pod_exec = [os.environ.get("CONTAINER_ENGINE", "./scripts/k8s/engine.py"), "exec", "-T"]
 probe = """
 import smtplib, ssl, sys
-with smtplib.SMTP_SSL("mail", 1025, context=ssl.create_default_context(cadata=sys.stdin.read()), timeout=10) as smtp:
+with smtplib.SMTP_SSL("mailpit.mailpit.svc.cluster.local", 1025, context=ssl.create_default_context(cadata=sys.stdin.read()), timeout=10) as smtp:
   smtp.ehlo()
   assert smtp.has_extn("auth")
   try:
@@ -23,7 +23,7 @@ with smtplib.SMTP_SSL("mail", 1025, context=ssl.create_default_context(cadata=sy
   else:
     raise AssertionError("Mailpit accepted unauthenticated mail")
 """
-subprocess.run(compose + ["ad", "python3", "-c", probe], input=runtime("mail-ca"), check=True)
+subprocess.run(pod_exec + ["toolbox", "/poc/.venv/bin/python", "-c", probe], input=runtime("mailpit-ca"), check=True)
 
 
 def inbox(sender, recipient):
@@ -44,7 +44,7 @@ gsh = "/opt/grouper/grouperWebapp/WEB-INF/bin/gsh.sh"
 script = f"""import edu.internet2.middleware.grouper.util.GrouperEmail
 new GrouperEmail().setTo("{recipient}").setSubject("SMTP test").setBody("Grouper").send()
 """
-subprocess.run(compose + ["grouper-web", gsh], input=script.encode(), stdout=subprocess.DEVNULL, check=True)
+subprocess.run(pod_exec + ["grouper-web", gsh], input=script.encode(), stdout=subprocess.DEVNULL, check=True)
 for _ in range(20):
   if inbox("keycloak@example.org", alice["email"]) - before and inbox("grouper@example.org", recipient):
     break

@@ -1,4 +1,4 @@
-"""Exercise Component and AccessPolicy compilation and kcp readback without a cluster."""
+"""Exercise Component and AccessPolicy compilation and API readback without a cluster."""
 import json
 from functools import partial
 from pathlib import Path
@@ -17,14 +17,14 @@ API = "portal.syscall.io/v1alpha1"
 
 def policy(name, target, **rules):
     ref = dict(group="portal.syscall.io", kind="Component", name=target)
-    return dict(apiVersion=API, kind="AccessPolicy", metadata=dict(namespace="poc", name=name),
+    return dict(apiVersion=API, kind="AccessPolicy", metadata=dict(namespace="portal", name=name),
                 spec=dict(targetRef=ref, **rules))
 
 
 def application(client="test-forecast"):
     # Different kinds may use the same name in a namespace.
     component = dict(apiVersion=API, kind="Component",
-                     metadata=dict(namespace="poc", name=client, annotations={}),
+                     metadata=dict(namespace="portal", name=client, annotations={}),
                      spec=dict(type="website", title="매출 예측", description="월 매출을 예측합니다.", icon="chart",
                                owner="employees", lifecycle="experimental"))
     rule = policy(client, client, application=dict(name="TestForecast", request=dict(approvers=["alice", "bob"])))
@@ -319,7 +319,7 @@ class Permissions(unittest.TestCase):
         annotations = next(item["metadata"]["annotations"] for item in public
                            if item["metadata"]["name"] == "test-forecast")
         self.assertEqual(annotations["github.com/project-slug"], "org/repo")
-        self.assertEqual(annotations["portal.syscall.io/component"], "poc/test-forecast")
+        self.assertEqual(annotations["portal.syscall.io/component"], "portal/test-forecast")
         self.assertNotRegex(json.dumps(public), r"private-note|internal[.]reviewer|AccessPolicy")
 
     def test_reject_duplicate_resources_and_permissions(self):

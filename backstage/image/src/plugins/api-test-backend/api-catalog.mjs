@@ -1,13 +1,13 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { parse, parseAllDocuments } from 'yaml';
 
-const directory = 'examples/api/';
-const docs = parseAllDocuments(readFileSync(directory + 'catalog.yaml', 'utf8'));
+const { apiTest } = parse(readFileSync('/run/configmaps/backstage/app-config.integrations.yaml', 'utf8'));
+const docs = parseAllDocuments(readFileSync(apiTest.catalog, 'utf8'));
 const entities = docs.map(doc => {
   const entity = doc.toJS();
   const specFile = entity.spec.definition.$text;
   if (!/^[\w-]+\.(json|yaml)$/.test(specFile)) throw new Error('Invalid API contract filename');
-  const source = readFileSync(directory + specFile, 'utf8');
+  const source = readFileSync('examples/api/' + specFile, 'utf8');
   const server = entity.metadata.annotations?.['portal.example.org/test-server'];
   if (entity.metadata.name === 'grouper-portal') {
     const spec = parse(source);

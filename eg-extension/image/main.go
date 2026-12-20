@@ -26,9 +26,9 @@ import (
 
 const (
 	group     = "extension.envoygateway.syscall.io"
-	namespace = "poc"
+	namespace = "poc-gateway"
 	name      = "gateway-errors"
-	socket    = "/extension/server.sock"
+	socket    = "/eg-extension/server.sock"
 )
 
 // Restrict both list and watch to the resourceNames grant in the PoC Role.
@@ -55,7 +55,7 @@ func watchSource(ctx context.Context, client dynamic.Interface) *server {
 		log.Fatal("ConfigMap sync failed")
 	}
 	// EG watches the policy generation, not arbitrary references in its spec.
-	// Patch only the version, never the Lua source, and retry transient kcp failures.
+	// Patch only the version, never the Lua source, and retry transient API failures.
 	go func() {
 		for {
 			key, stop := q.Get()
@@ -104,11 +104,11 @@ func main() {
 		c.Close()
 		return
 	}
-	client, err := dynamic.NewForConfig(&rest.Config{
-		Host:            "https://kcp.poc.svc.cluster.local/clusters/root:gateway",
-		TLSClientConfig: rest.TLSClientConfig{CAFile: "/extension-keys/ca.crt", ServerName: "localhost"},
-		BearerTokenFile: "/extension-keys/token",
-	})
+	config, err := rest.InClusterConfig()
+	if err != nil {
+		log.Fatal(err)
+	}
+	client, err := dynamic.NewForConfig(config)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -122,6 +122,6 @@ func main() {
 	}
 	g := grpc.NewServer()
 	pb.RegisterEnvoyGatewayExtensionServer(g, srv)
-	log.Print("GatewayErrorPolicy extension ready")
+	log.Print("eg-extension ready for GatewayErrorPolicy")
 	log.Fatal(g.Serve(l))
 }

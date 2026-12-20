@@ -45,7 +45,7 @@ k6 run -e RATE=3000 -e CLIENTS=64 -e WINDOW=8s tests/robots.js
 
 ## 동시 요청 한도 64개
 
-[현재 HTTPbun 설정](../config/resource/example-httpbun.yml)에서는 동시에 처리하는 요청과 업스트림 연결을 기다리는 요청을 각각 64개까지 허용합니다. 아래는 구간별로 10초씩 측정한 결과입니다.
+[현재 HTTPbun 설정](../gateway/config/routes/example-httpbun.yml)에서는 동시에 처리하는 요청과 업스트림 연결을 기다리는 요청을 각각 64개까지 허용합니다. 아래는 구간별로 10초씩 측정한 결과입니다.
 
 | 가상 사용자 | 성공/초 | p95 (ms) | p99 (ms) | 503 비율 |
 | ---: | ---: | ---: | ---: | ---: |
@@ -57,11 +57,11 @@ k6 run -e RATE=3000 -e CLIENTS=64 -e WINDOW=8s tests/robots.js
 
 64명 구간에서는 39,938건이 모두 성공했습니다. 128명 구간에서는 503 응답이 4,068건이었고 `upstream_rq_active_overflow`의 증가량과 일치했습니다. HTTPbun 연결 실패와 요청 시간 초과는 없었습니다. 가상 사용자를 4명으로 줄이자 503이 사라졌습니다.
 
-4 vCPU 환경에서 k6, Envoy, HTTPbun과 Aspire를 함께 실행했습니다. 디스크 공간을 아끼려고 기존 kcp 상태를 복사하고 같은 버전의 바이너리를 마운트했습니다. Aspire 임시 DB는 tmpfs에 뒀습니다. 이 환경에서는 Compose의 개별 메모리 제한이 적용되지 않았습니다. 128명 구간이 끝날 때 Aspire RSS는 1,055 MiB로 설정값 1 GiB를 넘었습니다. 메모리 제한이 적용되는 환경에서는 대시보드가 종료될 수 있습니다.
+4 vCPU 환경에서 k6, Envoy, HTTPbun과 Aspire를 함께 실행했습니다. 당시에는 Aspire 임시 DB를 tmpfs에 두었고 서비스별 메모리 제한은 적용되지 않았습니다. 128명 구간이 끝날 때 Aspire RSS는 1,055 MiB로 설정값 1 GiB를 넘었습니다. 메모리 제한이 적용되는 환경에서는 대시보드가 종료될 수 있습니다.
 
 ## OTLP 배치 크기 비교
 
-대시보드와 k6의 요청 수가 다르면 [Aspire의 전송 주기와 로그 누락](poc-infra.md#로그나-메트릭이-보이지-않을-때)을 확인합니다. 아래 실험에서는 Envoy가 [접근 로그](../gateway/config/routes/example-gateway.yml)와 [트레이스](../config/resource/system.yml)를 보낼 때 배치 크기와 전송 주기를 바꿨습니다.
+대시보드와 k6의 요청 수가 다르면 [Aspire의 전송 주기와 로그 누락](poc-infra.md#로그나-메트릭이-보이지-않을-때)을 확인합니다. 아래 실험에서는 Envoy가 [접근 로그](../gateway/config/routes/example-gateway.yml)와 [트레이스](../gateway/config/infrastructure/system.yml)를 보낼 때 배치 크기와 전송 주기를 바꿨습니다.
 
 동시 요청 한도는 8개, 연결 대기 한도는 4개로 고정했습니다. 각 설정에서 가상 사용자 8명과 32명으로 10초씩 연속해서 요청을 보냈습니다. 총 요청 수에는 k6의 사전 확인 요청 2건이 포함됩니다.
 
@@ -98,6 +98,6 @@ Aspire를 켜고 가상 사용자 8명으로 30초간 다시 측정했을 때 86
 
 ### 이전 측정 환경과 한계
 
-k6 v2.4.0, Envoy 1.40.2, HTTPbun과 Aspire가 4 vCPU를 공유했습니다. 디스크 공간이 부족해 기존 kcp 상태의 사본과 같은 버전의 바이너리를 마운트했습니다. Toolbox와 모의 IdP는 제외했습니다. 데이터 수집 비용과 CPU 경합이 각각 결과에 얼마나 영향을 미쳤는지는 따로 측정하지 않았습니다.
+k6 v2.4.0, Envoy 1.40.2, HTTPbun과 Aspire가 4 vCPU를 공유했습니다. 이 수치는 이전 실험에서 측정한 결과입니다. Toolbox와 모의 IdP는 제외했습니다. 데이터 수집 비용과 CPU 경합이 각각 결과에 얼마나 영향을 미쳤는지는 따로 측정하지 않았습니다.
 
 고부하 실험 중 Envoy의 `access_logs.open_telemetry_access_log.logs_dropped`가 누적 36,937건에 이르렀고 트레이스 전송 클러스터에서도 동시 요청 한도를 초과했습니다.

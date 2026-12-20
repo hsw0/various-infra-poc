@@ -18,7 +18,7 @@ backend:
           database: grouper
         ensureExists: false
     connection:
-      host: postgres
+      host: postgres.poc-datastore.svc.cluster.local
       connectionTimeoutMillis: 2000
       database: backstage
       user: svc_backstage

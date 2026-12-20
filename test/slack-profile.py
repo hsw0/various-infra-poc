@@ -19,9 +19,9 @@ def change_profile(old, new):
     for operation, values in (("delete", old), ("add", new)):
       value = b64encode(values[field].encode()).decode()
       lines.extend((f"{operation}: {field}", f"{field}:: {value}", "-"))
-  engine = os.getenv("CONTAINER_ENGINE", "docker")
+  engine = os.getenv("CONTAINER_ENGINE", "./scripts/k8s/engine.py")
   subprocess.run(
-    [engine, "compose", "exec", "-T", "ad", "ldbmodify", "-H", "/var/lib/samba/private/sam.ldb"],
+    [engine, "exec", "-T", "ad", "ldbmodify", "-H", "/var/lib/samba/private/sam.ldb"],
     cwd=scim.root, input="\n".join(lines) + "\n\n", text=True, capture_output=True, check=True,
   )
 

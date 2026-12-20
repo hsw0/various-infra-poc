@@ -33,12 +33,6 @@ FROM docker.io/astral/uv:0.14.0@${UV_DIGEST} AS uv
 FROM docker.io/valkey/valkey:9.2.2@sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91 AS valkey
 FROM docker.io/wait4x/wait4x:3.7.3@sha256:aae91ea65a38117ac07c84c7e1122691ac91c3b60529edcb8fe62292d105d8ff AS wait4x
 
-FROM scratch AS crds
-ADD --chmod=0444 --checksum=sha256:72f549ff57416e2e1085c5be1718f5f86108aa75ac39b4bc27c1c7aef1497127 \
-  https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.6.3/experimental-install.yaml /poc/crds/gateway-api.yaml
-ADD --chmod=0444 --checksum=sha256:c312f475e7662dc8cc2c29f2d3cf23f7711bec6432e20026b7ab62d697bd8757 \
-  https://github.com/envoyproxy/gateway/releases/download/v1.10.1/envoy-gateway-crds.yaml /poc/crds/envoy-gateway.yaml
-
 FROM docker.io/almalinux/10-toolbox:10.3@sha256:6e37c1eae6c57189c8d90bd6b35497405df34e1f766ea7e6498e4afbb98a5e4f
 ENV LANG=C LC_CTYPE=C.UTF8 LC_COLLATE=C TZ=:/etc/localtime
 ARG TARGETARCH
@@ -82,13 +76,10 @@ RUN --mount=type=bind,from=uv,source=/uv,target=/usr/local/bin/uv \
     uv sync --all-packages --frozen --no-install-workspace --compile-bytecode \
         --preview-features frozen-lockfile --system-certs
 RUN --network=none --mount=type=bind,target=/tmp/build \
-    --mount=type=bind,from=tools,source=/tmp,target=/tmp/tools \
-    --mount=type=bind,from=crds,source=/poc/crds,target=/tmp/crds <<'RUNEOF'
+    --mount=type=bind,from=tools,source=/tmp,target=/tmp/tools <<'RUNEOF'
 set -eux -o pipefail
 tar -xzf /tmp/tools/egctl.tar.gz --no-same-owner --strip-components=3 -C /usr/local/bin "bin/linux/${TARGETARCH}/egctl"
 chmod 0555 /usr/local/bin/egctl
-install -d -m 0755 /poc/crds
-install -m 0444 /tmp/crds/*.yaml /poc/crds/
 tar -C / -Jxpf /tmp/tools/s6-overlay-noarch.tar.xz
 tar -C / -Jxpf /tmp/tools/s6-overlay.tar.xz
 cd /tmp/build/toolbox/image
