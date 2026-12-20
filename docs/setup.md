@@ -133,7 +133,7 @@ docker compose exec -T postgres ls -l /opt/poc/init-db.sql
 
 ### 브라우저가 주소를 찾지 못할 때
 
-`*.localhost`가 루프백으로 해석되지 않으면 브라우저를 실행하는 머신에서 hosts 파일을 열고 필요한 이름을 추가하세요. `127.0.0.1`은 브라우저를 실행한 머신을 가리킵니다. Cloud에서 실행 중인 서비스를 확인할 때는 같은 Cloud 환경에서 접속합니다.
+`*.localhost`가 루프백으로 해석되지 않으면 브라우저가 실행 중인 컴퓨터의 hosts 파일에 필요한 이름을 추가하세요. `127.0.0.1`은 그 컴퓨터를 가리킵니다. Cloud에서 실행 중인 서비스를 확인할 때는 같은 Cloud 환경에서 접속합니다.
 
 ```text
 127.0.0.1 backstage.poc.localhost grouper.poc.localhost sso.poc.localhost sso-admin.poc.localhost
@@ -187,7 +187,7 @@ export COMPOSE_FILE=compose.yaml:compose.build-ca.yaml
 
 - **데모 로그인**은 [계정 선택 화면](../mock-idp/mounts/accounts.html)에서 시작합니다. [데모 IdP](../keycloak/mounts/realms/world/idp-demo.yaml)는 첫 로그인 때 `trusted-idp-first-login` 흐름으로 AD 계정을 연결합니다. 이후에는 같은 공급자의 `sub`로 해당 계정을 찾습니다. 토큰 교환과 서명 키 조회 경로는 내부 리스너에 있습니다.
 - **암호 로그인**은 [읽기 전용 AD 연결](../keycloak/mounts/realms/world/federation.yaml)을 사용합니다. Keycloak은 서버 인증서를 검증한 뒤 LDAPS로 사용자를 조회합니다. 암호는 Samba KDC에서 검증합니다. 사용자의 이메일 접미사와 Kerberos realm이 다르므로 `sAMAccountName@DIRECTORY.POC.TEST`를 사용합니다. AD 설정을 두 번 적용하는 이유와 클라이언트별 권한은 [Keycloak 설정 안내](../keycloak/README.md)에서 확인할 수 있습니다.
-- **앱별 권한**은 [`/ldap` 아래의 그룹과 역할](../keycloak/mounts/realms/world/groups.yaml)로 정합니다. Grouper는 Keycloak UserInfo의 [`sub`](../keycloak/immutable-id.md)로 AD 사용자를 찾습니다. Backstage 카탈로그는 AD의 검증된 이메일로 연결합니다. 로컬에서만 관리할 Keycloak 그룹은 `/ldap` 바깥에 만드세요.
+- **앱별 권한**은 [`/ldap` 아래의 그룹과 역할](../keycloak/mounts/realms/world/groups.yaml)로 정합니다. Grouper는 Keycloak UserInfo의 [`sub`](../keycloak/immutable-id.md)로 AD 사용자를 찾습니다. Backstage는 AD에서 확인한 이메일 주소로 카탈로그의 사용자와 로그인한 계정을 연결합니다. 로컬에서만 관리할 Keycloak 그룹은 `/ldap` 바깥에 만드세요.
 - **이벤트와 메일**은 [master](../keycloak/mounts/realms/master/realm.yaml)와 [world](../keycloak/mounts/realms/world/realm.yaml)의 정책을 따릅니다. 사용자·관리자 이벤트는 30일간 보존합니다. 변경 내용은 **Events → Admin events**에서, 계정 메일과 결재 메일은 [Mailpit](https://mail.poc.localhost:8443/)에서 확인하세요.
 
 시작할 때마다 `keycloak-config-cli`가 두 realm에 YAML 설정을 적용합니다. 콘솔에서 관리 대상 값을 바꿔도 다음 실행 때 되돌아갈 수 있습니다. 로컬에서 실행 중인 Keycloak에 이미 마운트한 설정을 바로 적용하려면 아래 명령을 실행하세요.
@@ -214,9 +214,9 @@ Toolbox는 Grouper용 OIDC 클라이언트 암호를 한 번 만들어 Keycloak�
 
 PostgreSQL 17 인스턴스 하나에 서비스별 DB와 역할을 만듭니다. 새 DB는 UTF-8 인코딩, `LC_CTYPE=C.UTF-8`, `LC_COLLATE=C`를 사용합니다. 기존 DB는 생성할 때 지정한 로캘을 유지합니다.
 
-- [기본 SQL](../postgres/mounts/init-db.sql)이 Keycloak, Grouper, SCIM용 DB와 역할을 준비합니다. [SCIM 초기화](../postgres/mounts/scim/init.sql)는 새 스키마에 마이그레이션을 한 트랜잭션으로 적용합니다. 클라이언트별 스키마는 JDBC의 `currentSchema`, pgx의 `search_path`로 정합니다.
+- [기본 SQL](../postgres/mounts/init-db.sql)이 Keycloak, Grouper, SCIM용 DB와 역할을 준비합니다. [SCIM 초기화](../postgres/mounts/scim/init.sql)는 새 스키마에 필요한 마이그레이션을 하나의 트랜잭션으로 실행합니다. 클라이언트별 스키마는 JDBC의 `currentSchema`, pgx의 `search_path`로 정합니다.
 - [Backstage SQL](../postgres/mounts/backstage.sql)이 별도 DB와 `svc_backstage`를 준비합니다. [백엔드 설정](../backstage/mounts/app-config.backend.yaml)은 플러그인별로 스키마를 나누고 `groups` 플러그인은 `grouper` DB에 연결합니다.
-- DB 연결 시도의 제한 시간은 2초입니다. 유휴 연결을 정리하는 기준은 55초지만 실제 정리 시점은 풀마다 다릅니다. Keycloak은 55초마다 검사합니다. SCIM 서버 0.2.4는 자체 풀의 유휴 시간이 30분으로 고정돼 있어 URL에 `idle_session_timeout=55s`를 지정합니다.
+- DB에 연결할 때는 최대 2초까지 기다립니다. 유휴 연결을 정리하는 기준은 55초지만 실제 정리 시점은 풀마다 다릅니다. Keycloak은 55초마다 검사합니다. SCIM 서버 0.2.4는 자체 풀의 유휴 시간이 30분으로 고정돼 있어 URL에 `idle_session_timeout=55s`를 지정합니다.
 
 Grouper 웹과 워커는 JVM마다 연결 풀을 따로 만듭니다. 기본 설정에서 두 프로세스가 아래 세 풀을 모두 쓰면 PostgreSQL에 최대 **76개**까지 연결합니다. 별도로 실행한 GSH와 Keycloak, Backstage 등 다른 서비스의 연결은 따로 계산하세요.
 
@@ -226,7 +226,7 @@ Grouper 웹과 워커는 JVM마다 연결 풀을 따로 만듭니다. 기본 설
 | 예산·좌석 원장 쓰기 | [`svc_license` 전용 HikariCP](../grouper/src/java/io/syscall/identity/grouper/GrouperDataSource.java) | 2 |
 | 로컬 SCIM 디렉터리 조회 | [`db.portalScim` 전용 c3p0](../grouper/mounts/connections/grouper-loader.properties) | 4 |
 
-Grouper 7.10.1의 기본 로더는 c3p0에서 풀을 찾습니다. [로더 패치](../grouper/src/patches/loader-datasource.patch)는 Hibernate와 풀을 공유하려고 적용했습니다. 패치를 빼면 기본 로더의 별도 풀도 연결 수에 포함해야 합니다.
+Grouper 7.10.1의 기본 로더는 c3p0에서 풀을 찾습니다. [로더 패치](../grouper/src/patches/loader-datasource.patch)를 적용하면 기본 로더가 Hibernate와 같은 풀을 씁니다. 패치를 빼면 기본 로더의 별도 풀도 연결 수에 포함해야 합니다.
 
 이미지에서는 Java 21 클래스 파일을 읽을 수 있도록 Byte Buddy 1.12.18을 1.14.15로 교체합니다. 버전을 바꾼 뒤에는 웹이 실행 중일 때 아래 명령으로 로더가 Hibernate의 풀에서 연결을 빌리고 반납하는지 확인하세요.
 

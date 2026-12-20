@@ -101,7 +101,7 @@ export CONTAINER_ENGINE=podman
 
 ## Gateway 준비 상태
 
-`core` 이상을 시작한 뒤 아래 명령을 순서대로 실행하세요. 첫 번째 명령으로 Envoy가 요청을 받을 준비가 됐는지 확인하고 두 번째 명령으로 kcp에 등록된 설정을 조회합니다. 마지막 요청은 세 번째 명령으로 저장한 CA 인증서를 사용해 실제 HTTPS 경로를 검사합니다.
+`core` 또는 `core`를 포함한 서비스 묶음을 시작한 뒤 아래 명령을 순서대로 실행하세요. 첫 번째 명령으로 Envoy가 요청을 받을 준비가 됐는지 확인하고 두 번째 명령으로 kcp에 등록된 설정을 조회합니다. 마지막 요청은 세 번째 명령으로 저장한 CA 인증서를 사용해 실제 HTTPS 경로를 검사합니다.
 
 ```sh
 curl --noproxy '*' -fsS http://127.0.0.1:19001/ready
@@ -121,7 +121,7 @@ curl --noproxy '*' --cacert .local/ca.pem --resolve httpbun.poc.localhost:8443:1
 
 직원은 [업무 도구](https://backstage.poc.localhost:8443/grouper)를 열고 첫 조회가 끝날 때까지 기다립니다. 조회에 실패하면 잠시 뒤 페이지를 새로 고칩니다. 신청이나 반납을 요청한 직후 오류가 났다면 **내 신청**에서 처리 결과를 먼저 확인하세요.
 
-운영자는 브라우저 개발자 도구의 네트워크 탭에서 `GET /api/groups`의 상태 코드와 소요 시간을 확인합니다. 이 요청에는 계정 정보가 포함되므로 토큰과 응답 본문을 공유하지 마세요.
+운영자는 브라우저 개발자 도구의 네트워크 탭에서 `GET /api/groups`의 상태 코드와 소요 시간을 확인합니다. 요청 헤더에는 인증 정보가, 응답 본문에는 계정 정보가 들어 있으므로 둘 다 공유하지 마세요.
 
 | 확인할 시점 | 응답과 다음 조치 |
 | --- | --- |
@@ -209,7 +209,7 @@ docker compose exec -T toolbox kubectl -n poc get \
 
 | 원본 | 로컬에서 포털에 반영하는 명령 | 반영 범위 |
 | --- | --- | --- |
-| 저장소 파일(기본) | `./start.sh backstage` | `config/components.yaml`과 `config/permissions.yaml`을 kcp에 적용한 뒤 각 파일에 이름이 있는 리소스만 kcp에서 다시 읽습니다. |
+| 저장소 파일(기본) | `./start.sh backstage` | `config/components.yaml`과 `config/permissions.yaml`을 kcp에 적용한 뒤 두 파일에 선언한 리소스만 kcp에서 다시 읽습니다. |
 | 기존 kcp 워크스페이스 | `PORTAL_CATALOG_SOURCE=cluster ./start.sh backstage` | 파일 적용을 건너뛰고 `poc`의 Component와 AccessPolicy를 모두 읽습니다. 처음 시작할 때는 기본 방식으로 필요한 리소스를 먼저 등록하세요. |
 
 파일에서 지운 Component나 AccessPolicy가 kcp에는 남아 있을 수 있습니다. `cluster`로 전환하기 전에 아래 명령으로 조회한 목록을 파일과 대조하세요. 다음에 시작할 때도 워크스페이스를 원본으로 쓰려면 같은 환경 변수를 다시 지정합니다.
@@ -227,7 +227,7 @@ docker compose exec -T toolbox kubectl -n poc get httproute
 
 `kubectl apply`만으로는 파일에서 지운 리소스가 kcp에서 삭제되지 않습니다. [시작 시 정리하는 목록](../bootstrap/kcp.sh)에는 `poc`의 HTTPRoute, Backend, BackendTrafficPolicy, EnvoyExtensionPolicy, 이름이 `tool-`로 시작하는 SecurityPolicy와 사용자 대상 ClusterRoleBinding이 포함됩니다. 시작 스크립트는 직전 목록과 현재 목록을 비교해 빠진 항목을 정리합니다.
 
-[오류 페이지](gateway-errors.md)용 ConfigMap은 `config/errors.lua`에서 따로 만듭니다. 이 파일을 바꿨다면 시작 스크립트로 다시 적용하세요. 매니페스트와 [현재 Envoy 설정](#호스트에서-관리-화면-보기)을 비교한 뒤 실제 URL도 호출해 보세요.
+[오류 페이지](gateway-errors.md)용 ConfigMap은 `config/errors.lua`에서 따로 만듭니다. 이 파일을 바꾸면 시작 스크립트로 다시 적용하거나 [재시작 없이 Lua를 갱신](gateway-errors.md#재시작-없이-lua-변경하기)할 수 있습니다. 매니페스트와 [현재 Envoy 설정](#호스트에서-관리-화면-보기)을 비교한 뒤 실제 URL도 호출해 보세요.
 
 ### PodMetrics 가상 리소스
 
@@ -440,11 +440,11 @@ Cloud에서는 위 명령의 `docker compose`를 `bash scripts/codex-cloud.sh co
 | `maxPendingRequests` | 64 | 업스트림 연결을 기다리는 요청 |
 | `maxParallelRetries` | 2 | 동시에 진행하는 재시도 |
 
-동시에 처리할 수 있는 작업 수를 제한하는 [Bulkhead](https://system-pattern-atlas.turastory.com/patterns/bulkhead) 방식입니다. 처리 중인 요청이 끝나면 바로 다음 요청을 받을 수 있습니다. [Circuit Breaker](https://system-pattern-atlas.turastory.com/patterns/circuit-breaker)는 차단을 해제하는 조건이 다릅니다. 실패율이 임계값을 넘으면 일정 시간이 지난 뒤 복구 여부를 확인합니다. 자세한 내용은 [Envoy의 세부 설정](https://www.envoyproxy.io/docs/envoy/latest/intro/arch_overview/upstream/circuit_breaking)을 참고하세요.
+동시에 처리할 수 있는 작업 수를 제한하는 [Bulkhead](https://system-pattern-atlas.turastory.com/patterns/bulkhead) 방식입니다. 요청 하나가 끝나면 바로 다음 요청을 받을 수 있습니다. [Circuit Breaker](https://system-pattern-atlas.turastory.com/patterns/circuit-breaker)는 차단을 해제하는 조건이 다릅니다. 실패율이 임계값을 넘으면 일정 시간이 지난 뒤 복구 여부를 확인합니다. 자세한 내용은 [Envoy의 세부 설정](https://www.envoyproxy.io/docs/envoy/latest/intro/arch_overview/upstream/circuit_breaking)을 참고하세요.
 
 Envoy Gateway 1.10.1은 [라우트에 DNS나 연결 설정이 있으면 병합 대상에서 제외](https://github.com/envoyproxy/gateway/blob/v1.10.1/internal/gatewayapi/backendtrafficpolicy.go#L88-L144)합니다. 공통 DNS, 연결, 동시 요청 한도는 `Service/httpbun`에 둡니다. 라우트별 정책은 `mergeType: StrategicMerge`로 설정해 [직접 호출의 재시도](../config/resource/example-httpbun.yml)와 [앱의 테넌트별 한도](../config/resource/kubernetes-fixed-quota.yaml)를 구분합니다.
 
-아래 실험은 **전용 로컬 환경에서만** 실행하세요. `/delay/1`을 동시에 호출해 한도를 채우므로 실험 중 같은 HTTPbun을 쓰는 요청이 잠시 실패할 수 있습니다. 동시 처리 시점에 따라 503 건수는 달라집니다. 마지막 `/get` 요청이 200으로 돌아오는지 확인하세요.
+아래 실험은 **전용 로컬 환경에서만** 실행하세요. `/delay/1`을 동시에 호출해 한도를 채우므로 실험 중 같은 HTTPbun을 쓰는 요청이 잠시 실패할 수 있습니다. 요청이 얼마나 겹치는지에 따라 503 응답 건수는 달라집니다. 마지막 `/get` 요청이 200으로 돌아오는지 확인하세요.
 
 ```sh
 seq 96 | xargs -P 96 -n 1 sh -c '
@@ -517,7 +517,7 @@ RLS는 `gateway.poc.svc.cluster.local:18001`에서 mTLS로 설정을 받으며 �
 [대시보드 리소스](../config/resource/aspire.yaml)는 `observability` 네임스페이스에 있습니다. `poc/example`의 HTTPS 리스너가 UI 요청을 내부 포트 8080으로 전달합니다. `ReferenceGrant`는 EnvoyProxy의 OTLP/gRPC 전송을 허용합니다. UI 포트와 OTLP 포트 4317·4318은 호스트에 직접 공개하지 않습니다.
 
 - 접근 로그는 Aspire에만 보냅니다. `docker compose logs gateway`에는 Gateway와 Envoy 실행 로그가 남습니다. `ASPIRE_DASHBOARD_TELEMETRY_OPTOUT=true`는 [Aspire 자체 사용 통계](https://github.com/microsoft/aspire/blob/v17.0.1/src/Aspire.Dashboard/Telemetry/DashboardTelemetryConfiguration.cs)만 끕니다.
-- 작업자마다 접근 로그는 최대 64 KiB, 트레이스는 최대 64개 스팬을 모읍니다. 남은 데이터는 1초마다 전송합니다. 트레이스 샘플링 비율은 100%입니다. 전송이 밀리면 [부하 실험](robots.md)에서처럼 일부 데이터가 누락될 수 있습니다.
+- Envoy의 각 워커는 접근 로그를 최대 64 KiB까지, 트레이스를 최대 64개 스팬까지 모아서 보냅니다. 남은 데이터는 1초마다 전송합니다. 트레이스 샘플링 비율은 100%입니다. 전송이 밀리면 [부하 실험](robots.md)에서처럼 일부 데이터가 누락될 수 있습니다.
 - Envoy는 시작할 때 메트릭 전송 설정을 읽습니다. 이 설정을 바꿨다면 리소스를 다시 적용하고 `docker compose restart gateway`를 실행한 뒤 준비 상태를 확인합니다.
 
 ## 호스트에서 관리 화면 보기

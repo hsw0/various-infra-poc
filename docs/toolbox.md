@@ -32,7 +32,7 @@ awk '$1 == "admin" {print $2}' .local/samba-admin | docker compose exec -T toolb
 docker compose exec -T toolbox id alice
 ```
 
-[가입 스크립트](../toolbox/join-domain)는 먼저 `adcli testjoin`으로 도메인 가입 상태를 확인합니다. 가입이 필요할 때만 표준 입력으로 받은 관리자 암호를 사용해 가입합니다. 이어서 SSSD를 재시작합니다. 첫 조회에 실패하면 잠시 뒤 `id alice`를 다시 실행합니다. Alice의 UID와 그룹이 보이면 로그인합니다.
+[가입 스크립트](../toolbox/join-domain)는 먼저 `adcli testjoin`으로 도메인 가입 상태를 확인합니다. 가입이 필요할 때만 표준 입력으로 받은 관리자 암호를 사용해 가입합니다. 이어서 SSSD를 재시작합니다. 첫 조회에 실패하면 잠시 뒤 호스트에서 `docker compose exec -T toolbox id alice`를 다시 실행합니다. Alice의 UID와 그룹이 보이면 로그인합니다.
 
 ```sh
 docker compose exec --user nobody toolbox toolbox-ssh alice
@@ -79,7 +79,7 @@ docker compose exec -T toolbox sh -c 'kubectl get gateway example -o yaml | yq "
 docker compose exec -T toolbox poc-runtime gateway-cert | openssl x509 -noout -dates
 ```
 
-`backstage`가 시작되면 다음 명령으로 Keycloak의 두 발급자와 Grouper 로그인 리다이렉트를 확인합니다. 마지막 명령은 Backstage의 준비 상태와 로그인 전 API 응답을 확인합니다.
+`backstage`를 시작한 뒤 아래 명령을 차례로 실행합니다. 첫 번째 명령은 Keycloak의 두 realm(`master`, `world`)에서 발급자 주소를 확인하고 두 번째는 Grouper가 로그인 화면으로 리다이렉트하는지 확인합니다.
 
 ```sh
 docker compose exec -T toolbox poc-runtime verify-issuers
@@ -87,7 +87,7 @@ docker compose exec -T toolbox poc-runtime wait-grouper
 docker compose exec -T toolbox poc-runtime wait-backstage
 ```
 
-마지막 명령은 준비 상태 확인 경로에서 HTTP 200이, 로그인 전 `/api/groups`에서 HTTP 401이 반환될 때까지 기다립니다. 두 응답 모두 정상입니다. 로그인한 직원의 신청 내역은 브라우저에서 [업무 도구](https://backstage.poc.localhost:8443/grouper)를 열어 확인합니다.
+마지막 명령은 Backstage가 준비 상태 확인 요청에 HTTP 200을, 로그인하지 않은 사용자의 `/api/groups` 요청에 HTTP 401을 반환할 때까지 기다립니다. 두 응답 모두 정상입니다. 로그인한 직원의 신청 내역은 브라우저에서 [업무 도구](https://backstage.poc.localhost:8443/grouper)를 열어 확인합니다.
 
 [Toolbox 이미지](../toolbox/Dockerfile)에는 PostgreSQL 17 클라이언트, `egctl`, `kubectl`, `jq`, `yq`, `valkey-cli` 등이 들어 있습니다. [점검 스크립트](../bootstrap/bin/poc-runtime)는 실행 시 읽기 전용으로 마운트합니다. PostgreSQL 서버는 별도 서비스인 `postgres`에서 실행합니다.
 
