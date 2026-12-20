@@ -27,7 +27,7 @@ extensions="$output/lib/syscall-grouper-extensions.jar"
   for file in **/*.class; do
     [[ $file == io/syscall/identity/grouper/*.class ]] || { echo "Unexpected extension: $file" >&2; exit 1; }
   done
-  jar --create --file "$extensions" --date=2000-01-01T00:00:00Z --no-manifest --no-compress **/*.class
+  jar --create --file "$extensions" --date=2000-01-01T00:00:00Z --no-manifest --no-compress ./**/*.class
 )
 
 # One allowlist maps upstream classes to their local patches. The source JAR

@@ -1,5 +1,7 @@
 #!/bin/bash
 # Generate browser links with the public HTTPS authority.
+# Tomcat expands the proxy properties in server.xml after this hook runs.
+# shellcheck disable=SC2016
 grouperScriptHooks_setupFilesPost() {
   local config=/opt/tomcat/conf/server.xml
   local listener='address="0.0.0.0" proxyName="${grouper.proxyHost}" proxyPort="${grouper.proxyPort}"'
