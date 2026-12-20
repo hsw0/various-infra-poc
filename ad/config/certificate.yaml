@@ -1,0 +1,26 @@
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: ad-dc
+  namespace: ad
+spec:
+  secretName: ad-dc-tls
+  commonName: dc.directory.poc.test
+  dnsNames:
+    - dc.directory.poc.test
+    - ad
+    - ad.ad.svc
+    - ad.ad.svc.cluster.local
+  duration: 8760h
+  renewBefore: 720h
+  privateKey:
+    algorithm: RSA
+    size: 2048
+    rotationPolicy: Always
+  usages:
+    - digital signature
+    - key encipherment
+    - server auth
+  issuerRef:
+    name: ad-dc
+    kind: ClusterIssuer

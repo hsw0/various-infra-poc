@@ -7,5 +7,5 @@
 | 클러스터 공통 설정 | [네임스페이스](config/namespaces.yaml) |
 | 버전과 다이제스트 | [공식 차트와 CRD](upstream.yaml) |
 | Envoy Gateway와 요청 제한 서버 | [컨트롤러 values](../gateway/config/controller/values.yml) · [RLS 추가 설정](../gateway/config/controller/values-limits.yml) |
-| 인증서 | [cert-manager values](../cert-manager/config/values.yaml) |
+| 인증서 | [cert-manager values](../cert-manager/config/values.yaml) · [실습용 CA](../cert-manager/config/ca.yaml) · [외부 HTTPS](../gateway/config/infrastructure/certificate.yml) · [모의 메트릭](../mock-metrics/config/certificate.yaml) · [AD CA](../ad/config/issuer.yaml)와 [LDAPS](../ad/config/certificate.yaml) |
 | Valkey와 ACL 마운트 | [Valkey values](../valkey/config/values.yaml) |

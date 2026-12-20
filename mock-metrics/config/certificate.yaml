@@ -1,0 +1,20 @@
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: mock-metrics
+  namespace: mock-metrics
+spec:
+  secretName: mock-metrics-tls
+  dnsNames:
+    - mock-metrics.mock-metrics.svc
+    - mock-metrics.mock-metrics.svc.cluster.local
+  duration: 2160h
+  renewBefore: 360h
+  privateKey:
+    algorithm: ECDSA
+    size: 384
+    rotationPolicy: Always
+  usages:
+    - digital signature
+    - server auth
+  issuerRef: {name: poc-ca, kind: ClusterIssuer}

@@ -11,7 +11,34 @@ import yaml
 from bootstrap import __main__ as bootstrap
 
 
+ROOT = Path(__file__).resolve().parents[1]
+
+
 class GatewayTLS(unittest.TestCase):
+    def test_gateway_and_metering_use_the_private_ca(self):
+        issuer, root, ca = yaml.safe_load_all((ROOT / "cert-manager/config/ca.yaml").read_bytes())
+        self.assertEqual(issuer["spec"], {"selfSigned": {}})
+        self.assertEqual(issuer["metadata"]["namespace"], "cert-manager")
+        self.assertEqual(root["metadata"]["namespace"], "cert-manager")
+        self.assertTrue(root["spec"]["isCA"])
+        self.assertEqual(root["spec"]["issuerRef"], {"name": issuer["metadata"]["name"], "kind": "Issuer"})
+        self.assertEqual(ca["kind"], "ClusterIssuer")
+        self.assertEqual(ca["spec"]["ca"]["secretName"], root["spec"]["secretName"])
+        for filename, namespace, secret, host in [
+            ("gateway/config/infrastructure/certificate.yml", "poc-gateway", "cert-1", "*.poc.localhost"),
+            ("mock-metrics/config/certificate.yaml", "mock-metrics", "mock-metrics-tls", "mock-metrics.mock-metrics.svc"),
+        ]:
+            cert = yaml.safe_load((ROOT / filename).read_bytes())
+            self.assertEqual(cert["kind"], "Certificate")
+            self.assertEqual(cert["metadata"]["namespace"], namespace)
+            spec = cert["spec"]
+            self.assertEqual(spec["issuerRef"], {"name": ca["metadata"]["name"], "kind": "ClusterIssuer"})
+            self.assertIn(host, spec["dnsNames"])
+            self.assertEqual(spec["secretName"], secret)
+            self.assertEqual(spec["privateKey"]["rotationPolicy"], "Always")
+            self.assertIn("server auth", spec["usages"])
+            self.assertNotIn("isCA", spec)
+
     def test_interrupted_renewal(self):
         with TemporaryDirectory() as tmp, patch.multiple(bootstrap, GATEWAY=Path(tmp), MANIFESTS=Path(tmp)):
             ca = Path(tmp, "ca.pem")
