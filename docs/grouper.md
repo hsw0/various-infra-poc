@@ -8,7 +8,7 @@
 
 ## 프로필에서 확인하는 식별자
 
-[실습 환경을 시작](setup.md)한 뒤 Alice로 로그인하세요. Backstage에서 **내 프로필 → AD 계정 식별자**를 펼치면 아래 세 값을 복사할 수 있습니다. 같은 브라우저에서 [Grouper의 Alice 프로필][alice]을 여세요. **사내 아이디**가 `alice`인지 확인하고 세 식별자가 Backstage에서 복사한 값과 일치하는지 대조해 보세요.
+[실습 환경을 시작](setup.md)한 뒤 Alice로 로그인하세요. Backstage에서 **내 프로필 → AD 계정 식별자**를 펼치면 아래 세 값을 복사할 수 있습니다. 같은 브라우저에서 [Grouper의 Alice 프로필][alice]을 여세요. **사내 아이디**가 `alice`인지 확인하고 세 식별자를 Backstage에서 복사한 값과 대조해 보세요.
 
 | Grouper 표시 | AD 속성 | 언제 확인하나요? |
 | --- | --- | --- |
@@ -16,19 +16,19 @@
 | AD Object GUID | `objectGUID` | 로그인 이름이나 조직이 바뀐 뒤에도 같은 AD 개체인지 확인합니다. |
 | AD Consistency GUID | `mS-DS-ConsistencyGuid` | 같은 사람을 기준으로 Grouper의 멤버십, 신청 이력, 좌석 원장과 Keycloak의 로그인 기록을 대조합니다. |
 
-사람을 찾을 때는 이름이나 사내 아이디(`sAMAccountName`)로 검색하면 편리합니다. **같은 사람의 이력을 대조할 때는 Consistency GUID를 복사하세요.** Grouper는 이 값을 AD 사용자 ID(`subjectId`)로 쓰고 Keycloak은 직원용 앱에 `sub`로 보냅니다. 처음에는 Consistency GUID와 Object GUID가 같은 경우가 많습니다. AD를 옮길 때 이전 Consistency GUID를 유지했다면 두 값이 다릅니다. [두 GUID가 달라지는 경우와 초기화 절차](ad-identity.md)를 참고하세요.
+사람을 찾을 때는 이름이나 사내 아이디(`sAMAccountName`)로 검색하면 편리합니다. **같은 사람의 이력을 대조할 때는 Consistency GUID를 복사하세요.** Grouper는 AD 사용자의 `subjectId`로 이 값을 쓰고 Keycloak은 직원용 앱에 보내는 토큰의 `sub`에 이 값을 넣습니다. 처음에는 Consistency GUID와 Object GUID가 같은 경우가 많습니다. AD를 옮길 때 이전 Consistency GUID를 유지했다면 두 값이 다릅니다. [두 GUID가 달라지는 경우와 초기화 절차](ad-identity.md)를 참고하세요.
 
-Bob으로 로그인해 [Alice의 프로필][alice]을 열어 보세요. Grouper에서는 동료의 사내 아이디, 이름, 메일, 부서와 직책, AD 식별자 세 개와 서비스별 사용자 ID를 확인할 수 있습니다. 사번(`employeeID`)은 프로필에 표시하지 않습니다. 동료의 프로필은 조회할 수 있어도 권한 신청을 [승인할 수 있는 사람](workflows.md)은 신청마다 다릅니다.
+Bob으로 로그인해 [Alice의 프로필][alice]을 열어 보세요. Grouper에서는 동료의 사내 아이디, 이름, 메일, 부서와 직책, AD 식별자 세 개와 서비스별 사용자 ID를 확인할 수 있습니다. 사번(`employeeID`)은 프로필에 표시하지 않습니다. 프로필 조회 권한과 승인 권한은 별개입니다. [승인할 수 있는 사람](workflows.md)은 신청 항목마다 다릅니다.
 
 ## 서비스 계정이 보이는 시점
 
-Backstage의 **내 서비스 계정**에서는 서비스별로 본인의 로그인 이름, 사용자 ID, 활성 상태와 서비스가 보내 준 프로필 항목을 볼 수 있습니다. 동료가 Backstage나 Grouper에서 확인할 수 있는 서비스 계정 정보는 서비스 이름과 사용자 ID뿐입니다. 두 포털 모두 Grouper가 [로컬 SCIM 디렉터리](scim.md)에서 마지막으로 받아 둔 값을 표시합니다. 이 실습에서는 실제 서비스에 가입하거나 비용을 청구하지 않습니다.
+Backstage의 **내 서비스 계정**에서는 서비스별로 본인의 로그인 이름, 사용자 ID, 활성 상태와 서비스가 보내 준 프로필 항목을 볼 수 있습니다. 동료가 Backstage나 Grouper에서 확인할 수 있는 서비스 계정 정보는 서비스 이름과 사용자 ID뿐입니다. 두 화면에 나오는 정보는 Grouper가 [로컬 SCIM 디렉터리](scim.md)에서 마지막으로 받아 둔 값입니다. 이 실습에서는 실제 서비스에 가입하거나 비용을 청구하지 않습니다.
 
 아래는 Alice가 [Grouper에서 김민지의 프로필][minji]을 연 화면입니다. 같은 실습 환경에서 [Backstage의 김민지 프로필](https://backstage.poc.localhost:8443/catalog/default/user/minji.kim)을 열고 서비스별 사용자 ID를 대조해 보세요. [김민지 본인이 확인한 ID](scim.md#반납-뒤에도-계정이-활성으로-보일-때)와도 일치해야 합니다. 설치할 때마다 ID는 달라집니다.
 
 ![김민지의 사내 아이디, 이름, 이메일, 부서, 직책, 직무, AD SID와 두 GUID 아래에 AWS·ChatGPT Enterprise·Figma·Slack 사용자 ID가 표시된 Grouper 프로필](images/grouper-profile.png)
 
-이 화면을 열었을 때 김민지는 이미 AWS 권한을 모두 반납한 상태였습니다. **사용자 ID가 보인다는 사실만으로 지금 쓸 수 있는 권한을 판단할 수는 없습니다.** 아래 표에서 권한을 확인할 곳을 찾으세요.
+이 화면을 열었을 때 김민지는 이미 AWS 권한을 모두 반납한 상태였습니다. **사용자 ID가 보여도 해당 서비스를 쓸 수 있는지는 따로 확인해야 합니다.** 아래 표에서 서비스별로 확인할 곳을 찾으세요.
 
 | 서비스 | 첫 계정이 생기는 시점 | 권한을 확인할 곳 |
 | --- | --- | --- |
@@ -61,7 +61,7 @@ Alice의 사내 아이디로 조회하려면 `POST http://grouper-web:8080/group
 
 1. `subjectIdentifier`에는 사내 아이디, 메일 주소 또는 AD의 전체 경로(DN)를 넣습니다. Consistency GUID를 안다면 이 키를 `subjectId`로 바꾸고 소문자 UUID를 넣습니다.
 2. 응답의 `WsGetSubjectsResults.wsSubjects[]`에서 `sourceId`가 `ad`인 항목을 찾아 `id`를 확인합니다. 같은 사람이라면 어느 방식으로 조회해도 같은 Consistency GUID가 나옵니다.
-3. `subjectAttributeNames`와 각 사용자의 `attributeValues`를 같은 순번끼리 연결합니다. `serviceAccounts`에 값이 여러 개면 [조회 코드](../test/profile-ws-client.ts)처럼 쉼표와 공백으로 먼저 나눈 뒤 `U+002C`를 쉼표로, `U+0055`를 `U`로 복원합니다.
+3. `subjectAttributeNames`와 각 사용자의 `attributeValues`를 배열에서 같은 위치에 있는 값끼리 짝지어 읽습니다. `serviceAccounts`에 값이 여러 개면 [조회 코드](../test/profile-ws-client.ts)처럼 쉼표와 공백으로 먼저 나눈 뒤 `U+002C`를 쉼표로, `U+0055`를 `U`로 복원합니다.
 
 ## 기본 명단으로 대조하기
 
