@@ -25,7 +25,7 @@ kubectl config set-cluster root --server="$api" --tls-server-name=localhost
 kubectl apply -f /run/configmaps/kcp/workspace.yaml
 kubectl wait --for=jsonpath='{.status.phase}'=Ready workspace/gateway --timeout=60s
 kubectl config set-cluster root --server="$api:gateway" --tls-server-name=localhost
-kubectl apply --server-side -f /poc/crds -f /run/configmaps/kcp/crds -f /run/configmaps/portal/crds
+kubectl apply --server-side -f /poc/crds -f /run/configmaps/kcp/crds -f /run/configmaps/portal/crds -f /run/configmaps/crds
 kubectl wait --for=condition=Established crd --all --timeout=60s
 kubectl apply -f /run/configmaps/kcp/access.yaml
 # Only start.sh requests promotion, after Grouper accepts the exact candidate.
@@ -70,9 +70,9 @@ yq -N 'select(
     .kind == "BackendTrafficPolicy" or .kind == "EnvoyExtensionPolicy" or
     (.kind == "SecurityPolicy" and .metadata.name == "tool-*"))) or
   (.kind == "ClusterRoleBinding" and .subjects[0].kind == "User")
-) | .kind + "/" + .metadata.name' /run/configmaps/kcp/access.yaml /run/configmaps/resource/*.y*ml "$tools" > "$inventory.tmp"
+) | .kind + "/" + .metadata.name' /run/configmaps/kcp/access.yaml /run/configmaps/resource/*.y*ml /run/configmaps/gateway/*/*.yml "$tools" > "$inventory.tmp"
 sort -u "$inventory.tmp" > "$inventory.new"
-set -- -f /resources/credentials -f /run/configmaps/resource
+set -- -f /resources/credentials -f /run/configmaps/resource -R -f /run/configmaps/gateway
 if [ -s "$tools" ]; then set -- "$@" -f "$tools"; fi
 kubectl apply --server-side "$@"
 if [ -s "$inventory" ]; then

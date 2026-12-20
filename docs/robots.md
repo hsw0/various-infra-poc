@@ -61,7 +61,7 @@ k6 run -e RATE=3000 -e CLIENTS=64 -e WINDOW=8s tests/robots.js
 
 ## OTLP 배치 크기 비교
 
-대시보드와 k6의 요청 수가 다르면 [Aspire의 전송 주기와 로그 누락](poc-infra.md#로그나-메트릭이-보이지-않을-때)을 확인합니다. 아래 실험에서는 Envoy가 [접근 로그](../config/resource/example-gateway.yml)와 [트레이스](../config/resource/system.yml)를 보낼 때 배치 크기와 전송 주기를 바꿨습니다.
+대시보드와 k6의 요청 수가 다르면 [Aspire의 전송 주기와 로그 누락](poc-infra.md#로그나-메트릭이-보이지-않을-때)을 확인합니다. 아래 실험에서는 Envoy가 [접근 로그](../gateway/config/routes/example-gateway.yml)와 [트레이스](../config/resource/system.yml)를 보낼 때 배치 크기와 전송 주기를 바꿨습니다.
 
 동시 요청 한도는 8개, 연결 대기 한도는 4개로 고정했습니다. 각 설정에서 가상 사용자 8명과 32명으로 10초씩 연속해서 요청을 보냈습니다. 총 요청 수에는 k6의 사전 확인 요청 2건이 포함됩니다.
 

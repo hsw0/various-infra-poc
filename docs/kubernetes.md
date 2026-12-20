@@ -2,7 +2,7 @@
 
 현재 스타터킷은 [Docker Compose](../compose.yaml) 환경에서 실행하고 통합 테스트도 같은 환경에서 수행합니다. 로컬과 Codex Cloud 모두 Compose가 컨테이너를 띄웁니다. [kcp](poc-infra.md#kcp-워크스페이스)는 Gateway 설정과 포털의 카탈로그·권한 정책을 저장하는 Kubernetes API를 제공합니다. kcp에는 kubelet이 없어 Pod를 등록해도 프로세스가 실행되지 않습니다.
 
-플랫폼 담당자는 아래 목록을 참고해 실습 환경을 실제 클러스터로 옮기는 작업을 나누고 검증 순서를 정할 수 있습니다. `config/resource/`에는 로컬 DNS와 포트 설정, 테스트용 정책이 들어 있습니다. 디렉터리 전체를 운영 클러스터에 적용하면 안 됩니다.
+플랫폼 담당자는 아래 목록을 참고해 실습 환경을 실제 클러스터로 옮기는 작업을 나누고 검증 순서를 정할 수 있습니다. `gateway/config/`와 `config/resource/`에는 로컬 DNS와 포트 설정, 테스트용 정책이 들어 있습니다. 디렉터리 전체를 운영 클러스터에 적용하면 안 됩니다.
 
 ## 먼저 정할 세 가지
 
@@ -55,10 +55,10 @@
 
 ## 라우팅과 이름 해석
 
-- [HTTPRoute](../config/resource/)의 호스트, 경로, 로그인 콜백과 헤더 정책을 새 도메인에 맞춥니다. Compose의 `<서비스>.poc.svc.cluster.local` 별칭은 `poc` 네임스페이스의 Service에 대응합니다. 가능하면 `backendRefs`에서 Service 이름과 포트를 지정하고 EndpointSlice 관리는 클러스터에 맡깁니다.
+- [HTTPRoute](../gateway/config/routes/)의 호스트, 경로, 로그인 콜백과 헤더 정책을 새 도메인에 맞춥니다. Compose의 `<서비스>.poc.svc.cluster.local` 별칭은 `poc` 네임스페이스의 Service에 대응합니다. 가능하면 `backendRefs`에서 Service 이름과 포트를 지정하고 EndpointSlice 관리는 클러스터에 맡깁니다.
 - [사내 앱별 라우트](poc-infra.md#사내-앱의-라우트와-로그인-정책)는 로컬에서 로그인 결과만 표시합니다. 실제 보고서 앱을 연결하려면 [공통 템플릿](../portal/config/tool-routes.yaml)의 응답용 Lua를 검토하고 앱의 요청 경로와 백엔드를 지정합니다. 콜백과 로그아웃도 새 주소로 검증합니다.
 - [로컬의 두 HTTPS 리스너](poc-infra.md#https-리스너와-http2)를 쓰는 환경에서는 Keycloak 발급자 URL은 같아도 호스트 이름을 조회하면 클러스터 안팎에서 서로 다른 IP가 나옵니다. 클러스터에서는 DNS, Service, TLS 인증서 SAN, OIDC 리다이렉트 URI를 함께 설정합니다.
-- [EnvoyPatchPolicy](../config/resource/rls-patch.yaml)는 로컬 리스너와 클러스터 이름에 의존할 수 있습니다. 변환된 xDS에서 실제 이름을 확인하세요. [오류 처리 확장](gateway-errors.md)은 같은 Pod에서 Unix 소켓을 공유하거나 인증된 gRPC 서비스로 분리합니다.
+- [EnvoyPatchPolicy](../gateway/config/limits/rls-patch.yml)는 로컬 리스너와 클러스터 이름에 의존할 수 있습니다. 변환된 xDS에서 실제 이름을 확인하세요. [오류 처리 확장](gateway-errors.md)은 같은 Pod에서 Unix 소켓을 공유하거나 인증된 gRPC 서비스로 분리합니다.
 - [부하 차단 실험](load-shedding.md)에서는 `mock-metrics`가 실험용 Pod의 CPU 사용량으로 미리 설정한 값을 반환합니다. 배포할 때는 실제 Pod의 메트릭을 수집하고 EndpointSlice로 트래픽을 받는 Pod를 확인합니다. 메트릭 수집 주기와 누락 시 처리 방식, 복구 시점을 다시 검증합니다.
 
 ## 외부에 열기 전 확인할 항목

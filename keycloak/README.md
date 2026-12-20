@@ -33,7 +33,7 @@ Keycloak은 로그인할 때 **직원이 해당 앱을 열 수 있는지** 확�
 ### 데모 로그인 중지하기
 
 1. [데모 공급자](mounts/realms/world/idp-demo.yaml)의 `enabled`를 `false`로 바꿔 [적용](#적용과-확인)합니다. 관리 콘솔의 **world → Identity providers**에서 `demo`가 꺼졌는지 확인합니다. 공급자 설정 파일을 교체할 때는 [적용 목록](mounts/reconcile.sh)과 [내보내기 목록](../scripts/export-config.sh)도 함께 갱신합니다.
-2. [Gateway 설정](../config/resource/keycloak.yaml)에서 `demo-login`과 `demo-broker` 라우트, `demo-login` 확장 정책, `mock-idp` 백엔드를 제거합니다. `BackendTrafficPolicy`의 두 데모 라우트 참조도 지웁니다. 직원용 `keycloak`과 관리자용 `keycloak-admin` 라우트는 유지합니다.
+2. [Gateway 설정](../gateway/config/identity/keycloak.yml)에서 `demo-login`과 `demo-broker` 라우트, `demo-login` 확장 정책, `mock-idp` 백엔드를 제거합니다. `BackendTrafficPolicy`의 두 데모 라우트 참조도 지웁니다. 직원용 `keycloak`과 관리자용 `keycloak-admin` 라우트는 유지합니다.
 3. [Compose](../compose.yaml)와 [시작 스크립트](../start.sh)에서 `mock-idp`를 기동하는 부분을 제거합니다. 기존 데모 세션과 계정 연결을 정리한 뒤 브라우저를 새로 열어 계정 선택 버튼이 사라졌는지 확인합니다. 실습 명단과 [공용 암호로 만드는 계정](../bootstrap/roster.py)도 운영 환경에 배포하지 않습니다.
 
 ### 사내 인증 방식 선택하기

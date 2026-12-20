@@ -14,7 +14,7 @@
 | [백엔드 CPU](#백엔드-부하를-측정하는-방법) | 테스트 컨테이너에서 `load.poc.localhost` 호출 | CPU 이동평균이 85%를 넘으면 트래픽이 급증한 라우트와 테넌트 조합부터 차단 | 평균이 65% 미만이면 해제. 차단 중에는 `Retry-After: 2` |
 | [모의 Pod CPU](#kubernetes-pod-cpu로-차단하기) | 위 테스트의 CPU 사용량을 kcp의 PodMetrics에서 읽도록 변경 | 같은 차단 기준을 백엔드 풀에 적용 | 표본이 5초간 갱신되지 않은 경우에도 해제 |
 
-[고정 한도 정책](../config/resource/kubernetes-fixed-quota.yaml)은 테넌트마다 `/ingest`와 `/profile`에 각각 초당 3건을 허용합니다. 같은 테넌트의 직원들은 한도를 공유합니다. [사무실 IP를 공유하는 경우](oidc.md#공유-ip-한도)는 `/quota`에서 별도로 시험합니다.
+[고정 한도 정책](../gateway/config/limits/kubernetes-fixed-quota.yml)은 테넌트마다 `/ingest`와 `/profile`에 각각 초당 3건을 허용합니다. 같은 테넌트의 직원들은 한도를 공유합니다. [사무실 IP를 공유하는 경우](oidc.md#공유-ip-한도)는 `/quota`에서 별도로 시험합니다.
 
 ## 검증 항목
 
@@ -54,7 +54,7 @@ Envoy는 백엔드로 요청을 보내기 전에 외부 요청 제한 서비스(
 endpoint-load-metrics: JSON {"cpu_utilization":0.92,"rps_fractional":12.0}
 ```
 
-1. [부하 분산 정책](../config/resource/orca.yaml)이 [BackendUtilization](https://github.com/envoyproxy/gateway/blob/v1.10.1/site/content/en/v1.10/tasks/traffic/backend-utilization.md)으로 엔드포인트 가중치를 정합니다. `keepResponseHeaders: true`로 응답 필터까지 보고서를 유지합니다. Lua가 이를 동적 메타데이터에 복사하고 클라이언트 응답에서는 제거합니다.
+1. [부하 분산 정책](../gateway/config/limits/orca.yml)이 [BackendUtilization](https://github.com/envoyproxy/gateway/blob/v1.10.1/site/content/en/v1.10/tasks/traffic/backend-utilization.md)으로 엔드포인트 가중치를 정합니다. `keepResponseHeaders: true`로 응답 필터까지 보고서를 유지합니다. Lua가 이를 동적 메타데이터에 복사하고 클라이언트 응답에서는 제거합니다.
 2. 스트림이 끝나면 Envoy가 수신 바이트 수를 `hits_addend`에, 보고서를 `orca` 항목에 담아 RLS에 보냅니다. 요청 본문은 업로드를 마친 뒤에야 차단 순위에 반영됩니다. [완료 통지](https://github.com/envoyproxy/envoy/blob/v1.40.2/api/envoy/config/route/v3/route_components.proto)는 비동기로 보내므로 RLS에 장애가 나면 누락될 수 있습니다.
 3. [RLS](../loadshed/image/main.go)는 **이전 응답에서 관측한 부하**를 보고 다음 요청을 허용할지 결정합니다. JSON 형식이 올바르고 `cpu_utilization` 값이 0~1 사이일 때만 그 값을 사용합니다. 첫 유효 표본을 받기 전에는 요청을 허용합니다.
 
@@ -120,7 +120,7 @@ kcp는 [가상 리소스](poc-infra.md#podmetrics-가상-리소스)를 통해 `m
 
 ## Envoy에서 RLS로 보내는 키
 
-[부하 테스트 라우트](../config/resource/routes.yaml)는 Bearer 토큰을 검증합니다. 브라우저 로그인은 [앱 OIDC 정책](oidc.md#인증-코드-교환과-jwt-검증)을 따릅니다.
+[부하 테스트 라우트](../gateway/config/limits/routes.yml)는 Bearer 토큰을 검증합니다. 브라우저 로그인은 [앱 OIDC 정책](oidc.md#인증-코드-교환과-jwt-검증)을 따릅니다.
 
 1. `SecurityPolicy.jwt`가 공개 키, 발급자, 대상 앱으로 토큰을 검증합니다. `claimToHeaders` 설정에 따라 검증된 `tenant_id`를 `Proxy-Identity-Tenant`에 넣습니다. 필수 값이 없으면 403을 반환합니다.
 2. `BackendTrafficPolicy.rateLimit.global`에서 `shared: false`와 헤더 선택자 `type: Distinct`를 지정합니다. Envoy Gateway(EG)가 라우트와 헤더 값을 한 묶음(descriptor)으로 만듭니다. 예를 들어 `flash`가 `https://load.poc.localhost/ingest`로 요청을 보내면 `ShouldRateLimit`은 아래 값을 받습니다.
@@ -142,10 +142,10 @@ descriptors[0].entries = [(route_id, route_id), (rule-0-match-0, flash)]
 | 요청 | 정책과 상태 저장 위치 | 별도 설정 |
 | --- | --- | --- |
 | 앱 `/ingest`와 `/profile` | 공식 RLS가 xDS에서 고정 한도를 구독하고 Valkey에 집계 | 라우트 패치 없음 |
-| `app-quota` 도메인의 [공유 IP](oidc.md#공유-ip-한도)와 [정적 경로](oidc.md#공개-정적-경로) | 같은 Valkey에서 `poc:quota:` 키 사용 | [도메인과 descriptor 패치](../config/resource/shared-ip.yaml) |
-| 부하 실험 `ingest`와 `profile` | 적응형 정책이 관측값과 차단 상태를 RLS 프로세스에 보관 | [완료 통지 패치](../config/resource/rls-patch.yaml)로 수신 바이트와 ORCA 전달 |
+| `app-quota` 도메인의 [공유 IP](oidc.md#공유-ip-한도)와 [정적 경로](oidc.md#공개-정적-경로) | 같은 Valkey에서 `poc:quota:` 키 사용 | [도메인과 descriptor 패치](../gateway/config/limits/shared-ip.yml) |
+| 부하 실험 `ingest`와 `profile` | 적응형 정책이 관측값과 차단 상태를 RLS 프로세스에 보관 | [완료 통지 패치](../gateway/config/limits/rls-patch.yml)로 수신 바이트와 ORCA 전달 |
 
-[orca.yaml](../config/resource/orca.yaml)에는 `2/Minute`가 설정돼 있지만 부하 실험 라우트에는 적응형 정책이 적용됩니다. 실제 차단 시점은 CPU 사용률에 따라 달라집니다. [이미지 빌드](../loadshed/image/build.sh) 때 Go 단위 테스트도 실행합니다.
+[orca.yaml](../gateway/config/limits/orca.yml)에는 `2/Minute`가 설정돼 있지만 부하 실험 라우트에는 적응형 정책이 적용됩니다. 실제 차단 시점은 CPU 사용률에 따라 달라집니다. [이미지 빌드](../loadshed/image/build.sh) 때 Go 단위 테스트도 실행합니다.
 
 ### 설정을 이식할 때 확인할 항목
 
@@ -155,7 +155,7 @@ descriptors[0].entries = [(route_id, route_id), (rule-0-match-0, flash)]
 - **xDS 연결에는 mTLS를 사용합니다.** [초기화](../init-local.sh) 때 `envoy-gateway certgen`을 실행하면 [Toolbox](../bootstrap/certs.sh)가 kcp Secret에서 인증서, 개인 키, CA를 복사합니다. [Compose](../compose.yaml)가 `rls-keys` 볼륨을 `/run/secrets`에 읽기 전용으로 마운트하고 RLS는 그 아래 `rls/`를 읽습니다.
 - **DNS 이름과 포트 이름을 함께 확인하세요.** [ExternalName Service](../config/resource/rls.yaml)의 포트 이름은 `grpc`입니다. EG 1.10은 [http 포트가 있으면](https://github.com/envoyproxy/gateway/blob/v1.10.1/internal/gatewayapi/globalresources.go#L78-L104) EndpointSlice에서 정적 엔드포인트를 찾습니다. 여기서는 `envoy-ratelimit.envoy-gateway-system.svc.cluster.local:8081`을 [DNS로 조회](https://system-pattern-atlas.turastory.com/concepts/dns-resolution)하며 Compose에서 이 별칭을 제공합니다.
 
-컨테이너를 다시 만들면 IP가 바뀔 수 있어 RLS의 `rateLimit.serviceSettings.dns`, [HTTPbun Service 정책](../config/resource/example-httpbun.yml), [로컬 IdP](../config/resource/oidc-local.yaml)의 토큰 교환과 공개 키 조회용 `backendSettings`에 `dnsRefreshRate: 1s`와 `respectDnsTtl: false`를 지정했습니다. HTTPbun을 쓰는 라우트는 [클러스터 하나](poc-infra.md#httpbun-동시-요청-제한)를 공유합니다. 외부 백엔드는 기본적으로 DNS 응답의 TTL을 따릅니다.
+컨테이너를 다시 만들면 IP가 바뀔 수 있어 RLS의 `rateLimit.serviceSettings.dns`, [HTTPbun Service 정책](../config/resource/example-httpbun.yml), [로컬 IdP](../gateway/config/identity/oidc-local.yml)의 토큰 교환과 공개 키 조회용 `backendSettings`에 `dnsRefreshRate: 1s`와 `respectDnsTtl: false`를 지정했습니다. HTTPbun을 쓰는 라우트는 [클러스터 하나](poc-infra.md#httpbun-동시-요청-제한)를 공유합니다. 외부 백엔드는 기본적으로 DNS 응답의 TTL을 따릅니다.
 
 ## Honeybadger의 방식과 이번 실험의 범위
 

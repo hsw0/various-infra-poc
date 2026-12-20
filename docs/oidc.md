@@ -46,7 +46,7 @@
 
 1. 테스트용 브라우저 프로필에서 [앱 /ingest](https://app.poc.localhost:8443/ingest)를 엽니다.
 2. Keycloak의 **데모 계정으로 로그인**을 누르고 Alice를 선택합니다. AD 계정으로 로그인할 때는 `.local/demo-accounts`에서 테스트 계정의 이메일과 비밀번호를 찾습니다.
-3. 로그인 후 화면이 비어 있어도 정상입니다. [앱 라우트](../config/resource/app.yaml)가 HTTPbun의 `/status/200`을 호출합니다. 브라우저 개발자 도구의 네트워크 탭에서 마지막 응답이 200인지 확인합니다.
+3. 로그인 후 화면이 비어 있어도 정상입니다. [앱 라우트](../gateway/config/routes/app.yml)가 HTTPbun의 `/status/200`을 호출합니다. 브라우저 개발자 도구의 네트워크 탭에서 마지막 응답이 200인지 확인합니다.
 4. 같은 프로필에서 [앱 /profile](https://app.poc.localhost:8443/profile)을 엽니다. HTTPbun의 `/headers`는 요청에서 받은 헤더를 JSON으로 돌려줍니다. Bob의 결과와 비교할 때는 Keycloak 세션을 공유하지 않는 새 브라우저 프로필을 씁니다.
 
 외주 직원 윤서진(`seojin.yun@xwf.example.org`)도 요청 한도 데모에 로그인할 수 있습니다. 새 브라우저 프로필에서 윤서진으로 로그인해 `/ingest`가 200을 반환하는지 확인하세요. 같은 계정으로 [Grouper](https://grouper.poc.localhost:8443/)를 열면 접근이 거절됩니다. [앱별 로그인 정책](../keycloak/README.md#앱-로그인-권한-변경)에 따라 Grouper에는 직원 그룹의 `signin` 역할이 필요합니다.
@@ -61,7 +61,7 @@
 
 [AD 연동 설정](../keycloak/mounts/realms/world/federation.yaml)은 `company`를 `tenant_id`에 매핑합니다. 이 예제에서 테넌트는 한도를 함께 쓰는 고객이나 부서를 뜻합니다. Alice와 Bob은 테넌트가 다르고 데이터팀 네 명은 `tenant-data`를 공유합니다.
 
-공개 HTTP·HTTPS 리스너에서는 [ClientTrafficPolicy](../config/resource/example-gateway.yml)의 `earlyRequestHeaders` 설정에 따라 인증 전에 `Proxy-Identity-`로 시작하는 헤더를 제거합니다. [브라우저의 Fetch 규칙](https://fetch.spec.whatwg.org/#forbidden-request-header)은 다른 HTTP 클라이언트에는 적용되지 않습니다. 백엔드는 신뢰하는 [API 게이트웨이](https://system-pattern-atlas.turastory.com/patterns/api-gateway)를 거친 요청에서만 이 헤더를 사용합니다.
+공개 HTTP·HTTPS 리스너에서는 [ClientTrafficPolicy](../gateway/config/routes/example-gateway.yml)의 `earlyRequestHeaders` 설정에 따라 인증 전에 `Proxy-Identity-`로 시작하는 헤더를 제거합니다. [브라우저의 Fetch 규칙](https://fetch.spec.whatwg.org/#forbidden-request-header)은 다른 HTTP 클라이언트에는 적용되지 않습니다. 백엔드는 신뢰하는 [API 게이트웨이](https://system-pattern-atlas.turastory.com/patterns/api-gateway)를 거친 요청에서만 이 헤더를 사용합니다.
 
 일반 로그인 요청에는 `Authorization`이 없습니다. 이 앱은 클라이언트가 직접 보낸 `Authorization`과 `Proxy-Authorization`을 그대로 전달합니다. `/profile` 응답에는 `Cache-Control: no-store`를 설정합니다.
 
@@ -96,7 +96,7 @@ await Promise.all(Array.from({length: 4}, () =>
 3. `daniel.cho`와 `hana.lee`는 세 건씩 더 보낼 수 있습니다. 로그인한 직원에게는 IP 한도가 적용되지 않습니다.
 4. `jisoo.han`의 첫 요청이 팀 전체의 열 번째 요청입니다. 두 번째 요청은 팀 한도에 걸려 거절됩니다. 다른 테넌트의 Alice는 여전히 요청할 수 있습니다.
 
-ID 토큰 쿠키가 있으면 [라우트 설정](../config/resource/shared-ip.yaml)의 `session` 규칙에 따라 세션과 JWT를 검증합니다. 세션이 유효하지 않으면 로그인 화면으로 돌아갑니다. 쿠키가 없으면 `guest` 규칙을 씁니다. 두 규칙은 같은 라우트 키를 사용합니다. Envoy는 토큰의 `preferred_username` 값을 `proxy-identity-subject` 헤더에 넣습니다. 요청 한도 정책은 이 헤더의 값을 `sub`라는 키로 전달합니다.
+ID 토큰 쿠키가 있으면 [라우트 설정](../gateway/config/limits/shared-ip.yml)의 `session` 규칙에 따라 세션과 JWT를 검증합니다. 세션이 유효하지 않으면 로그인 화면으로 돌아갑니다. 쿠키가 없으면 `guest` 규칙을 씁니다. 두 규칙은 같은 라우트 키를 사용합니다. Envoy는 토큰의 `preferred_username` 값을 `proxy-identity-subject` 헤더에 넣습니다. 요청 한도 정책은 이 헤더의 값을 `sub`라는 키로 전달합니다.
 
 [요청 제한 서비스(RLS)](../loadshed/image/quota/main.go)는 [Valkey 스크립트](../loadshed/image/quota/admit.lua)를 한 번 실행해 한도를 검사하고 허용한 요청만 셉니다. 인증에 실패하거나 한도를 넘어 429를 받은 요청은 제외합니다. 요청을 허용한 뒤 백엔드에서 오류가 나도 해당 요청은 집계에 남습니다. Valkey의 시각을 기준으로 초를 구분합니다. RLS를 재시작해도 카운터는 다음 초까지 남습니다.
 
@@ -104,7 +104,7 @@ ID 토큰 쿠키가 있으면 [라우트 설정](../config/resource/shared-ip.ya
 
 ## 공개 정적 경로
 
-[앱 /robots.txt](https://app.poc.localhost:8443/robots.txt)는 로그인 없이 200을 반환합니다. [app-static](../config/resource/app.yaml)은 `/robots.txt`와 `/favicon.ico`의 경우 경로 전체가 일치하는 요청만 처리합니다. `/static/`은 이 접두사로 시작하는 모든 경로에 적용합니다. 파일이 없으면 HTTPbun이 404를 반환합니다. 세 경로의 요청은 합산하고 `/quota` 요청은 따로 셉니다.
+[앱 /robots.txt](https://app.poc.localhost:8443/robots.txt)는 로그인 없이 200을 반환합니다. [app-static](../gateway/config/routes/app.yml)은 `/robots.txt`와 `/favicon.ico`의 경우 경로 전체가 일치하는 요청만 처리합니다. `/static/`은 이 접두사로 시작하는 모든 경로에 적용합니다. 파일이 없으면 HTTPbun이 404를 반환합니다. 세 경로의 요청은 합산하고 `/quota` 요청은 따로 셉니다.
 
 | 주소 체계 | 1,000건/초 | 2,000건/초 | 4,000건/초 | 8,000건/초 |
 | --- | --- | --- | --- | --- |
@@ -143,7 +143,7 @@ kcp가 게이트웨이보다 먼저 시작되면 처음에는 발급자 정보�
 
 ## 인증 코드 교환과 JWT 검증
 
-`app.poc.localhost`에서 로그인 후 원래 페이지로 돌아오지 못하면 [앱의 OIDC 정책](../config/resource/oidc-local.yaml)과 [Keycloak 클라이언트 설정](../keycloak/mounts/realms/world/clients/gateway.yaml)을 다음 순서로 대조합니다.
+`app.poc.localhost`에서 로그인 후 원래 페이지로 돌아오지 못하면 [앱의 OIDC 정책](../gateway/config/identity/oidc-local.yml)과 [Keycloak 클라이언트 설정](../keycloak/mounts/realms/world/clients/gateway.yaml)을 다음 순서로 대조합니다.
 
 1. **콜백 주소에 포트가 포함됐는지 확인하세요.** 호스트의 `127.0.0.1:8443`은 게이트웨이의 443 포트로 연결됩니다. `strip_matching_host_port`는 리스너와 같은 포트만 제거합니다. `redirectURL`의 `%REQ(x-forwarded-proto)%://%REQ(:authority)%/.proxy/oauth2/callback`은 `https://app.poc.localhost:8443/.proxy/oauth2/callback`이 됩니다. 이 전체 URL을 Keycloak에 등록합니다.
 2. **Envoy가 인증 코드를 토큰으로 교환합니다.** `app-oidc-callback`은 앱 호스트에서 콜백 경로와 정확히 일치하는 요청만 처리합니다. 교환을 마치면 사용자는 원래 페이지로 돌아갑니다. HTTPbun에는 코드가 전달되지 않습니다. Envoy는 코드를 교환하거나 공개 키를 조회할 때 `backendRefs`를 통해 내부 HTTPS 리스너에 연결합니다. `BackendTLSPolicy`가 게이트웨이 CA로 `sso.poc.localhost` 인증서를 검증합니다.
@@ -152,7 +152,7 @@ kcp가 게이트웨이보다 먼저 시작되면 처음에는 발급자 정보�
 
 ## 세션 쿠키
 
-브라우저에 저장하는 세션 쿠키에는 `Secure`와 `Path=/`를 설정하고 `Domain`은 생략합니다. [app-oidc-cookies](../config/resource/oidc-local.yaml)는 `/ingest`, `/profile`, `/quota`와 공개 정적 경로에 적용됩니다. HTTPbun으로 요청을 보내기 전에 `__Host-GatewayAuth-`로 시작하는 쿠키를 제거합니다. 일반 앱 쿠키와 브라우저로 돌아가는 `Set-Cookie`는 유지합니다.
+브라우저에 저장하는 세션 쿠키에는 `Secure`와 `Path=/`를 설정하고 `Domain`은 생략합니다. [app-oidc-cookies](../gateway/config/identity/oidc-local.yml)는 `/ingest`, `/profile`, `/quota`와 공개 정적 경로에 적용됩니다. HTTPbun으로 요청을 보내기 전에 `__Host-GatewayAuth-`로 시작하는 쿠키를 제거합니다. 일반 앱 쿠키와 브라우저로 돌아가는 `Set-Cookie`는 유지합니다.
 
 인증 코드 교환용 nonce와 PKCE 쿠키는 `Path=/.proxy/oauth2/callback`으로 제한하고 `suffix: app`을 사용합니다. 쿠키 이름을 변경했다면 `app.poc.localhost`의 쿠키를 지운 뒤 다시 로그인합니다. 예전 이름의 인증 쿠키가 HTTPbun에 전달될 수 있습니다.
 

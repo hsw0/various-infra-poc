@@ -126,7 +126,7 @@ curl --noproxy '*' --cacert .local/ca.pem --resolve httpbun.poc.localhost:8443:1
 | 확인할 시점 | 응답과 다음 조치 |
 | --- | --- |
 | 시작 스크립트가 `Ready: backstage`를 출력했을 때 | [기동 검사](../bootstrap/bin/poc-runtime)에서 준비 상태 조회에 200, 로그인 전 목록 조회에 401이 반환되는지 확인합니다. 직원으로 로그인한 뒤에는 목록을 조회했을 때 200이 나오는지 직접 확인하세요. |
-| Grouper 재시작 후 첫 조회 | [Backstage 플러그인](../backstage/image/src/plugins/grouper-backend/src/index.ts)은 토큰 교환에 최대 10초를 허용합니다. 두 GSH 양식은 병렬로 조회하며 양식마다 최대 60초를 기다립니다. 첫 조회에는 양식 컴파일 시간도 듭니다. [Gateway](../config/resource/grouper.yaml)의 요청 제한 시간은 `GET /api/groups`에 75초, 나머지 Backstage 요청에 45초입니다. |
+| Grouper 재시작 후 첫 조회 | [Backstage 플러그인](../backstage/image/src/plugins/grouper-backend/src/index.ts)은 토큰 교환에 최대 10초를 허용합니다. 두 GSH 양식은 병렬로 조회하며 양식마다 최대 60초를 기다립니다. 첫 조회에는 양식 컴파일 시간도 듭니다. [Gateway](../gateway/config/routes/grouper.yml)의 요청 제한 시간은 `GET /api/groups`에 75초, 나머지 Backstage 요청에 45초입니다. |
 | 로그인한 뒤에도 502 또는 504가 반복될 때 | `docker compose logs --tail 80 backstage grouper-web`에서 토큰 교환과 Grouper 호출 오류를 봅니다. [게이트웨이 오류](gateway-errors.md)와 대조해 어느 쪽이 먼저 응답을 중단했는지 확인합니다. |
 
 ## 네트워크와 설정 파일
@@ -144,9 +144,9 @@ curl --noproxy '*' --cacert .local/ca.pem --resolve httpbun.poc.localhost:8443:1
 
 ### HTTPS 리스너와 HTTP/2
 
-[Gateway](../config/resource/example-gateway.yml)의 `http` 리스너는 TCP 80, `https` 리스너는 TCP·UDP 443, `internal` 리스너는 TCP 8443에서 요청을 받습니다. `net.ipv4.ip_unprivileged_port_start=80` 설정 덕분에 UID 10001로 실행되는 Envoy가 컨테이너 안에서 이 포트들을 열 수 있습니다.
+[Gateway](../gateway/config/routes/example-gateway.yml)의 `http` 리스너는 TCP 80, `https` 리스너는 TCP·UDP 443, `internal` 리스너는 TCP 8443에서 요청을 받습니다. `net.ipv4.ip_unprivileged_port_start=80` 설정 덕분에 UID 10001로 실행되는 Envoy가 컨테이너 안에서 이 포트들을 열 수 있습니다.
 
-브라우저와 내부 OIDC 클라이언트는 같은 주소인 `https://sso.poc.localhost:8443/realms/world`를 사용합니다. 브라우저에서 8443으로 보낸 요청은 호스트를 거쳐 `https` 리스너에 도착합니다. 컨테이너에서 8443으로 보낸 요청은 Compose DNS를 통해 `internal` 리스너에 도착합니다. [데모 로그인 제공자](../config/resource/keycloak.yaml)의 토큰 교환과 서명 키 조회에는 내부 경로만 사용합니다. [SCIM 라우트](../config/resource/grouper.yaml)에도 내부 클라이언트용 경로가 따로 있습니다.
+브라우저와 내부 OIDC 클라이언트는 같은 주소인 `https://sso.poc.localhost:8443/realms/world`를 사용합니다. 브라우저에서 8443으로 보낸 요청은 호스트를 거쳐 `https` 리스너에 도착합니다. 컨테이너에서 8443으로 보낸 요청은 Compose DNS를 통해 `internal` 리스너에 도착합니다. [데모 로그인 제공자](../gateway/config/identity/keycloak.yml)의 토큰 교환과 서명 키 조회에는 내부 경로만 사용합니다. [SCIM 라우트](../gateway/config/routes/grouper.yml)에도 내부 클라이언트용 경로가 따로 있습니다.
 
 공개 HTTPS 주소는 모두 `https` 리스너를 공유합니다. 이 리스너는 ALPN으로 `h2`와 `http/1.1`을 지원합니다. 브라우저가 기존 HTTP/2 연결을 재사용해 다른 호스트로 요청해도 같은 라우팅 테이블에서 처리합니다. 등록하지 않은 호스트로 요청하면 `/robots.txt`에는 200, 그 밖의 경로에는 404를 반환합니다. [오류 응답 규칙](gateway-errors.md)에서 예외를 확인할 수 있습니다.
 
@@ -218,16 +218,16 @@ docker compose exec -T toolbox kubectl -n poc get \
 docker compose exec -T toolbox kubectl -n poc get components.portal.syscall.io,accesspolicies.portal.syscall.io
 ```
 
-**정적 [Gateway 매니페스트](../config/resource/)만 바꿀 때**는 아래 명령으로 적용합니다. 이 디렉터리에는 자동 생성한 사내 앱 라우트가 없습니다. Cloud와 Podman에서 설정 사본을 쓸 때는 해당 묶음의 시작 명령으로 마운트를 갱신합니다.
+**정적 [라우트와 정책](../gateway/config/) 또는 [공용 설정](../config/resource/)만 바꿀 때**는 아래 명령으로 적용합니다. 이 명령으로는 자동 생성한 사내 앱 라우트가 바뀌지 않습니다. Cloud와 Podman에서 설정 사본을 쓸 때는 해당 묶음의 시작 명령으로 마운트를 갱신합니다.
 
 ```sh
-docker compose exec -T toolbox kubectl apply --server-side -f /run/configmaps/resource/
+docker compose exec -T toolbox kubectl apply --server-side -f /run/configmaps/resource/ -R -f /run/configmaps/gateway/
 docker compose exec -T toolbox kubectl -n poc get httproute
 ```
 
 `kubectl apply`만으로는 파일에서 지운 리소스가 kcp에서 삭제되지 않습니다. [시작 시 정리하는 목록](../bootstrap/kcp.sh)에는 `poc`의 HTTPRoute, Backend, BackendTrafficPolicy, EnvoyExtensionPolicy, 이름이 `tool-`로 시작하는 SecurityPolicy와 사용자 대상 ClusterRoleBinding이 포함됩니다. 시작 스크립트는 직전 목록과 현재 목록을 비교해 빠진 항목을 정리합니다.
 
-[오류 페이지](gateway-errors.md)용 ConfigMap은 `config/errors.lua`에서 따로 만듭니다. 이 파일을 바꾸면 시작 스크립트로 다시 적용하거나 [재시작 없이 Lua를 갱신](gateway-errors.md#재시작-없이-lua-변경하기)할 수 있습니다. 매니페스트와 [현재 Envoy 설정](#호스트에서-관리-화면-보기)을 비교한 뒤 실제 URL도 호출해 보세요.
+[오류 페이지](gateway-errors.md)용 ConfigMap은 `gateway/mounts/errors.lua`에서 따로 만듭니다. 이 파일을 바꾸면 시작 스크립트로 다시 적용하거나 [재시작 없이 Lua를 갱신](gateway-errors.md#재시작-없이-lua-변경하기)할 수 있습니다. 매니페스트와 [현재 Envoy 설정](#호스트에서-관리-화면-보기)을 비교한 뒤 실제 URL도 호출해 보세요.
 
 ### PodMetrics 가상 리소스
 
@@ -426,7 +426,7 @@ Cloud에서는 위 명령의 `docker compose`를 `bash scripts/codex-cloud.sh co
 | [`Forwarded`](https://www.rfc-editor.org/rfc/rfc7239) | `for`는 Envoy에 직접 연결한 피어의 IP, `proto`는 TLS 사용 여부, `host`는 라우트에서 변경하기 전의 호스트와 포트입니다. |
 | `X-Forwarded-For` | 요청을 전달하는 과정에서 기록된 IP 목록입니다. VM이나 포트 포워딩을 거치면 사용자 기기의 실제 IP 대신 중간 주소가 나타날 수 있습니다. |
 
-[ClientTrafficPolicy](../config/resource/example-gateway.yml)가 요청자가 보낸 `Forwarded`를 덮어씁니다. 예를 들어 IPv4 피어는 `for="192.0.2.10";proto=https;host="httpbun.poc.localhost:8443"`로, IPv6 피어의 주소는 `for="[2001:db8::10]"`처럼 대괄호로 표시됩니다. 로그인 후 전달되는 사용자·테넌트 헤더는 [OIDC 실험](oidc.md)에서 따로 확인합니다.
+[ClientTrafficPolicy](../gateway/config/routes/example-gateway.yml)가 요청자가 보낸 `Forwarded`를 덮어씁니다. 예를 들어 IPv4 피어는 `for="192.0.2.10";proto=https;host="httpbun.poc.localhost:8443"`로, IPv6 피어의 주소는 `for="[2001:db8::10]"`처럼 대괄호로 표시됩니다. 로그인 후 전달되는 사용자·테넌트 헤더는 [OIDC 실험](oidc.md)에서 따로 확인합니다.
 
 ### HTTPbun 동시 요청 제한
 
@@ -442,7 +442,7 @@ Cloud에서는 위 명령의 `docker compose`를 `bash scripts/codex-cloud.sh co
 
 동시에 처리할 수 있는 작업 수를 제한하는 [Bulkhead](https://system-pattern-atlas.turastory.com/patterns/bulkhead) 방식입니다. 요청 하나가 끝나면 바로 다음 요청을 받을 수 있습니다. [Circuit Breaker](https://system-pattern-atlas.turastory.com/patterns/circuit-breaker)는 차단을 해제하는 조건이 다릅니다. 실패율이 임계값을 넘으면 일정 시간이 지난 뒤 복구 여부를 확인합니다. 자세한 내용은 [Envoy의 세부 설정](https://www.envoyproxy.io/docs/envoy/latest/intro/arch_overview/upstream/circuit_breaking)을 참고하세요.
 
-Envoy Gateway 1.10.1은 [라우트에 DNS나 연결 설정이 있으면 병합 대상에서 제외](https://github.com/envoyproxy/gateway/blob/v1.10.1/internal/gatewayapi/backendtrafficpolicy.go#L88-L144)합니다. 공통 DNS, 연결, 동시 요청 한도는 `Service/httpbun`에 둡니다. 라우트별 정책은 `mergeType: StrategicMerge`로 설정해 [직접 호출의 재시도](../config/resource/example-httpbun.yml)와 [앱의 테넌트별 한도](../config/resource/kubernetes-fixed-quota.yaml)를 구분합니다.
+Envoy Gateway 1.10.1은 [라우트에 DNS나 연결 설정이 있으면 병합 대상에서 제외](https://github.com/envoyproxy/gateway/blob/v1.10.1/internal/gatewayapi/backendtrafficpolicy.go#L88-L144)합니다. 공통 DNS, 연결, 동시 요청 한도는 `Service/httpbun`에 둡니다. 라우트별 정책은 `mergeType: StrategicMerge`로 설정해 [직접 호출의 재시도](../config/resource/example-httpbun.yml)와 [앱의 테넌트별 한도](../gateway/config/limits/kubernetes-fixed-quota.yml)를 구분합니다.
 
 아래 실험은 **전용 로컬 환경에서만** 실행하세요. `/delay/1`을 동시에 호출해 한도를 채우므로 실험 중 같은 HTTPbun을 쓰는 요청이 잠시 실패할 수 있습니다. 요청이 얼마나 겹치는지에 따라 503 응답 건수는 달라집니다. 마지막 `/get` 요청이 200으로 돌아오는지 확인하세요.
 
@@ -501,7 +501,7 @@ RLS는 `gateway.poc.svc.cluster.local:18001`에서 mTLS로 설정을 받으며 �
 | `url.path` | 쿼리를 제외한 경로입니다. `Location`과 `Content-Location`도 로그에 기록할 때는 첫 `?`나 `#` 뒤의 내용을 제거합니다. 실제 응답 헤더는 그대로입니다. |
 | `error.type` | 4xx·5xx 응답에만 기록됩니다. 라우트가 없으면 `route_not_found`, 한도를 초과하면 `request_rate_limited`입니다. 값이 `via_upstream`이면 `http.response.status_code`도 확인하세요. |
 
-[EnvoyPatchPolicy](../config/resource/example-gateway.yml)의 `custom_tags`에서는 값이 빈 속성을 생략합니다. 원래 요청의 `Forwarded`와 `X-Forwarded-For`도 기록하지만 사용자가 값을 지정할 수 있으므로 신원 확인에는 쓰지 않습니다. 먼저 `earlyRequestHeaders`에서 기존 임시 헤더를 지우고 원본 값을 임시 헤더에 복사합니다. 이어서 `header_to_metadata`가 이 값을 메타데이터에 저장하고 임시 헤더를 제거합니다. Envoy 1.40.2에서는 8 KiB 이상의 값이 생략됩니다.
+[EnvoyPatchPolicy](../gateway/config/routes/example-gateway.yml)의 `custom_tags`에서는 값이 빈 속성을 생략합니다. 원래 요청의 `Forwarded`와 `X-Forwarded-For`도 기록하지만 사용자가 값을 지정할 수 있으므로 신원 확인에는 쓰지 않습니다. 먼저 `earlyRequestHeaders`에서 기존 임시 헤더를 지우고 원본 값을 임시 헤더에 복사합니다. 이어서 `header_to_metadata`가 이 값을 메타데이터에 저장하고 임시 헤더를 제거합니다. Envoy 1.40.2에서는 8 KiB 이상의 값이 생략됩니다.
 
 | 접두사 | 기록하는 헤더 |
 | --- | --- |
@@ -530,7 +530,7 @@ curl --noproxy '*' -fsS 'http://127.0.0.1:19001/config_dump?resource=dynamic_rou
          | contains(["http-80", "poc/example/https"])'
 ```
 
-[Host provider](https://github.com/envoyproxy/gateway/blob/v1.10.1/internal/gatewayapi/listener.go#L1463-L1469)는 리스너 포트를 그대로 사용합니다. [EnvoyPatchPolicy](../config/resource/example-gateway.yml)는 `http-80`, `tcp-80`, `tcp-443`, `udp-443` 같은 이름에 의존합니다. 프록시 버전이나 배포 방식을 바꾸면 이 이름과 패치 적용 여부를 다시 확인하세요.
+[Host provider](https://github.com/envoyproxy/gateway/blob/v1.10.1/internal/gatewayapi/listener.go#L1463-L1469)는 리스너 포트를 그대로 사용합니다. [EnvoyPatchPolicy](../gateway/config/routes/example-gateway.yml)는 `http-80`, `tcp-80`, `tcp-443`, `udp-443` 같은 이름에 의존합니다. 프록시 버전이나 배포 방식을 바꾸면 이 이름과 패치 적용 여부를 다시 확인하세요.
 
 배포 전에 [`egctl x translate`로 xDS 변환 결과](https://github.com/envoyproxy/gateway/blob/v1.10.1/site/content/en/v1.10/tasks/extensibility/envoy-patch-policy.md#L630-L637)를 볼 수 있습니다. 라우팅만 따로 시험하려면 [`router_check_tool`](https://github.com/envoyproxy/envoy/blob/v1.40.2/docs/root/configuration/operations/tools/router_check.rst#L33-L46)에 `RouteConfiguration`과 경로·메서드·호스트를 담은 테스트 YAML을 전달합니다. 실행 후에는 [관리 API](https://github.com/envoyproxy/envoy/blob/v1.40.2/docs/root/start/quick-start/admin.rst#L95-L112)로 조회한 설정과 실제 요청 결과를 대조하세요.
 

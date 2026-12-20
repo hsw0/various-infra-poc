@@ -43,7 +43,7 @@ Backstage의 **내 서비스 계정**에서는 서비스별로 본인의 로그�
 
 ## 웹 서비스에서 같은 사람 찾기
 
-Backstage는 로그인한 직원의 토큰을 [Grouper용 토큰으로 교환](grouper-configuration.md#신청서와-결재)한 뒤 Compose 내부 주소로 요청을 보냅니다. [외부 게이트웨이](../config/resource/grouper.yaml)는 `/grouper/servicesRest` 경로를 공개하지 않습니다.
+Backstage는 로그인한 직원의 토큰을 [Grouper용 토큰으로 교환](grouper-configuration.md#신청서와-결재)한 뒤 Compose 내부 주소로 요청을 보냅니다. [외부 게이트웨이](../gateway/config/routes/grouper.yml)는 `/grouper/servicesRest` 경로를 공개하지 않습니다.
 
 Alice의 사내 아이디로 조회하려면 `POST http://grouper-web:8080/grouper/servicesRest/v7_10_001/subjects?grouperOidcConfigId=world`에 아래 JSON을 보냅니다. 요청 헤더는 `Content-Type: application/json`과 `Authorization: Bearer <교환한 토큰>`입니다.
 

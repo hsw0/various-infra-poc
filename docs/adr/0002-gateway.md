@@ -4,7 +4,7 @@
 
 ## 배경
 
-브라우저와 컨테이너는 로그인할 때 같은 발급자(issuer) 주소를 사용합니다. [데모 로그인 제공자의 토큰 교환 경로](../../config/resource/keycloak.yaml)는 Keycloak만 사용합니다. 앱마다 포트를 열고 주소를 따로 맞추면 어떤 경로가 호스트에 노출되는지 확인하기 어렵습니다.
+브라우저와 컨테이너는 로그인할 때 같은 발급자(issuer) 주소를 사용합니다. [데모 로그인 제공자의 토큰 교환 경로](../../gateway/config/identity/keycloak.yml)는 Keycloak만 사용합니다. 앱마다 포트를 열고 주소를 따로 맞추면 어떤 경로가 호스트에 노출되는지 확인하기 어렵습니다.
 
 직원이 신청 직후 오류 화면을 보면 접수 여부를 몰라 같은 신청을 다시 보낼 수 있습니다. 운영자는 먼저 요청이 앱에 도착했는지 확인해야 합니다.
 
@@ -12,10 +12,10 @@
 
 [Envoy Gateway](../../gateway/config.yaml)가 [전용 서비스 계정](../../config/kcp/access.yaml)으로 kcp의 라우트와 정책을 감시합니다. Host 방식에서는 같은 컨테이너에 Envoy를 띄웁니다. 실제 요청은 Envoy가 처리합니다.
 
-- **진입 경로**는 [리스너](../../config/resource/example-gateway.yml)로 나눕니다. 브라우저가 `sso.poc.localhost:8443`에 접속하면 호스트는 요청을 Envoy의 443번 포트로 전달합니다. 컨테이너는 Compose DNS로 같은 이름을 찾아 Envoy의 내부 8443번 포트에 연결합니다. 브라우저 요청은 HTTPS 리스너 하나에서 호스트 이름에 따라 라우팅합니다. 브라우저가 다른 앱에 접속할 때 기존 HTTP/2 연결을 재사용해도 올바른 경로를 찾을 수 있습니다.
+- **진입 경로**는 [리스너](../../gateway/config/routes/example-gateway.yml)로 나눕니다. 브라우저가 `sso.poc.localhost:8443`에 접속하면 호스트는 요청을 Envoy의 443번 포트로 전달합니다. 컨테이너는 Compose DNS로 같은 이름을 찾아 Envoy의 내부 8443번 포트에 연결합니다. 브라우저 요청은 HTTPS 리스너 하나에서 호스트 이름에 따라 라우팅합니다. 브라우저가 다른 앱에 접속할 때 기존 HTTP/2 연결을 재사용해도 올바른 경로를 찾을 수 있습니다.
 - **인증서**는 용도별로 발급합니다. [초기화 코드](../../bootstrap/__main__.py)가 `*.poc.localhost`에 쓸 인증서와 로컬 CA를 만듭니다. [내부 통신용 인증서](../../bootstrap/certs.sh)는 Gateway의 `certgen`으로 발급해 Envoy와 요청 제한 서비스(RLS) 등에 배포합니다.
-- **요청 한도**는 실험용 라우트에 적용합니다. 테넌트별 고정 한도와 CPU 부하에 따른 임시 차단을 따로 시험합니다. 한도를 넘으면 429, RLS 호출에 실패하면 [503](../../config/resource/rls-patch.yaml)을 반환합니다. 직원 포털은 이 실험의 대상에서 뺍니다.
-- **장애 진단**에 쓸 요청 ID는 [공통 오류 화면](../../config/errors.lua)에 표시합니다. 백엔드가 보낸 오류는 그대로 전달합니다. 대시보드를 켜면 [OpenTelemetry](../../config/resource/system.yml)로 접근 로그를 Aspire에 보냅니다. 여기서 요청 ID로 로그를 찾고 트레이스와 메트릭을 함께 살핍니다.
+- **요청 한도**는 실험용 라우트에 적용합니다. 테넌트별 고정 한도와 CPU 부하에 따른 임시 차단을 따로 시험합니다. 한도를 넘으면 429, RLS 호출에 실패하면 [503](../../gateway/config/limits/rls-patch.yml)을 반환합니다. 직원 포털은 이 실험의 대상에서 뺍니다.
+- **장애 진단**에 쓸 요청 ID는 [공통 오류 화면](../../gateway/mounts/errors.lua)에 표시합니다. 백엔드가 보낸 오류는 그대로 전달합니다. 대시보드를 켜면 [OpenTelemetry](../../config/resource/system.yml)로 접근 로그를 Aspire에 보냅니다. 여기서 요청 ID로 로그를 찾고 트레이스와 메트릭을 함께 살핍니다.
 
 ## 대안과 비용
 

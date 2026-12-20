@@ -21,7 +21,7 @@
 | 2. [백엔드 설정](../backstage/mounts/app-config.backend.yaml) | 8080 포트, CORS, PostgreSQL 연결과 스키마, 로그인 세션, 이벤트 전달, 권한 검사 | 실행 시 `/app/app-config.backend.yaml`로 마운트합니다. |
 | 3. [외부 연동 설정](../backstage/mounts/app-config.integrations.yaml) | Keycloak OIDC 공급자, Grouper 토큰 교환·웹 서비스 주소, 카탈로그 위치와 허용 유형 | 실행 시 `/app/app-config.integrations.yaml`로 마운트합니다. |
 
-[Compose의 backstage 서비스](../compose.yaml)에서 `BACKSTAGE_BASE_URL`을 바꾸면 CORS와 [Keycloak 로그인 콜백](../keycloak/mounts/realms/world/clients/backstage.yaml), [Gateway 호스트](../config/resource/grouper.yaml)도 확인합니다.
+[Compose의 backstage 서비스](../compose.yaml)에서 `BACKSTAGE_BASE_URL`을 바꾸면 CORS와 [Keycloak 로그인 콜백](../keycloak/mounts/realms/world/clients/backstage.yaml), [Gateway 호스트](../gateway/config/routes/grouper.yml)도 확인합니다.
 DB 암호와 세션 키는 Backstage를 시작할 때 환경 변수로 전달합니다. OIDC 클라이언트 비밀값은 백엔드가 `/run/secrets/backstage-oidc`에서 읽습니다.
 마운트한 파일을 변경했다면 [변경 후 반영 절차](setup.md#설정을-바꾼-뒤-반영하기)에 따라 Backstage가 파일을 다시 읽도록 합니다. Cloud에서 파일을 추가하거나 옮길 때는 [내보내기 목록](../scripts/export-config.sh)도 함께 수정합니다.
 
@@ -134,7 +134,7 @@ DB 암호와 세션 키는 Backstage를 시작할 때 환경 변수로 전달합
 5. **신청 불가**가 보이거나 신청 버튼이 없으면 신청 자격과 [승인 담당자](workflows.md#그룹별-가입-정책)를 확인합니다. 담당자가 없으면 권한은 `available`에서 빠지고 좌석은 `canRequest: false`로 표시됩니다. 본인이 단독 승인자면 신청한 뒤 승인함에서 직접 처리합니다. 이미 받은 팀 권한은 직접 반납할 수 있습니다.
 6. Grouper를 재시작한 뒤 첫 조회만 느리다면 `portalWorkflow`와 `portalLicenses`를 처음 컴파일하는 데 걸리는 시간을 확인합니다.
    [Backstage 백엔드](../backstage/image/src/plugins/grouper-backend/src/index.ts)에서 Keycloak 토큰 교환의 제한 시간은 10초입니다. Grouper 웹 서비스의 응답을 기다리는 시간은 요청에 따라 다릅니다. 본인 목록을 조회할 때는 템플릿당 최대 60초, 동료 프로필을 조회하거나 변경을 요청할 때는 최대 30초입니다.
-   [Gateway](../config/resource/grouper.yaml)의 제한 시간은 `GET /api/groups`가 75초, `GET /api/groups/profile`을 포함한 나머지 Backstage 요청은 45초입니다. 본인 목록 조회는 두 템플릿을 병렬로 실행하므로 전체 제한 시간을 조정할 때는 토큰 교환 시간과 두 조회 중 더 오래 걸리는 쪽의 시간을 합산합니다.
+   [Gateway](../gateway/config/routes/grouper.yml)의 제한 시간은 `GET /api/groups`가 75초, `GET /api/groups/profile`을 포함한 나머지 Backstage 요청은 45초입니다. 본인 목록 조회는 두 템플릿을 병렬로 실행하므로 전체 제한 시간을 조정할 때는 토큰 교환 시간과 두 조회 중 더 오래 걸리는 쪽의 시간을 합산합니다.
 
 **사내 배포 전에 Backstage 자체 권한도 검토하세요.** `permission.enabled: true`는 Backstage 권한 검사를 켭니다. 현재 [허용 정책](https://github.com/backstage/backstage/blob/v1.58.0/plugins/permission-backend-module-policy-allow-all/src/policy.ts#L27-L35)은 모든 Backstage 권한 질의에 `ALLOW`를 반환합니다. 카탈로그와 관리 기능의 이용 범위를 정하고 필요한 정책을 적용하세요. Grouper가 담당하는 신청·결재 권한은 신청자와 승인자로 각각 로그인해 대조합니다.
 

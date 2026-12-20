@@ -19,7 +19,9 @@ if service == "toolbox":
 mounted = {m["Destination"] for m in container["Mounts"] if m["Type"] == "bind" and not m["RW"]}
 expected = {
   "toolbox": {"/poc/bootstrap", "/opt/poc/ad", "/opt/poc/grouper", "/opt/poc/keycloak",
-              "/run/configmaps/kcp", "/run/configmaps/resource", "/run/configmaps/errors.lua", "/run/configmaps/portal"},
+              "/run/configmaps/kcp", "/run/configmaps/resource", "/run/configmaps/errors.lua", "/run/configmaps/portal",
+              "/run/configmaps/crds", "/run/configmaps/gateway/errors", "/run/configmaps/gateway/identity",
+              "/run/configmaps/gateway/limits", "/run/configmaps/gateway/routes"},
   "keycloak": {"/run/configmaps/keycloak"},
   "grouper-web": {"/run/grouper/scripts", "/run/configmaps/grouper"},
   "grouper-worker": {"/run/grouper/scripts", "/run/configmaps/grouper"},

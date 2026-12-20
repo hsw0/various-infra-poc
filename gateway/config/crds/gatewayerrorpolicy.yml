@@ -63,7 +63,7 @@ spec:
                           type: string
                           minLength: 1
                 configMapVersion:
-                  description: ConfigMap resourceVersion recorded by the extension to trigger translation.
+                  description: ConfigMap resourceVersion recorded by eg-extension to trigger translation.
                   type: string
             status:
               type: object

@@ -618,9 +618,15 @@ class KubernetesLab(unittest.TestCase):
         hook = chart["Job", "cert-manager-startupapicheck"]
         self.assertEqual(hook["metadata"]["annotations"]["helm.sh/hook"], "post-install,post-upgrade")
 
-    def test_headlamp_chart_uses_user_identity(self):
+    def test_headlamp_chart_uses_user_identity_and_owns_its_route(self):
         chart = self.charts["headlamp"]
         self.assertFalse({"ClusterRoleBinding", "Secret"} & {kind for kind, _ in chart})
+        route = chart["HTTPRoute", "headlamp"]
+        self.assertEqual(route["metadata"]["namespace"], "poc-gateway")
+        (backend,) = route["spec"]["rules"][0]["backendRefs"]
+        service = chart["Service", backend["name"]]
+        self.assertEqual(service["metadata"]["namespace"], backend["namespace"])
+        self.assertEqual(service["spec"]["ports"][0]["port"], backend["port"])
         pod = self.pod_spec("headlamp")
         container = pod["containers"][0]
         self.assertIn("-in-cluster-context-name=main", container["args"])

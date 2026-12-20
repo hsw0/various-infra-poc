@@ -108,7 +108,7 @@ class ToolConfig(unittest.TestCase):
     self.assertCountEqual(paths, [{"type": "PathPrefix", "value": url.path} for url in endpoints])
 
   def test_only_the_ui_catchall_is_static(self):
-    resources = yaml.safe_load_all((ROOT / "config/resource/grouper.yaml").read_bytes())
+    resources = yaml.safe_load_all((ROOT / "gateway/config/routes/grouper.yml").read_bytes())
     routes = {obj["metadata"]["name"]: obj["spec"] for obj in resources if obj["kind"] == "HTTPRoute"}
     self.assertNotIn("scim", routes)
     ui = routes["scim-ui"]

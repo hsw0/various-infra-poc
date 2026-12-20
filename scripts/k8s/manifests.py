@@ -169,6 +169,8 @@ def chart_values(name, lab):
     values = values_file(name)
     if name == "headlamp":
         values["hostAliases"] = lab["aliases"]
+        # Keep the cross-namespace route and its optional Service in the same release.
+        values["extraManifests"] = [(GATEWAY / "observability/headlamp.yml").read_text()]
     if name != "envoy-gateway":
         return values
     settings = values["config"]["envoyGateway"]

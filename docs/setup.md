@@ -156,7 +156,7 @@ TLS 경고가 보이면 해당 환경의 최신 공개 CA를 가져왔는지 확
 | Keycloak 로그인과 접근 정책 | [realm](../keycloak/mounts/realms/world/) · [클라이언트](../keycloak/mounts/realms/world/clients/) | 아래 [로그인 설정](#keycloak-로그인과-접근-정책) 절차로 다시 적용합니다. |
 | Grouper 조직 로더와 신청서 | [접속 설정](../grouper/mounts/connections/) · [초기화와 양식](../grouper/mounts/scripts/) | 접속 설정까지 변경했다면 먼저 `docker compose stop grouper-worker grouper-web`으로 두 프로세스를 멈춥니다. `./start.sh grouper`로 로더와 신청서를 다시 등록합니다. |
 | Backstage 백엔드 | [설정 파일](../backstage/mounts/) | 로컬에서는 `docker compose restart backstage`를 실행해 시작 설정을 다시 읽습니다. 앱 목록이 바뀌었다면 [카탈로그 반영 절차](backstage-configuration.md)를 확인하세요. |
-| Gateway 라우트와 정책 | [리소스](../config/resource/) | [kcp에 변경 내용 적용](poc-infra.md#리소스-변경) 절차를 따릅니다. |
+| Gateway 라우트와 정책 | [라우트와 정책](../gateway/config/) · [공용 설정](../config/resource/) | [kcp에 변경 내용 적용](poc-infra.md#리소스-변경) 절차를 따릅니다. |
 | 포털 화면과 플러그인, Grouper Java 코드, 알림 중계기 | [Backstage](../backstage/image/src/) · [Grouper](../grouper/image/src/) · [relay](../relay/image/src/) | 각 서비스의 이미지에 코드가 포함되므로 `./start.sh backstage`로 변경된 이미지를 다시 빌드합니다. |
 
 Cloud를 쓰거나 `POC_CONFIG_ROOT`를 따로 지정했다면 마운트할 설정의 사본을 먼저 갱신하세요. 새 파일을 추가했다면 [공개 설정 내보내기 목록](../scripts/export-config.sh)에도 등록하세요. 비밀번호나 개인 키를 이 목록에 넣지 마세요.
@@ -183,7 +183,7 @@ export COMPOSE_FILE=compose.yaml:compose.build-ca.yaml
 
 ## Keycloak 로그인과 접근 정책
 
-[Keycloak 라우트](../config/resource/keycloak.yaml)는 직원용 호스트 `sso.poc.localhost`와 관리자용 호스트 `sso-admin.poc.localhost`를 구분합니다. 직원이 사용하는 `world`의 발급자 주소는 브라우저와 컨테이너에서 모두 `https://sso.poc.localhost:8443/realms/world`입니다. `master` 로그인과 `/admin`은 관리자 호스트로 연결합니다.
+[Keycloak 라우트](../gateway/config/identity/keycloak.yml)는 직원용 호스트 `sso.poc.localhost`와 관리자용 호스트 `sso-admin.poc.localhost`를 구분합니다. 직원이 사용하는 `world`의 발급자 주소는 브라우저와 컨테이너에서 모두 `https://sso.poc.localhost:8443/realms/world`입니다. `master` 로그인과 `/admin`은 관리자 호스트로 연결합니다.
 
 - **데모 로그인**은 [계정 선택 화면](../mock-idp/mounts/accounts.html)에서 시작합니다. [데모 IdP](../keycloak/mounts/realms/world/idp-demo.yaml)는 첫 로그인 때 `trusted-idp-first-login` 흐름으로 AD 계정을 연결합니다. 이후에는 같은 공급자의 `sub`로 해당 계정을 찾습니다. 토큰 교환과 서명 키 조회 경로는 내부 리스너에 있습니다.
 - **암호 로그인**은 [읽기 전용 AD 연결](../keycloak/mounts/realms/world/federation.yaml)을 사용합니다. Keycloak은 서버 인증서를 검증한 뒤 LDAPS로 사용자를 조회합니다. 암호는 Samba KDC에서 검증합니다. 사용자의 이메일 접미사와 Kerberos realm이 다르므로 `sAMAccountName@DIRECTORY.POC.TEST`를 사용합니다. AD 설정을 두 번 적용하는 이유와 클라이언트별 권한은 [Keycloak 설정 안내](../keycloak/README.md)에서 확인할 수 있습니다.
@@ -205,7 +205,7 @@ Toolbox는 Grouper용 OIDC 클라이언트 암호를 한 번 만들어 Keycloak�
 
 | 바꾸려는 값 | 함께 확인할 설정 |
 | --- | --- |
-| UI 주소와 발급자 | `GROUPER_UI_URL`과 `OIDC_ISSUER`의 끝에는 슬래시를 붙이지 않습니다. Keycloak의 [리다이렉트 URI](../keycloak/mounts/realms/world/clients/grouper.yaml)와 [HTTPRoute](../config/resource/grouper.yaml)도 이에 맞춥니다. |
+| UI 주소와 발급자 | `GROUPER_UI_URL`과 `OIDC_ISSUER`의 끝에는 슬래시를 붙이지 않습니다. Keycloak의 [리다이렉트 URI](../keycloak/mounts/realms/world/clients/grouper.yaml)와 [HTTPRoute](../gateway/config/routes/grouper.yml)도 이에 맞춥니다. |
 | API 접근 | `OIDC_CLIENT_ID`는 로그인 클라이언트 ID입니다. API에서도 이 값으로 audience를 검사합니다. 허용할 호출자는 [grouper.properties](../grouper/mounts/connections/grouper.properties)의 `wsAccessTokenAllowedClientIds`에서 정합니다. |
 | AD 서버와 계정 | `POC_GROUPER_LDAP_URL` 기본값은 `ldaps://dc.directory.poc.test:636`입니다. 인증서에 포함된 호스트명과 `POC_GROUPER_LDAP_BIND_USER`의 전체 UPN 또는 DN을 확인합니다. |
 | 사용자·그룹 검색 | `AD_DOMAIN`은 Samba의 `REALM`과 같은 값입니다. [사용자 OU](../grouper/mounts/connections/subject.properties)와 [그룹 OU](../grouper/mounts/connections/ad.properties)는 `$$deployment.ad.baseDn$$`과 LDAP 연결 `ad`를 공유합니다. 검색 범위를 바꾸면 [Keycloak의 LDAP 설정](../keycloak/mounts/realms/world/federation.yaml)과 [속성 위임](ad-delegation.md)도 함께 확인합니다. |
