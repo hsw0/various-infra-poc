@@ -121,10 +121,6 @@ export function Groups({ page }) {
         {!data && !error && <div className="tool-loading" role="status"><Spinner size={28} />신청 정보를 불러오고 있습니다.</div>}
         {denied && <NonIdealState icon="lock" title="담당자 전용 메뉴입니다" description="본인의 신청과 권한은 내 신청에서 확인하세요." />}
         {data && !denied && <Content key={page} {...{ data, open, disabled, busy, submit, refreshing, historyLimit, loadMore }} />}
-        <footer className="tool-footer">
-          <Icon icon="info-sign" size={14} />
-          <span>실습 환경입니다. 신청과 승인은 이곳에 저장되며 실제 서비스의 권한이나 요금은 바뀌지 않습니다.</span>
-        </footer>
         {dialog && <RequestDialog key={dialog.type + dialog.group}
           {...{ dialog, open, submit, busy, close, mode, data, failure, error, refreshing }}
           retry={() => { setFailure(''); void refresh(); }} />}

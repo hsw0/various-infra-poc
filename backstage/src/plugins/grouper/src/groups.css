@@ -86,7 +86,6 @@
 .tool-status-line,
 .tool-change,
 .tool-current,
-.tool-footer,
 .tool-requester,
 .tool-alias {
   color: var(--tool-muted);
@@ -132,7 +131,6 @@
 .tool-current,
 .tool-change,
 .tool-eyebrow,
-.tool-footer,
 .tool-loading,
 .tool-profile-link {
   display: flex;
@@ -568,20 +566,9 @@
   font-size: 14px;
 }
 
-.tool-footer,
 .tool-loading {
   margin-top: 26px;
   font-size: 13px;
-}
-
-.tool-footer {
-  flex-wrap: nowrap;
-  align-items: flex-start;
-}
-
-.tool-footer .bp6-icon {
-  flex: none;
-  margin-top: 3px;
 }
 
 .tool-portal .bp6-non-ideal-state {
