@@ -65,7 +65,7 @@ test ! -e "$fixture/roundtrip/ad/mounts/private.key"
 test ! -e "$fixture/roundtrip/backstage/mounts/app-config.local.yaml"
 
 (
-  cp scripts/codex-cloud.sh "$fixture/full/scripts/"
+  cp scripts/{codex-cloud,lab,host}.sh "$fixture/full/scripts/"
   cd "$fixture/full"
   mkdir -p local/codex-cloud test
   export saved_config="$fixture/roundtrip"

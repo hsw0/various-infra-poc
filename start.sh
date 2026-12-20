@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 if [[ -z ${CONTAINER_ENGINE:-} ]]; then
-  exec bash scripts/codex-cloud.sh up "$@"
+  exec ./poc up "$@"
 fi
 lab() { "$CONTAINER_ENGINE" "$@"; }
 deploy() { lab deploy "$@"; }
@@ -62,7 +62,6 @@ progress() {
 }
 report_exit() {
   status=$?
-  if [[ -n $deployment_lock_dir ]]; then rmdir "$deployment_lock_dir"; fi
   if ((status)); then printf "Startup stopped at [%s] (exit %s)\n" "$task" "$status" >&2; fi
 }
 
@@ -89,7 +88,6 @@ if $backstage; then grouper=true; fi
 if $grouper || $dashboards; then sso=true; fi
 if $sso; then ad=true; fi
 
-deployment_lock_dir=
 trap report_exit EXIT
 progress init 'Prepare Toolbox and the Kubernetes API'
 POC_LIMITS="$limits" POC_GROUPER="$grouper" source ./init-local.sh

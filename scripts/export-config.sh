@@ -61,7 +61,7 @@ for file in "${files[@]}"; do
   done
 done
 
-archive() { tar -cf - -- "${files[@]}"; }
+archive() { COPYFILE_DISABLE=1 tar -cf - -- "${files[@]}"; }
 if [[ -z $destination ]]; then
   archive
 else

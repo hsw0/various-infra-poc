@@ -6,20 +6,11 @@ mkdir -p .local
 chmod 700 .local
 # start.sh sources this file, keeping the checkout lock until promotion finishes.
 # A second initialization must not replace a candidate being checked by Grouper.
-if command -v flock >/dev/null; then
-  exec 9<.local
-  flock -n 9 || { echo 'Another deployment is running in this checkout.' >&2; exit 1; }
-else
-  # macOS does not ship flock. Remove an abandoned directory only after checking the process.
-  mkdir .local/start.lock.d 2>/dev/null || {
-    echo 'Check for an active deployment before removing .local/start.lock.d.' >&2
-    exit 1
-  }
-  deployment_lock_dir=.local/start.lock.d
-  if [[ ${BASH_SOURCE[0]} == "$0" ]]; then trap 'rmdir "$deployment_lock_dir"' EXIT; fi
-fi
+source scripts/host.sh
+exec 9>>.local/start.lock
+lock_fd 9 'Another deployment is running in this checkout.'
 (
-engine=${CONTAINER_ENGINE:?Use ./start.sh to prepare the k3s node}
+engine=${CONTAINER_ENGINE:?Use ./start.sh to prepare the Kubernetes node}
 "$engine" install gateway-api-crds
 "$engine" install envoy-gateway-crds
 "$engine" install cert-manager-crds

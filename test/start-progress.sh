@@ -5,6 +5,8 @@ fixture=$(mktemp -d)
 trap 'rm -rf "$fixture"' EXIT
 mkdir "$fixture/bin"
 cp start.sh init-local.sh stop.sh "$fixture/"
+mkdir "$fixture/scripts"
+cp scripts/host.sh "$fixture/scripts/"
 mkdir -p "$fixture/ad/mounts"
 touch "$fixture/ad/mounts/service-access.sh"
 
@@ -83,18 +85,17 @@ chmod +x "$fixture/bin/engine"
 export CONTAINER_ENGINE="$fixture/bin/engine"
 export calls="$fixture/calls"
 
-if command -v flock >/dev/null; then
-  mkdir -p "$fixture/.local"
-  (
-    exec 9<"$fixture/.local"
-    flock -n 9
-    for script in start.sh init-local.sh; do
-      if "$fixture/$script" >"$fixture/out" 2>"$fixture/err"; then exit 1; fi
-      grep -q 'Another deployment' "$fixture/err"
-      test ! -s "$calls"
-    done
-  )
-fi
+mkdir -p "$fixture/.local"
+(
+  source scripts/host.sh
+  exec 9>>"$fixture/.local/start.lock"
+  lock_fd 9 'Failed to lock the test checkout.'
+  for script in start.sh init-local.sh; do
+    if "$fixture/$script" >"$fixture/out" 2>"$fixture/err"; then exit 1; fi
+    grep -q 'Another deployment' "$fixture/err"
+    test ! -s "$calls"
+  done
+)
 
 export init_status=42
 status=0
@@ -125,7 +126,7 @@ grep -Fx 'Startup stopped at [sso] (exit 43)' "$fixture/err"
 export kc_status=0
 : >"$calls"
 "$fixture/start.sh" all >"$fixture/out" 2>"$fixture/err"
-test "$(find "$fixture/.local" -type f | wc -l | tr -d ' ')" = 3
+test "$(find "$fixture/.local" -type f ! -name start.lock | wc -l | tr -d ' ')" = 3
 grep -Fx 'Ready: all' "$fixture/err"
 grep -q 'python -m bootstrap$' "$calls"
 grep -q 'poc-runtime wait-backstage' "$calls"

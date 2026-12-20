@@ -2,6 +2,7 @@
 # Compare logical identities and grants before and after an offline restore.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+source scripts/host.sh
 if [[ $# != 1 || ($1 != file && $1 != cluster) ]]; then
   echo "Usage: bash scripts/portal-state.sh file|cluster" >&2
   exit 2
@@ -10,7 +11,7 @@ read_service() { "${CONTAINER_ENGINE:-./scripts/k8s/engine.py}" exec -T "$@"; }
 query() { read_service toolbox poc-runtime psql -qAt -d "$1"; }
 digest() {
   local hash
-  hash=$(sha256sum)
+  hash=$(sha256sum -)
   printf '%s  %s\n' "$1" "${hash%% *}"
 }
 
