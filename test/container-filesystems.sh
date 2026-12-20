@@ -4,7 +4,7 @@ cd "$(dirname "$0")/.."
 engine=${CONTAINER_ENGINE:-$PWD/scripts/k8s/engine.py}
 "$engine" kubectl get pods -A -o json | python3 -c '
 import json, sys
-from scripts.k8s.manifests import GROUPS, by_namespace
+from scripts.k8s.manifests import GROUPS, by_namespace, check_host_path, claims
 expected = {
   "envoy-gateway": {"/config", "/certs", "/eg-extension"},
   "envoy": {"/certs"},
@@ -28,11 +28,20 @@ expected = {
 }
 namespaces = by_namespace(GROUPS["all"])
 observed = set()
+mounted_claims = set()
+shared = set()
 for pod in json.load(sys.stdin)["items"]:
   if pod["metadata"]["namespace"] not in namespaces or pod["metadata"].get("deletionTimestamp"):
     continue
   assert pod["status"]["phase"] == "Running", pod["metadata"]["name"]
   volumes = {v["name"]: v for v in pod["spec"]["volumes"]}
+  for volume in volumes.values():
+    if "hostPath" in volume:
+      path = volume["hostPath"]["path"]
+      check_host_path(path)
+      shared.add(path)
+    if "persistentVolumeClaim" in volume:
+      mounted_claims.add((pod["metadata"]["namespace"], volume["persistentVolumeClaim"]["claimName"]))
   for container in pod["spec"]["containers"]:
     service = container["name"]
     observed.add(service)
@@ -67,11 +76,19 @@ for pod in json.load(sys.stdin)["items"]:
     if service == "keycloak":
       assert {"/run/secrets/keytabs", "/run/secrets/vault"} <= readonly, readonly
     print(service, "filesystem checks passed")
+expected_claims = {(o["metadata"]["namespace"], o["metadata"]["name"]) for o in claims("all")}
+assert mounted_claims == expected_claims, mounted_claims ^ expected_claims
+assert len(shared) == 2, shared
+print("All six claims mounted. Direct node paths:", *sorted(shared))
 required = set(GROUPS["all"]) | {"envoy", "shutdown-manager"}
 assert not required - observed, required - observed
 '
 "$engine" exec toolbox sh -es <<'TOOLBOX'
 test "$(hostname -f)" = toolbox.directory.poc.test
+for root in /home /var/lib/poc; do
+  writable=$(find "$root" -maxdepth 0 -perm /022 -print)
+  test -z "$writable"
+done
 test "$(command -v poc-init)" = /poc/bootstrap/bin/poc-init
 test "$(command -v poc-runtime)" = /poc/bootstrap/bin/poc-runtime
 test -s "$KUBECONFIG"

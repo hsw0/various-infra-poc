@@ -15,7 +15,7 @@
 
 ### Codex Cloud에서 설정을 바꿨을 때
 
-[허용 목록](../scripts/export-config.sh)에 있는 파일만 복사합니다. 실행기는 복사할 파일 묶음의 해시로 디렉터리 이름을 정합니다. 이미지를 바꾸지 않고 설정만 수정했다면 `./poc up all`로 변경을 반영합니다. 실행 중인 Pod는 이전 사본을 읽을 수 있으므로 사본을 직접 수정하거나 삭제하지 마세요.
+[허용 목록](../scripts/export-config.sh)에 있는 파일만 복사합니다. 실행기는 복사할 파일 묶음의 해시로 디렉터리 이름을 정합니다. 이미지를 바꾸지 않고 설정만 수정했다면 `./poc up all`로 ConfigMap을 갱신합니다. 실제로 마운트하는 파일은 각 Pod 템플릿의 `configMap.items`에 선언합니다.
 
 ### 빌드가 느리거나 공간이 부족할 때
 
@@ -125,14 +125,14 @@ curl --noproxy '*' --http3-only --cacert local/codex-cloud/ca.pem \
 ./poc exec toolbox kubectl -n portal get components.portal.syscall.io,accesspolicies.portal.syscall.io
 ```
 
-**정적 [Gateway 매니페스트](../gateway/config/)만 바꿀 때**는 아래 명령으로 적용합니다. Toolbox의 `/run/configmaps/gateway/`에는 라우트와 정책만 마운트합니다. 컨트롤러 values와 CRD, 인프라 설정, 포털이 만든 라우트는 이 명령의 적용 범위에서 빠집니다. 설정 사본을 쓸 때는 해당 묶음의 시작 명령으로 마운트를 갱신합니다.
+**정적 [Gateway 매니페스트](../gateway/config/)만 수정했다면** 해당 YAML을 표준 입력으로 전달해 바로 적용할 수 있습니다. 아래는 HTTPbun의 라우트와 재시도 정책을 적용하는 예입니다. Toolbox에 마운트한 ConfigMap과 전체 리소스 목록은 다음 기동 시 갱신됩니다.
 
 ```sh
-./poc exec toolbox kubectl apply --server-side -R -f /run/configmaps/gateway/
+./poc kubectl apply --server-side -f - < gateway/config/routes/example-httpbun.yml
 ./poc exec toolbox kubectl -n poc-gateway get httproute
 ```
 
-`kubectl apply`만으로는 파일에서 지운 리소스가 클러스터에서 삭제되지 않습니다. [시작 시 정리하는 목록](../bootstrap/policies.sh)에는 `poc-gateway`의 HTTPRoute, Backend, BackendTrafficPolicy, EnvoyExtensionPolicy, 이름이 `tool-`로 시작하는 SecurityPolicy와 사용자 대상 ClusterRoleBinding이 포함됩니다. 시작 스크립트는 직전 목록과 현재 목록을 비교해 빠진 항목을 정리합니다.
+`kubectl apply`만으로는 파일에서 지운 리소스가 클러스터에서 삭제되지 않습니다. [시작 시 정리하는 목록](../bootstrap/policies.sh)에는 `poc-gateway`의 HTTPRoute, Backend, BackendTrafficPolicy, EnvoyExtensionPolicy, 이름이 `tool-`로 시작하는 SecurityPolicy가 포함됩니다. 시작 스크립트는 직전 목록과 현재 목록을 비교해 빠진 항목을 정리합니다.
 
 [오류 페이지](gateway-errors.md)용 ConfigMap은 `gateway/mounts/errors.lua`에서 따로 만듭니다. 이 파일을 바꾸면 시작 스크립트로 다시 적용하거나 [재시작 없이 Lua를 갱신](gateway-errors.md#재시작-없이-lua-변경하기)할 수 있습니다. 매니페스트와 [현재 Envoy 설정](#호스트에서-관리-화면-보기)을 비교한 뒤 실제 URL도 호출해 보세요.
 
@@ -236,7 +236,7 @@ curl -sS --noproxy '*' --cacert local/codex-cloud/ca.pem -o /dev/null -w '%{http
 | 429 | RLS가 요청을 정상적으로 검사한 뒤 한도를 초과했다고 판정했습니다. [공유 IP 한도](oidc.md#공유-ip-한도)와 [정적 경로 한도](oidc.md#공개-정적-경로)를 확인하세요. |
 | 503 | RLS에 연결할 수 없거나 Valkey가 카운터 증가를 거절하면 `failClosed: true`와 `status_on_error` 설정에 따라 이 응답이 나올 수 있습니다. HTTPbun의 동시 요청 한도를 초과해도 503이 반환되므로 [로그의 상세 사유](gateway-errors.md)를 대조하세요. |
 
-[Valkey 9.2.2](../valkey/config/values.yaml)는 `redis` 볼륨의 `/data`에 AOF와 RDB를 저장합니다. AOF는 매초 디스크에 동기화합니다. 마지막 저장 후 60초가 지나고 그동안 키가 하나 이상 바뀌었으면 RDB 스냅샷을 만듭니다. 컨테이너를 다시 만들어도 저장된 카운터의 원래 만료 시각은 유지됩니다.
+[Valkey 9.2.2](../valkey/config/values.yaml)는 [`valkey-data` PVC](../valkey/config/storage.yaml)를 `/data`에 마운트해 AOF와 RDB를 저장합니다. AOF는 매초 디스크에 동기화합니다. 마지막 저장 후 60초가 지나고 그동안 키가 하나 이상 바뀌었으면 RDB 스냅샷을 만듭니다. 컨테이너를 다시 만들어도 저장된 카운터의 원래 만료 시각은 유지됩니다.
 
 백그라운드 저장과 전체 복제 동기화에는 [forkless 모드](https://valkey.io/topics/forkless/)를 우선 사용합니다. 이 모드를 지원하지 않는 환경이거나 AOF를 재작성할 때는 `fork()`를 쓸 수 있습니다. Valkey의 `maxmemory`는 32 MiB입니다. AOF 버퍼와 메모리 단편화로 인해 실제 메모리 사용량은 이 값보다 클 수 있습니다. `noeviction`을 설정했으므로 공간이 부족해도 만료 전 카운터를 밀어내지 않습니다.
 

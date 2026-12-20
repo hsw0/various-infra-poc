@@ -461,7 +461,39 @@ class KubernetesLab(unittest.TestCase):
                             self.assertTrue(m["readOnly"])
                 self.assertEqual(mounted, set(volumes))
 
-    def test_node_paths_only_hold_state_or_live_shared_files(self):
+    def test_default_storage_class_serves_only_the_requested_claims(self):
+        expected = {
+            ("ad", "ad-config"), ("ad", "ad-data"), ("poc-datastore", "postgres-data"),
+            ("toolbox", "toolbox-home"), ("toolbox", "toolbox-state"), ("poc-gateway", "valkey-data"),
+        }
+        for target, workloads in GROUPS.items():
+            with self.subTest(target=target):
+                claims = list(manifests.claims(target))
+                actual = set()
+                for obj in claims:
+                    self.assertEqual(obj["kind"], "PersistentVolumeClaim")
+                    spec = obj["spec"]
+                    self.assertNotIn("storageClassName", spec)
+                    self.assertNotIn("volumeName", spec)
+                    self.assertEqual(spec["accessModes"], ["ReadWriteOnce"])
+                    self.assertRegex(spec["resources"]["requests"]["storage"], r"^[1-9][0-9]*(Mi|Gi)$")
+                    actual.add((obj["metadata"]["namespace"], obj["metadata"]["name"]))
+                self.assertEqual(len(actual), len(claims))
+                used = {
+                    (manifests.namespace_for(name), volume["persistentVolumeClaim"]["claimName"])
+                    for name in workloads
+                    for volume in self.pod_spec(name)["volumes"]
+                    if "persistentVolumeClaim" in volume
+                }
+                self.assertEqual(used, actual)
+                if target == "all":
+                    self.assertEqual(actual, expected)
+                if target in {"toolbox", "core"}:
+                    self.assertEqual(actual, {item for item in expected if item[0] == "toolbox"})
+        # The Helm release is removed on shutdown. Its data must live outside that release.
+        self.assertNotIn("PersistentVolumeClaim", {kind for kind, _ in self.charts["valkey"]})
+
+    def test_node_paths_only_hold_live_shared_files(self):
         paths = {}
         for name in GROUPS["all"]:
             for volume in self.pod_spec(name)["volumes"]:
@@ -469,8 +501,6 @@ class KubernetesLab(unittest.TestCase):
                     key = volume["hostPath"]["path"].removeprefix("/var/lib/poc/")
                     paths.setdefault(key, set()).add(name)
         self.assertEqual(paths, {
-            "ad_data": {"ad"}, "ad_config": {"ad"}, "registry": {"postgres"}, "redis": {"valkey"},
-            "toolbox_home": {"toolbox"}, "poc_state": {"toolbox"},
             "eg-extension-socket": {"toolbox", "envoy-gateway", "custom-extension"},
             "metrics-data": {"toolbox", "rls", "tests", "mock-metrics"},
         })
@@ -840,6 +870,8 @@ class KubernetesLab(unittest.TestCase):
             "/var/lib/poc/private",
             "/var/lib/poc/node/authentication.json",
             "/var/lib/poc/buildkit",
+            "/var/lib/poc/storage",
+            "/var/lib/poc/eg-extension-socket/other",
             "/var/lib/poc",
             "/poc-configs/missing",
         ):

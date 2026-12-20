@@ -17,6 +17,7 @@
 | Headlamp | [Helm values](../headlamp/config/values.yaml) · [사용자별 조회 권한](../headlamp/config/access.yaml) |
 | 인증서 | [cert-manager values](../cert-manager/config/values.yaml) · [실습용 CA](../cert-manager/config/ca.yaml) · [외부 HTTPS](../gateway/config/infrastructure/certificate.yml) · [모의 메트릭](../mock-metrics/config/certificate.yaml) · [AD CA](../ad/config/issuer.yaml)와 [LDAPS](../ad/config/certificate.yaml) |
 | 공유 키와 OIDC 클라이언트 비밀값 | [External Secrets Operator values](../external-secrets/config/values.yaml) · [Password와 ExternalSecret](../external-secrets/config/generators.yaml) |
+| 영속 데이터 | [AD](../ad/config/storage.yaml) · [PostgreSQL](../postgres/config/storage.yaml) · [Valkey](../valkey/config/storage.yaml) · [Toolbox](../toolbox/config/storage.yaml) |
 | Valkey와 사용자별 ACL | [Valkey values](../valkey/config/values.yaml) |
 | 포털의 앱 목록과 권한 | [CRD](../portal/config/crds/) · [Component](../portal/config/components.yaml) · [AccessPolicy](../portal/config/permissions.yaml) · [앱별 라우트 규칙](../portal/config/tool-routes.yaml) |
 | 부하 실험 | [실험용 Pod](../mock-metrics/config/origins.yaml) · [집계 API](../mock-metrics/config/api.yaml) · [모의 메트릭 서버](../mock-metrics/config/deployment.yaml) |
@@ -49,12 +50,6 @@ Deployment 중에서 기존 Pod를 먼저 종료해야 하는 다음 항목에�
 
 Valkey는 공식 차트의 단일 노드 기본값을 따릅니다.
 
-## Samba AD와 PostgreSQL
-
-[Samba AD](../ad/config/statefulset.yaml)와 [PostgreSQL](../postgres/config/statefulset.yaml)은 각각 StatefulSet으로 실행합니다. 두 StatefulSet 모두 복제본 수를 1로 유지하세요. 복제본을 늘리거나 실행 중인 Pod를 강제로 삭제하면 두 Pod가 같은 데이터 파일을 열 수 있습니다.
-
-`ad-pods`와 `postgres-pods`는 각 Pod에 DNS 이름을 부여하는 헤드리스 Service입니다. 앱은 기존 `ad`와 `postgres` Service에 접속합니다. Samba가 도메인 컨트롤러를 계속 `DC`로 인식하도록 컨테이너의 호스트 이름은 `hostnameOverride`로 `dc`에 고정합니다.
-
 ## 기동할 때 정해지는 값
 
 - [실행기](../scripts/k8s/manifests.py)가 Service의 `poc.localhost/host-aliases`와 실제 ClusterIP로 Pod의 `hostAliases`를 설정합니다. 이미지 다이제스트와 Secret 값도 기동할 때 연결합니다.
@@ -64,6 +59,14 @@ Valkey는 공식 차트의 단일 노드 기본값을 따릅니다.
 - `observability`의 [두 Service](../aspire/config/service.yaml)는 같은 `aspire-dashboard` Pod로 연결됩니다. 브라우저 요청은 `aspire`로, 로그·트레이스·메트릭은 `otel-collector`로 보냅니다.
 - Envoy Gateway가 Gateway와 EnvoyProxy를 읽어 프록시를 배포합니다. 요청 제한을 켜면 RLS도 배포합니다. cert-manager와 Envoy Gateway가 발급한 인증서와 개인 키는 클러스터의 Secret에 저장됩니다. Pod에 필요한 공개 CA는 [ClusterTrustBundle](../docs/poc-infra.md#인증서와-키-갱신)로 배포합니다. 호스트에는 HTTPS 검증용 공개 CA 인증서만 복사합니다.
 - 기본 구성의 HTTPRoute 28개 중 21개는 [Gateway 설정](../gateway/config/)에 있습니다. [포털 동기화](../bootstrap/sync_access.py)는 앱 3개에 각각 로그인용과 로그아웃용 라우트를 하나씩 등록하고 SCIM 라우트 1개를 추가합니다. 생성한 라우트와 정책이 바뀌면 Kubernetes API에서 먼저 검증합니다.
+
+## Samba AD와 PostgreSQL
+
+[Samba AD](../ad/config/statefulset.yaml)와 [PostgreSQL](../postgres/config/statefulset.yaml)은 각각 StatefulSet으로 실행합니다. Pod를 교체해도 `ad-0`은 `ad-config`, `ad-data`를, `postgres-0`은 `postgres-data`를 다시 마운트합니다. **두 StatefulSet 모두 복제본 수를 1로 유지하세요.** 복제본을 늘리거나 실행 중인 Pod를 강제로 삭제하면 두 Pod가 같은 데이터 파일을 열 수 있습니다.
+
+`ad-pods`와 `postgres-pods`는 각 Pod에 DNS 이름을 부여하는 헤드리스 Service입니다. 앱은 기존 `ad`와 `postgres` Service에 접속합니다. Samba가 도메인 컨트롤러를 계속 `DC`로 인식하도록 컨테이너의 호스트 이름은 `hostnameOverride`로 `dc`에 고정합니다.
+
+기존에 AD나 PostgreSQL을 Deployment로 실행했다면 먼저 `./stop.sh`로 중지하세요. 이후 `./start.sh`에 원래 쓰던 기동 대상을 지정하면 기존 PVC를 그대로 사용합니다.
 
 ## 공유 키와 인증 정보
 
@@ -76,17 +79,29 @@ Valkey는 공식 차트의 단일 노드 기본값을 따릅니다.
 
 Toolbox가 만든 설정과 비밀값은 각각 ConfigMap과 Secret으로 배포합니다. [실행기](../scripts/k8s/engine.py)는 배포 시점의 `resourceVersion`을 Pod 템플릿에 기록합니다. 설정이나 비밀값이 바뀌면 새 Pod가 준비될 때까지 기다립니다. 그래야 초기화 직후에 실행하는 명령도 새 파일을 읽습니다.
 
+## 영속 데이터
+
+각 서비스의 `config/storage.yaml`에 PersistentVolumeClaim(PVC)을 선언합니다. 선택한 서비스에 필요한 PVC만 생성합니다. 모두 `ReadWriteOnce`이며 클러스터의 기본 StorageClass를 사용합니다. 새 클러스터에서는 먼저 기본 StorageClass와 동적 프로비저닝 지원 여부를 확인하세요.
+
+| 네임스페이스 | PVC | 요청 크기 | 컨테이너 경로 |
+| --- | --- | ---: | --- |
+| `ad` | `ad-config` | 16 MiB | `/etc/samba` |
+| `ad` | `ad-data` | 512 MiB | `/var/lib/samba` |
+| `poc-datastore` | `postgres-data` | 2 GiB | `/var/lib/postgresql/data` |
+| `poc-gateway` | `valkey-data` | 256 MiB | `/data` |
+| `toolbox` | `toolbox-home` | 1 GiB | `/home` |
+| `toolbox` | `toolbox-state` | 128 MiB | `/var/lib/poc` |
+
+Samba는 POSIX ACL을 지원하는 스토리지가 필요합니다. PostgreSQL은 파일시스템 루트에 `lost+found`가 있어도 초기화할 수 있도록 `pgdata/`를 사용합니다. [Valkey](../valkey/config/values.yaml)는 `existingClaim`으로 이미 만든 PVC를 마운트합니다. Helm 릴리스를 제거해도 이 PVC는 유지됩니다.
+
 ## 노드에 남은 경로
 
-단일 노드에서 사용하는 `hostPath`는 모두 `/var/lib/poc/` 아래에 있습니다. 파일을 건네기만 하는 용도에는 ConfigMap이나 Secret을 씁니다. 예를 들어 AD가 메모리 볼륨에 내보낸 키탭은 [시작 스크립트](../start.sh)가 표준 입력으로 전달해 `keycloak/keycloak-keytab` Secret에 저장합니다.
+앱에서 직접 마운트하는 `hostPath`는 아래 두 경로입니다. 파일을 건네기만 하는 용도에는 ConfigMap이나 Secret을 씁니다. 예를 들어 AD가 메모리 볼륨에 내보낸 키탭은 [시작 스크립트](../start.sh)가 표준 입력으로 전달해 `keycloak/keycloak-keytab` Secret에 저장합니다.
 
 | 용도 | 경로 | 사용하는 워크로드 |
 | --- | --- | --- |
-| 도메인 설정과 데이터 | `ad_config`, `ad_data` | AD |
-| 데이터베이스와 캐시 | `registry`, `redis` | PostgreSQL, Valkey |
-| 초기화 상태와 홈 디렉터리 | `poc_state`, `toolbox_home` | Toolbox |
-| 확장 서버 유닉스 소켓 | `extension-socket` | Envoy Gateway 컨트롤러, 확장 서버, Toolbox |
-| 부하 실험의 실시간 상태 | `metrics-data` | 모의 메트릭 서버, RLS, tests, Toolbox |
+| 확장 서버 유닉스 소켓 | `/var/lib/poc/eg-extension-socket` | Envoy Gateway 컨트롤러, 확장 서버, Toolbox |
+| 부하 실험의 실시간 상태 | `/var/lib/poc/metrics-data` | 모의 메트릭 서버, RLS, tests, Toolbox |
 
 ## 배포 결과 확인
 
@@ -109,4 +124,5 @@ Toolbox가 만든 설정과 비밀값은 각각 ConfigMap과 Secret으로 배포
 ./poc kubectl get gateway,httproute,envoyproxy -A
 ./poc kubectl get deploy,statefulset,certificate -A
 ./poc kubectl get clustertrustbundles
+./poc kubectl get pvc -A -l app.kubernetes.io/part-of=infra-poc
 ```

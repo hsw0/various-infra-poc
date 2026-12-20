@@ -25,7 +25,7 @@ bash .agents/skills/codex-cloud/scripts/probe.sh
 2. [워크로드 원본](../k8s/README.md)에서 필요한 이미지를 고릅니다. 전체 구성은 GHCR의 프로젝트 이미지 8종과 외부 이미지 12종을 다이제스트로 고정합니다. cert-manager용 이미지 4종은 별도로 고정합니다. 각각 컨트롤러, 웹훅, CA 주입기, API 준비 상태를 확인하는 Job에 쓰입니다. External Secrets Operator는 컨트롤러 이미지 하나를 더 사용합니다. Grouper 웹과 워커는 같은 이미지를 쓰고 검증용 Pod는 Toolbox 이미지를 재사용합니다.
 3. [노드 관리 코드](../scripts/k8s/engine.py)가 Namespace, Service와 RBAC를 준비합니다. 각 릴리스에서 받은 Gateway API와 Envoy Gateway의 CRD를 검증해 별도로 설치한 뒤 [포털 CRD](../portal/config/crds/)와 [오류 정책 CRD](../gateway/config/crds/)를 설치합니다. 이 작업에는 호스트의 kubeconfig를 쓰지 않습니다.
 4. [Toolbox](toolbox.md)가 공개 설정과 실행 시 만든 비밀값을 사용해 정책을 게시합니다. cert-manager가 외부 HTTPS, 모의 메트릭과 AD의 LDAPS 인증서를 발급합니다. EG 내부 인증서와 OIDC HMAC 키는 공식 차트의 `certgen` Job이 관리합니다. [시작 스크립트](../start.sh)가 앱과 디렉터리를 초기화합니다. Keycloak의 ID 토큰은 k3s API 서버가 검증합니다.
-5. `all`에서는 서비스별 네임스페이스에 Deployment 20개와 StatefulSet 2개, CPU 실험용 Pod 2개를 기동합니다. 이 수에는 CoreDNS, cert-manager와 External Secrets Operator가 포함되지 않습니다. [모의 메트릭](load-shedding.md#kubernetes-pod-cpu로-차단하기)은 실제 Pod의 UID와 EndpointSlice를 사용합니다. `certgen` Job과 전용 권한은 발급 직후 삭제합니다.
+5. `all`에서는 서비스별 네임스페이스에 Deployment 20개와 StatefulSet 2개, CPU 실험용 Pod 2개를 기동합니다. 이 수에는 CoreDNS, 로컬 볼륨 프로비저너, cert-manager와 External Secrets Operator가 포함되지 않습니다. [모의 메트릭](load-shedding.md#kubernetes-pod-cpu로-차단하기)은 실제 Pod의 UID와 EndpointSlice를 사용합니다. `certgen` Job과 전용 권한은 발급 직후 삭제합니다.
 
 Codex Cloud에서 kube-proxy가 `iptables-nft`로 전체 규칙을 동기화할 때 `sendmsg() failed: Message too large` 오류가 발생하면 Service가 이전 Pod IP를 계속 가리킬 수 있습니다. 이를 방지하기 위해 [노드 시작 스크립트](../scripts/k3s/node.sh)에서만 `iptables-legacy`를 우선합니다. 새로 연 `docker exec` 셸은 기본 `PATH`를 사용하므로 규칙은 `iptables-legacy-save -t nat`로 확인하세요.
 
@@ -80,7 +80,7 @@ Codex Cloud 노드가 이미 실행 중이면 `./poc down`으로 종료한 뒤 `
 - `./poc install cert-manager-crds`는 공식 릴리스 v1.22.0의 CRD 6개를 설치합니다. `./poc install cert-manager`는 [공식 Helm 차트](../cert-manager/config/values.yaml)를 설치하고 웹훅이 준비되면 [실습용 CA](../cert-manager/config/ca.yaml)를 만듭니다. EG만 단독으로 설치할 때는 두 단계를 생략할 수 있습니다.
 - `./poc install external-secrets-crds`는 공식 차트 3.0.0에서 Password 생성기에 필요한 CRD 3개를 추출해 설치합니다. `./poc install external-secrets`는 [네임스페이스 범위로 제한한 컨트롤러](../external-secrets/config/values.yaml)를 설치합니다.
 - `./poc up dashboards`는 [Headlamp 공식 차트](https://headlamp.dev/docs/latest/installation/in-cluster/#using-helm) 0.46.0을 설치합니다. Keycloak 주소를 클러스터 안에서 찾을 수 있도록 [차트 설정](../headlamp/config/values.yaml)에 Gateway의 IP를 추가합니다. 같은 릴리스에 포함된 [HTTPRoute](../gateway/config/observability/headlamp.yml)는 Service의 80번 포트를 거쳐 Pod의 4466번 포트로 연결됩니다. 차트 설정이나 이 경로를 수정했다면 `./poc install headlamp`로 다시 적용합니다.
-- `./poc up limits`는 사용자별 암호를 준비한 뒤 [Valkey 차트 1.1.1](../valkey/config/values.yaml)을 설치합니다. [접근 권한](poc-infra.md#valkey-영속화)은 차트의 `auth.aclUsers`에서 설정합니다. 설정을 다시 적용할 때는 `./poc install valkey`를 사용합니다. 데이터는 `/var/lib/poc/redis`에 남습니다.
+- `./poc up limits`는 사용자별 암호를 준비한 뒤 [Valkey 차트 1.1.1](../valkey/config/values.yaml)을 설치합니다. [접근 권한](poc-infra.md#valkey-영속화)은 차트의 `auth.aclUsers`에서 설정합니다. 설정을 다시 적용할 때는 `./poc install valkey`를 사용합니다. 데이터는 `poc-gateway`의 `valkey-data` PVC에 남습니다.
 - `./poc helm list`로 모든 릴리스를 확인합니다. 개별 릴리스는 `./poc helm status envoy-gateway -n envoygateway-system`, `./poc helm status headlamp -n headlamp`, `./poc helm status valkey -n poc-gateway`, `./poc helm status cert-manager -n cert-manager`, `./poc helm status external-secrets -n external-secrets`로 조회합니다. `./poc down`은 Envoy Gateway, Headlamp, Valkey 릴리스를 제거합니다. cert-manager, External Secrets Operator, CRD와 데이터는 유지합니다.
 
 컨트롤러 메트릭을 수동으로 조회할 수 있습니다. 컨트롤러, Envoy와 RLS의 Pod 템플릿에서 `prometheus.io/*` 어노테이션만 제거했습니다. cert-manager는 [Helm 후처리 플러그인](../cert-manager/config/helm-plugins/manual-metrics/plugin.yaml)으로 수집 어노테이션을 제거하고 리스너를 유지합니다. 호스트의 19001 포트는 Envoy 관리용입니다.
@@ -94,7 +94,7 @@ Codex Cloud 노드가 이미 실행 중이면 `./poc down`으로 종료한 뒤 `
 
 [배포 원본](../k8s/README.md#공유-키와-인증-정보)에서 발급 주체와 사용처를 확인할 수 있습니다. Git에는 발급 설정, Secret 이름과 키 이름만 저장합니다. `./poc kubectl get secrets -A`는 클러스터의 실제 이름, 유형과 키 개수를 보여 줍니다. Helm 릴리스 기록과 웹훅 CA도 포함됩니다. 공개 GHCR 이미지를 받는 데 레지스트리 Secret은 필요하지 않습니다.
 
-워크로드의 설정과 비밀 파일은 ConfigMap과 Secret으로 전달합니다. [노드에 남은 경로](../k8s/README.md#노드에-남은-경로)는 영속 데이터와 실시간 공유 파일용입니다. [노드 볼륨 백업](poc-infra.md#백업과-별도-프로젝트-복원)에는 Kubernetes Secret과 계정 정보가 포함되므로 접근을 제한하세요.
+워크로드의 설정과 비밀 파일은 ConfigMap과 Secret으로 전달합니다. [영속 데이터](../k8s/README.md#영속-데이터)는 PVC에 저장합니다. 앱에서 [노드 경로](../k8s/README.md#노드에-남은-경로)를 직접 마운트하는 경우는 두 가지입니다. [노드 볼륨 백업](poc-infra.md#백업과-별도-프로젝트-복원)에는 Kubernetes Secret과 계정 정보가 포함되므로 접근을 제한하세요.
 
 ## 이미지 저장소
 
@@ -102,23 +102,25 @@ Codex Cloud 노드가 이미 실행 중이면 `./poc down`으로 종료한 뒤 `
 
 빌드마다 `image/`에 있는 Dockerfile과 제외 규칙을 함께 사용합니다. 기본 컨텍스트는 각 서비스의 `image/`이며 `.dockerignore`로 입력을 제한합니다. [Backstage](../backstage/image/Dockerfile.dockerignore)는 설정 검사를 위해 `backstage/`를, [Toolbox](../toolbox/image/Dockerfile.dockerignore)는 `uv.lock`을 읽기 위해 저장소 루트를 컨텍스트로 씁니다. 이 두 서비스에서는 [Dockerfile 전용 제외 파일](https://docs.docker.com/build/concepts/context/#filename-and-location)인 `image/Dockerfile.dockerignore`에 빌드 컨텍스트를 기준으로 제외할 경로를 적습니다.
 
-`./poc storage`로 노드 볼륨의 할당량과 CRI 이미지 목록을 확인합니다. containerd 하위 경로는 `k3s` 합계에 포함됩니다. 이미지별 크기를 단순히 더하면 여러 이미지가 공유하는 레이어를 중복해서 세게 됩니다. 압축된 레이어는 [containerd 설정](../scripts/k3s/containerd.toml)에 따라 해제 후 폐기할 수 있습니다.
+`./poc storage`로 노드 볼륨의 실제 사용량과 CRI 이미지 목록을 확인합니다. `./k3s`에는 containerd 사용량이, `./storage`에는 각 PVC의 사용량이 이미 포함돼 있습니다. 이미지별 크기를 단순히 더하면 여러 이미지가 공유하는 레이어를 중복해서 세게 됩니다. [containerd 설정](../scripts/k3s/containerd.toml)에 따라 압축된 레이어는 해제 후 폐기할 수 있습니다.
 
 [첫 이식 때의 6.4 GiB](adr/0011-k3s.md)는 기존 이미지 저장소를 그대로 둔 채 노드를 추가했을 때의 증가분입니다. 아래 표의 노드 전체 크기와는 측정 기준이 다릅니다.
 
 ### Codex Cloud에서 측정한 사용량
 
-호스트 Docker에 노드 이미지 하나만 있는 상태에서 새 데이터 볼륨과 빈 k3s 다운로드 디렉터리로 `./poc up all`을 실행했습니다. 첫 기동에 **12분 47초**, `./poc down` 후 같은 볼륨으로 다시 기동할 때 **4분 55초** 걸렸습니다. 두 번째 기동에서는 이미지를 다시 받지 않았습니다. 두 경우 모두 앱 워크로드 22개가 준비될 때까지 측정했습니다. 시간은 이미지 다운로드 속도와 AD, Keycloak, Grouper 초기화에 따라 달라집니다.
+빈 `v4` 노드 볼륨으로 `./poc up all`을 실행해 앱 워크로드 22개가 준비될 때까지 **13분 53초** 걸렸습니다. 호스트에 있던 노드 이미지, 실행 파일과 Helm 차트를 재사용했고 노드의 containerd가 앱 이미지 20종을 새로 받았습니다.
+
+`./poc down` 후 같은 볼륨으로 `./poc up all`을 다시 실행하니 **5분 12초** 걸렸습니다. 두 측정 사이에 Toolbox의 파일 권한과 호스트 이름 설정을 바꿔 새 이미지는 재기동 전에 받아 두었습니다. 재기동 시간에는 종료 시간이 포함되지 않습니다. 이미지 다운로드 속도와 AD, Keycloak, Grouper 초기화 시간에 따라 결과가 달라집니다.
 
 | 첫 기동 직후 측정 대상 | 사용량 |
 | --- | ---: |
-| containerd 이미지와 스냅샷 | 5.40 GiB |
-| containerd를 제외한 k3s 파일과 클러스터 상태 | 0.29 GiB |
-| 앱 데이터와 노드 설정 | 0.20 GiB |
-| **노드 데이터 볼륨 합계** | **5.89 GiB** |
-| 호스트의 k3s, crun, Helm과 차트 등 | 0.15 GiB |
+| containerd 이미지와 스냅샷 | 5.78 GiB |
+| containerd를 제외한 k3s 파일과 클러스터 상태 | 0.30 GiB |
+| PVC 6개와 노드 설정 | 0.20 GiB |
+| **노드 데이터 볼륨 합계** | **6.28 GiB** |
+| 별도로 보관한 호스트 실행 파일과 차트 등 | 0.15 GiB |
 
-이때 containerd의 압축 콘텐츠 디렉터리에는 364 KiB가 남았습니다. 앱 이미지는 노드에서만 보관하고 로컬 BuildKit 캐시를 만들지 않았습니다. 호스트 전체의 `df` 증가분은 약 6.8 GiB였습니다. 이 수치에는 실행 중인 Docker 노드와 동시에 만든 테스트 파일도 들어 있습니다. `./poc down`으로 노드 컨테이너를 제거하니 약 0.69 GiB가 반환됐고 데이터 볼륨은 그대로 남았습니다.
+첫 기동 직후 PVC의 요청 용량은 총 3.89 GiB였고 실제로 사용한 공간은 약 205 MiB였습니다. containerd의 압축 콘텐츠 디렉터리에는 424 KiB가 남았습니다. 앱 이미지는 노드의 containerd에서만 보관했고 로컬 BuildKit 캐시는 만들지 않았습니다. 실행 중인 노드 컨테이너 등을 포함한 호스트 전체의 `df` 증가분은 약 6.97 GiB였습니다.
 
 ### 프로젝트 이미지 갱신
 
@@ -171,9 +173,11 @@ PATH="$PWD/local/codex-cloud/http3/bin:$PATH" ./poc test
 ./poc down
 ```
 
-노드 이름은 `envoygateway-cloud-<체크아웃 절대 경로 SHA-256 앞 12자>-k3s`입니다. 같은 이름에 `-data-v3`를 붙인 볼륨을 `/var/lib/poc`에 마운트합니다. k3s와 이미지 저장소는 `k3s/`, 노드 인증 설정은 `node/`, 로컬 빌드를 선택했을 때 생기는 캐시는 `buildkit/`에 남습니다. 각 앱 데이터는 `redis/` 같은 별도 하위 디렉터리에 보관합니다.
+노드 이름은 `envoygateway-cloud-<체크아웃 절대 경로 SHA-256 앞 12자>-k3s`입니다. 같은 이름에 `-data-v4`를 붙인 볼륨을 `/var/lib/poc`에 마운트합니다. k3s와 이미지 저장소는 `k3s/`, 노드 인증 설정은 `node/`, 로컬 빌드를 선택했을 때 생기는 캐시는 `buildkit/`에 남습니다. 기본 StorageClass `local-path`의 프로비저너는 [노드 설정](../scripts/k3s/node.sh)에 따라 `storage/` 아래에 PVC별 디렉터리를 만듭니다. 이 클래스는 `WaitForFirstConsumer`를 사용하므로 첫 Pod가 배치되기 전까지 PVC가 `Pending`이어도 정상입니다.
 
-**기존 볼륨과 호환되지 않습니다.** 이전 볼륨은 그대로 보존하고 새 볼륨을 처음부터 초기화합니다. 이전 버전이 실행 중이면 업데이트 전에 `./poc down`으로 종료하세요. 새 볼륨에서 발급된 [공개 CA를 다시 등록](setup.md#로컬-계정과-tls)해야 합니다.
+`./poc storage`에서 PVC의 연결 상태, 할당 용량과 디렉터리별 실제 사용량을 확인합니다. 이 노드에서는 PV 6개가 모두 `spec.local`을 사용합니다. 데이터는 해당 노드에 묶이며 로컬 프로비저너는 요청한 크기만큼 디스크를 미리 점유하거나 그 크기로 사용량을 제한하지 않습니다. `./poc down`은 PVC를 유지합니다. **PVC 자체를 삭제하면** 기본 회수 정책 `Delete`에 따라 해당 PV와 데이터가 삭제됩니다.
+
+**기존 볼륨과 호환되지 않습니다.** 기존 `v3`까지의 볼륨은 그대로 보존하고 새 볼륨을 처음부터 초기화합니다. 이전 버전이 실행 중이면 업데이트 전에 `./poc down`으로 종료하세요. 새 볼륨에서 발급된 [공개 CA를 다시 등록](setup.md#로컬-계정과-tls)해야 합니다.
 
 Samba AD를 처음 구성할 때는 POSIX ACL을 지원하는 파일시스템이 필요합니다. 기본 디스크 볼륨을 사용하세요. Codex Cloud에서 노드 볼륨 전체를 `tmpfs`로 바꾸면 도메인 생성 중 ACL 설정이 실패하고 재시작 후 `NT_STATUS_CANT_ACCESS_DOMAIN_INFO`가 나타날 수 있습니다.
 

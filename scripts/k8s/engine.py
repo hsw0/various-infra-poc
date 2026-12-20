@@ -114,6 +114,8 @@ def prepare(target):
     cached = cached_images()
     refs = prepare_images(target, cached)
     apply(manifests.namespaces())
+    # With WaitForFirstConsumer a claim binds only after a Pod uses it.
+    apply(manifests.claims(target))
     apply(manifests.services())
     access = [
         ROOT / "gateway/config/infrastructure/access.yml",
@@ -195,18 +197,8 @@ def install_chart(name):
         if not STATE.is_file():
             sys.exit("Initialize the lab with ./poc up dashboards first.")
         lab = json.loads(STATE.read_bytes())
-    elif name == "valkey":
-        if not output([*GATEWAY, "get", "secret/valkey-users", "--ignore-not-found", "-o", "name"]):
-            sys.exit("Missing valkey-users. Initialize the lab with ./poc up limits first.")
-        # hostPath is not managed by fsGroup. Never change the contents or ownership of an existing database.
-        run(
-            [
-                *EXEC,
-                "sh",
-                "-ec",
-                "test -d /var/lib/poc/redis || install -d -o 999 -g 1000 -m 750 /var/lib/poc/redis",
-            ]
-        )
+    elif name == "valkey" and not output([*GATEWAY, "get", "secret/valkey-users", "--ignore-not-found", "-o", "name"]):
+        sys.exit("Missing valkey-users. Initialize the lab with ./poc up limits first.")
     values = manifests.chart_values(name, lab)
     archive = upstream.chart(name)
     print(f"[{name}] Install {archive.name} with Helm", flush=True)

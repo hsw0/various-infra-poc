@@ -20,7 +20,8 @@ deployment:
       runAsUser: 10001
       runAsGroup: 10001
     wasmCacheVolume:
-      emptyDir: {medium: Memory}
+      emptyDir:
+        medium: Memory
     readinessProbe:
       periodSeconds: 2
       timeoutSeconds: 2
@@ -35,12 +36,18 @@ deployment:
       fsGroup: 10001
     extraVolumes:
       - name: eg-extension
-        hostPath: {path: /var/lib/poc/eg-extension-socket, type: DirectoryOrCreate}
+        hostPath:
+          path: /var/lib/poc/eg-extension-socket
+          type: DirectoryOrCreate
       - name: tmp
-        emptyDir: {medium: Memory}
+        emptyDir:
+          medium: Memory
     extraVolumeMounts:
-      - {name: eg-extension, mountPath: /eg-extension, readOnly: true}
-      - {name: tmp, mountPath: /tmp}
+      - name: eg-extension
+        mountPath: /eg-extension
+        readOnly: true
+      - name: tmp
+        mountPath: /tmp
 certgen:
   job:
     annotations:
@@ -82,7 +89,9 @@ config:
     extensionManager:
       failOpen: false
       policyResources:
-        - {group: extension.envoygateway.syscall.io, version: v1alpha1, kind: GatewayErrorPolicy}
+        - group: extension.envoygateway.syscall.io
+          version: v1alpha1
+          kind: GatewayErrorPolicy
       hooks:
         xdsTranslator:
           post:

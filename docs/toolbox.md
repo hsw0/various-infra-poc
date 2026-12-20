@@ -64,7 +64,7 @@ awk '$1 == "alice@example.org" {print $2}' .local/demo-accounts | bash test/tool
 | `testjoin`은 성공하지만 `id`가 실패합니다. | [SSSD 설정](../toolbox/image/sssd.conf)에 따라 짧은 이름 `alice`로 조회합니다. 재시작 직후에는 SSSD가 AD에 연결될 때까지 기다렸다가 다시 조회합니다. |
 | `id`는 성공하지만 SSH 로그인이 거절됩니다. | 위의 `toolbox-ssh alice`로 새 티켓을 받습니다. `kinit`에 실패하면 [실습 계정](setup.md#로컬-계정과-tls)의 암호와 도메인 컨트롤러(DC)의 시각을 확인합니다. |
 
-SSH 호스트 키와 머신 keytab은 `poc_state`에, 홈 디렉터리는 `toolbox_home`에 남습니다. SSSD 캐시는 `/var/lib/sss`의 tmpfs에 있어 Toolbox를 재시작하면 비워집니다.
+SSH 호스트 키와 머신 keytab은 [`toolbox-state` PVC](../toolbox/config/storage.yaml)에, 홈 디렉터리는 `toolbox-home` PVC에 남습니다. SSSD 캐시는 `/var/lib/sss`의 tmpfs에 있어 Toolbox를 재시작하면 비워집니다.
 
 ## 서비스 점검
 

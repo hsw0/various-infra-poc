@@ -120,6 +120,13 @@ def namespaces():
     yield from yaml.safe_load_all((ROOT / "k8s/config/namespaces.yaml").read_bytes())
 
 
+def claims(target):
+    for service in SERVICE_GROUPS[target]:
+        path = ROOT / service / "config/storage.yaml"
+        if path.is_file():
+            yield from yaml.safe_load_all(path.read_bytes())
+
+
 def template(name):
     if name not in WORKLOAD_FILES:
         raise ValueError(f"Unknown workload: {name}")
@@ -226,11 +233,8 @@ def services():
 
 
 def check_host_path(path):
-    path = Path(path)
-    if ".." in path.parts or DATA not in path.parents:
-        raise ValueError(f"Invalid node mount: {path}")
-    if path.relative_to(DATA).parts[0] in {"k3s", "node", "buildkit", "private"}:
-        raise ValueError(f"Reserved node mount: {path}")
+    if Path(path) not in {DATA / "eg-extension-socket", DATA / "metrics-data"}:
+        raise ValueError(f"Invalid shared node path: {path}")
 
 
 def public_configmaps(pod, namespace, config):

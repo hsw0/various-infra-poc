@@ -117,13 +117,11 @@ spec:
               - key: idmap_init.ldif
                 path: idmap_init.ldif
         - name: etc-samba
-          hostPath:
-            path: /var/lib/poc/ad_config
-            type: DirectoryOrCreate
+          persistentVolumeClaim:
+            claimName: ad-config
         - name: var-lib-samba
-          hostPath:
-            path: /var/lib/poc/ad_data
-            type: DirectoryOrCreate
+          persistentVolumeClaim:
+            claimName: ad-data
         - name: run-secrets-keytabs
           emptyDir:
             medium: Memory

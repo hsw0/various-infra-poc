@@ -43,6 +43,8 @@ spec:
           securityContext:
             readOnlyRootFilesystem: true
           env:
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
             - name: BACKSTAGE_DB
               valueFrom:
                 secretKeyRef:
@@ -90,9 +92,8 @@ spec:
               value: :/etc/localtime
       volumes:
         - name: var-lib-postgresql-data
-          hostPath:
-            path: /var/lib/poc/registry
-            type: DirectoryOrCreate
+          persistentVolumeClaim:
+            claimName: postgres-data
         - name: opt-poc
           configMap:
             name: postgres-init

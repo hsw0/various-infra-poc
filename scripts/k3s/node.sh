@@ -27,7 +27,8 @@ fi
 iptables -I FORWARD -i cni0 -o eth0 -m conntrack --ctstate NEW -j REJECT
 exec k3s server --node-name=poc --snapshotter=fuse-overlayfs --flannel-backend=host-gw \
     --system-default-registry=docker.io \
-    --disable=traefik,servicelb,metrics-server,local-storage,gateway-api-crd \
+    --disable=traefik,servicelb,metrics-server,gateway-api-crd \
+    --default-local-storage-path=/var/lib/poc/storage \
     --disable-helm-controller --disable-network-policy \
     --kube-apiserver-arg="authentication-config=$auth" \
     --kube-apiserver-arg=service-account-jwks-uri=https://kubernetes.default.svc/openid/v1/jwks \

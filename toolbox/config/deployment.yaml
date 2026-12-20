@@ -87,13 +87,11 @@ spec:
               value: /run/configmaps/kubeconfig.yaml
       volumes:
         - name: home
-          hostPath:
-            path: /var/lib/poc/toolbox_home
-            type: DirectoryOrCreate
+          persistentVolumeClaim:
+            claimName: toolbox-home
         - name: var-lib-poc
-          hostPath:
-            path: /var/lib/poc/poc_state
-            type: DirectoryOrCreate
+          persistentVolumeClaim:
+            claimName: toolbox-state
         - name: trust
           projected:
             sources:

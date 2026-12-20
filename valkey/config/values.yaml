@@ -1,13 +1,9 @@
-# Single-node standalone Valkey with the existing AOF and RDB directory.
+# Keep the standalone AOF and RDB claim across Helm uninstalls.
 image:
   tag: 9.2.2-alpine@sha256:ae04a5023e8dcdcf6aee74542ca38e1e55769bad888e7b2fb99c232b6a63b21a
-podSecurityContext:
-  runAsUser: 999
-securityContext:
-  runAsUser: 999
 persistence:
   enabled: true
-  hostPath: /var/lib/poc/redis
+  existingClaim: valkey-data
 auth:
   enabled: true
   usersExistingSecret: valkey-users

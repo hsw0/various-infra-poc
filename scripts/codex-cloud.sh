@@ -6,7 +6,7 @@ cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 state="$PWD/local/codex-cloud"
 checkout_id=$(printf '%s' "$PWD" | sha256sum | cut -c1-12)
 node="envoygateway-cloud-$checkout_id-k3s"
-volume="$node-data-v3"
+volume="$node-data-v4"
 assets="$state/k3s"
 image=docker.io/library/docker:29.10.2-dind-rootless@sha256:e56c5ebc87cf108b571f65b11955793eeeda593c7ef40565e368a222c28f9ad9
 export CONTAINER_ENGINE="$PWD/scripts/k8s/engine.py"
@@ -105,6 +105,8 @@ start_node() {
         if kube -n kube-system get node/poc deployment/coredns --request-timeout=3s >/dev/null 2>&1; then
             kube wait --for=condition=Ready node/poc --timeout=90s
             kube -n kube-system rollout status deployment/coredns --timeout=180s
+            kube wait --for=create storageclass/local-path --timeout=90s
+            kube -n kube-system rollout status deployment/local-path-provisioner --timeout=180s
             outer exec "$node" k3s ctr plugins ls | grep -E 'snapshotter.*fuse-overlayfs.*ok'
             return
         fi
@@ -290,6 +292,7 @@ PY
         ;;
     storage)
         echo "Node: $node   Volume: $volume"
+        kube get pvc -A -l app.kubernetes.io/part-of=infra-poc
         echo "Host binaries and configuration (KiB)"
         du -sk local/codex-cloud/k3s
         outer exec "$node" sh -ec '
@@ -297,6 +300,10 @@ PY
             df -h .
             echo "Node volume (KiB, . is the total)"
             du -xkd1 . | sort -nr
+            if [ -d storage ]; then
+                echo "Local PVC usage (KiB, included in ./storage)"
+                du -xkd1 storage | sort -nr
+            fi
             echo "Containerd detail (KiB, included in ./k3s)"
             du -xkd1 k3s/agent/containerd | sort -nr | head -8
             k3s crictl images'
