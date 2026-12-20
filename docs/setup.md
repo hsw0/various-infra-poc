@@ -218,13 +218,12 @@ PostgreSQL 17 인스턴스 하나에 서비스별 DB와 역할을 만듭니다. 
 - [Backstage SQL](../postgres/mounts/backstage.sql)이 별도 DB와 `svc_backstage`를 준비합니다. [백엔드 설정](../backstage/mounts/app-config.backend.yaml)은 플러그인별로 스키마를 나누고 `groups` 플러그인은 `grouper` DB에 연결합니다.
 - DB에 연결할 때는 최대 2초까지 기다립니다. 유휴 연결을 정리하는 기준은 55초지만 실제 정리 시점은 풀마다 다릅니다. Keycloak은 55초마다 검사합니다. SCIM 서버 0.2.4는 자체 풀의 유휴 시간이 30분으로 고정돼 있어 URL에 `idle_session_timeout=55s`를 지정합니다.
 
-Grouper 웹과 워커는 JVM마다 연결 풀을 따로 만듭니다. 기본 설정에서 두 프로세스가 아래 세 풀을 모두 쓰면 PostgreSQL에 최대 **76개**까지 연결합니다. 별도로 실행한 GSH와 Keycloak, Backstage 등 다른 서비스의 연결은 따로 계산하세요.
+Grouper 웹과 워커는 JVM마다 연결 풀을 따로 만듭니다. 기본 설정에서 두 프로세스가 아래 두 풀을 모두 쓰면 PostgreSQL에 최대 **68개**까지 연결합니다. 별도로 실행한 GSH와 Keycloak, Backstage 등 다른 서비스의 연결은 따로 계산하세요.
 
 | 용도 | 연결 풀 | JVM당 최대 연결 수 |
 | --- | --- | ---: |
 | Hibernate와 기본 DB 로더 | HikariCP 공유 · [`GROUPER_DATABASE_CONNECTION_POOL_SIZE`](../compose.yaml) | 32 |
 | 예산·좌석 원장 쓰기 | [`svc_license` 전용 HikariCP](../grouper/src/java/io/syscall/identity/grouper/GrouperDataSource.java) | 2 |
-| 로컬 SCIM 디렉터리 조회 | [`db.portalScim` 전용 c3p0](../grouper/mounts/connections/grouper-loader.properties) | 4 |
 
 Grouper 7.10.1의 기본 로더는 c3p0에서 풀을 찾습니다. [로더 패치](../grouper/src/patches/loader-datasource.patch)를 적용하면 기본 로더가 Hibernate와 같은 풀을 씁니다. 패치를 빼면 기본 로더의 별도 풀도 연결 수에 포함해야 합니다.
 

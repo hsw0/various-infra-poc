@@ -58,11 +58,12 @@ Docker는 공식 배포 이미지의 `WEB-INF/lib`를 읽기 전용으로 마운
 | [LicenseValues](src/java/io/syscall/identity/grouper/LicenseValues.java) | 직접 가입한 그룹의 멤버십에 저장할 좌석 등급과 월 예산의 조합을 검사합니다. |
 | [MembershipBudgetProvisioner](src/java/io/syscall/identity/grouper/MembershipBudgetProvisioner.java) | [`groupBudget` 서비스](../docs/licenses.md#서비스별-좌석-처리-방식)의 멤버십과 사내 원장을 비교합니다. 같은 직원도 그룹마다 좌석과 월 예산을 따로 관리합니다. |
 | [SeatLedger](src/java/io/syscall/identity/grouper/SeatLedger.java) | 서비스별로 변경표를 만들고 검증합니다. 예산을 반영할 때는 `applyBudget`에 서비스 ID, 변경표 번호와 직원별 변경 항목을 전달합니다. Figma는 운영자가 배정을 확정합니다. |
+| [ScimDirectory](src/java/io/syscall/identity/grouper/ScimDirectory.java) | Grouper에 등록한 SCIM 연결로 계정과 실제 소속 그룹을 확인합니다. [API 요청](../docs/scim.md#연결과-조회)에 실패하면 반납이나 복직을 완료로 처리하지 않습니다. |
 | [GrouperDataSource](src/java/io/syscall/identity/grouper/GrouperDataSource.java) | 같은 JVM의 Hibernate와 기본 DB 로더가 HikariCP 연결 풀을 공유합니다. 원장 쓰기에는 [전용 연결](../docs/grouper-configuration.md#원장-연결과-쓰기-권한)을 씁니다. |
 
 **두 번째 컴파일에서는 원본 수정이 필요한 클래스만 교체합니다.** Docker가 Maven Central에서 [Grouper 7.10.1 소스 JAR](https://repo.maven.apache.org/maven2/edu/internet2/middleware/grouper/grouper/7.10.1/grouper-7.10.1-sources.jar)을 내려받고 `ADD --checksum`으로 SHA-256을 검증합니다. 빌드 스크립트는 지정한 파일만 꺼내 줄바꿈을 LF로 통일한 뒤 `patch --batch --forward --fuzz=0`으로 패치를 적용합니다. 컴파일할 때는 첫 단계에서 만든 확장 JAR도 클래스 경로에 넣습니다.
 
-- [GrouperLoaderDb 패치](src/patches/loader-datasource.patch)는 기본 DB 로더가 Hibernate와 같은 풀을 쓰도록 `DatabaseConfigType.grouper` 연결만 HikariCP로 보냅니다. 포털이 로컬 SCIM 디렉터리를 조회하는 `db.portalScim`은 별도 c3p0 풀을 유지합니다.
+- [GrouperLoaderDb 패치](src/patches/loader-datasource.patch)는 기본 DB 로더가 Hibernate와 같은 풀을 쓰도록 `DatabaseConfigType.grouper` 연결만 HikariCP로 보냅니다.
 - [GrouperScim2ApiCommands 패치](src/patches/scim-provider-compatibility.patch)는 IAM Identity Center에서 커서로 다음 페이지를 찾고 AWS가 지원하는 형식으로 그룹 구성원을 제거합니다. 한글 이름을 보낼 때는 SCIM 요청 본문을 UTF-8로 인코딩합니다. 멤버십은 [공통 설정](templates/scim-provisioner.properties)의 `replaceMemberships = false`로 변경분만 전송하고 [AWS 설정](templates/scim-targets.properties)의 `scimMembershipBatchSize = 100`으로 나눠 보냅니다. [프로토콜 테스트](../test/scim-protocol.gsh)는 101명분의 변경이 100건과 1건으로 나뉘는지 확인합니다.
 - [PrivilegeHelper 패치](src/patches/wheel-cache.patch)는 여러 요청이 관리자 권한 캐시를 동시에 등록하지 않도록 최초 등록 작업을 직렬화합니다. Grouper 재기동 직후 포털이 신청 내역과 좌석을 동시에 읽을 때 한쪽 요청이 `Cache name already in use` 오류로 실패하던 문제를 막습니다.
 

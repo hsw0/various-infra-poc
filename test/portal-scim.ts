@@ -10,8 +10,7 @@ function settings(service: string) {
   return match;
 }
 
-// Keep even inactive accounts visible at zero memberships. The portal's access view only
-// contains active memberships and cannot distinguish an empty account from a deleted one.
+// Use the local simulator as an independent oracle, including inactive accounts without memberships.
 function readAccount(directory: string, employeeLogin: string) {
   const { workspace, directory: name } = settings(directory);
   const result = spawnSync(process.env.CONTAINER_ENGINE || 'docker', [

@@ -168,9 +168,9 @@ docker compose exec -T toolbox sh -c 'poc-runtime permissions | jq ".directories
 
 ```sh
 docker compose exec -T postgres psql -Xw -U postgres -d scim -v ON_ERROR_STOP=1 \
-  -c "SET ROLE svc_grouper" \
+  -c "SET ROLE svc_scim" \
   -c "SELECT d.service, d.workspace_id, d.label, w.name
-      FROM ext.portal_directories d LEFT JOIN ext.portal_workspace_names w ON w.id = d.workspace_id
+      FROM ext.portal_directories d LEFT JOIN scim.workspaces w ON w.id = d.workspace_id
       ORDER BY d.service"
 ```
 
@@ -178,15 +178,7 @@ docker compose exec -T postgres psql -Xw -U postgres -d scim -v ON_ERROR_STOP=1 
 - **휴직·퇴사자가 있을 때**는 서비스 연결이 남아 있는 동안 [계정 중지와 그룹 회수](#휴직과-퇴사-처리-확인)를 확인합니다. 휴직 처리로 일시 중지한 계정이 남아 있으면 해당 연결을 제거하거나 바꿀 수 없습니다.
 - **추가한 서비스의 연결을 교체하거나 종료할 때**는 미결 신청을 정리하고 모든 권한과 좌석을 반납합니다. 그룹 권한 회수와 예산 해제를 확인한 뒤 해당 서비스의 SCIM 계정을 비활성화합니다. 활성 계정이 하나라도 남아 있으면 연결 ID를 바꾸거나 지울 때 `[seed]` 단계에서 멈춥니다. 연결을 제거해도 비활성 계정과 워크스페이스는 남습니다.
 
-예를 들어 매출 예측의 연결을 제거하려면 아래 조회 결과에서 활성 계정 수와 그룹에 남은 계정 수가 모두 `0`이어야 합니다. 휴직 중인 직원의 [일시 중지 기록](#복직하거나-적용이-중단됐을-때)도 별도로 확인하세요.
-
-```sh
-docker compose exec -T postgres psql -Xw -U postgres -d scim -v ON_ERROR_STOP=1 \
-  -c "SET ROLE svc_grouper" \
-  -c "SELECT count(*) FILTER (WHERE active) AS active_accounts,
-             count(*) FILTER (WHERE cardinality(group_names) > 0) AS accounts_in_groups
-      FROM ext.portal_accounts WHERE service = 'test-forecast'"
-```
+예를 들어 매출 예측의 연결을 제거하려면 [매출 예측 워크스페이스](https://scim.poc.localhost:8443/workspaces/047b7480-a321-5ead-8472-f2d61c024491)의 **Users**에서 활성 계정이 없는지, **Groups**에서 각 그룹이 비었는지 확인합니다. 휴직 중인 직원의 [일시 중지 기록](#복직하거나-적용이-중단됐을-때)도 별도로 확인하세요.
 
 ## 휴직과 퇴사 처리 확인
 
@@ -203,16 +195,7 @@ docker compose exec -T postgres psql -Xw -U postgres -d scim -v ON_ERROR_STOP=1 
 | `absent` | 해당 서비스에 계정이 없습니다. |
 | `group removal pending` | 아직 그룹에 속해 있습니다. 동기화 후 다시 확인하세요. |
 
-아래 명령으로 가입 내역을 조회합니다. 로그인 이름이 바뀐 경우에는 [Grouper 멤버 ID](#이름이-바뀌어도-같은-사람인지-확인하기)를 확인하고 `WHERE login = 'hana.lee'`를 `WHERE member_id = '확인한 멤버 ID'`로 바꿉니다.
-
-```sh
-docker compose exec -T postgres psql -Xw -U postgres -d scim -v ON_ERROR_STOP=1 \
-  -c "SET ROLE svc_grouper" \
-  -c "SELECT service, login, user_id, member_id, active, array_to_json(group_names) AS group_names
-      FROM ext.portal_accounts WHERE login = 'hana.lee' ORDER BY service"
-```
-
-**각 계정의 `active`가 `f`이고 `group_names`가 빈 배열 `[]`인지 확인합니다.** 처음부터 계정이 없던 서비스는 조회 결과에 나타나지 않습니다. 그룹 이름이 남아 있으면 워커가 그룹 권한을 회수한 뒤 다시 조회하세요.
+[SCIM 관리 화면](https://scim.poc.localhost:8443/)에서 해당 서비스의 **Users**를 엽니다. 직원의 `externalId`가 [Grouper 멤버 ID](#이름이-바뀌어도-같은-사람인지-확인하기)와 같은지 대조하고 계정이 비활성 상태인지 확인합니다. **Groups**에서 이 사용자의 SCIM `id`가 남아 있으면 워커가 그룹 권한을 회수한 뒤 다시 확인하세요.
 
 사내 앱의 경우 해당 직원이 AD의 `Portal-*` 그룹에서 빠졌는지 확인합니다. Figma 좌석과 서비스별 월 예산은 [원장에서 해제됐는지](licenses.md#신청과-원장-기록-추적하기) 따로 확인합니다. 수동으로 부여한 권한과 기존 세션도 서비스별로 점검하세요.
 
@@ -220,7 +203,7 @@ docker compose exec -T postgres psql -Xw -U postgres -d scim -v ON_ERROR_STOP=1 
 
 휴직자의 그룹 권한 회수가 끝나면 명단에서 해당 직원의 상태를 `active`로 바꾸고 `./start.sh backstage`를 실행합니다. `[accounts]`에서 `resumed`를 찾아 서비스 사용자 ID가 휴직 전과 같은지 확인하세요. [일시 중지 기록](../postgres/mounts/employment.sql)이 있는 계정만 다시 활성화합니다. 퇴사를 처리할 때는 복직 기록을 남기지 않습니다. Slack 직원 그룹은 자동으로 동기화됩니다. 반납했던 권한과 좌석은 필요한 것만 다시 신청합니다.
 
-- **계정이 아직 그룹에 속해 있어 복직 처리가 멈추면** 위 조회 결과와 `grouper-worker` 로그를 확인합니다. 복직 시 Slack의 자동 가입 그룹(기본값 `access:org:Employee`)만 예외로 허용합니다. 나머지 그룹 회수가 끝나면 같은 명단으로 `./start.sh backstage`를 다시 실행합니다.
+- **계정이 아직 그룹에 속해 있어 복직 처리가 멈추면** 해당 계정의 소속 그룹과 `grouper-worker` 로그를 확인합니다. 복직 시 Slack의 자동 가입 그룹(기본값 `access:org:Employee`)만 예외로 허용합니다. 나머지 그룹 회수가 끝나면 같은 명단으로 `./start.sh backstage`를 다시 실행합니다.
 - **`Check the linked account IDs`가 나오면** 한 서비스에 같은 이름의 계정이 여럿 있는지, 저장한 ID가 실제 계정과 일치하는지 확인합니다. 위 조회 결과에서 서비스별 `user_id`와 `member_id`를 찾아 아래 휴직 기록과 대조하세요. 기록에는 휴직 당시 로그인 이름이 남습니다. 계정 연결을 확인한 뒤 같은 명령을 다시 실행합니다.
 
 ```sh
@@ -273,14 +256,14 @@ docker compose exec -T postgres psql -Xw -U postgres -d grouper -v ON_ERROR_STOP
 
 1. **한 서비스의 시험용 디렉터리에서 시작합니다.** 공급자가 발급한 접속 주소와 토큰을 서비스별로 관리하고 [실습용 주소와 작업을 만드는 코드](../bootstrap/sync_access.py)를 교체합니다. 실습 서버는 모두 `userName`에 AD 로그인 ID를 받습니다. 공급자가 요구하는 사용자 이름 형식과 지원하는 속성을 확인한 뒤 [속성 매핑](../grouper/templates/scim-provisioner.properties)을 조정합니다.
 2. **기존 계정과 새 계정을 구분합니다.** 사용자를 만들기 전에 해당 직원의 기존 계정을 찾고 공급자와 디렉터리별로 대상 `id`를 기록합니다. `externalId`가 없거나 기존 기록과 다르면 자동 연결을 보류합니다.
-3. **정보를 조회하고 계정 상태를 변경할 방법을 정합니다.** 아래 표의 세 작업은 현재 로컬 DB를 사용합니다. 각 작업에 공급자가 지원하는 API를 연결하거나 관리자가 직접 확인하는 절차를 마련합니다. 조회에 실패한 경우와 실제로 권한이 없는 경우를 구별합니다.
+3. **지원하는 필터를 확인합니다.** 아래 요청을 비활성 계정과 두 페이지 이상의 결과로도 시험합니다. `externalId`를 돌려주지 않거나 지원하지 않는 필터를 무시하는 공급자라면 먼저 해당 서비스에 맞는 조회 방법을 마련하세요.
 4. **직원 한 명을 대상으로 전체 절차를 시험합니다.** 사용자 ID와 그룹 목록은 처음 가입할 때, 권한 두 개 중 하나를 반납할 때, 마지막 권한을 돌려줄 때 각각 대조합니다. 휴직과 복직도 같은 ID로 시험합니다. 서비스 관리 화면에서 로그인 가능 여부와 유료 좌석 회수 결과까지 확인한 뒤 적용 대상을 늘립니다.
 
-| 현재 로컬 DB에서 읽는 정보 | 교체할 동작 |
+| 확인할 내용 | [Grouper의 SCIM 조회](../grouper/src/java/io/syscall/identity/grouper/ScimDirectory.java) |
 | --- | --- |
-| `ext.portal_directories`, `ext.portal_workspace_names` | [초기화](../grouper/mounts/scripts/seed.gsh) 단계에서 로컬 워크스페이스와 연결 주소를 대조합니다. 실제 서비스에 연결할 때는 대상 디렉터리가 맞는지 확인할 기준이 필요합니다. |
-| `ext.portal_access` | [포털](../grouper/mounts/scripts/portal-workflow.gsh)은 그룹 가입과 권한 반납 여부를 확인합니다. [정책 변경 검사](../grouper/mounts/scripts/seed.gsh)에서는 그룹에 남은 사용자를 찾습니다. 비활성 계정의 멤버십도 조회할 수 있어야 합니다. |
-| `ext.portal_accounts` | [휴직·복직 처리](../grouper/mounts/scripts/scim-accounts.gsh)에서는 로컬 계정 ID와 주소를 확인한 뒤 `active`를 바꿉니다. 실제 서비스에서도 계정을 중지하거나 복구한 뒤 결과를 다시 조회할 수 있어야 합니다. 연결을 종료하기 전에는 어느 그룹에도 속하지 않은 활성 계정까지 찾을 수 있어야 합니다. |
+| 계정 식별과 상태 변경 | `Users?filter=externalId eq "<멤버 ID>"`로 계정을 찾습니다. [휴직·복직 처리](../grouper/mounts/scripts/scim-accounts.gsh)에서는 `userName`이 다른 계정과 겹치는지 확인하고, `active`를 바꾼 뒤 같은 ID로 다시 조회합니다. |
+| 포털 표시와 복직 | `Groups?filter=members.value eq "<사용자 ID>"`로 그룹을 찾습니다. [AWS](https://docs.aws.amazon.com/singlesignon/latest/developerguide/listgroups.html)에서는 그룹 응답의 `members`가 비어 있어도 사용자가 속해 있을 수 있습니다. |
+| 그룹이나 연결 종료 | [정책 변경 검사](../grouper/mounts/scripts/seed.gsh)에서 그룹 ID와 이름을 대조하고 `Users?filter=groups.value eq "<그룹 ID>"`로 남은 회원을 찾습니다. 연결을 종료할 때는 그룹이 없는 계정까지 모두 조회합니다. |
 
 ## 설정과 저장 위치
 
@@ -305,17 +288,10 @@ docker compose exec -T postgres psql -Xw -U postgres -d grouper -v ON_ERROR_STOP
 - [Gateway 설정 생성기](../bootstrap/tool_routes.py)가 워크스페이스별 `/ws/<UUID>/scim/v2` 경로를 등록합니다. [Toolbox](../bootstrap/bin/poc-init)는 서비스마다 `scim-<서비스 ID>-token`을 한 번 생성해 Grouper에 전달합니다. [DB 초기화](../postgres/mounts/scim/init.sql)는 워크스페이스와 토큰 해시를 등록합니다. 관리자가 폐기한 토큰은 재기동해도 다시 활성화되지 않습니다.
 - [설정 생성기](../bootstrap/sync_access.py)가 [연결 주소와 작업](../grouper/templates/scim-jobs.properties), [공통 SCIM 설정](../grouper/templates/scim-generic.properties)과 [AWS·Slack 예외 설정](../grouper/templates/scim-targets.properties)을 조합합니다. Grouper 7.10.1은 기본 설정에서 사용자 정보 응답의 직책을 읽지 않으므로 `/title`을 직접 매핑합니다.
 - 대상 서비스의 사용자 ID는 `grouper.grouper_sync_member`의 `member_from_id2`에 보관합니다. [ScimAttributes](../grouper/src/java/io/syscall/identity/grouper/ScimAttributes.java)는 Grouper 내장 뷰 `grouper.grouper_prov_user_attr_v`에서 직원 한 명의 디렉터리별 계정 정보를 한 번에 읽습니다. 직원 프로필을 열 때마다 외부 서비스를 호출하지 않습니다. [조회 SQL과 표시 항목](grouper-configuration.md#서비스-계정-조회)을 참고하세요.
-- 포털은 [실습 서버의 조회용 뷰](../postgres/mounts/scim/init.sql) `ext.portal_access`에서 Grouper 멤버 ID로 그룹을 찾습니다. AD 로그인 이름을 바꾼 뒤 SCIM에 이전 이름이 남아 있어도 멤버십은 유지됩니다. 포털은 활성 계정의 멤버십만 사용 중으로 표시합니다. 비활성 계정도 그룹에서 빠져야 반납이 완료됩니다.
+- [업무 도구](../grouper/mounts/scripts/portal-workflow.gsh)를 열면 각 서비스의 SCIM API로 계정과 그룹을 조회합니다. AD 로그인 이름이 바뀌어도 Grouper 멤버 ID는 유지됩니다. 활성 계정의 멤버십만 사용 중으로 표시하고, 비활성 계정도 그룹에서 빠져야 반납이 완료됩니다.
+- 한 번에 최대 100개를 요청합니다. AWS는 `nextCursor`를, 나머지는 `startIndex`와 `totalResults`를 사용합니다. 중복 ID, 불완전한 응답, 요청 실패가 있으면 권한 회수 여부를 판단하지 않습니다.
 
-예를 들어 김민지가 실제로 속한 그룹을 확인하려면 아래 명령을 실행합니다. Slack 직원 명단과 Figma 좌석은 이 결과에 포함되지 않습니다.
-
-```sh
-docker compose exec -T postgres psql -Xw -U postgres -d scim -v ON_ERROR_STOP=1 \
-  -c "SET ROLE svc_grouper" \
-  -c "SELECT group_name, active, member_id FROM ext.portal_access WHERE login = 'minji.kim' ORDER BY group_name"
-```
-
-로컬 서버는 [Compose](../compose.yaml)에서 `scim-server-impl-go` 0.2.4와 [고정한 DB 스키마](https://github.com/scimsandbox/scim-server-db/tree/79e42dd903a740c633694c0f4f038c89dcbfd34a)를 씁니다.
+[워크스페이스 등록 검사](../postgres/mounts/scim/check.sql)는 기동할 때 PostgreSQL에서 실행합니다. Grouper에는 SCIM 데이터베이스 접속 권한이 없습니다. 로컬 서버는 [Compose 설정](../compose.yaml)에서 `scim-server-impl-go` 0.2.4와 [고정한 DB 스키마](https://github.com/scimsandbox/scim-server-db/tree/79e42dd903a740c633694c0f4f038c89dcbfd34a)를 씁니다.
 
 ## 동기화가 늦거나 결과가 다를 때
 

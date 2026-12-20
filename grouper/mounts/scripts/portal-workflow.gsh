@@ -21,6 +21,7 @@ import edu.internet2.middleware.subject.SubjectNotFoundException
 import io.syscall.identity.grouper.AdIdentifiers
 import io.syscall.identity.grouper.AdSubjectSource
 import io.syscall.identity.grouper.ScimAttributes
+import io.syscall.identity.grouper.ScimDirectory
 import javax.naming.ldap.LdapName
 import org.ldaptive.FilterTemplate
 import org.ldaptive.ad.GlobalIdentifier
@@ -187,18 +188,26 @@ if (actor.sourceId == 'ad') {
         product + [approvers: approvers, canRequest: !approvers.isEmpty()]
       }
       def titles = [:]
-      def budgetGroups = products.findAll { it.fulfillment == 'groupBudget' }*.group as Set
+      def serviceByGroup = policy.findAll { name, request -> request.service }.
+        collectEntries { name, request -> [(name): request.service] }
+      products.findAll { it.fulfillment == 'groupBudget' }.each { serviceByGroup[it.group] = it.id }
       def provisioned = null
       def retainedGroups = null
       try {
         // SCIM userName can lag behind an AD rename. Only the stable member ID identifies
         // this employee, including inactive accounts still waiting for group removal.
-        def observed = new GcDbAccess().connectionName('portalScim').
-          sql('select group_name, active from ext.portal_access where member_id = ?').
-          bindVars(member.id).selectList(Map).
-          findAll { budgetGroups.contains(it.group_name) || policy.containsKey(it.group_name) }
-        provisioned = observed.findAll { it.active }*.group_name
-        retainedGroups = observed*.group_name
+        def observed = [:]
+        serviceByGroup.values().toSet().each { service ->
+          def directory = new ScimDirectory(service)
+          def account = directory.account(member.id, null)
+          if (account) {
+            directory.groups(account.id()).each { name ->
+              if (serviceByGroup[name] == service) observed[name] = account.active()
+            }
+          }
+        }
+        provisioned = observed.findAll { name, active -> active }.keySet().sort()
+        retainedGroups = observed.keySet().sort()
       } catch (Exception unavailable) {
         // No observation is different from a successful lookup with zero assignments.
         log.warn('SCIM directory read unavailable')

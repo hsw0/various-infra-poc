@@ -45,5 +45,11 @@ SELECT target_id, group_id, subject_id, seat, cents, managed FROM license.observ
 SELECT subject_id, login, service, member_id, user_id FROM ext.portal_paused_accounts ORDER BY 1,3;
 SQL
 query scim <<'SQL' | digest scim
-SELECT workspace, user_id, member_id, login, active, group_names FROM ext.portal_accounts ORDER BY 1,2;
+-- Offline recovery comparison of the simulator's own storage, including inactive accounts.
+SELECT u.workspace_id, u.id, u.external_id, u.user_name, u.active,
+       array_agg(g.display_name ORDER BY g.display_name) FILTER (WHERE g.id IS NOT NULL)
+FROM scim.scim_users u
+LEFT JOIN scim.scim_group_memberships m ON (m.workspace_id, m.member_value) = (u.workspace_id, u.id)
+LEFT JOIN scim.scim_groups g ON (g.workspace_id, g.id) = (m.workspace_id, m.group_id)
+GROUP BY u.id ORDER BY 1,2;
 SQL

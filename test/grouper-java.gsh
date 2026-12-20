@@ -8,6 +8,7 @@ import io.syscall.identity.grouper.MembershipBudgetProvisioner
 import io.syscall.identity.grouper.GrouperDataSource
 import io.syscall.identity.grouper.LicenseValues
 import io.syscall.identity.grouper.ScimAttributes
+import io.syscall.identity.grouper.ScimDirectory
 
 // Read Class metadata directly without initializing adapters via Groovy's dynamic property lookup.
 def classOrigin = { Class type ->
@@ -19,7 +20,7 @@ def home = new File(System.getenv("GROUPER_HOME")).canonicalFile
 def lib = new File(home, "lib")
 def extension = new File(lib, "syscall-grouper-extensions.jar")
 assert extension.isFile()
-[AdIdentifiers, AdSubjectSource, MembershipBudgetProvisioner, MembershipBudgetProvisioner.Config, GrouperDataSource, LicenseValues, ScimAttributes, io.syscall.identity.grouper.SeatLedger].each { type ->
+[AdIdentifiers, AdSubjectSource, MembershipBudgetProvisioner, MembershipBudgetProvisioner.Config, GrouperDataSource, LicenseValues, ScimAttributes, ScimDirectory, io.syscall.identity.grouper.SeatLedger].each { type ->
   assert classOrigin(type) == extension
 }
 [GrouperLoaderDb, GrouperScim2ApiCommands, PrivilegeHelper].each { type ->

@@ -126,7 +126,7 @@ Grouper에 `access:Reporting`을 처음 등록할 때는 AD 그룹 `Portal-Repor
 
 **Figma 팀과 좌석은 따로 확인합니다.** 팀에서 빠져도 원장에 남은 좌석은 운영자가 **좌석 배정**에서 반납을 확정해야 합니다. ChatGPT Enterprise 등 `groupBudget` 서비스는 [공통 예산 작업의 쓰기 설정](licenses.md#예약-작업과-쓰기-전환)을 확인합니다. 서비스별로 마지막 한 자리를 회수할 때는 [추가 확인](licenses.md#연속-반납과-마지막-한-자리)이 필요합니다.
 
-워커가 다시 시작되면 `[accounts]` 단계에서 [서비스 계정](../grouper/mounts/scripts/scim-accounts.gsh)을 처리합니다. `group removal pending`이 보이면 계정은 비활성 상태여도 그룹 권한은 아직 남아 있습니다. [SCIM 조회](scim.md#휴직과-퇴사-처리-확인)에서 `ext.portal_accounts`의 `group_names`가 빈 목록인지 확인한 뒤 복직을 적용합니다.
+워커가 다시 시작되면 `[accounts]` 단계에서 [서비스 계정](../grouper/mounts/scripts/scim-accounts.gsh)을 처리합니다. `group removal pending`이 보이면 계정은 비활성 상태여도 그룹 권한은 아직 남아 있습니다. [SCIM 조회](scim.md#휴직과-퇴사-처리-확인)에서 비활성 계정에 남은 그룹이 없는지 확인한 뒤 복직을 적용합니다.
 
 복직자는 `Employee`에 다시 가입돼 있어야 합니다. 서비스 계정은 휴직 처리로 중지한 경우에만 다시 활성화합니다. Grouper DB의 [`ext.portal_paused_accounts`](../postgres/mounts/employment.sql)에 기록된 멤버 ID와 서비스 사용자 ID가 모두 일치해야 합니다. 복직할 때 계정에 남아 있어도 되는 그룹은 Slack의 `spec.automaticGroup`(기본값 `access:org:Employee`)뿐입니다. 다른 그룹이 남아 있으면 [계정별 복구 절차](scim.md#복직하거나-적용이-중단됐을-때)에 따라 권한 회수를 확인한 뒤 같은 명단으로 다시 실행합니다.
 
@@ -159,7 +159,7 @@ GROUP BY 1, 2, 3, 4, 5 ORDER BY 1;
 SQL
 ```
 
-`provisionable`은 이 사용자가 현재 동기화 대상인지, `in_target`은 해당 서비스에 계정이 있는지를 나타냅니다. `deleteEntities=false`이므로 마지막 그룹을 반납해도 `in_target='T'`인 계정은 프로필에 남습니다. 실제 그룹은 [SCIM DB의 `ext.portal_access`](../postgres/mounts/scim/init.sql)에서 `member_id`로 대조합니다. 반납 완료 여부를 판단할 때는 비활성 계정에 남은 그룹도 확인하세요.
+`provisionable`은 이 사용자가 현재 동기화 대상인지, `in_target`은 해당 서비스에 계정이 있는지를 나타냅니다. `deleteEntities=false`이므로 마지막 그룹을 반납해도 `in_target='T'`인 계정은 프로필에 남습니다. 실제 그룹은 [SCIM API](scim.md#연결과-조회)에서 Grouper 멤버 ID로 찾은 계정의 소속과 대조합니다. 반납 완료 여부를 판단할 때는 비활성 계정에 남은 그룹도 확인하세요.
 
 ## 데이터 저장 위치와 권한
 
@@ -171,7 +171,6 @@ Grouper와 포털에서 같은 로그인 이름이 보여도 과거 신청을 �
 | `grouper` | `ext` | [신청·알림 조회](../postgres/mounts/workflow-notifications.sql), [좌석 신청](../postgres/mounts/seat-requests.sql), [휴직 계정 기록](../postgres/mounts/employment.sql) |
 | `grouper` | `license` | [서비스별 좌석·예산 원장과 변경표](../postgres/mounts/licenses.sql) |
 | `grouper` | `groups` | Backstage가 알림을 전송한 기록(`notification_receipts`) |
-| `scim` | `ext` | [로컬 서비스의 계정과 그룹](../postgres/mounts/scim/init.sql)을 조회하는 `portal_accounts`와 `portal_access` |
 
 ### 공통 예산 작업
 

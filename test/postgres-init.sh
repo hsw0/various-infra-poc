@@ -27,7 +27,7 @@ SCIM_DIRECTORIES=$(jq -nc '[
 
 # Test the checkout against the same PostgreSQL and Java runtime as the stack.
 # shellcheck disable=SC2016
-tar -cf - postgres/mounts/*.sql postgres/mounts/scim/{init.sql,schema/sql/*.sql} \
+tar -cf - postgres/mounts/*.sql postgres/mounts/scim/{check.sql,init.sql,schema/sql/*.sql} \
   test/{licenses,workflow-notifications,seat-requests}.sql |
   "$engine" exec -i --user postgres -e LICENSE_DATABASE_PASSWORD -e GROUPER_DATABASE_PASSWORD -e SCIM_DIRECTORIES "$cluster" sh -eu -c '
   cd "$(mktemp -d)"
@@ -82,40 +82,23 @@ Figma
 Forecast
 IAM Identity Center
 Slack"
-  # Grouper reads the membership view without access to the underlying SCIM tables.
+  # SCIM tables and the simulator registry are private to the simulator.
   test "$(psql -XqAt -v ON_ERROR_STOP=1 -d scim -c "
     SET ROLE svc_grouper;
-    SELECT has_schema_privilege(current_user, \$\$scim\$\$, \$\$USAGE\$\$),
-           has_table_privilege(current_user, \$\$ext.portal_access\$\$, \$\$INSERT,UPDATE,DELETE\$\$),
-           has_table_privilege(current_user, \$\$ext.portal_accounts\$\$, \$\$INSERT,UPDATE,DELETE\$\$)")" = "f|f|f"
-  # Duplicate group names across all directories. The workspace and access namespace must both match.
-  test "$(psql -XqAt -v ON_ERROR_STOP=1 -d scim -c "
-    INSERT INTO scim.scim_users (id, workspace_id, user_name, external_id, active, created_at, last_modified)
-    SELECT gen_random_uuid(), w.id, CASE WHEN enabled THEN lower(replace(w.name, \$\$ \$\$, \$\$-\$\$)) ELSE \$\$former\$\$ END,
-        w.id::text, enabled, now(), now()
-      FROM scim.workspaces w CROSS JOIN (VALUES (true), (false)) flags(enabled);
-    INSERT INTO scim.scim_groups (id, workspace_id, display_name, created_at, last_modified)
-    SELECT gen_random_uuid(), w.id, groups.label, now(), now() FROM scim.workspaces w
-      CROSS JOIN (VALUES (\$\$access:aws:Billing\$\$), (\$\$access:figma:Brand\$\$),
-        (\$\$access:figma:ProductDesign\$\$), (\$\$access:figma-test:Brand\$\$), (\$\$app:figma:users\$\$),
-        (\$\$app:chatgpt:users\$\$), (\$\$access:org:Employee\$\$)) groups(label);
-    INSERT INTO scim.scim_group_memberships (id, group_id, workspace_id, member_value, member_type)
-    SELECT gen_random_uuid(), g.id, g.workspace_id, u.id, \$\$User\$\$
-      FROM scim.scim_groups g JOIN scim.scim_users u USING (workspace_id);
-    SET ROLE svc_grouper;
-    SELECT count(*) FROM ext.portal_accounts WHERE NOT active AND cardinality(group_names) = 7;
-    SELECT count(*) FROM ext.portal_access WHERE NOT active;
-    SELECT count(*) FROM ext.portal_access WHERE active AND member_id = (
-      SELECT workspace_id::text FROM ext.portal_directories WHERE service = \$\$figma\$\$);
-    SELECT login, group_name FROM ext.portal_access WHERE active ORDER BY group_name")" = "5
-5
-3
-iam-identity-center|access:aws:Billing
-figma|access:figma:Brand
-figma|access:figma:ProductDesign
-custom-chatgpt|app:chatgpt:users
-figma|app:figma:users"
-  psql -X -v ON_ERROR_STOP=1 -f "$sql/backstage.sql" >/dev/null
+    SELECT has_database_privilege(current_user, current_database(), \$\$CONNECT\$\$),
+           has_schema_privilege(current_user, \$\$scim\$\$, \$\$USAGE\$\$),
+           has_schema_privilege(current_user, \$\$ext\$\$, \$\$USAGE\$\$),
+           has_any_column_privilege(current_user, (SELECT oid FROM pg_class WHERE relname = \$\$portal_directories\$\$),
+             \$\$SELECT\$\$)")" = "f|f|f|f"
+  SCIM_PROPOSAL=$SCIM_DIRECTORIES psql -X -v ON_ERROR_STOP=1 -f "$sql/scim/check.sql" >/dev/null
+  for transform in "s/10000000-/20000000-/g" "s/test-forecast/unrelated/g" "s/Forecast/Custom ChatGPT/g"; do
+    if SCIM_PROPOSAL=$(printf "%s" "$SCIM_DIRECTORIES" | sed "$transform") \
+      psql -X -v ON_ERROR_STOP=1 -f "$sql/scim/check.sql" >check.log 2>&1; then
+      echo "Conflicting workspace accepted" >&2
+      exit 1
+    fi
+    grep -q "Check the registered SCIM workspace" check.log
+  done
   psql -X -v ON_ERROR_STOP=1 -f "$sql/seat-requests.sql" >/dev/null
   # Check stored columns, not the result types of SQL expressions and views.
   for db in grouper scim backstage keycloak; do

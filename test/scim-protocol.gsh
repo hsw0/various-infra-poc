@@ -7,6 +7,7 @@ import edu.internet2.middleware.grouper.app.scim2Provisioning.GrouperScim2Provis
 import edu.internet2.middleware.grouper.app.scim2Provisioning.GrouperScim2User
 import edu.internet2.middleware.grouper.app.scim2Provisioning.ScimSettings
 import edu.internet2.middleware.grouper.util.GrouperUtil
+import io.syscall.identity.grouper.ScimDirectory
 
 def server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0)
 def requests = Collections.synchronizedList([])
@@ -39,6 +40,34 @@ server.createContext("/") { exchange ->
     } else if (request.method == "POST") {
       status = 201
       body = GrouperUtil.objectMapper.readValue(request.body, Map) + [id: resource == "Groups" ? "aws-group" : "workos-user"]
+    } else if (target == "directory") {
+      def account = [id: "u1", userName: "renamed", externalId: "member", active: false]
+      switch (query.filter) {
+        case 'externalId eq "member"':
+          body = [totalResults: 1, Resources: [account]]
+          break
+        case 'userName eq "taken"':
+          body = [totalResults: 1, Resources: [account + [id: "u2"]]]
+          break
+        case 'externalId eq "missing-status"':
+          body = [totalResults: 1, Resources: [[id: "u3", externalId: "missing-status", userName: "old"]]]
+          break
+        case 'externalId eq "error"':
+          status = 404
+          break
+        case 'members.value eq "u1"':
+          def i = query.startIndex.toInteger()
+          body = [totalResults: 2, startIndex: i, Resources: [[id: "g" + i, displayName: "access:" + i]]]
+          break
+        case 'groups.value eq "g1"':
+          body = [totalResults: 1, Resources: [account]]
+          break
+        case null:
+          body = [totalResults: 1, Resources: [[id: "g1", externalId: "group", displayName: "access:1"]]]
+          break
+        default:
+          body = [totalResults: 0, Resources: []]
+      }
     } else if (target == "workos") {
       body = [totalResults: 0, Resources: []]
     } else if (query.containsKey("filter")) {
@@ -71,12 +100,28 @@ server.createContext("/") { exchange ->
 server.start()
 try {
   def config = GrouperLoaderConfig.retrieveConfig().propertiesOverrideMap()
-  ["aws", "workos", "repeat", "slack"].each { target ->
+  ["aws", "workos", "repeat", "slack", "directory"].each { target ->
     String prefix = "grouper.wsBearerToken.fixture_${target}."
     config.put(prefix + "endpoint", "http://127.0.0.1:${server.address.port}/${target}".toString())
     config.put(prefix + "accessTokenPassword", "local-fixture-token")
     config.put(prefix + "pageSize", "101")
     config.put(prefix + "scimAwsIdentityCenter", (target in ["aws", "repeat"]).toString())
+  }
+
+  def directory = new ScimDirectory("fixture-directory")
+  def account = directory.account("member", "new-login")
+  assert !account.active() && account.login() == "renamed"
+  assert directory.groups(account.id()) == ["access:1", "access:2"] as Set
+  assert directory.hasMembers("group", "access:1")
+  assert directory.account("absent", null) == null
+  [["member", "taken", "different accounts"], ["missing-status", null, "account status"],
+   ["error", null, "404"]].each { id, login, reason ->
+    try {
+      directory.account(id, login)
+      assert false : "Unsafe SCIM account lookup: " + reason
+    } catch (IllegalStateException expected) {
+      assert expected.message.contains(reason)
+    }
   }
 
   def settings = new ScimSettings()

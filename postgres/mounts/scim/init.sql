@@ -1,4 +1,7 @@
 \connect scim
+REVOKE CONNECT ON DATABASE scim FROM PUBLIC;
+GRANT CONNECT ON DATABASE scim TO svc_scim, svc_scim_ui;
+
 SET ROLE svc_scim;
 BEGIN;
 SET LOCAL search_path = scim;
@@ -50,32 +53,8 @@ FROM ext.portal_directories p JOIN directories d USING (service, workspace_id)
 ON CONFLICT (id) DO UPDATE SET token_hash = excluded.token_hash, updated_at = excluded.updated_at
 WHERE workspace_tokens.token_hash IS DISTINCT FROM excluded.token_hash;
 
--- The seed checks a proposed ID and the local admin's unique workspace names before promotion.
-CREATE OR REPLACE VIEW ext.portal_workspace_names AS
-SELECT id, CASE WHEN created_by_username = 'admin@example.org' THEN name END AS name FROM workspaces;
-
--- Retain inactive users for retirement checks. Grouper filters the workspace's own
--- namespace against the published permissions and budget groups.
-CREATE OR REPLACE VIEW ext.portal_access AS
-SELECT u.user_name AS login, g.display_name AS group_name, u.active, u.external_id AS member_id
-FROM scim_users u
-JOIN scim_group_memberships m ON (m.workspace_id, m.member_value) = (u.workspace_id, u.id)
-JOIN scim_groups g ON (g.workspace_id, g.id) = (m.workspace_id, m.group_id)
-JOIN ext.portal_directories d ON d.workspace_id = g.workspace_id
-WHERE g.display_name = 'app:' || d.service || ':users'
-   OR g.display_name LIKE 'access:' || d.service || ':%';
--- Look up existing accounts even after their last group has been removed.
--- Changes still go through SCIM PATCH, never through writes to provider tables.
-CREATE OR REPLACE VIEW ext.portal_accounts AS
-SELECT d.service, d.workspace_id::text AS workspace, u.user_name AS login, u.id::text AS user_id,
-  u.external_id AS member_id, u.active, ARRAY(
-    SELECT g.display_name FROM scim_group_memberships m
-    JOIN scim_groups g ON (g.workspace_id, g.id) = (m.workspace_id, m.group_id)
-    WHERE m.workspace_id = u.workspace_id AND m.member_value = u.id
-    ORDER BY g.display_name
-  ) AS group_names
-FROM scim_users u JOIN ext.portal_directories d USING (workspace_id);
-GRANT USAGE ON SCHEMA ext TO svc_grouper;
-GRANT SELECT ON ext.portal_access, ext.portal_accounts, ext.portal_workspace_names TO svc_grouper;
-GRANT SELECT (service, workspace_id, label) ON ext.portal_directories TO svc_grouper;
+-- Retire the old cross-service grants on existing lab volumes.
+REVOKE USAGE ON SCHEMA ext FROM svc_grouper;
+REVOKE SELECT (service, workspace_id, label) ON ext.portal_directories FROM svc_grouper;
+DROP VIEW IF EXISTS ext.portal_access, ext.portal_accounts, ext.portal_workspace_names;
 COMMIT;

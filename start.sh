@@ -157,9 +157,14 @@ if $grouper; then
   catalog_pending=$(toolbox catalog-pending)
   inactive=$(toolbox inactive)
   seed_exit=0
-  # Start Grouper once and compile each script as a unit, avoiding per-line shell evaluation.
-  dc exec -T grouper-web "$gsh" -lightWeightProfile -runarg \
-    'evaluate(new File("/run/grouper/scripts/bootstrap.gsh")); evaluate(new File("/run/grouper/scripts/seed.gsh"))' || seed_exit=$?
+  export SCIM_PROPOSAL
+  SCIM_PROPOSAL=$(toolbox scim-proposal) &&
+    dc exec -T -e SCIM_PROPOSAL postgres psql -X -U postgres -v ON_ERROR_STOP=1 -f /opt/poc/scim/check.sql || seed_exit=$?
+  if ((seed_exit == 0)); then
+    # Compile the scripts together in one Grouper session.
+    dc exec -T grouper-web "$gsh" -lightWeightProfile -runarg \
+      'evaluate(new File("/run/grouper/scripts/bootstrap.gsh")); evaluate(new File("/run/grouper/scripts/seed.gsh"))' || seed_exit=$?
+  fi
   if ((seed_exit)); then
     # AD may already have suspended staff. A rejected policy must not prevent
     # revocation against the last published catalog of an existing installation.

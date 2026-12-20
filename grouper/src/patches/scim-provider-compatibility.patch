@@ -4,7 +4,7 @@
 +import java.nio.charset.StandardCharsets;
 @@ -11,0 +13 @@
 +import java.util.function.Consumer;
-@@ -34,0 +37,46 @@
+@@ -34,0 +37,13 @@
 +  private static boolean isAwsIdentityCenter(String configId) {
 +    return GrouperLoaderConfig.retrieveConfig().propertyValueBoolean(
 +        "grouper.wsBearerToken." + configId + ".scimAwsIdentityCenter", false);
@@ -12,48 +12,15 @@
 +
 +  private static void forEachAwsResource(Map<String, Object> debugMap, String configId,
 +      String resourcePath, int pageSize, ScimSettings settings, Consumer<JsonNode> consumer) {
-+    int count = pageSize < 1 ? 100 : Math.min(pageSize, 100);
-+    Set<String> seenCursors = new HashSet<String>();
-+    Set<String> seenIds = new HashSet<String>();
-+    String cursor = "";
-+    do {
-+      if (seenCursors.size() >= 10_000_000 / count) {
-+        throw new RuntimeException("AWS SCIM exceeded the page limit for " + resourcePath);
-+      }
-+      String url = resourcePath + "?cursor=" + GrouperUtil.escapeUrlEncode(cursor) + "&count=" + count;
-+      JsonNode page = executeMethod(debugMap, debugLabel(debugMap, "retrieveAwsScimPage"),
-+          GrouperHttpMethod.get, configId, url, GrouperUtil.toSet(200), new int[] { -1 }, null, settings);
-+      if (page == null || !page.isObject()) {
-+        throw new RuntimeException("Invalid AWS SCIM list response for " + resourcePath);
-+      }
-+      JsonNode resources = page.get("Resources");
-+      if (resources != null && resources.isArray()) {
-+        for (JsonNode resource : resources) {
-+          String id = resource.path("id").asText("");
-+          if (StringUtils.isBlank(id)) {
-+            throw new RuntimeException("Missing AWS SCIM resource id in " + resourcePath);
-+          }
-+          if (seenIds.add(id)) {
-+            consumer.accept(resource);
-+          }
-+        }
-+      } else if (resources != null || page.path("itemsPerPage").asInt(-1) != 0) {
-+        throw new RuntimeException("Missing AWS SCIM Resources array for " + resourcePath);
-+      }
-+      JsonNode next = page.get("nextCursor");
-+      if (next != null && !next.isNull() && !next.isTextual()) {
-+        throw new RuntimeException("Invalid AWS SCIM nextCursor for " + resourcePath);
-+      }
-+      cursor = next == null ? "" : next.asText("");
-+      if (!cursor.isEmpty() && !seenCursors.add(cursor)) {
-+        throw new RuntimeException("AWS SCIM returned a repeated cursor for " + resourcePath);
-+      }
-+    } while (!cursor.isEmpty());
++    io.syscall.identity.grouper.ScimDirectory.forEachPage(true, pageSize,
++        query -> executeMethod(debugMap, debugLabel(debugMap, "retrieveAwsScimPage"),
++            GrouperHttpMethod.get, configId, resourcePath + "?" + query,
++            GrouperUtil.toSet(200), new int[] { -1 }, null, settings), consumer);
 +  }
 +
-@@ -1048,0 +1097 @@
+@@ -1048,0 +1065 @@
 +        grouperHttpClient.assignRequestBodyCharset(StandardCharsets.UTF_8);
-@@ -1469,0 +1519,9 @@
+@@ -1469,0 +1487,9 @@
 +      if (isAwsIdentityCenter(configId)) {
 +        forEachAwsResource(debugMap, configId, "/Users", pageSize, scimSettings, userNode -> {
 +          GrouperScim2User user = GrouperScim2User.fromJson(userNode);
@@ -63,14 +30,14 @@
 +        });
 +        return results;
 +      }
-@@ -1751 +1809,2 @@
+@@ -1751 +1777,2 @@
 -        urlSuffix = "/Groups?startIndex=1&count="+pageSize+"&filter=" + GrouperUtil.escapeUrlEncode(fieldName)
 +        String query = isAwsIdentityCenter(configId) ? "filter=" : "startIndex=1&count=" + pageSize + "&filter=";
 +        urlSuffix = "/Groups?" + query + GrouperUtil.escapeUrlEncode(fieldName)
-@@ -2259 +2318 @@
+@@ -2259 +2286 @@
 -      for (String userId: userIds) {
 +      if (isAwsIdentityCenter(configId)) {
-@@ -2264,2 +2323,5 @@
+@@ -2264,2 +2291,5 @@
 -        //  members[value eq "89bb1940-b905-4575-9e7f-6f887cfb368e"]
 -        operationNode.put("path", "members[value eq \"" + StringEscapeUtils.escapeJson(userId) + "\"]");
 +        operationNode.put("path", "members");
@@ -78,14 +45,14 @@
 +        for (String userId : userIds) {
 +          values.addObject().put("value", userId);
 +        }
-@@ -2267,0 +2330,6 @@
+@@ -2267,0 +2298,6 @@
 +      } else {
 +        for (String userId : userIds) {
 +          ObjectNode operationNode = operationsNode.addObject();
 +          operationNode.put("op", "remove");
 +          operationNode.put("path", "members[value eq \"" + StringEscapeUtils.escapeJson(userId) + "\"]");
 +        }
-@@ -2412,0 +2481,9 @@
+@@ -2412,0 +2449,9 @@
 +      if (isAwsIdentityCenter(configId)) {
 +        forEachAwsResource(debugMap, configId, "/Groups", pageSize, scimSettings, groupNode -> {
 +          GrouperScim2Group group = GrouperScim2Group.fromJson(groupNode);
