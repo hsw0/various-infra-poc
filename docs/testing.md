@@ -63,7 +63,7 @@
 )
 ```
 
-`test` 폴더에서 실행해야 Corepack이 [지정한 pnpm 버전](../test/package.json)을 찾을 수 있습니다. pnpm 명령이 없다면 Node.js 24에서 `corepack pnpm`을 사용하세요. `pnpm test`는 TypeScript 7.0.2로 [브라우저 테스트의 타입](../test/tsconfig.json)을 검사한 뒤 포털과 알림 단위 테스트를 실행합니다. 저장소 루트에서 타입만 검사하려면 `pnpm --dir test run typecheck`를, 단위 테스트만 실행하려면 `node --test test/*.test.ts`를 사용하세요. [Backstage 앱의 타입 검사](backstage-configuration.md#변경-후-다시-확인하기)는 별도로 실행합니다.
+`test` 폴더에서 실행해야 Corepack이 [지정한 pnpm 버전](../test/package.json)을 찾을 수 있습니다. pnpm 명령이 없다면 Node.js 24에서 `corepack pnpm`을 사용하세요. `pnpm test`는 TypeScript 7.1.2로 [브라우저 테스트의 타입](../test/tsconfig.json)을 검사한 뒤 포털과 알림 단위 테스트를 실행합니다. 저장소 루트에서 타입만 검사하려면 `pnpm --dir test run typecheck`를, 단위 테스트만 실행하려면 `node --test test/*.test.ts`를 사용하세요. [Backstage 앱의 타입 검사](backstage-configuration.md#변경-후-다시-확인하기)는 별도로 실행합니다.
 
 다른 구성 요소는 변경한 부분에 맞춰 아래 명령을 고릅니다. Python 워크스페이스는 `uv`와 Python 3.12~3.14를 사용합니다.
 
