@@ -23,7 +23,7 @@
 1. **AD 계정과 배치 결과를 확인합니다.** 비어 있는 Consistency GUID는 [Grouper의 독립 배치](../docs/ad-identity.md)만 초기화합니다. 이 배치는 매분 실행됩니다. [시작 스크립트](../start.sh)는 AD를 준비한 뒤 예약 작업이 성공할 때까지 기다립니다. Keycloak은 이 값을 생성하거나 AD에 쓰지 않습니다.
 2. **LDAP 조회 범위를 확인합니다.** [LDAP 설정](mounts/realms/world/federation.yaml)에서 `DIRECTORY.POC.TEST`는 `svc_keycloak` 계정으로 LDAPS에 연결합니다. `OU=World` 아래의 `OU=Users`와 `OU=Groups`에 직접 속한 개체만 조회합니다. 사용자 필터 `customUserSearchFilter`와 그룹 필터 `groups.ldap.filter`는 모두 `(mS-DS-ConsistencyGuid=*)`입니다. 값이 있는데도 조회되지 않으면 [속성 읽기 권한](../docs/ad-delegation.md)을 점검하세요.
 3. **관리자 API에서 사용자를 대조합니다.** `/admin/realms/world/users?username=minji.kim&exact=true`로 내부 `id`를 찾고 `/admin/realms/world/users/{id}`에서 `LDAP_ID`와 `mS-DS-ConsistencyGuid`를 확인합니다. 두 값은 [AD 프로필](../docs/domain.md#동료의-sid와-guid)의 Consistency GUID와 같아야 합니다.
-4. **앱 역할을 확인합니다.** 김민지가 `/ldap/Employee`에 속하면 [그룹 설정](mounts/realms/world/groups.yaml)에 따라 Backstage와 Grouper의 `signin` 역할을 받습니다. VPN 로그인에는 `/ldap/Portal-VPN` 그룹 가입도 필요합니다. [승인자 지정](../config/permissions.yaml)과 [앱 로그인 허용](README.md#앱-로그인-권한-변경)은 따로 확인합니다.
+4. **앱 역할을 확인합니다.** 김민지가 `/ldap/Employee`에 속하면 [그룹 설정](mounts/realms/world/groups.yaml)에 따라 Backstage와 Grouper의 `signin` 역할을 받습니다. VPN 로그인에는 `/ldap/Portal-VPN` 그룹 가입도 필요합니다. [승인자 지정](../portal/config/permissions.yaml)과 [앱 로그인 허용](README.md#앱-로그인-권한-변경)은 따로 확인합니다.
 
 | 연동 설정 | 적용한 값과 이유 |
 | --- | --- |
@@ -45,7 +45,7 @@
 **AD 그룹의 `cn`을 바꿔도** 그룹 GUID가 같으면 Keycloak은 기존 그룹의 이름을 갱신합니다. 연결된 역할도 해당 그룹에 남습니다. 같은 이름이 다른 GUID에 이미 연결돼 있으면 매퍼가 변경을 거절합니다.
 
 - [설정 적용](mounts/reconcile.sh) 단계에서 Kerberos 설정을 확정하고 LDAP 전체 동기화를 요청합니다. [그룹 동기화](https://github.com/keycloak/keycloak/blob/26.8.3/federation/ldap/src/main/java/org/keycloak/storage/ldap/LDAPStorageProviderFactory.java#L632-L685)가 끝나면 설정 CLI가 앱 역할을 연결합니다.
-- [역할 배포](https://github.com/adorsys/keycloak-config-cli/blob/v6.6.0/src/main/java/de/adorsys/keycloak/config/service/GroupImportService.java#L252-L286)에는 그룹 이름을 사용합니다. `Employee`, `KC Realm Admin`, `Portal-*` 이름을 바꾸기 전에 AD와 설정에서 각 이름이 어느 GUID에 대응하는지 확인하세요. 앱 그룹은 [권한 원장](../config/permissions.yaml)과 AD 위임도 함께 검토합니다. Grouper는 등록된 이름과 GUID가 일치할 때만 멤버십을 씁니다.
+- [역할 배포](https://github.com/adorsys/keycloak-config-cli/blob/v6.6.0/src/main/java/de/adorsys/keycloak/config/service/GroupImportService.java#L252-L286)에는 그룹 이름을 사용합니다. `Employee`, `KC Realm Admin`, `Portal-*` 이름을 바꾸기 전에 AD와 설정에서 각 이름이 어느 GUID에 대응하는지 확인하세요. 앱 그룹은 [권한 원장](../portal/config/permissions.yaml)과 AD 위임도 함께 검토합니다. Grouper는 등록된 이름과 GUID가 일치할 때만 멤버십을 씁니다.
 - **이 Keycloak DB에서는 `world` realm만 해당 AD 그룹을 가져옵니다.** 그룹 ID는 DB 전체에서 고유해야 합니다. 같은 그룹을 다른 realm에도 연결하려면 별도 DB를 사용하거나 realm별 그룹 ID와 원본 GUID를 분리해야 합니다.
 
 ## 앱에서 받는 토큰

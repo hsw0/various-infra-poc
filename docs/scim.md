@@ -24,7 +24,7 @@ SCIM은 사내 사용자와 그룹 정보를 서비스에 동기화하는 표준
 3. **Groups**에서 `access:org:Employee`의 구성원을 확인합니다. 기본 명단으로 처음 설치하면 직원 23명이 동기화됩니다. 계약직과 시스템용 계정은 제외합니다.
 4. 직책이나 부서를 바꿨다면 [다음 전체 동기화](#동기화가-늦거나-결과가-다를-때)가 끝난 뒤 같은 사용자 ID에 새 프로필이 표시되는지 확인합니다. [직책 변경 검사](../test/slack-profile.py)는 실습 계정의 AD 직책을 바꾸고 결과를 확인한 뒤 원래 값으로 되돌립니다.
 
-Slack에 동기화할 직원은 [AD 직원 그룹](domain.md)과 [자동 등록 정책](../config/permissions.yaml)에 따라 정합니다. 사내 앱 가입을 Slack 채널에 알리는 `notifySlack`은 [별도의 알림 설정](workflows.md)입니다.
+Slack에 동기화할 직원은 [AD 직원 그룹](domain.md)과 [자동 등록 정책](../portal/config/permissions.yaml)에 따라 정합니다. 사내 앱 가입을 Slack 채널에 알리는 `notifySlack`은 [별도의 알림 설정](workflows.md)입니다.
 
 ### AWS 권한을 두 개 받았다가 반납하기
 
@@ -81,7 +81,7 @@ IT 담당자는 [Backstage의 김민지 프로필](https://backstage.poc.localho
 
 ### 1. 서비스와 디렉터리 등록
 
-[config/components.yaml](../config/components.yaml) 끝에 다음 문서를 추가합니다. 첫 줄의 `---`는 앞 문서와 새 문서를 구분합니다. 서비스마다 독립된 연결과 워크스페이스를 사용합니다. ChatGPT Enterprise처럼 WorkOS를 쓰는 서비스를 추가할 때도 새 서비스의 이름으로 등록합니다. WorkOS를 별도 신청 항목으로 만들 필요는 없습니다. ChatGPT와는 별도의 연결을 사용합니다.
+[portal/config/components.yaml](../portal/config/components.yaml) 끝에 다음 문서를 추가합니다. 첫 줄의 `---`는 앞 문서와 새 문서를 구분합니다. 서비스마다 독립된 연결과 워크스페이스를 사용합니다. ChatGPT Enterprise처럼 WorkOS를 쓰는 서비스를 추가할 때도 새 서비스의 이름으로 등록합니다. WorkOS를 별도 신청 항목으로 만들 필요는 없습니다. ChatGPT와는 별도의 연결을 사용합니다.
 
 ```yaml
 ---
@@ -110,7 +110,7 @@ spec:
 
 ### 2. 좌석과 개별 권한 등록
 
-[config/permissions.yaml](../config/permissions.yaml) 끝에 다음 두 문서를 추가합니다. 좌석만 제공하려면 첫 번째 정책만, 개별 권한만 제공하려면 두 번째 정책만 추가합니다.
+[portal/config/permissions.yaml](../portal/config/permissions.yaml) 끝에 다음 두 문서를 추가합니다. 좌석만 제공하려면 첫 번째 정책만, 개별 권한만 제공하려면 두 번째 정책만 추가합니다.
 
 ```yaml
 ---
@@ -269,7 +269,7 @@ docker compose exec -T postgres psql -Xw -U postgres -d grouper -v ON_ERROR_STOP
 
 ### 어떤 프로필을 주고받나요?
 
-[공통 매핑](../grouper/templates/scim-provisioner.properties)에 따라 동기화 대상 직원의 AD 속성을 아래 표와 같이 서비스로 보냅니다. [서비스별 표시 설정](../config/components.yaml)의 `spec.scim.attributes`에는 서비스 응답에서 추가로 수집해 포털에 표시할 항목을 지정합니다.
+[공통 매핑](../grouper/templates/scim-provisioner.properties)에 따라 동기화 대상 직원의 AD 속성을 아래 표와 같이 서비스로 보냅니다. [서비스별 표시 설정](../portal/config/components.yaml)의 `spec.scim.attributes`에는 서비스 응답에서 추가로 수집해 포털에 표시할 항목을 지정합니다.
 
 | AD | SCIM 사용자 속성 | 내 서비스 계정에 표시 |
 | --- | --- | --- |

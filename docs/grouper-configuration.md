@@ -41,7 +41,7 @@ docker compose exec -T postgres psql -X -U postgres -d grouper -v ON_ERROR_STOP=
 
 ## 설정이 적용되는 순서
 
-**권한 정책을 바꿨다면 `./start.sh backstage`를 실행합니다.** [components.yaml](../config/components.yaml)에는 앱 소개와 SCIM 연결 정보를 적고 [permissions.yaml](../config/permissions.yaml)에는 신청 자격과 승인자를 지정합니다. `AccessPolicy.spec.targetRef`는 같은 네임스페이스의 `Component`를 가리킵니다. [새 서비스 추가](scim.md#새-서비스-추가하기) 예시를 참고하세요.
+**권한 정책을 바꿨다면 `./start.sh backstage`를 실행합니다.** [components.yaml](../portal/config/components.yaml)에는 앱 소개와 SCIM 연결 정보를 적고 [permissions.yaml](../portal/config/permissions.yaml)에는 신청 자격과 승인자를 지정합니다. `AccessPolicy.spec.targetRef`는 같은 네임스페이스의 `Component`를 가리킵니다. [새 서비스 추가](scim.md#새-서비스-추가하기) 예시를 참고하세요.
 
 1. [Toolbox](../bootstrap/kcp.sh)가 kcp에 두 파일을 적용합니다. [설정 생성기](../bootstrap/sync_access.py)가 `root:gateway` 워크스페이스의 `poc` 네임스페이스에서 리소스를 다시 읽고 정책과 직원 명단을 대조합니다. `PORTAL_CATALOG_SOURCE=cluster ./start.sh backstage`를 실행하면 파일을 적용하는 단계는 건너뛰고 이미 등록된 Component와 AccessPolicy를 모두 읽습니다.
 2. [시작 스크립트](../start.sh)는 AD 계정을 준비한 뒤 예약된 식별자 작업이 성공할 때까지 기다립니다. 처음 시작할 때는 워커가 [디렉터리 전용 설정](../grouper/mounts/connections/directory-loader.properties)으로 먼저 실행됩니다. `./start.sh sso`만 실행했다면 워커가 동작해도 포털의 신청과 전송 작업은 아직 등록되지 않습니다.
@@ -62,7 +62,7 @@ docker compose exec -T postgres psql -X -U postgres -d grouper -v ON_ERROR_STOP=
 | [좌석·월 예산](../grouper/mounts/scripts/portal-licenses.gsh) | `app:approvers:<서비스 ID>Seats` | `ext.portal_pending_seat_approvers`에서 결재 시점의 담당자를 확인합니다. 승인과 멤버십 변경은 같은 트랜잭션에서 처리합니다. |
 | 좌석 변경표 반영 | `app:license:operators` | `licenseOperators`로 지정합니다. 다른 직원의 좌석 신청을 승인하려면 해당 서비스의 승인 그룹에도 속해야 합니다. |
 
-**그룹은 있는데 신청서가 안 보이나요?** [신청서 조회 뷰](../postgres/mounts/workflow-notifications.sql) `ext.portal_workflow_forms`에서 그룹 이름과 신청서 ID를 함께 대조하세요. 같은 신청서에서 이름이나 승인 규칙처럼 하나만 있어야 하는 속성에 활성 값이 두 개 있으면 목록에 표시되지 않습니다. Grouper의 원본 양식과 [권한 원장](../config/permissions.yaml)을 대조한 뒤 [디렉터리 검사](testing.md#디렉터리와-관리자-권한)로 기본 API와 뷰의 조회 결과가 같은지 확인합니다.
+**그룹은 있는데 신청서가 안 보이나요?** [신청서 조회 뷰](../postgres/mounts/workflow-notifications.sql) `ext.portal_workflow_forms`에서 그룹 이름과 신청서 ID를 함께 대조하세요. 같은 신청서에서 이름이나 승인 규칙처럼 하나만 있어야 하는 속성에 활성 값이 두 개 있으면 목록에 표시되지 않습니다. Grouper의 원본 양식과 [권한 원장](../portal/config/permissions.yaml)을 대조한 뒤 [디렉터리 검사](testing.md#디렉터리와-관리자-권한)로 기본 API와 뷰의 조회 결과가 같은지 확인합니다.
 
 [Backstage 알림](workflows.md#알림)은 `ext.portal_workflow_notifications`에서 결재 대기 중인 신청의 담당자와 결재 결과를 받을 신청자를 찾습니다. [전송 작업](../backstage/image/src/plugins/grouper-backend/src/notifications.ts)은 수신자를 GUID로 기록하고 전송 직전에 사내 아이디를 조회합니다.
 
@@ -141,7 +141,7 @@ AD 사용자의 `subjectId`는 소문자 UUID로 표기한 Consistency GUID입�
 | 서비스의 `id` | `target_user_id`에 저장합니다. Grouper 웹과 [Web Services](grouper.md#웹-서비스에서-같은-사람-찾기)의 `serviceAccounts`에는 서비스 이름과 이 ID가 함께 나옵니다. Backstage의 [동료 프로필](portal.md#동료의-소속과-계정-찾기)에서도 이 ID를 복사할 수 있습니다. |
 | `externalId` | Grouper가 내부에서 발급한 멤버 UUID(`member_id`)입니다. 계정 연결을 확인할 때 사용합니다. |
 | `userName`, `active` | Backstage의 본인 프로필에 서비스 로그인 이름과 계정 활성 상태를 표시합니다. 활성 상태를 받지 못하면 미확인으로 둡니다. |
-| 추가 속성 | [Component](../config/components.yaml)의 `spec.scim.attributes`에 `{name: email, path: /emails/0/value, label: 이메일}`처럼 적습니다. `path`를 생략하면 최상위 속성을 읽습니다. Backstage에서는 본인의 **내 서비스 계정**에만 표시합니다. |
+| 추가 속성 | [Component](../portal/config/components.yaml)의 `spec.scim.attributes`에 `{name: email, path: /emails/0/value, label: 이메일}`처럼 적습니다. `path`를 생략하면 최상위 속성을 읽습니다. Backstage에서는 본인의 **내 서비스 계정**에만 표시합니다. |
 
 서비스를 추가해도 Grouper의 `subject2.attributes.order.nonexpanded.ad`는 그대로 둡니다. [생성기](../bootstrap/sync_access.py)가 서비스별 속성을 [`nativeAttributesEntities`][native]로 변환하고 포털은 게시한 항목 중 값이 있는 것만 표시합니다. `Inconsistent SCIM link`가 보이면 해당 디렉터리의 ID가 비어 있는지, 같은 사람에게 서로 다른 ID가 있는지, 서비스가 반환한 `externalId`가 멤버 UUID와 일치하는지 확인하세요. 포털은 이 오류가 발생한 서비스만 숨깁니다.
 

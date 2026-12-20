@@ -23,7 +23,7 @@ class PortalOpenAPI(unittest.TestCase):
         return self.paths["/api/groups/" + path]["post"]["requestBody"]["content"]["application/json"]
 
     def test_catalog_and_example_seat_requests(self):
-        catalog = permissions.load(ROOT / "config/permissions.yaml")
+        catalog = permissions.load(ROOT / "portal/config/permissions.yaml")
         products = {p["group"]: p for p in catalog["products"] if "seats" in p}
         for item in self.portal["products"]:
             if "seats" not in item:

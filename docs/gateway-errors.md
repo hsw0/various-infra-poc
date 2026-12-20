@@ -107,7 +107,7 @@ X-Content-Type-Options: nosniff
 
 ## GatewayErrorPolicy와 Extension Server
 
-게이트웨이의 공통 오류 문구는 [errors.lua](../config/errors.lua)에 있습니다. 설정이 바뀌면 [Envoy Gateway 오류 확장 서버](../eg-extension/)가 필터를 추가합니다. 실제 요청을 처리할 때는 Envoy가 직접 Lua를 실행합니다. 사내 앱의 로그인 결과와 로그아웃 문구는 [별도 템플릿](../config/tool-routes.yaml)에서 관리합니다.
+게이트웨이의 공통 오류 문구는 [errors.lua](../config/errors.lua)에 있습니다. 설정이 바뀌면 [Envoy Gateway 오류 확장 서버](../eg-extension/)가 필터를 추가합니다. 실제 요청을 처리할 때는 Envoy가 직접 Lua를 실행합니다. 사내 앱의 로그인 결과와 로그아웃 문구는 [별도 템플릿](../portal/config/tool-routes.yaml)에서 관리합니다.
 
 ### 재시작 없이 Lua 변경하기
 

@@ -190,14 +190,14 @@ Backstage에서 **배정 내역 검토**를 누르면 검토한 시점의 원장
 
 ## 서비스별 좌석 처리 방식
 
-[권한 원장](../config/permissions.yaml)의 `AccessPolicy.spec.seats.fulfillment`에서 승인된 좌석의 반영 방식을 정합니다. [Grouper 초기 설정](../grouper/mounts/scripts/seed.gsh)이 이 값을 포털 카탈로그의 `product.fulfillment`로 게시합니다.
+[권한 원장](../portal/config/permissions.yaml)의 `AccessPolicy.spec.seats.fulfillment`에서 승인된 좌석의 반영 방식을 정합니다. [Grouper 초기 설정](../grouper/mounts/scripts/seed.gsh)이 이 값을 포털 카탈로그의 `product.fulfillment`로 게시합니다.
 
 | 처리 방식 | 승인 후 달라지는 내용 | 운영자가 확인할 곳 |
 | --- | --- | --- |
 | `groupBudget` | `app:<서비스 ID>:users`의 가입·탈퇴를 해당 서비스의 SCIM 디렉터리에 반영합니다. 좌석 등급과 월 예산은 [공통 예산 작업](grouper-configuration.md#공통-예산-작업)이 사내 원장과 비교합니다. | [디렉터리 그룹](scim.md)에서 접근 권한을, [변경표][desk]에서 월 예산을 확인합니다. |
 | `manual` | Figma 전용입니다. 담당자가 [좌석 배정][assignments]에서 확정하면 로컬 원장에 기록합니다. | 좌석 등급과 금액을 대조합니다. 팀 가입은 해당 팀의 SCIM 그룹에서 확인합니다. |
 
-ChatGPT Enterprise의 기본 정책은 `Enterprise` 등급만 허용합니다. 새 `groupBudget` 서비스에는 [좌석 옵션](../config/kcp/crds/accesspolicies.yaml)을 한 개 이상 지정합니다.
+ChatGPT Enterprise의 기본 정책은 `Enterprise` 등급만 허용합니다. 새 `groupBudget` 서비스에는 [좌석 옵션](../portal/config/crds/accesspolicies.yaml)을 한 개 이상 지정합니다.
 
 - `spec.seats.options[].code`는 멤버십에 저장할 좌석 코드입니다. 첫 글자는 영문자이고 영문자와 숫자로 32자까지 쓸 수 있습니다. `Return`과 `REVIEW`는 대소문자에 관계없이 예약어입니다.
 - `label`과 `description`에는 직원이 등급을 고를 때 참고할 이름과 설명을 적습니다. `budget`에는 신청서에 미리 채울 금액을 달러 단위의 정수로 적습니다. 기본 예산을 바꿔도 이미 승인한 월 예산은 유지됩니다.

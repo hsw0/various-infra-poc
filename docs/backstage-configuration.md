@@ -27,8 +27,8 @@ DB 암호와 세션 키는 Backstage를 시작할 때 환경 변수로 전달합
 
 ## 권한 원장과 카탈로그
 
-예를 들어 Figma의 설명은 [서비스 정의](../config/components.yaml)에서 바꿉니다. Dev 좌석의 월 예산과 제품 디자인 팀의 승인자는 [권한 원장](../config/permissions.yaml)에서 변경합니다.
-[AccessPolicy 스키마](../config/kcp/crds/accesspolicies.yaml)의 `spec.targetRef.name`에는 같은 네임스페이스에 있는 [Component](../config/kcp/crds/components.yaml)의 `metadata.name`을 적습니다.
+예를 들어 Figma의 설명은 [서비스 정의](../portal/config/components.yaml)에서 바꿉니다. Dev 좌석의 월 예산과 제품 디자인 팀의 승인자는 [권한 원장](../portal/config/permissions.yaml)에서 변경합니다.
+[AccessPolicy 스키마](../portal/config/crds/accesspolicies.yaml)의 `spec.targetRef.name`에는 같은 네임스페이스에 있는 [Component](../portal/config/crds/components.yaml)의 `metadata.name`을 적습니다.
 기본값인 `PORTAL_CATALOG_SOURCE=file`에서는 [동기화 작업](../bootstrap/sync_access.py)이 두 파일을 kcp에 적용하고 해당 객체를 다시 읽습니다. 이 설정을 `cluster`로 바꾸면 `poc` 네임스페이스에 있는 모든 Component와 AccessPolicy를 읽습니다.
 
 | 사용할 곳 | 생성 과정과 경로 |

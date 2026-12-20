@@ -9,8 +9,9 @@ from unittest.mock import patch
 from bootstrap import permissions, sync_access
 
 
-CONFIG = Path(__file__).resolve().parents[1] / "config"
-TEMPLATES = CONFIG.parent / "grouper/templates"
+ROOT = Path(__file__).resolve().parents[1]
+CONFIG = ROOT / "portal/config"
+TEMPLATES = ROOT / "grouper/templates"
 API = "portal.syscall.io/v1alpha1"
 
 
@@ -451,8 +452,8 @@ class PublishedAccess(unittest.TestCase):
         self.kube.mkdir()
         self.candidate = self.kube / "candidate"
         self.enterContext(patch.multiple(sync_access, CONFIG=CONFIG, STATE=self.kube, GROUPER=TEMPLATES,
-                                         KEYCLOAK=CONFIG.parent / "keycloak/mounts"))
-        validate = partial(sync_access.roster.validate_catalog, source=CONFIG.parent / "ad/mounts", state=state)
+                                         KEYCLOAK=ROOT / "keycloak/mounts"))
+        validate = partial(sync_access.roster.validate_catalog, source=ROOT / "ad/mounts", state=state)
         self.enterContext(patch.object(sync_access.roster, "validate_catalog", validate))
         self.env = self.enterContext(patch.dict(sync_access.os.environ, POC_GROUPER="true"))
         self.secrets = self.enterContext(patch.object(sync_access, "oidc_secret"))
@@ -525,7 +526,7 @@ class PublishedAccess(unittest.TestCase):
         self.assertFalse(self.candidate.exists())
 
     def test_new_hire_can_replace_a_reviewer_going_on_leave_in_the_same_deployment(self):
-        people = sync_access.roster.read_people(CONFIG.parent / "ad/mounts")
+        people = sync_access.roster.read_people(ROOT / "ad/mounts")
         people["new.hire"] = dict(people["sofia.chen"], login="new.hire", employee_id="E0998")
         people["sofia.chen"]["status"] = "leave"
         for employee in people.values():

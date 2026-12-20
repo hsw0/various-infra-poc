@@ -21,7 +21,7 @@ def settings(path):
 class KeycloakConfig(unittest.TestCase):
   @classmethod
   def setUpClass(cls):
-    applications = permissions.load(ROOT / "config/permissions.yaml")["applications"]
+    applications = permissions.load(ROOT / "portal/config/permissions.yaml")["applications"]
     cls.tools = {spec["client"]: name for name, spec in applications.items()}
     cls.generated = tool_clients.render(applications, MOUNTS)
 

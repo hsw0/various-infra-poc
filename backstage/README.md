@@ -21,8 +21,8 @@ Codex Cloud에서 포털을 실행하려면 `bash scripts/codex-cloud.sh up back
 
 | 바꾸려는 내용 | 먼저 볼 파일 |
 | --- | --- |
-| 도구 이름, 설명, 검색어, 사내 앱 정보 | [서비스 정의](../config/components.yaml)와 [카탈로그 생성 과정](../docs/backstage-configuration.md#권한-원장과-카탈로그) |
-| 신청 자격, 승인 담당자, 좌석별 월 예산 | [권한 원장](../config/permissions.yaml)과 [Grouper 설정](../docs/grouper-configuration.md) |
+| 도구 이름, 설명, 검색어, 사내 앱 정보 | [서비스 정의](../portal/config/components.yaml)와 [카탈로그 생성 과정](../docs/backstage-configuration.md#권한-원장과-카탈로그) |
+| 신청 자격, 승인 담당자, 좌석별 월 예산 | [권한 원장](../portal/config/permissions.yaml)과 [Grouper 설정](../docs/grouper-configuration.md) |
 | 도구 카드, 권한 선택, 신청서 | [서비스 목록](image/src/plugins/grouper/src/catalog.jsx)과 [신청·승인 대화 상자](image/src/plugins/grouper/src/requests.jsx) |
 | 내 신청, 승인함, 좌석 배정 | [업무 화면](image/src/plugins/grouper/src/activity.jsx)과 [사용 중·반영 중 등 상태 판정](image/src/plugins/grouper/src/services.mjs) |
 | 개인 설정의 내 프로필과 서비스 목록의 동료 프로필 | [앱 확장](image/src/packages/app/src/modules/profiles.tsx), [공통 프로필 카드](image/src/plugins/grouper/src/profile.jsx), [동료 조회 API](image/src/plugins/grouper-backend/src/profile.ts)와 [화면별 조회 범위](../docs/backstage-configuration.md#본인과-동료의-프로필-조회) |

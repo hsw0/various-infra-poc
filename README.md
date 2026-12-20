@@ -41,7 +41,7 @@ docker compose exec -T toolbox poc-runtime gateway-ca > .local/ca.pem
 
 ## 운영자가 바꿀 곳
 
-[시스템 목록](config/components.yaml)에 앱의 이름·설명·검색어를, [권한 원장](config/permissions.yaml)에 신청 자격·승인자·좌석을 적습니다. 실습 환경을 시작할 때 kcp에서 두 리소스를 검증한 뒤 Grouper에 반영합니다. 사용자가 로그인하면 포털이 Grouper에서 그 직원의 권한과 신청 상태를 읽습니다.
+[시스템 목록](portal/config/components.yaml)에 앱의 이름·설명·검색어를, [권한 원장](portal/config/permissions.yaml)에 신청 자격·승인자·좌석을 적습니다. 실습 환경을 시작할 때 kcp에서 두 리소스를 검증한 뒤 Grouper에 반영합니다. 사용자가 로그인하면 포털이 Grouper에서 그 직원의 권한과 신청 상태를 읽습니다.
 
 | 목적 | 안내 |
 | --- | --- |

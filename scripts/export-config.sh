@@ -13,8 +13,9 @@ else
     backstage/mounts/{app-config.backend.yaml,app-config.integrations.yaml,examples/catalog.yaml}
     bootstrap/{__main__.py,certs.sh,directory.py,kcp.sh,metrics.sh,permissions.py,roster.py,sync_access.py,tool_clients.py,tool_routes.py}
     config/kcp/{access,metrics-endpoint-crd,metrics-export,metrics,workspace}.yaml
-    config/kcp/crds/{accesspolicies,components,gatewayerrorpolicy,network,watch}.yaml
-    config/{components,permissions,tool-routes}.yaml
+    config/kcp/crds/{gatewayerrorpolicy,network,watch}.yaml
+    portal/config/crds/{accesspolicies,components}.yaml
+    portal/config/{components,permissions,tool-routes}.yaml
     config/resource/{app,aspire,gateway-errors,grouper,headlamp,keycloak,kubernetes-fixed-quota}.yaml
     config/resource/{oidc-local,orca,rls-patch,rls,routes,shared-ip}.yaml
     config/resource/{example-gateway,example-httpbun,example-naver,system}.yml

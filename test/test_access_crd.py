@@ -6,12 +6,12 @@ import yaml
 
 from bootstrap import permissions
 
-CONFIG = Path(__file__).resolve().parents[1] / "config"
+CONFIG = Path(__file__).resolve().parents[1] / "portal/config"
 
 
 class PortalCRDs(unittest.TestCase):
     def catalog(self, plural, filename):
-        crd = yaml.safe_load((CONFIG / f"kcp/crds/{plural}.yaml").read_bytes())
+        crd = yaml.safe_load((CONFIG / f"crds/{plural}.yaml").read_bytes())
         definition = crd["spec"]
         (version,) = [v for v in definition["versions"] if v["storage"]]
         self.assertEqual(crd["metadata"]["name"], plural + "." + definition["group"])

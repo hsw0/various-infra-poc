@@ -177,7 +177,7 @@ curl --http3-only --noproxy '*' --cacert .local/ca.pem -i \
 | 순서 | 단계별 작업 |
 | --- | --- |
 | 1. 초기화 | Gateway 이미지 빌드를 마치고 kcp를 시작합니다. 새 볼륨에서는 kcp가 Toolbox의 소유권 설정과 Gateway 공개 CA 준비를 최대 60초 기다립니다. 이어서 [Wait4X](https://github.com/wait4x)가 Workspace API의 응답을 최대 60초 기다립니다. |
-| 2. 워크스페이스 | [kcp 초기화](../bootstrap/kcp.sh)가 `root:gateway`에 [Gateway API v1.6.3 Experimental](https://github.com/kubernetes-sigs/gateway-api/releases/tag/v1.6.3), [Envoy Gateway v1.10.1](https://github.com/envoyproxy/gateway/releases/tag/v1.10.1), [포털 리소스의 CRD](../config/kcp/crds/)와 [계정별 권한](../config/kcp/access.yaml)을 등록합니다. [앱별 라우트](#사내-앱의-라우트와-로그인-정책)도 이 단계에서 생성합니다. |
+| 2. 워크스페이스 | [kcp 초기화](../bootstrap/kcp.sh)가 `root:gateway`에 [Gateway API v1.6.3 Experimental](https://github.com/kubernetes-sigs/gateway-api/releases/tag/v1.6.3), [Envoy Gateway v1.10.1](https://github.com/envoyproxy/gateway/releases/tag/v1.10.1), [포털 리소스의 CRD](../portal/config/crds/)와 [계정별 권한](../config/kcp/access.yaml)을 등록합니다. [앱별 라우트](#사내-앱의-라우트와-로그인-정책)도 이 단계에서 생성합니다. |
 | 3. 내부 인증서 | [초기화 명령](../init-local.sh)이 일회성 Gateway 컨테이너에서 `envoy-gateway certgen`을 실행합니다. [배포 스크립트](../bootstrap/certs.sh)가 Envoy, Gateway와 RLS의 키와 인증서를 각 서비스의 볼륨에 복사합니다. |
 | 4. 라우트 반영 | [오류 처리 확장](gateway-errors.md#gatewayerrorpolicy와-extension-server)이 ConfigMap을 읽고 Unix 소켓을 엽니다. [Gateway](../gateway/config.yaml)는 kcp의 설정을 감시하고 [Host provider](../config/resource/system.yml)로 Envoy v1.40.2를 실행합니다. |
 
@@ -187,7 +187,7 @@ kcp의 [Service와 EndpointSlice](../config/kcp/crds/network.yaml)는 Kubernetes
 
 ### 사내 앱의 라우트와 로그인 정책
 
-경영 지표 앱의 이름과 표시 정보는 [Component](../config/components.yaml) `reporting`에 정의합니다. [AccessPolicy](../config/permissions.yaml) `reporting-signin`은 이 앱을 가리킵니다. [초기화 코드](../bootstrap/sync_access.py)는 kcp에서 두 리소스를 읽어 [Keycloak 클라이언트](../bootstrap/tool_clients.py)와 [Gateway 설정](../bootstrap/tool_routes.py)을 함께 만듭니다.
+경영 지표 앱의 이름과 표시 정보는 [Component](../portal/config/components.yaml) `reporting`에 정의합니다. [AccessPolicy](../portal/config/permissions.yaml) `reporting-signin`은 이 앱을 가리킵니다. [초기화 코드](../bootstrap/sync_access.py)는 kcp에서 두 리소스를 읽어 [Keycloak 클라이언트](../bootstrap/tool_clients.py)와 [Gateway 설정](../bootstrap/tool_routes.py)을 함께 만듭니다.
 
 ```sh
 docker compose exec -T toolbox kubectl -n poc get \
@@ -201,7 +201,7 @@ docker compose exec -T toolbox kubectl -n poc get \
 - 첫 번째 명령에서 두 리소스가 보이지 않으면 [설정 출처](#리소스-변경)를 확인합니다.
 - 두 번째 명령으로 조회한 `tool-reporting` 라우트의 호스트는 `reporting.poc.localhost`입니다. 라우트와 이름이 같은 SecurityPolicy는 이 앱의 OIDC 클라이언트 `reporting`을 사용합니다. VPN과 데이터 연구 앱에도 각각 별도의 라우트와 정책이 있습니다.
 - `signed-out-reporting`은 같은 호스트의 `/signed-out`만 처리합니다. 로그아웃 직후 다시 인증을 요청하지 않도록 이 라우트에는 OIDC 정책을 연결하지 않습니다. HTTPRoute 하나에는 호스트를 16개까지만 등록할 수 있습니다. 로그아웃 라우트를 앱별로 나누면 앱이 늘어도 이 한도에 걸리지 않습니다.
-- [공통 템플릿](../config/tool-routes.yaml)의 `tool-pages`가 로그인 결과와 로그아웃 완료 화면을 표시합니다. 이 실습 화면에는 별도 앱 서버가 없습니다. 라우트가 있는데 접근이 거절되면 [도구별 로그인](oidc.md#업무-도구별-로그인-확인)을 점검합니다.
+- [공통 템플릿](../portal/config/tool-routes.yaml)의 `tool-pages`가 로그인 결과와 로그아웃 완료 화면을 표시합니다. 이 실습 화면에는 별도 앱 서버가 없습니다. 라우트가 있는데 접근이 거절되면 [도구별 로그인](oidc.md#업무-도구별-로그인-확인)을 점검합니다.
 
 ### 리소스 변경
 
@@ -209,7 +209,7 @@ docker compose exec -T toolbox kubectl -n poc get \
 
 | 원본 | 로컬에서 포털에 반영하는 명령 | 반영 범위 |
 | --- | --- | --- |
-| 저장소 파일(기본) | `./start.sh backstage` | `config/components.yaml`과 `config/permissions.yaml`을 kcp에 적용한 뒤 두 파일에 선언한 리소스만 kcp에서 다시 읽습니다. |
+| 저장소 파일(기본) | `./start.sh backstage` | `portal/config/components.yaml`과 `portal/config/permissions.yaml`을 kcp에 적용한 뒤 두 파일에 선언한 리소스만 kcp에서 다시 읽습니다. |
 | 기존 kcp 워크스페이스 | `PORTAL_CATALOG_SOURCE=cluster ./start.sh backstage` | 파일 적용을 건너뛰고 `poc`의 Component와 AccessPolicy를 모두 읽습니다. 처음 시작할 때는 기본 방식으로 필요한 리소스를 먼저 등록하세요. |
 
 파일에서 지운 Component나 AccessPolicy가 kcp에는 남아 있을 수 있습니다. `cluster`로 전환하기 전에 아래 명령으로 조회한 목록을 파일과 대조하세요. 다음에 시작할 때도 워크스페이스를 원본으로 쓰려면 같은 환경 변수를 다시 지정합니다.
@@ -291,7 +291,7 @@ Gateway가 실제로 조회할 수 있는 리소스를 비교하려면 `envoy-ga
 
 | 보존할 상태 | 복원할 원본 |
 | --- | --- |
-| 파일 원장 | [설정 사본](../scripts/export-config.sh)의 `config/components.yaml`과 `config/permissions.yaml`을 `file`로 적용합니다. |
+| 파일 원장 | [설정 사본](../scripts/export-config.sh)의 `portal/config/components.yaml`과 `portal/config/permissions.yaml`을 `file`로 적용합니다. |
 | 클러스터 원장 | `kcp-state`에 기록된 Component와 AccessPolicy를 `cluster` 모드로 읽습니다. 빈 볼륨에서 `cluster`로 시작하면 필수 앱이 없습니다. `file`로 시작하면 파일의 설정값이 적용됩니다. |
 | 직원 계정과 그룹 | `ad_config`, `ad_data`, `keytabs`와 `poc_state`를 함께 복원해 SID와 소속 기록, 서비스 암호를 유지합니다. |
 | 신청·결재, 좌석과 서비스 계정 | PostgreSQL의 `registry`에 Grouper, Keycloak, Backstage와 SCIM 데이터가 있습니다. 복원하려면 `poc_state`와 같은 시점에 백업한 사본이 필요합니다. |

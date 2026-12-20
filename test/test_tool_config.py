@@ -12,7 +12,7 @@ from bootstrap import permissions, sync_access, tool_routes
 
 
 ROOT = Path(__file__).resolve().parents[1]
-CONFIG = ROOT / "config"
+CONFIG = ROOT / "portal/config"
 KEYCLOAK = ROOT / "keycloak/mounts"
 WORLD = KEYCLOAK / "realms/world"
 
@@ -108,7 +108,7 @@ class ToolConfig(unittest.TestCase):
     self.assertCountEqual(paths, [{"type": "PathPrefix", "value": url.path} for url in endpoints])
 
   def test_only_the_ui_catchall_is_static(self):
-    resources = yaml.safe_load_all((CONFIG / "resource/grouper.yaml").read_bytes())
+    resources = yaml.safe_load_all((ROOT / "config/resource/grouper.yaml").read_bytes())
     routes = {obj["metadata"]["name"]: obj["spec"] for obj in resources if obj["kind"] == "HTTPRoute"}
     self.assertNotIn("scim", routes)
     ui = routes["scim-ui"]

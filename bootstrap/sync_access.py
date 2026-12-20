@@ -11,7 +11,7 @@ import yaml
 from . import permissions, roster, tool_clients, tool_routes
 from .__main__ import oidc_secret
 
-CONFIG = Path("/run/configmaps")
+CONFIG = Path("/run/configmaps/portal")
 STATE = Path("/var/lib/poc/kube")
 KEYCLOAK = Path("/opt/poc/keycloak")
 GROUPER = Path("/opt/poc/grouper")

@@ -1,6 +1,6 @@
 # Keycloak 로그인 설정 관리
 
-Keycloak은 로그인할 때 **직원이 해당 앱을 열 수 있는지** 확인합니다. **누가 권한을 신청하고 승인할 수 있는지**는 [업무 권한 원장](../config/permissions.yaml)에서 정합니다. 예를 들어 VPN 승인자를 바꾸거나 Figma 좌석을 추가할 때는 Keycloak 클라이언트를 수정할 필요가 없습니다.
+Keycloak은 로그인할 때 **직원이 해당 앱을 열 수 있는지** 확인합니다. **누가 권한을 신청하고 승인할 수 있는지**는 [업무 권한 원장](../portal/config/permissions.yaml)에서 정합니다. 예를 들어 VPN 승인자를 바꾸거나 Figma 좌석을 추가할 때는 Keycloak 클라이언트를 수정할 필요가 없습니다.
 
 - 로그인 결과를 직접 보려면 [김민지의 VPN 신청과 반납](../docs/oidc.md#업무-도구별-로그인-확인)을 따라 하세요.
 - 새 앱을 연결하려면 [설정 파일](#변경할-파일-찾기)과 [등록 방법](#새-앱을-연결할-때)을 확인하세요.
@@ -20,7 +20,7 @@ Keycloak은 로그인할 때 **직원이 해당 앱을 열 수 있는지** 확�
 | AD 검색 범위, 사용자 속성, 그룹 동기화 | [federation.yaml](mounts/realms/world/federation.yaml) |
 | 브라우저 로그인 단계와 첫 로그인 시 AD 계정 연결 | [authentication.yaml](mounts/realms/world/authentication.yaml) · [idp-demo.yaml](mounts/realms/world/idp-demo.yaml) |
 | Backstage, Grouper 등 개별 앱의 콜백 주소, 역할, 토큰 | [clients/](mounts/realms/world/clients/) · [groups.yaml](mounts/realms/world/groups.yaml) |
-| 포털에서 신청하는 사내 앱의 공통 로그인 설정 | [application.yaml](mounts/realms/world/application.yaml) · [Gateway 정책](../config/tool-routes.yaml) |
+| 포털에서 신청하는 사내 앱의 공통 로그인 설정 | [application.yaml](mounts/realms/world/application.yaml) · [Gateway 정책](../portal/config/tool-routes.yaml) |
 
 직원의 이름과 이메일은 [AD에서 고칩니다](../docs/domain.md#직원-한-명이-포털에-나타나기까지). `world`에서는 AD 사용자와 `/ldap` 아래 그룹을 읽기 전용으로 연결합니다. Keycloak에서 직접 관리할 그룹은 `/ldap` 밖에 만드세요. 이 실습에서는 사용자 캐시를 끕니다(`NO_CACHE`). AD 조회 횟수는 늘지만 다음 인증 때 그룹 변경 사항을 확인할 수 있습니다.
 
@@ -50,7 +50,7 @@ Keycloak은 로그인할 때 **직원이 해당 앱을 열 수 있는지** 확�
 
 ### 전환 결과 확인하기
 
-인증 방식을 바꿔도 앱은 Keycloak `world`에서 발급한 토큰을 받습니다. [Backstage](../backstage/mounts/app-config.integrations.yaml)는 직원 명단에서 이메일로 사용자를 찾고 [사내 앱](../config/tool-routes.yaml)은 `preferred_username`으로 사용자를 표시합니다. 시험 환경에서 직원 한 명을 골라 두 값을 AD와 대조하고 [앱별 로그인 권한](#앱-로그인-권한-변경)이 유지되는지 확인합니다. 외주 계정으로는 직원 전용 앱이 열리지 않아야 합니다.
+인증 방식을 바꿔도 앱은 Keycloak `world`에서 발급한 토큰을 받습니다. [Backstage](../backstage/mounts/app-config.integrations.yaml)는 직원 명단에서 이메일로 사용자를 찾고 [사내 앱](../portal/config/tool-routes.yaml)은 `preferred_username`으로 사용자를 표시합니다. 시험 환경에서 직원 한 명을 골라 두 값을 AD와 대조하고 [앱별 로그인 권한](#앱-로그인-권한-변경)이 유지되는지 확인합니다. 외주 계정으로는 직원 전용 앱이 열리지 않아야 합니다.
 
 [로그인 검사](../test/oidc.ts)와 [realm 검사](../test/keycloak-world.py)는 데모 공급자가 있다고 가정합니다. 인증 방식을 바꿨다면 검사 코드의 공급자 이름과 로그인 단계를 새 환경에 맞춘 뒤 실행하세요. SaaS 사용자 생성과 회수는 [SCIM 전환 절차](../docs/scim.md#실제-서비스로-전환할-때)에서 따로 확인합니다.
 
@@ -72,7 +72,7 @@ Keycloak은 로그인할 때 **직원이 해당 앱을 열 수 있는지** 확�
 | [경영 지표 열람](https://reporting.poc.localhost:8443/) | `reporting` | `Portal-Reporting` |
 | [데이터 연구 자료 열람](https://data-research.poc.localhost:8443/) | `data-research` | `Portal-DataResearch` |
 
-[groups.yaml](mounts/realms/world/groups.yaml)에서 직원과 관리자 그룹에 역할을 연결합니다. VPN, Reporting, DataResearch는 [권한 원장](../config/permissions.yaml)에서 설정을 생성합니다. 예를 들어 Bob이 김민지의 VPN 신청을 승인하면 [Grouper가 AD 그룹을 갱신](../docs/grouper-configuration.md#사내-앱-권한을-ad에-반영하는-과정)합니다. 김민지는 다음에 로그인할 때 `/ldap/Portal-VPN` 그룹을 통해 `vpn`의 `signin` 역할을 받습니다.
+[groups.yaml](mounts/realms/world/groups.yaml)에서 직원과 관리자 그룹에 역할을 연결합니다. VPN, Reporting, DataResearch는 [권한 원장](../portal/config/permissions.yaml)에서 설정을 생성합니다. 예를 들어 Bob이 김민지의 VPN 신청을 승인하면 [Grouper가 AD 그룹을 갱신](../docs/grouper-configuration.md#사내-앱-권한을-ad에-반영하는-과정)합니다. 김민지는 다음에 로그인할 때 `/ldap/Portal-VPN` 그룹을 통해 `vpn`의 `signin` 역할을 받습니다.
 
 **요청 한도 데모**는 외주 직원도 사용할 수 있습니다. 이 앱도 [OIDC 로그인과 테넌트 검증](../docs/oidc.md#인증-코드-교환과-jwt-검증)을 거칩니다. 기존 환경에서 역할을 없앨 때는 그룹 연결과 앱의 역할 정의를 모두 지우세요. [설정 적용 스크립트](mounts/reconcile.sh)가 기존 역할을 보존하므로 관리 콘솔의 **Clients → shedding-client → Roles**에 `signin`이 남아 있다면 `shedding-client`의 `signin` 역할만 삭제합니다.
 
@@ -80,7 +80,7 @@ Keycloak은 로그인할 때 **직원이 해당 앱을 열 수 있는지** 확�
 
 ### 새 앱을 연결할 때
 
-**직원이 포털에서 신청할 사내 앱**을 연결하려면 [components.yaml](../config/components.yaml)에 앱을 등록하고 [permissions.yaml](../config/permissions.yaml)에 `AccessPolicy`를 추가합니다. VPN을 예로 들면 `spec.targetRef.name`은 클라이언트 ID `vpn`이고 `spec.application.name`은 `VPN`입니다. 이 앱 이름에 따라 AD 그룹 이름이 `Portal-VPN`으로 정해집니다.
+**직원이 포털에서 신청할 사내 앱**을 연결하려면 [components.yaml](../portal/config/components.yaml)에 앱을 등록하고 [permissions.yaml](../portal/config/permissions.yaml)에 `AccessPolicy`를 추가합니다. VPN을 예로 들면 `spec.targetRef.name`은 클라이언트 ID `vpn`이고 `spec.application.name`은 `VPN`입니다. 이 앱 이름에 따라 AD 그룹 이름이 `Portal-VPN`으로 정해집니다.
 
 [초기화 코드](../bootstrap/sync_access.py)는 같은 원장을 읽어 [Gateway 경로와 정책](../docs/poc-infra.md#사내-앱의-라우트와-로그인-정책)을 만들고 [공통 템플릿](mounts/realms/world/application.yaml)에 앱 이름과 ID를 채웁니다. [생성기](../bootstrap/tool_clients.py)가 만든 클라이언트, `signin` 역할, 그룹 연결 정보는 Keycloak의 `/run/secrets/vault/applications.yaml`에 들어갑니다. 생성 결과를 직접 편집하거나 `clients/`와 `groups.yaml`에 중복 등록하지 마세요.
 

@@ -32,4 +32,4 @@ VPN·Reporting·DataResearch 실습에는 별도 웹 앱을 두지 않습니다.
 
 공식 LDAP 모듈이 같은 동작을 지원하거나 중첩 그룹이 필요해지면 패치 범위를 재검토합니다. 실제 업무 앱을 연결할 때는 앱 내부 권한, 세션 종료와 기존 계정 이관을 검증합니다. 외부 앱 간 사용자 추적을 막아야 한다면 앱별로 다른 주체 식별자를 검토합니다.
 
-관련 문서 · [Keycloak의 계정 연결과 SAML](../../keycloak/immutable-id.md) · [로그인 역할과 공급자 교체](../../keycloak/README.md) · [앱별 로그인 확인](../oidc.md#업무-도구별-로그인-확인) · [Envoy 정책](../../config/tool-routes.yaml)
+관련 문서 · [Keycloak의 계정 연결과 SAML](../../keycloak/immutable-id.md) · [로그인 역할과 공급자 교체](../../keycloak/README.md) · [앱별 로그인 확인](../oidc.md#업무-도구별-로그인-확인) · [Envoy 정책](../../portal/config/tool-routes.yaml)

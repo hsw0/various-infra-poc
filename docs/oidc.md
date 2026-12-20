@@ -32,13 +32,13 @@
 | VPN에서 **로그아웃**을 누르고 [다시 접속](https://vpn.poc.localhost:8443/) | `/signed-out`에 **로그아웃 완료**가 뜹니다. 다시 접속하면 VPN에서만 인증을 다시 요청하고 접근을 거절합니다. Backstage와 다른 앱은 계속 쓸 수 있습니다. |
 | 로그아웃하지 않고 1분 뒤 VPN 탭 새로 고침 | 새로 고치기 전까지는 기존 화면이 남아 있습니다. 새로 고치면 Keycloak이 권한을 다시 검사해 접근을 거절합니다. |
 
-세 앱의 [액세스 토큰 수명](../keycloak/mounts/realms/world/application.yaml)은 **발급 후 60초**입니다. [Gateway 정책](../config/tool-routes.yaml)에서 자동 갱신을 꺼 두었습니다(`refreshToken: false`). 토큰이 만료된 뒤 첫 요청이 들어오면 Keycloak이 접근 권한을 다시 확인합니다. 로그인 세션이 유효하면 비밀번호를 다시 입력하지 않아도 됩니다.
+세 앱의 [액세스 토큰 수명](../keycloak/mounts/realms/world/application.yaml)은 **발급 후 60초**입니다. [Gateway 정책](../portal/config/tool-routes.yaml)에서 자동 갱신을 꺼 두었습니다(`refreshToken: false`). 토큰이 만료된 뒤 첫 요청이 들어오면 Keycloak이 접근 권한을 다시 확인합니다. 로그인 세션이 유효하면 비밀번호를 다시 입력하지 않아도 됩니다.
 
 ### 승인이나 반납이 반영되지 않을 때
 
 1. [포털의 신청 상태](portal.md#신청을-바꾸거나-반납하기)와 [Grouper의 AD 반영](grouper-configuration.md#사내-앱-권한을-ad에-반영하는-과정)을 확인합니다. VPN이라면 `access:VPN`과 AD의 `Portal-VPN`에 속한 직원 목록이 같아야 합니다.
 2. [Keycloak의 앱별 역할](../keycloak/README.md#앱-로그인-권한-변경)을 확인합니다. `/ldap/Portal-VPN`은 `vpn` 클라이언트의 `signin` 역할을 받습니다. [계정 설정 검사](../test/keycloak-directory.py)로 이 연결을 검증할 수 있습니다.
-3. 로그인 후 원래 앱으로 돌아오지 못하면 [앱별 라우트와 정책](poc-infra.md#사내-앱의-라우트와-로그인-정책)을 대조합니다. VPN의 콜백 주소는 `https://vpn.poc.localhost:8443/.proxy/oauth2/callback`입니다. Envoy가 앱 전용 시크릿과 PKCE(S256)로 인증 코드를 교환합니다. ID 토큰의 서명, 발급자와 대상 앱을 검증한 뒤 `preferred_username`을 `Proxy-Identity-Subject`로 전달합니다. [실습 화면](../config/tool-routes.yaml)은 이 값과 미리 지정한 도구 ID를 표시합니다.
+3. 로그인 후 원래 앱으로 돌아오지 못하면 [앱별 라우트와 정책](poc-infra.md#사내-앱의-라우트와-로그인-정책)을 대조합니다. VPN의 콜백 주소는 `https://vpn.poc.localhost:8443/.proxy/oauth2/callback`입니다. Envoy가 앱 전용 시크릿과 PKCE(S256)로 인증 코드를 교환합니다. ID 토큰의 서명, 발급자와 대상 앱을 검증한 뒤 `preferred_username`을 `Proxy-Identity-Subject`로 전달합니다. [실습 화면](../portal/config/tool-routes.yaml)은 이 값과 미리 지정한 도구 ID를 표시합니다.
 
 ## 브라우저에서 로그인하기
 

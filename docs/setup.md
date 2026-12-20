@@ -151,8 +151,8 @@ TLS 경고가 보이면 해당 환경의 최신 공개 CA를 가져왔는지 확
 | 변경할 내용 | 파일 | 반영 방법 |
 | --- | --- | --- |
 | 조직과 계정 | [직원 명단](../ad/mounts/staff.psv) · [외주 명단](../ad/mounts/contractors.psv) | 시작 스크립트로 [계정과 소속](domain.md#직원-한-명이-포털에-나타나기까지)을 반영합니다. |
-| 서비스 소개, 신청 자격과 승인자 | [서비스 목록](../config/components.yaml) · [권한 원장](../config/permissions.yaml) | [승인자 인계와 기존 신청 처리](workflows.md#승인자-인계하기)를 확인한 뒤 [정책 반영 절차](grouper-configuration.md#설정이-적용되는-순서)를 따릅니다. |
-| 서비스 계정과 프로필 | [SCIM 연결과 매핑](../grouper/templates/) · [표시 항목](../config/components.yaml) | `grouper-worker`와 `grouper-web`을 멈춘 뒤 `./start.sh backstage`로 설정을 다시 만들고 [서비스별 동기화 결과](scim.md)를 대조합니다. |
+| 서비스 소개, 신청 자격과 승인자 | [서비스 목록](../portal/config/components.yaml) · [권한 원장](../portal/config/permissions.yaml) | [승인자 인계와 기존 신청 처리](workflows.md#승인자-인계하기)를 확인한 뒤 [정책 반영 절차](grouper-configuration.md#설정이-적용되는-순서)를 따릅니다. |
+| 서비스 계정과 프로필 | [SCIM 연결과 매핑](../grouper/templates/) · [표시 항목](../portal/config/components.yaml) | `grouper-worker`와 `grouper-web`을 멈춘 뒤 `./start.sh backstage`로 설정을 다시 만들고 [서비스별 동기화 결과](scim.md)를 대조합니다. |
 | Keycloak 로그인과 접근 정책 | [realm](../keycloak/mounts/realms/world/) · [클라이언트](../keycloak/mounts/realms/world/clients/) | 아래 [로그인 설정](#keycloak-로그인과-접근-정책) 절차로 다시 적용합니다. |
 | Grouper 조직 로더와 신청서 | [접속 설정](../grouper/mounts/connections/) · [초기화와 양식](../grouper/mounts/scripts/) | 접속 설정까지 변경했다면 먼저 `docker compose stop grouper-worker grouper-web`으로 두 프로세스를 멈춥니다. `./start.sh grouper`로 로더와 신청서를 다시 등록합니다. |
 | Backstage 백엔드 | [설정 파일](../backstage/mounts/) | 로컬에서는 `docker compose restart backstage`를 실행해 시작 설정을 다시 읽습니다. 앱 목록이 바뀌었다면 [카탈로그 반영 절차](backstage-configuration.md)를 확인하세요. |

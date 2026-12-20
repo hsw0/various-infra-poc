@@ -15,7 +15,7 @@ Backstage와 Grouper에 정책을 따로 적으면 직원이 포털에서 선택
 - `Component`에는 서비스 이름과 설명, 소유 팀, 검색어, SCIM 연결 정보를 둡니다. 직원이 따로 권한을 신청할 필요가 없는 서비스도 등록할 수 있습니다.
 - `AccessPolicy`는 `targetRef`로 서비스 하나를 가리킵니다. 정책 하나에는 한 종류의 규칙만 둡니다. 개별 권한은 담당 팀에 따라 여러 정책으로 나눠도 됩니다. 좌석 등급과 기본 예산은 서비스마다 한 정책에 모읍니다.
 
-기본 설정에서는 [서비스 목록](../../config/components.yaml)과 [권한 정책](../../config/permissions.yaml)을 원본으로 삼습니다. 두 파일을 kcp에 적용하고 `poc` 네임스페이스에서 파일에 선언한 리소스만 다시 읽습니다. `PORTAL_CATALOG_SOURCE=cluster`를 선택하면 같은 네임스페이스에 등록된 `Component`와 `AccessPolicy`를 모두 읽습니다. 파일에서 뺀 리소스가 kcp에는 남을 수 있어 원본을 전환하기 전에 목록을 대조해야 합니다.
+기본 설정에서는 [서비스 목록](../../portal/config/components.yaml)과 [권한 정책](../../portal/config/permissions.yaml)을 원본으로 삼습니다. 두 파일을 kcp에 적용하고 `poc` 네임스페이스에서 파일에 선언한 리소스만 다시 읽습니다. `PORTAL_CATALOG_SOURCE=cluster`를 선택하면 같은 네임스페이스에 등록된 `Component`와 `AccessPolicy`를 모두 읽습니다. 파일에서 뺀 리소스가 kcp에는 남을 수 있어 원본을 전환하기 전에 목록을 대조해야 합니다.
 
 기존 배포의 정책을 바꿀 때는 다음 순서로 게시합니다.
 
@@ -35,4 +35,4 @@ Backstage의 기본 `Component`에 정책을 모두 넣으면 별도 리소스�
 
 여러 팀이 동시에 정책을 바꾸거나 재기동을 기다리지 않고 변경을 즉시 반영해야 한다면 서비스별로 적용한 버전을 추적하고 미완료 작업을 다시 처리하는 방식을 검토합니다.
 
-[리소스 정의](../../config/kcp/crds/) · [정책 검사](../../bootstrap/permissions.py) · [설정 생성과 게시](../../bootstrap/sync_access.py) · [Grouper의 변경 검사](../../grouper/mounts/scripts/seed.gsh) · [정책 적용 순서](../grouper-configuration.md#설정이-적용되는-순서)
+[리소스 정의](../../portal/config/crds/) · [정책 검사](../../bootstrap/permissions.py) · [설정 생성과 게시](../../bootstrap/sync_access.py) · [Grouper의 변경 검사](../../grouper/mounts/scripts/seed.gsh) · [정책 적용 순서](../grouper-configuration.md#설정이-적용되는-순서)

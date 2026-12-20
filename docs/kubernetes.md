@@ -16,7 +16,7 @@
 
 ## 카탈로그와 권한 정책을 옮길 때
 
-1. [Component](../config/kcp/crds/components.yaml)와 [AccessPolicy](../config/kcp/crds/accesspolicies.yaml) CRD를 설치합니다. [앱 목록](../config/components.yaml)과 [신청 정책](../config/permissions.yaml)은 모두 `poc` 네임스페이스에 있습니다. 네임스페이스 이름을 바꾼다면 [조회 범위](../bootstrap/sync_access.py), [정책 검증과 카탈로그 참조](../bootstrap/permissions.py), [Secret·ConfigMap 생성 위치](../bootstrap/__main__.py)와 [앱 라우트](../config/tool-routes.yaml)의 네임스페이스를 함께 바꿉니다.
+1. [Component](../portal/config/crds/components.yaml)와 [AccessPolicy](../portal/config/crds/accesspolicies.yaml) CRD를 설치합니다. [앱 목록](../portal/config/components.yaml)과 [신청 정책](../portal/config/permissions.yaml)은 모두 `poc` 네임스페이스에 있습니다. 네임스페이스 이름을 바꾼다면 [조회 범위](../bootstrap/sync_access.py), [정책 검증과 카탈로그 참조](../bootstrap/permissions.py), [Secret·ConfigMap 생성 위치](../bootstrap/__main__.py)와 [앱 라우트](../portal/config/tool-routes.yaml)의 네임스페이스를 함께 바꿉니다.
 2. [설정 출처](poc-infra.md#리소스-변경)를 정합니다. `PORTAL_CATALOG_SOURCE=cluster`를 지정하면 이미 저장된 리소스를 읽습니다. 이 옵션만으로 로컬 실행 대상이 외부 Kubernetes 클러스터로 바뀌지는 않습니다.
 3. [설정 생성](../bootstrap/sync_access.py)을 배포 과정에 넣고 생성한 라우트와 앱별 로그인 설정이 함께 반영되는지 확인합니다. 이 코드는 시작할 때 한 번만 실행되므로 정책을 편집한 뒤 누가 언제 다시 적용할지 정합니다.
 
@@ -56,7 +56,7 @@
 ## 라우팅과 이름 해석
 
 - [HTTPRoute](../config/resource/)의 호스트, 경로, 로그인 콜백과 헤더 정책을 새 도메인에 맞춥니다. Compose의 `<서비스>.poc.svc.cluster.local` 별칭은 `poc` 네임스페이스의 Service에 대응합니다. 가능하면 `backendRefs`에서 Service 이름과 포트를 지정하고 EndpointSlice 관리는 클러스터에 맡깁니다.
-- [사내 앱별 라우트](poc-infra.md#사내-앱의-라우트와-로그인-정책)는 로컬에서 로그인 결과만 표시합니다. 실제 보고서 앱을 연결하려면 [공통 템플릿](../config/tool-routes.yaml)의 응답용 Lua를 검토하고 앱의 요청 경로와 백엔드를 지정합니다. 콜백과 로그아웃도 새 주소로 검증합니다.
+- [사내 앱별 라우트](poc-infra.md#사내-앱의-라우트와-로그인-정책)는 로컬에서 로그인 결과만 표시합니다. 실제 보고서 앱을 연결하려면 [공통 템플릿](../portal/config/tool-routes.yaml)의 응답용 Lua를 검토하고 앱의 요청 경로와 백엔드를 지정합니다. 콜백과 로그아웃도 새 주소로 검증합니다.
 - [로컬의 두 HTTPS 리스너](poc-infra.md#https-리스너와-http2)를 쓰는 환경에서는 Keycloak 발급자 URL은 같아도 호스트 이름을 조회하면 클러스터 안팎에서 서로 다른 IP가 나옵니다. 클러스터에서는 DNS, Service, TLS 인증서 SAN, OIDC 리다이렉트 URI를 함께 설정합니다.
 - [EnvoyPatchPolicy](../config/resource/rls-patch.yaml)는 로컬 리스너와 클러스터 이름에 의존할 수 있습니다. 변환된 xDS에서 실제 이름을 확인하세요. [오류 처리 확장](gateway-errors.md)은 같은 Pod에서 Unix 소켓을 공유하거나 인증된 gRPC 서비스로 분리합니다.
 - [부하 차단 실험](load-shedding.md)에서는 `mock-metrics`가 실험용 Pod의 CPU 사용량으로 미리 설정한 값을 반환합니다. 배포할 때는 실제 Pod의 메트릭을 수집하고 EndpointSlice로 트래픽을 받는 Pod를 확인합니다. 메트릭 수집 주기와 누락 시 처리 방식, 복구 시점을 다시 검증합니다.

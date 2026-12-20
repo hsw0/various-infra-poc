@@ -110,7 +110,7 @@ Grouper 기본 화면에서는 Grouper의 승인 규칙과 관리자 권한이 �
 
 | 변경할 내용 | 원장과 필드 |
 | --- | --- |
-| 도구 이름, 설명, 검색어, 신청 사유 예시, 서비스 계정 표시 항목 | [Component](../config/components.yaml)의 `spec.title`, `description`, `keywords`, `placeholder`, `scim.attributes` |
+| 도구 이름, 설명, 검색어, 신청 사유 예시, 서비스 계정 표시 항목 | [Component](../portal/config/components.yaml)의 `spec.title`, `description`, `keywords`, `placeholder`, `scim.attributes` |
 | 사내 앱 또는 팀·환경 권한의 담당자와 신청 대상 | [AccessPolicy][policy]의 `spec.application.request` 또는 `spec.permissions[].request`에서 `approvers`와 선택 항목 `eligible` |
 | 좌석 승인자, 등급별 기본 예산, [승인 후 처리 방식](licenses.md#서비스별-좌석-처리-방식) | [AccessPolicy][policy]의 `spec.seats.request.approvers`, `spec.seats.options[].budget`, `spec.seats.fulfillment` |
 | 좌석 배정과 원장 관리 담당자 | `grouper-operators` 정책의 `spec.licenseOperators` |
@@ -217,7 +217,7 @@ node test/tool-access.ts minji.kim returned
 
 기존 탭의 세션이 만료되는지도 확인하려면 승인 직후 위 명령의 마지막 세 줄 대신 `node test/tool-access.ts minji.kim --return-active vpn`을 실행합니다. Grouper 기본 신청서의 경우 `node test/workflow.ts minji.kim DataResearch`로 신청하고 `node test/workflow.ts jisoo.han DataResearch minji.kim`으로 승인합니다. 검사 후 `node test/backstage.ts minji.kim access:DataResearch return`으로 반납합니다. 반납 후에도 신청 이력과 이미 받은 알림은 남습니다.
 
-[policy]: ../config/permissions.yaml
+[policy]: ../portal/config/permissions.yaml
 [tools]: https://backstage.poc.localhost:8443/grouper
 [profile]: https://backstage.poc.localhost:8443/settings
 [assignments]: https://backstage.poc.localhost:8443/seat-assignments

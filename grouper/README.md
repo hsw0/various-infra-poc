@@ -10,9 +10,9 @@
 | --- | --- | --- |
 | LDAP 연결·그룹 OU·식별자 작업 | [ad.properties](mounts/connections/ad.properties) | 워커는 디렉터리 초기화 때도 전체 작업을 실행할 때도 이 파일을 읽습니다. 사용자 OU는 [subject.properties](mounts/connections/subject.properties)에 설정합니다. 두 OU를 바꿀 때는 [AD 식별자 적용 범위](../docs/ad-identity.md)도 확인하세요. |
 | 환경별 SMTP·OIDC·원장 작업 주기 | [mounts/connections](mounts/connections/) | [설정 우선순위](../docs/grouper-configuration.md#설정이-적용되는-순서)를 확인한 뒤 [배포 설정 반영 절차](../docs/setup.md#설정을-바꾼-뒤-반영하기)를 따릅니다. |
-| 앱 소개, 기존 권한과 승인자 | [components.yaml](../config/components.yaml), [permissions.yaml](../config/permissions.yaml) | [미결 신청과 사용 중인 권한](../docs/grouper-configuration.md#기존-서비스의-정책을-바꾸기-전)을 점검하고 `./start.sh backstage`로 적용합니다. |
+| 앱 소개, 기존 권한과 승인자 | [components.yaml](../portal/config/components.yaml), [permissions.yaml](../portal/config/permissions.yaml) | [미결 신청과 사용 중인 권한](../docs/grouper-configuration.md#기존-서비스의-정책을-바꾸기-전)을 점검하고 `./start.sh backstage`로 적용합니다. |
 | 신청서 등록, 승인 처리, AD 반영 로직 | [mounts/scripts](mounts/scripts/) | 마운트된 GSH 스크립트를 사용합니다. 초기 그룹이나 신청서 등록 방식을 바꾸면 `./start.sh grouper`를 다시 실행합니다. |
-| 새 서비스의 SCIM 디렉터리와 신청 정책 | [서비스의 `spec.scim`](../config/components.yaml), [좌석과 권한](../config/permissions.yaml) | [매출 예측 도구 추가 실습](../docs/scim.md#새-서비스-추가하기)을 따릅니다. Gateway 경로, 워크스페이스, 토큰, 동기화 작업은 자동으로 만듭니다. |
+| 새 서비스의 SCIM 디렉터리와 신청 정책 | [서비스의 `spec.scim`](../portal/config/components.yaml), [좌석과 권한](../portal/config/permissions.yaml) | [매출 예측 도구 추가 실습](../docs/scim.md#새-서비스-추가하기)을 따릅니다. Gateway 경로, 워크스페이스, 토큰, 동기화 작업은 자동으로 만듭니다. |
 | SCIM 공통 매핑과 공급자별 예외 | [templates](templates/) | [설정 생성기](../bootstrap/sync_access.py)가 공통 설정에 AWS·Slack 예외와 앱별 수집 항목을 적용합니다. [설정과 저장 위치](../docs/scim.md#설정과-저장-위치)에서 생성 결과를 확인합니다. |
 | 사용자 검색·포털 작업·OIDC 공통값·화면 문구 | [WEB-INF/classes](image/src/rootfs/opt/grouper/grouperWebapp/WEB-INF/classes/) | 이 디렉터리의 파일은 이미지에 포함됩니다. 이미지를 새로 빌드한 뒤 웹과 워커를 모두 이 이미지로 기동합니다. |
 | 프로젝트 Java 코드, 배포본 수정 | [src/java](image/src/java/io/syscall/identity/grouper/), [src/patches](image/src/patches/) | 아래 절차에 따라 이미지를 빌드하고 클래스 출처를 검사합니다. |
