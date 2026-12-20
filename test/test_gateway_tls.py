@@ -39,6 +39,16 @@ class GatewayTLS(unittest.TestCase):
             self.assertIn("server auth", spec["usages"])
             self.assertNotIn("isCA", spec)
 
+    def test_ad_uses_a_separate_ca_and_only_the_dc_receives_its_leaf_key(self):
+        root, issuer = yaml.safe_load_all((ROOT / "ad/config/issuer.yaml").read_bytes())
+        self.assertEqual(root["metadata"]["namespace"], "cert-manager")
+        self.assertEqual(root["spec"]["issuerRef"], {"name": "poc-selfsigned", "kind": "Issuer"})
+        self.assertTrue(root["spec"]["isCA"])
+        self.assertEqual(issuer["spec"]["ca"]["secretName"], root["spec"]["secretName"])
+        cert = yaml.safe_load((ROOT / "ad/config/certificate.yaml").read_bytes())
+        self.assertIn("dc.directory.poc.test", cert["spec"]["dnsNames"])
+        self.assertEqual(cert["spec"]["issuerRef"], {"name": issuer["metadata"]["name"], "kind": "ClusterIssuer"})
+
     def test_interrupted_renewal(self):
         with TemporaryDirectory() as tmp, patch.multiple(bootstrap, GATEWAY=Path(tmp), MANIFESTS=Path(tmp)):
             ca = Path(tmp, "ca.pem")

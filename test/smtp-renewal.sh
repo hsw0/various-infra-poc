@@ -6,8 +6,8 @@ trap 'rm -rf "$root"' EXIT
 # Exercise the Toolbox function without mounting or modifying the live credentials.
 # shellcheck source=/dev/null
 source <(awk '/^prepare_smtp\(\)/,/^\)$/' bootstrap/bin/poc-init)
-# Reproduce the Toolbox working directory, where mail/mounts is mounted as mail.
-ln -s "$PWD/mail/mounts" "$root/mail"
+# Reproduce the Toolbox working directory, where mailpit/mounts is mounted as mail.
+ln -s "$PWD/mailpit/mounts" "$root/mail"
 cd "$root"
 prepare_smtp "$root"
 accounts=$(sha256sum "$root"/smtp/{users,keycloak,grouper})

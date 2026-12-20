@@ -1,0 +1,179 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: keycloak
+  namespace: keycloak
+  labels:
+    app.kubernetes.io/name: keycloak
+    app.kubernetes.io/part-of: infra-poc
+spec:
+  replicas: 1
+  # KC_CACHE=local keeps login state in one JVM. The issuer probe also routes via the Service.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: keycloak
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: keycloak
+        app.kubernetes.io/part-of: infra-poc
+    spec:
+      containers:
+        - name: keycloak
+          image: localhost/envoygateway-poc-keycloak:0.1.0
+          imagePullPolicy: Never
+          volumeMounts:
+            - name: run-configmaps-keycloak
+              mountPath: /run/configmaps/keycloak
+              readOnly: true
+            - name: trust
+              mountPath: /run/configmaps/trust
+              readOnly: true
+            - name: run-secrets-vault
+              mountPath: /run/secrets/vault
+              readOnly: true
+            - name: run-secrets-keytabs
+              mountPath: /run/secrets/keytabs
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+            - name: run
+              mountPath: /run
+            - name: opt-keycloak-data
+              mountPath: /opt/keycloak/data
+          args:
+            - start
+            - --optimized
+          # The master realm exists on first boot. Reconciliation creates world afterwards.
+          readinessProbe:
+            exec:
+              command:
+                - /bin/sh
+                - -ec
+                - curl -fsS --max-time 5 --noproxy '*' --cacert /run/configmaps/trust/gateway.pem --connect-to :443:gateway.poc-gateway.svc.cluster.local:443
+                  https://sso-admin.poc.localhost/realms/master/.well-known/openid-configuration | grep -F '"issuer":"https://sso-admin.poc.localhost:8443/realms/master"'
+                  >/dev/null
+            periodSeconds: 3
+            timeoutSeconds: 6
+          securityContext:
+            runAsNonRoot: true
+            readOnlyRootFilesystem: true
+          env:
+            - name: JAVA_OPTS_APPEND
+              value: -Djava.security.krb5.conf=/run/configmaps/keycloak/krb5.conf
+            - name: KC_BOOTSTRAP_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: keycloak-env
+                  key: KC_BOOTSTRAP_ADMIN_PASSWORD
+            - name: KC_BOOTSTRAP_ADMIN_USERNAME
+              value: poc-admin
+            - name: KC_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: keycloak-env
+                  key: KC_DB_PASSWORD
+            - name: KC_DB_SCHEMA
+              value: keycloak
+            - name: KC_DB_URL
+              value: jdbc:postgresql://postgres.poc-datastore.svc.cluster.local:5432/keycloak?currentSchema=keycloak
+            - name: KC_DB_USERNAME
+              value: svc_keycloak
+            - name: KC_HOSTNAME
+              value: https://sso-admin.poc.localhost:8443
+            - name: KC_HOSTNAME_ADMIN
+              value: https://sso-admin.poc.localhost:8443
+            - name: KC_HTTP_ENABLED
+              value: 'true'
+            - name: KC_PROXY_HEADERS
+              value: xforwarded
+            - name: KC_PROXY_TRUSTED_ADDRESSES
+              value: gateway-pods.poc-gateway.svc.cluster.local
+            - name: KC_TRUSTSTORE_PATHS
+              value: /run/configmaps/trust/ad-dc.pem,/run/configmaps/trust/mailpit.pem,/run/configmaps/trust/gateway.pem
+            - name: KC_VAULT_DIR
+              value: /run/secrets/vault
+            - name: LANG
+              value: C
+            - name: LC_COLLATE
+              value: C
+            - name: LC_CTYPE
+              value: C.UTF8
+            - name: TZ
+              value: :/etc/localtime
+      volumes:
+        - name: run-configmaps-keycloak
+          configMap:
+            name: keycloak-config
+            items:
+              - key: krb5.conf
+                path: krb5.conf
+              - key: realm.yaml
+                path: realms/master/realm.yaml
+              - key: api-scopes.yaml
+                path: realms/world/api-scopes.yaml
+              - key: application.yaml
+                path: realms/world/application.yaml
+              - key: authentication.yaml
+                path: realms/world/authentication.yaml
+              - key: aspire.yaml
+                path: realms/world/clients/aspire.yaml
+              - key: backstage.yaml
+                path: realms/world/clients/backstage.yaml
+              - key: gateway.yaml
+                path: realms/world/clients/gateway.yaml
+              - key: grouper.yaml
+                path: realms/world/clients/grouper.yaml
+              - key: kubernetes.yaml
+                path: realms/world/clients/kubernetes.yaml
+              - key: scim-ui.yaml
+                path: realms/world/clients/scim-ui.yaml
+              - key: federation.yaml
+                path: realms/world/federation.yaml
+              - key: groups.yaml
+                path: realms/world/groups.yaml
+              - key: idp-demo.yaml
+                path: realms/world/idp-demo.yaml
+              - key: profile.yaml
+                path: realms/world/profile.yaml
+              - key: realms.world.realm.yaml
+                path: realms/world/realm.yaml
+              - key: reconcile.sh
+                path: reconcile.sh
+                mode: 0555
+        - name: trust
+          projected:
+            sources:
+              - clusterTrustBundle:
+                  name: gateway
+                  path: gateway.pem
+              - clusterTrustBundle:
+                  name: ad-dc
+                  path: ad-dc.pem
+              - configMap:
+                  name: mailpit
+                  items:
+                    - key: mailpit.pem
+                      path: mailpit.pem
+        - name: run-secrets-vault
+          hostPath:
+            path: /var/lib/poc/poc_keycloak
+            type: DirectoryOrCreate
+        - name: run-secrets-keytabs
+          hostPath:
+            path: /var/lib/poc/keytabs
+            type: DirectoryOrCreate
+        - name: tmp
+          emptyDir:
+            medium: Memory
+        - name: run
+          emptyDir:
+            medium: Memory
+        - name: opt-keycloak-data
+          emptyDir:
+            medium: Memory
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 30

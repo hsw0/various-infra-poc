@@ -65,7 +65,7 @@ Keycloak은 로그인할 때 **직원이 해당 앱을 열 수 있는지** 확�
 | [업무 도구](mounts/realms/world/clients/backstage.yaml) | `backstage` | `Employee` |
 | [Grouper](mounts/realms/world/clients/grouper.yaml) | `grouper` | `Employee` |
 | [Gateway 요청 한도 데모](mounts/realms/world/clients/gateway.yaml) | `shedding-client` | 역할 없이 로그인 가능 |
-| [Headlamp](mounts/realms/world/clients/headlamp.yaml) | `kubernetes` | `Employee` |
+| [Headlamp](mounts/realms/world/clients/kubernetes.yaml) | `kubernetes` | `Employee` |
 | [Aspire](mounts/realms/world/clients/aspire.yaml) | `aspire-dashboard` | `Employee` |
 | [SCIM 관리 UI](mounts/realms/world/clients/scim-ui.yaml) | `scim-ui` | `KC Realm Admin` |
 | [사내망 원격 접속](https://vpn.poc.localhost:8443/) | `vpn` | `Portal-VPN` |
@@ -86,7 +86,7 @@ Keycloak은 로그인할 때 **직원이 해당 앱을 열 수 있는지** 확�
 
 **별도 로그인 연동이 필요한 앱**은 다음 순서로 등록합니다.
 
-1. [공개 클라이언트](mounts/realms/world/clients/aspire.yaml) 또는 [서버가 시크릿을 보관하는 클라이언트](mounts/realms/world/clients/headlamp.yaml)를 참고해 `clients/`에 YAML 파일을 추가합니다. `name`에는 계정 콘솔에 표시할 이름을, `baseUrl`에는 앱의 홈 주소를 넣습니다. 콜백 주소는 앱에서 쓰는 주소와 포트, 경로까지 일치시킵니다. PKCE는 `S256`을 씁니다.
+1. [공개 클라이언트](mounts/realms/world/clients/aspire.yaml) 또는 [서버가 시크릿을 보관하는 클라이언트](mounts/realms/world/clients/grouper.yaml)를 참고해 `clients/`에 YAML 파일을 추가합니다. `name`에는 계정 콘솔에 표시할 이름을, `baseUrl`에는 앱의 홈 주소를 넣습니다. 콜백 주소는 앱에서 쓰는 주소와 포트, 경로까지 일치시킵니다. PKCE는 `S256`을 씁니다.
 2. 시크릿이 필요하면 [poc-init](../bootstrap/bin/poc-init)에서 앱과 Keycloak 파일 Vault에 같은 값을 전달합니다. 예를 들어 `${vault.grouper-oidc}`는 `/run/secrets/vault/world_grouper-oidc`를 가리킵니다. YAML에는 참조만 남깁니다.
 3. 앱의 `signin` 역할을 정의하고 `groups.yaml`에서 대상 그룹에 연결합니다. [내보내기 목록](../scripts/export-config.sh)에 새 파일을 넣습니다. [reconcile.sh](mounts/reconcile.sh)가 `clients/*.yaml`을 읽습니다.
 

@@ -26,8 +26,8 @@ else
     grouper/mounts/scripts/forms/licenseDesk.gsh
     keycloak/mounts/{krb5.conf,reconcile.sh,realms/master/realm.yaml}
     keycloak/mounts/realms/world/{api-scopes,application,authentication,federation,groups,idp-demo,profile,realm}.yaml
-    keycloak/mounts/realms/world/clients/{aspire,backstage,gateway,grouper,headlamp,scim-ui}.yaml
-    mail/mounts/smtp-cert.cnf
+    keycloak/mounts/realms/world/clients/{aspire,backstage,gateway,grouper,kubernetes,scim-ui}.yaml
+    mailpit/mounts/smtp-cert.cnf
     mock-idp/mounts/{accounts.html,config.json}
     postgres/mounts/{backstage,employment,init-db,licenses,seat-requests,workflow-notifications}.sql
     postgres/mounts/scim/{check.sql,init.sql,schema/LICENSE}

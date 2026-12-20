@@ -48,7 +48,7 @@ services:
       - ${POC_CONFIG_ROOT:-.}/ad/mounts:/opt/poc/ad:ro,z
       - ${POC_CONFIG_ROOT:-.}/grouper/templates:/opt/poc/grouper:ro,z
       - ${POC_CONFIG_ROOT:-.}/keycloak/mounts:/opt/poc/keycloak:ro,z
-      - ${POC_CONFIG_ROOT:-.}/mail/mounts:/opt/poc/mail:ro,z
+      - ${POC_CONFIG_ROOT:-.}/mailpit/mounts:/opt/poc/mail:ro,z
       - ${POC_CONFIG_ROOT:-.}/bootstrap:/poc/bootstrap:ro,z
       - ${POC_CONFIG_ROOT:-.}/config:/run/configmaps:ro,z
       - extension-keys:/extension-keys

@@ -1,0 +1,134 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres
+  namespace: poc-datastore
+  labels:
+    app.kubernetes.io/name: postgres
+    app.kubernetes.io/part-of: infra-poc
+spec:
+  serviceName: postgres-pods
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: postgres
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: postgres
+        app.kubernetes.io/part-of: infra-poc
+    spec:
+      containers:
+        - name: postgres
+          image: docker.io/library/postgres:17.12-bookworm@sha256:b05ed042e6779f57c6a9b67eb475035c254a7ac8b6dfb1280491aa5bd83da3b8
+          imagePullPolicy: IfNotPresent
+          volumeMounts:
+            - name: var-lib-postgresql-data
+              mountPath: /var/lib/postgresql/data
+            - name: opt-poc
+              mountPath: /opt/poc
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+            - name: run
+              mountPath: /run
+          readinessProbe:
+            exec:
+              command:
+                - pg_isready
+                - -U
+                - postgres
+            periodSeconds: 3
+            timeoutSeconds: 3
+          securityContext:
+            readOnlyRootFilesystem: true
+          env:
+            - name: BACKSTAGE_DB
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-env
+                  key: BACKSTAGE_DB
+            - name: GROUPER_DATABASE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-env
+                  key: GROUPER_DATABASE_PASSWORD
+            - name: KC_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-env
+                  key: KC_DB_PASSWORD
+            - name: LANG
+              value: C
+            - name: LC_COLLATE
+              value: C
+            - name: LC_CTYPE
+              value: C.UTF8
+            - name: LICENSE_DATABASE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-env
+                  key: LICENSE_DATABASE_PASSWORD
+            - name: POSTGRES_INITDB_ARGS
+              value: --encoding=UTF8 --lc-ctype=C.UTF-8 --lc-collate=C
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-env
+                  key: POSTGRES_PASSWORD
+            - name: SCIM_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-env
+                  key: SCIM_DB_PASSWORD
+            - name: SCIM_UI_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-env
+                  key: SCIM_UI_DB_PASSWORD
+            - name: TZ
+              value: :/etc/localtime
+      volumes:
+        - name: var-lib-postgresql-data
+          hostPath:
+            path: /var/lib/poc/registry
+            type: DirectoryOrCreate
+        - name: opt-poc
+          configMap:
+            name: postgres-init
+            items:
+              - key: backstage.sql
+                path: backstage.sql
+              - key: employment.sql
+                path: employment.sql
+              - key: init-db.sql
+                path: init-db.sql
+              - key: licenses.sql
+                path: licenses.sql
+              - key: check.sql
+                path: scim/check.sql
+              - key: init.sql
+                path: scim/init.sql
+              - key: V1__init_common_schema.sql
+                path: scim/schema/sql/V1__init_common_schema.sql
+              - key: V2__alter_request_path_to_text.sql
+                path: scim/schema/sql/V2__alter_request_path_to_text.sql
+              - key: V3__add_case_insensitive_user_name_unique_index.sql
+                path: scim/schema/sql/V3__add_case_insensitive_user_name_unique_index.sql
+              - key: V4__create_scim_async_events.sql
+                path: scim/schema/sql/V4__create_scim_async_events.sql
+              - key: V5__security_integrity_constraints.sql
+                path: scim/schema/sql/V5__security_integrity_constraints.sql
+              - key: seat-requests.sql
+                path: seat-requests.sql
+              - key: workflow-notifications.sql
+                path: workflow-notifications.sql
+        - name: tmp
+          emptyDir:
+            medium: Memory
+        - name: run
+          emptyDir:
+            medium: Memory
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 30
