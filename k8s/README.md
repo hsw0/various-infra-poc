@@ -1,0 +1,10 @@
+# Kubernetes 배포 원본
+
+## 설정 위치
+
+| 변경할 내용 | 수정할 파일 |
+| --- | --- |
+| 버전과 다이제스트 | [공식 차트와 CRD](upstream.yaml) |
+| Envoy Gateway와 요청 제한 서버 | [컨트롤러 values](../gateway/config/controller/values.yml) · [RLS 추가 설정](../gateway/config/controller/values-limits.yml) |
+| 인증서 | [cert-manager values](../cert-manager/config/values.yaml) |
+| Valkey와 ACL 마운트 | [Valkey values](../valkey/config/values.yaml) |

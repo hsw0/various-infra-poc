@@ -1,0 +1,109 @@
+# Official gateway-helm release. The CRDs are independent installs.
+fullnameOverride: envoy-gateway
+crds:
+  enabled: false
+topologyInjector:
+  enabled: false
+global:
+  images:
+    envoyGateway:
+      image: docker.io/envoyproxy/gateway:v1.10.1@sha256:2a44052a88f02ae07e693543b19f88a8b800e6487433b9ec63d3eefff05cf9fd
+    ratelimit:
+      # The optional RLS supplies its own complete container via JSONMerge.
+      pullPolicy: ""
+deployment:
+  envoyGateway:
+    # Leader election is disabled. Run one reconciler at a time.
+    strategy:
+      type: Recreate
+    securityContext:
+      runAsUser: 10001
+      runAsGroup: 10001
+    wasmCacheVolume:
+      emptyDir: {medium: Memory}
+    readinessProbe:
+      periodSeconds: 2
+      timeoutSeconds: 2
+  pod:
+    # Drop automatic scrape discovery. The metrics Service port stays available.
+    annotations:
+      prometheus.io/scrape: null
+      prometheus.io/port: null
+    securityContext:
+      runAsUser: 10001
+      runAsGroup: 10001
+      fsGroup: 10001
+    extraVolumes:
+      - name: eg-extension
+        hostPath: {path: /var/lib/poc/eg-extension-socket, type: DirectoryOrCreate}
+      - name: tmp
+        emptyDir: {medium: Memory}
+    extraVolumeMounts:
+      - {name: eg-extension, mountPath: /eg-extension, readOnly: true}
+      - {name: tmp, mountPath: /tmp}
+certgen:
+  job:
+    annotations:
+      helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+  rbac:
+    annotations:
+      helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+config:
+  envoyGateway:
+    gateway:
+      controllerName: gateway.envoyproxy.io/gatewayclass-controller
+    provider:
+      type: Kubernetes
+      kubernetes:
+        deploy:
+          type: GatewayNamespace
+        # The controller namespace also contains the GatewayClass's EnvoyProxy.
+        watch:
+          type: NamespaceSelector
+          namespaceSelector:
+            matchExpressions:
+              - key: kubernetes.io/metadata.name
+                operator: NotIn
+                values:
+                  - cert-manager
+                  - default
+                  - kube-node-lease
+                  - kube-public
+                  - kube-system
+        leaderElection:
+          disable: true
+    runtimeFlags:
+      disabled:
+        - PermissiveTelemetryReferenceGrant
+      enabled:
+        - ApplyClientTrafficPolicyHTTP1SettingsToClientsOnly
+        - XDSNameSchemeV2
+    extensionManager:
+      failOpen: false
+      policyResources:
+        - {group: extension.envoygateway.syscall.io, version: v1alpha1, kind: GatewayErrorPolicy}
+      hooks:
+        xdsTranslator:
+          post:
+            - Translation
+          translation:
+            listener:
+              includeAll: true
+            route:
+              includeAll: false
+            cluster:
+              includeAll: false
+            secret:
+              includeAll: false
+      service:
+        unix:
+          path: /eg-extension/server.sock
+        timeout: 3s
+    extensionApis:
+      enableEnvoyPatchPolicy: true
+      enableBackend: true
+      enableLua: true
+    admin:
+      address:
+        host: 0.0.0.0
+        port: 19000

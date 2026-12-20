@@ -1,0 +1,26 @@
+# Independent upstream releases. The checksums cover the unmodified files.
+gateway-api-crds:
+  url: https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.7.1/experimental-install.yaml
+  sha256: 4ad1573922c39c36a5806212862d913729b7d7d2c99fad09966ccfad5505da4a
+envoy-gateway-crds:
+  url: https://github.com/envoyproxy/gateway/releases/download/v1.10.1/envoy-gateway-crds.yaml
+  sha256: c312f475e7662dc8cc2c29f2d3cf23f7711bec6432e20026b7ab62d697bd8757
+helm:
+  url: https://get.helm.sh/helm-v4.3.3-linux-amd64.tar.gz
+  sha256: 6cdf79e68da335e67f615c89c9ff090ff4733dbfef5ee8fd5f93ffbdd7460656
+  executable: aa3a2a5e06dce2711845f61255956373a7360ab3ce4f961e164d15d4e5485d5a
+envoy-gateway:
+  url: oci://docker.io/envoyproxy/gateway-helm
+  version: v1.10.1
+  sha256: dfbd40989c21e3a75434e45c5bbf0ecd4cdf5a05443861eaa4f1d80782cc3148
+valkey:
+  url: https://github.com/valkey-io/valkey-helm/releases/download/valkey-1.1.1/valkey-1.1.1.tgz
+  version: 1.1.1
+  sha256: 89b798eca9e9aac3a7cd5e168bd4c79131210fbcffb10a8548f8ac46665bf106
+cert-manager-crds:
+  url: https://github.com/cert-manager/cert-manager/releases/download/v1.22.0/cert-manager.crds.yaml
+  sha256: 176cc64b25b0fe068bc2e5f474d29e0e2f11114d1cc9e313dd5e5035be48cf1c
+cert-manager:
+  url: https://charts.jetstack.io/charts/cert-manager-v1.22.0.tgz
+  version: v1.22.0
+  sha256: 32282a777ad6a5719960dc9792877520bfa209dd5344e27f642860f28bd19301

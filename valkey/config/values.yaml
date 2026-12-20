@@ -1,0 +1,36 @@
+# Single-node standalone Valkey with the existing AOF and RDB directory.
+image:
+  tag: 9.2.2-alpine@sha256:ae04a5023e8dcdcf6aee74542ca38e1e55769bad888e7b2fb99c232b6a63b21a
+podSecurityContext:
+  runAsUser: 999
+securityContext:
+  runAsUser: 999
+persistence:
+  enabled: true
+  hostPath: /var/lib/poc/redis
+extraVolumes:
+  - name: valkey-acl
+    secret: {secretName: valkey-acl}
+  - name: tmp
+    emptyDir: {medium: Memory}
+  - name: run
+    emptyDir: {medium: Memory}
+extraVolumeMounts:
+  - {name: valkey-acl, mountPath: /run/secrets/valkey, readOnly: true}
+  - {name: tmp, mountPath: /tmp}
+  - {name: run, mountPath: /run}
+# The chart's init container writes this public config. Password hashes stay in a Secret.
+extraConfig: |
+  log-format json
+  log-timestamp-format iso8601
+  aclfile /run/secrets/valkey/users.acl
+
+  maxmemory 32mb
+  maxmemory-policy noeviction
+
+  save 60 1
+  appendonly yes
+  appendfsync everysec
+
+  forkless-infrastructure-enabled yes
+  forkless-policy prefer-forkless
