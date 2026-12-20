@@ -44,35 +44,40 @@ WHERE enabled2 = 'T' AND attribute_def_name_name1 = 'etc:workflow:workflowConfig
 GROUP BY attribute_assign_id1, group_name
 HAVING count(*) = count(DISTINCT attribute_def_name_name2);
 
+-- Count each employee once, even when multiple group paths confer the same role.
+-- Native manager-based forms use admins and updaters instead of an approval group.
+CREATE OR REPLACE VIEW ext.portal_reviewers AS
+SELECT assignment.*, count(*) OVER (PARTITION BY group_id) = 1 AS sole
+FROM (
+  SELECT DISTINCT m.group_id, m.group_name, m.subject_id, m.list_name <> 'members' AS managers
+  FROM grouper.grouper_memberships_lw_v m
+  JOIN ext.portal_employees e USING (subject_id)
+  WHERE m.subject_source = 'ad' AND (
+    (m.group_name LIKE 'app:approvers:%' AND m.list_name = 'members')
+    OR (m.group_name LIKE 'access:%' AND m.list_name IN ('admins', 'updaters')))
+) assignment;
+
+-- Use the live approval stage for both decision authorization and request notifications.
+CREATE OR REPLACE VIEW ext.portal_pending_workflow_approvers AS
+SELECT DISTINCT a.id, a.group_name, a.config, m.subject_id AS approver
+FROM ext.portal_workflow_applications a
+JOIN ext.portal_workflow_forms c USING (config, group_name)
+CROSS JOIN LATERAL jsonb_array_elements(c.approvals::jsonb->'states') stage
+JOIN ext.portal_reviewers m ON m.group_id = CASE WHEN m.managers
+  THEN stage->>'approverManagersOfGroupId' ELSE stage->>'approverGroupId' END
+WHERE a.state = 'groupManager' AND stage->>'stateName' = a.state
+  AND (m.sole OR m.subject_id <> a.applicant);
+
 -- Only open requests follow the current reviewers. A decision between polls
 -- produces a result for the applicant without sending an obsolete request.
 CREATE OR REPLACE VIEW ext.portal_current_workflow_notifications AS
-SELECT a.id, a.group_name, e.action, e.recipient, a.config
-FROM ext.portal_workflow_applications a
--- Keep the application ID filterable when Backstage checks a single request before delivery.
-CROSS JOIN LATERAL (
-  SELECT 'request'::text AS action, m.subject_id AS recipient
-  FROM ext.portal_workflow_forms c
-  CROSS JOIN LATERAL jsonb_array_elements(c.approvals::jsonb->'states') stage
-  JOIN grouper.grouper_memberships_lw_v m ON m.subject_source = 'ad' AND (
-    (m.group_id = stage->>'approverManagersOfGroupId' AND m.list_name IN ('admins', 'updaters'))
-    OR (m.group_id = stage->>'approverGroupId' AND m.list_name = 'members'))
-  WHERE a.state = 'groupManager' AND stage->>'stateName' = a.state AND m.subject_id <> a.applicant
-    AND c.config = a.config AND c.group_name = a.group_name
-  UNION
-  SELECT event->>'action', a.applicant
-  FROM jsonb_array_elements(a.log->'logEntries') event
-  WHERE event->>'subjectSourceId' = 'ad'
-    AND (a.state, event->>'action') IN (('complete', 'approve'), ('rejected', 'disapprove'))
-) e;
-
--- A role can outlive an employee's departure. Portal forms and seats use only
--- current employees, then resolve their immutable IDs against AD before accepting a request.
-CREATE OR REPLACE VIEW ext.portal_reviewers AS
-SELECT DISTINCT m.group_id, m.group_name, m.subject_id
-FROM grouper.grouper_memberships_lw_v m
-JOIN ext.portal_employees e USING (subject_id)
-WHERE m.group_name LIKE 'app:approvers:%' AND m.subject_source = 'ad' AND m.list_name = 'members';
+SELECT id, group_name, 'request'::text AS action, approver AS recipient, config
+FROM ext.portal_pending_workflow_approvers
+UNION ALL
+SELECT DISTINCT a.id, a.group_name, event->>'action', a.applicant, a.config
+FROM ext.portal_workflow_applications a, jsonb_array_elements(a.log->'logEntries') event
+WHERE event->>'subjectSourceId' = 'ad'
+  AND (a.state, event->>'action') IN (('complete', 'approve'), ('rejected', 'disapprove'));
 
 -- The inbox, decisions and notifications share the current approvers for each seat request.
 -- Membership in app:license:operators only grants access to assignment tools.
@@ -80,7 +85,7 @@ CREATE OR REPLACE VIEW ext.portal_pending_seat_approvers AS
 SELECT DISTINCT r.id, r.service, m.subject_id AS approver
 FROM ext.portal_seat_requests r
 JOIN ext.portal_reviewers m ON m.group_name = 'app:approvers:' || r.service || 'Seats'
-  AND m.subject_id <> r.applicant
+  AND (m.sole OR m.subject_id <> r.applicant)
 WHERE r.state = 'pending';
 
 CREATE OR REPLACE VIEW ext.portal_pending_seat_notifications AS

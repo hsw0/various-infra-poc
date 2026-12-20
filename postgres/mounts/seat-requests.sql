@@ -18,12 +18,15 @@ CREATE TABLE IF NOT EXISTS ext.portal_seat_requests (
   reviewer varchar(126),
   decision_reason varchar(500) CHECK (decision_reason IS NULL OR (state = 'rejected' AND btrim(decision_reason) <> '')),
   decided_at timestamptz,
-  CHECK (cents >= 0 AND (seat <> 'Return' OR cents = 0)),
-  CHECK ((state = 'pending' AND reviewer IS NULL AND decided_at IS NULL)
-    OR (state = 'cancelled' AND reviewer IS NULL AND decided_at IS NOT NULL)
-    OR (state IN ('approved','rejected') AND reviewer IS NOT NULL
-      AND reviewer <> applicant AND decided_at IS NOT NULL))
+  CHECK (cents >= 0 AND (seat <> 'Return' OR cents = 0))
 );
+-- Replace the original unconditional self-review ban on existing demo volumes.
+ALTER TABLE ext.portal_seat_requests
+  DROP CONSTRAINT IF EXISTS portal_seat_requests_check2,
+  DROP CONSTRAINT IF EXISTS portal_seat_decision,
+  ADD CONSTRAINT portal_seat_decision CHECK ((state = 'pending' AND reviewer IS NULL AND decided_at IS NULL)
+    OR (state = 'cancelled' AND reviewer IS NULL AND decided_at IS NOT NULL)
+    OR (state IN ('approved','rejected') AND reviewer IS NOT NULL AND decided_at IS NOT NULL));
 CREATE UNIQUE INDEX IF NOT EXISTS portal_one_open_seat_request
   ON ext.portal_seat_requests (service, applicant) WHERE state = 'pending';
 CREATE INDEX IF NOT EXISTS portal_seat_history

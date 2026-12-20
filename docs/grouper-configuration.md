@@ -54,7 +54,7 @@ docker compose exec -T postgres psql -X -U postgres -d grouper -v ON_ERROR_STOP=
 
 [Keycloak 직원 그룹](../keycloak/mounts/realms/world/groups.yaml)이 Backstage와 Grouper의 `signin` 역할을 받습니다. Grouper 웹에서는 [인증 플러그인][auth]이 [UserInfo에서 받은 `sub`](../grouper/src/rootfs/opt/grouper/grouperWebapp/WEB-INF/classes/grouper-ui.properties)를 AD 사용자 ID로 사용합니다. Backstage는 직원 토큰을 Grouper용 토큰으로 교환합니다. [웹 서비스](../grouper/src/rootfs/opt/grouper/grouperWebapp/WEB-INF/classes/grouper-ws.properties)는 토큰의 [발급자·서명·대상](../grouper/src/rootfs/opt/grouper/grouperWebapp/WEB-INF/classes/grouper-oidc.properties)과 [호출자 `backstage`](../grouper/mounts/connections/grouper.properties)를 확인하고 같은 `sub`로 직원을 찾습니다.
 
-**승인자는 사내 아이디로 지정하고 신청·승인 이력에는 각 직원의 Consistency GUID를 기록합니다.** [포털의 두 GSH 템플릿](../grouper/src/rootfs/opt/grouper/grouperWebapp/WEB-INF/classes/grouper-portal.properties)은 로그인한 직원의 권한으로 실행합니다. 신청을 받으면 [`ext.portal_reviewers`](../postgres/mounts/workflow-notifications.sql)에서 재직 중인 승인자를 찾고 AD에서 GUID로 다시 조회합니다. 승인자가 신청자 본인뿐이거나 삭제된 계정만 남았다면 다른 담당자를 지정하세요.
+**승인자는 사내 아이디로 지정하고 신청·승인 이력에는 각 직원의 Consistency GUID를 기록합니다.** [포털의 두 GSH 템플릿](../grouper/src/rootfs/opt/grouper/grouperWebapp/WEB-INF/classes/grouper-portal.properties)은 로그인한 직원의 권한으로 실행합니다. 신청을 받으면 [`ext.portal_reviewers`](../postgres/mounts/workflow-notifications.sql)에서 재직 중인 승인자를 찾고 AD에서 GUID로 다시 조회합니다. 재직 중인 승인자가 한 명이면 본인 신청도 결재할 수 있습니다. 두 명 이상이면 신청자를 제외합니다. 삭제된 계정만 남았다면 새 담당자를 지정하세요.
 
 | 신청 종류 | 확인할 그룹 | 결재할 때 확인하는 내용 |
 | --- | --- | --- |
@@ -72,7 +72,7 @@ docker compose exec -T postgres psql -X -U postgres -d grouper -v ON_ERROR_STOP=
 
 | 바꿀 항목 | 기존 정책으로 먼저 처리할 일 |
 | --- | --- |
-| [승인자 인계](workflows.md#승인자-인계하기) | 후임자가 직원 명단에서 `active` 상태이고 `access:org:Employee`에 직접 가입돼 있는지 확인합니다. 좌석 운영자에게도 같은 조건을 적용합니다. 미결 신청의 승인자로 신청자 본인만 남게 된다면 다른 승인자를 유지하거나 기존 담당자가 먼저 결재합니다. |
+| [승인자 인계](workflows.md#승인자-인계하기) | 후임자가 직원 명단에서 `active` 상태이고 `access:org:Employee`에 직접 가입돼 있는지 확인합니다. 좌석 운영자에게도 같은 조건을 적용합니다. 인계한 뒤 미결 신청의 승인자가 본인뿐이면 본인의 승인함에 표시됩니다. |
 | 신청 자격 | 승인자가 미결 신청을 모두 처리합니다. 승인된 건은 그룹 가입과 완료 메일 처리가 끝날 때까지 기다립니다. 신청 자격이 바뀌어도 이미 부여한 권한은 자동으로 회수되지 않습니다. |
 | 신청서 폐지 또는 전송 대상 변경 | 미결 신청을 모두 처리한 뒤 기존 그룹의 권한을 전부 반납합니다. AD 또는 SCIM 그룹에서도 해당 구성원이 모두 빠졌는지 확인합니다. 좌석 그룹은 [예산·좌석 원장](licenses.md#서비스별-좌석-처리-방식)까지 비웁니다. |
 | 좌석 코드 삭제·이름 변경 | [교체 절차와 확인 SQL](licenses.md#사용-중인-좌석-코드를-바꿀-때)로 이전 코드가 미결 신청, 현재 멤버십과 원장에 남아 있는지 확인합니다. 화면 표시만 바꾸려면 `code`를 유지하고 `label`을 바꿉니다. |

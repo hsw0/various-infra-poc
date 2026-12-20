@@ -131,7 +131,7 @@ DB 암호와 세션 키는 Backstage를 시작할 때 환경 변수로 전달합
 3. **직원 계정으로 로그인해 주세요**가 표시되면 [인사 명단](domain.md#입사부터-퇴사까지-명단-관리)에 해당 직원이 있는지, Grouper의 `access:org:Employee` 그룹에 가입했는지 확인합니다. 새 직원이 Keycloak에 나타나지 않으면 [AD 식별자 초기화 상태](ad-identity.md#새-직원이-검색되지-않을-때)를 먼저 확인합니다.
 4. **사용자 토큰을 교환할 수 없습니다**가 표시되면 `grouper.tokenEndpoint`가 로그인에 쓰는 Keycloak 영역을 가리키는지 확인합니다. [Backstage 클라이언트](../keycloak/mounts/realms/world/clients/backstage.yaml)의 토큰 교환과 `grouper-ws` 범위, `grouper.wsUrl`의 웹 서비스 버전도 대조하세요.
    [Grouper 연결 설정](../backstage/src/plugins/grouper-backend/package.json)과 [API 명세 경로 `apiTest.catalog`](../backstage/src/plugins/api-test-backend/package.json)는 각 플러그인의 `configSchema`에서 관리합니다.
-5. **신청 불가**가 보이거나 신청 버튼이 없으면 신청 자격과 [승인 담당자](workflows.md#그룹별-가입-정책)를 확인합니다. 본인이 유일한 승인자면 해당 권한은 `available`에서 빠지고 좌석은 `canRequest: false`로 표시됩니다. 이미 받은 팀 권한은 직접 반납할 수 있습니다.
+5. **신청 불가**가 보이거나 신청 버튼이 없으면 신청 자격과 [승인 담당자](workflows.md#그룹별-가입-정책)를 확인합니다. 담당자가 없으면 권한은 `available`에서 빠지고 좌석은 `canRequest: false`로 표시됩니다. 본인이 단독 승인자면 신청한 뒤 승인함에서 직접 처리합니다. 이미 받은 팀 권한은 직접 반납할 수 있습니다.
 6. Grouper를 재시작한 뒤 첫 조회만 느리다면 `portalWorkflow`와 `portalLicenses`를 처음 컴파일하는 데 걸리는 시간을 확인합니다.
    [Backstage 백엔드](../backstage/src/plugins/grouper-backend/src/index.ts)에서 Keycloak 토큰 교환의 제한 시간은 10초입니다. Grouper 웹 서비스의 응답을 기다리는 시간은 요청에 따라 다릅니다. 본인 목록을 조회할 때는 템플릿당 최대 60초, 동료 프로필을 조회하거나 변경을 요청할 때는 최대 30초입니다.
    [Gateway](../config/resource/grouper.yaml)의 제한 시간은 `GET /api/groups`가 75초, `GET /api/groups/profile`을 포함한 나머지 Backstage 요청은 45초입니다. 본인 목록 조회는 두 템플릿을 병렬로 실행하므로 전체 제한 시간을 조정할 때는 토큰 교환 시간과 두 조회 중 더 오래 걸리는 쪽의 시간을 합산합니다.
@@ -144,7 +144,7 @@ DB 암호와 세션 키는 Backstage를 시작할 때 환경 변수로 전달합
 
 일반 플러그인은 `backstage` DB에서 스키마를 나눠 사용합니다. 신청 알림을 만드는 `groups` 플러그인은 `grouper` DB에 연결합니다.
 
-1. [알림 작업](../backstage/src/plugins/grouper-backend/src/notifications.ts)이 15초마다 [조회용 뷰](../postgres/mounts/workflow-notifications.sql) `ext.portal_workflow_notifications`에서 미발송 건을 최대 50개씩 처리합니다. 승인 대기 중에는 신청자를 제외한 현재 승인자에게 알림을 보냅니다. 승인·반려 후에는 신청자에게만 보냅니다.
+1. [알림 작업](../backstage/src/plugins/grouper-backend/src/notifications.ts)이 15초마다 [조회용 뷰](../postgres/mounts/workflow-notifications.sql) `ext.portal_workflow_notifications`에서 미발송 건을 최대 50개씩 처리합니다. 승인 대기 중에는 결재할 수 있는 담당자에게 알림을 보냅니다. 단독 승인자라면 본인 신청 알림도 받습니다. 승인·반려 후에는 신청자에게만 보냅니다.
 2. 발송 직전에 신청 번호·동작·수신자 GUID로 다시 조회합니다. 재직자 명단에서 수신자의 GUID와 사내 아이디가 일대일로 대응할 때만 알림을 보냅니다. 이때 `recipient_login`을 사용해 Backstage의 `user:default/<사내 아이디>`로 전달합니다. 소속이나 담당자가 바뀌었다면 [인계 후 확인 순서](workflows.md#알림)를 따릅니다.
 3. 발송에 성공하면 `groups.notification_receipts`에 신청 번호·동작·수신자 GUID를 기록합니다. 로그인 이름이 바뀌어도 이미 보낸 건은 다시 발송하지 않습니다. 기록에 실패하면 다음 처리 주기에 같은 알림을 다시 보낼 수 있습니다.
 

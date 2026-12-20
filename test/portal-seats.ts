@@ -91,8 +91,7 @@ async function employee(browser: Browser, id: string, seats: Tool[], permissions
     const actual = data.products.find(item => item.id === service);
     assert.ok(actual, service + ' 서비스가 포털에 없습니다.');
     if (expected.approvers) {
-      assert.equal(actual.canRequest, expected.approvers.some(reviewer => reviewer !== id),
-        expected.name + ' 본인 외 승인자가 있어야 신청할 수 있습니다.');
+      assert.equal(actual.canRequest, expected.approvers.length > 0, expected.name);
     }
     for (const key of ['group', 'name', 'keywords', 'description', 'placeholder', 'seats', 'fulfillment'] as const) {
       assert.deepEqual(actual[key], expected[key], expected.name + ' ' + key);
@@ -399,8 +398,8 @@ async function groupPermissions(browser: Browser, operator: Page, person: Person
         assert.ok(owner.managed.includes(group), title + ' 담당자의 결재 권한을 확인하세요.');
         const permission = initial.permissions.find(item => item.group === group);
         assert.ok(permission && permission.approvers.includes(owner.employee), title + ' 담당자 표시를 확인하세요.');
-        if (permission.approvers.length === 1) {
-          assert.ok(!owner.available.includes(group), title + ' 단독 승인자에게 신청이 열려 있습니다.');
+        if (requests()[group].approvers.length === 1) {
+          assert.deepEqual(owner.permissions.find(item => item.group === group)?.approvers, [owner.employee]);
         }
         await card.getByText(owner.employee).first().waitFor();
         const reason = title + (action === 'renew' ? ' 권한이 출시 후 점검에 다시 필요합니다. ' :

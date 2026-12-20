@@ -190,7 +190,7 @@ test('IAM Identity Center tracks each permission separately and VPN reads AD', (
   assert.equal(access(portal({ available: [] }), vpn).label, '신청 불가');
 });
 
-test('a sole reviewer can return a group grant but cannot submit a request that needs another reviewer', () => {
+test('unavailable grants and seats do not disable other permissions', () => {
   const data = portal({ products: [{ ...design, canRequest: false }], available: [prod] });
   assert.equal(access(data, figma).label, '신청 불가');
   assert.equal(access(data, dev).label, '신청 불가');

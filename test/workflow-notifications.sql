@@ -117,6 +117,15 @@ END $$;
 
 -- Handover before the first poll. Neither open workflow should notify Sofia.
 SET LOCAL ROLE NONE;
+SAVEPOINT sole_reviewer;
+UPDATE grouper_memberships_lw_v SET subject_id = :'wf_minji' WHERE group_id = 'aws-review' AND subject_source = 'ad';
+DO $$
+BEGIN
+  ASSERT (SELECT array_agg(recipient_login::text) FROM portal_workflow_notifications WHERE id = 'aws')
+    = ARRAY['minji.kim'];
+END $$;
+ROLLBACK TO sole_reviewer;
+RELEASE SAVEPOINT sole_reviewer;
 UPDATE grouper_memberships_lw_v SET subject_id = :'wf_jisoo'
   WHERE group_id = 'aws-review' AND subject_id = :'wf_sofia';
 SET LOCAL ROLE svc_grouper;

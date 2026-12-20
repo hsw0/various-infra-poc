@@ -169,17 +169,9 @@ previous.requests?.each { name, former ->
   def next = policy[name]
   def moved = !next || ["form", "client", "directoryGroup", "targets"].any { former[it] != next[it] }
   def sameForm = !moved && former.eligible == next.eligible
-  if (sameForm && next.approvers.size() > 1) return
+  if (sameForm) return
   def target = GroupFinder.findByName(session, name, true)
   def instances = GrouperWorkflowInstanceService.getWorkflowInstances(target, former.form)
-  if (sameForm) {
-    // A reviewer handover must leave someone who can decide each open request.
-    if (instances.any { instance ->
-      instance.workflowInstanceState in ["initiate", "groupManager"] &&
-        instance.initiatorSubject?.id == subjects[next.approvers.first()].id
-    }) throw new IllegalStateException("Keep another reviewer for pending requests on " + name)
-    return
-  }
   if (instances.any(inFlight)) {
     throw new IllegalStateException("Resolve pending requests and wait for workflow completion before changing " + name)
   }
@@ -227,12 +219,6 @@ previous.products?.findAll { it.seats }?.each { former ->
       )""").bindVars(former.id, code).select(Boolean)) {
       throw new IllegalStateException("Return or change assigned seats before removing " + former.id + "/" + code)
     }
-  }
-  def reviewers = next.approvers
-  if (seatRequests && reviewers.size() == 1 && new GcDbAccess().sql("""select exists(
-      select from ext.portal_seat_requests where service = ? and applicant = ? and state = 'pending'
-    )""").bindVars(former.id, subjects[reviewers.first()].id).select(Boolean)) {
-    throw new IllegalStateException("Keep another reviewer for pending seats on " + former.id)
   }
 }
 

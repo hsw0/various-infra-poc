@@ -8,6 +8,7 @@ import { article, button, dialog, isPortalList, open, product, refresh, submit }
 const figma = 'app:figma:users';
 const chatgpt = 'app:chatgpt:users';
 const aws = 'access:aws:Development';
+const vpn = 'access:VPN';
 const change = {
   id: '101', applicant: '김민지', applicantLogin: 'minji.kim', department: 'Data', time: Date.now(),
   group: figma, seat: 'View', cents: 0, old_seat: 'Dev', old_cents: 1500, reason: '시안 검토만 남았습니다.',
@@ -20,8 +21,8 @@ const removal: SeatChange = {
 };
 const data: PortalData = {
   subjectId: 'd6ad621d-b996-49bf-8d6f-7394cd90133e', login: 'bob', employee: 'Bob',
-  profile: {}, directory: { division: [], department: [], team: ['데이터 플랫폼'] }, managed: [], memberships: [], available: [],
-  canReview: true, titles: { [aws]: 'AWS · 개발 환경 관리', [chatgpt]: 'ChatGPT Enterprise' },
+  profile: {}, directory: { division: [], department: [], team: ['데이터 플랫폼'] }, managed: [vpn], memberships: [], available: [],
+  canReview: true, titles: { [aws]: 'AWS · 개발 환경 관리', [chatgpt]: 'ChatGPT Enterprise', [vpn]: '원격 접속' },
   products: [
     { id: 'chatgpt', group: chatgpt, fulfillment: 'groupBudget', name: 'ChatGPT Enterprise', keywords: [],
       description: '', placeholder: '', approvers: ['한지수'],
@@ -34,7 +35,9 @@ const data: PortalData = {
     { id: 'aws', name: 'AWS', keywords: [], description: '', placeholder: '' },
   ],
   permissions: [{ group: aws, service: 'aws', title: '개발 환경 관리', description: '', approvers: ['이하나'] }],
-  applications: [], history: [], approvals: [], appAccess: [], provisioned: [], retainedGroups: [],
+  applications: [{ group: vpn, client: 'vpn', name: 'VPN', icon: 'lock', keywords: [],
+    description: '사외에서 접속합니다.', placeholder: '', approvers: ['Bob'] }],
+  history: [], approvals: [], appAccess: [], provisioned: [], retainedGroups: [],
   accounts: [], slack: { excluded: true },
   licenses: { operator: true, seats: [], history: [], approvals: [], changes: [], finalReturn: false },
 };
@@ -70,6 +73,11 @@ async function mockGroups(page: Page) {
 async function searchAndFocus(page: Page) {
   await open(page, '/grouper', '업무 도구');
   const search = page.getByRole('searchbox', { name: '업무 도구 검색' });
+  // A manager may be allowed to see an application without being eligible to request it.
+  await search.fill('VPN');
+  const managed = product(page, '원격 접속');
+  await managed.getByText('신청 불가', { exact: true }).waitFor();
+  assert.equal(await button(managed, '원격 접속 신청').count(), 0);
   const trigger = button(page, 'Figma 신청');
   for (const term of ['Dev Mode', '보기']) {
     await search.fill('검색 결과 없음');

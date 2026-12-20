@@ -190,9 +190,12 @@ node test/portal-seats.ts minji.kim all --fresh
 ```sh
 node test/backstage.ts alice access:VPN
 node test/backstage.ts daniel.cho access:VPN reject
+node test/backstage.ts bob vpn approve
+node test/backstage.ts bob vpn return
+node test/backstage.ts bob reporting reject
 ```
 
-[포털 검사](../test/backstage.ts)에서는 신청자가 자신의 신청을 직접 승인할 수 없는지 확인합니다. 미결 건의 요청 알림은 담당자 Bob에게, 승인·반려 결과는 신청자에게 도착해야 합니다. 반려된 건은 **내 신청**에서 Bob이 쓴 반려 사유까지 확인합니다. 신청 직후와 결재 직후에는 목록 조회를 한 번씩 실패시켜 이전 처리 결과가 유지되는지 검사합니다. 승인한 신청만 실제 멤버십에 반영돼야 합니다.
+[포털 검사](../test/backstage.ts)는 요청 알림이 승인자에게, 처리 결과와 반려 사유가 신청자에게 도착하는지 확인합니다. Bob은 단독으로 담당하는 VPN을 직접 결재하고 반납합니다. 경영 지표 열람은 공동 담당자인 Maya Patel이 Bob의 신청을 반려합니다. 신청 직후와 결재 직후에는 목록 조회를 한 번씩 실패시켜 이전 처리 결과가 유지되는지 검사합니다. 승인한 신청만 실제 멤버십에 반영돼야 합니다.
 
 검사에서 받은 Alice의 권한은 `node test/backstage.ts alice access:VPN return`으로 반납할 수 있습니다. 신청 전과 승인·반납 후에 도구별 로그인 결과까지 비교하려면 [김민지의 VPN 실습](workflows.md#브라우저로-전-과정-검사하기)을 따릅니다.
 

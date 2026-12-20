@@ -143,13 +143,8 @@ export function ToolCatalog({ data, open, disabled }) {
     (!query || matchesProduct(item, permissionsFor(data, item), query)));
   const slack = matches('slack') && !data.slack?.excluded &&
     filter('Slack', data.slack?.name, data.slack?.description, ...(data.slack?.keywords ?? []));
-  const other = data.applications.filter(item => {
-    const { group } = item;
-    const visible = data.available.includes(group) || data.memberships.includes(group) || data.appAccess?.includes(group) ||
-      data.history.some(entry => entry.group === group && entry.action === 'initiate');
-    return matches(item.client) && visible &&
-      filter(titleFor(data, group), item.name, item.description, item.placeholder, ...item.keywords, ...item.approvers);
-  });
+  const other = data.applications.filter(item => matches(item.client) &&
+    filter(titleFor(data, item.group), item.name, item.description, item.placeholder, ...item.keywords, ...item.approvers));
   const single = selected && selected !== 'grouper';
   const count = tools.length + other.length + (slack ? 1 : 0);
   return <>
