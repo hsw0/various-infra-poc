@@ -13,8 +13,8 @@
 
 김민지(`minji.kim`)는 Technology 본부 Data 부서의 Analytics 팀에서 일합니다. 신규 직원이 포털에 보이지 않으면 [시작 스크립트](../start.sh)가 처리하는 순서대로 점검하세요.
 
-1. **명단에서 계정을 만듭니다.** [명단 검사](../bootstrap/roster.py)를 통과하면 재직 중인 직원의 이름과 메일로 Backstage 카탈로그를 만듭니다. [디렉터리 초기화](../bootstrap/directory.py)는 계정에 사번 `E0004`와 메일 `minji.kim@example.org`를 기록하고 김민지를 `Employee`, `division-Technology`, `department-Data`, `team-Analytics`에 추가합니다.
-2. **Grouper가 영구 식별자를 부여합니다.** [독립 예약 작업](../grouper/mounts/connections/ad.properties)이 매분 사용자와 그룹을 확인합니다. `mS-DS-ConsistencyGuid`가 비어 있으면 여기에 `objectGUID`를 복사합니다. 새 환경에서 `./start.sh ad`만 실행하면 이 작업은 시작되지 않습니다. `sso`를 포함해 시작하면 시작 스크립트가 AD를 준비한 뒤 예약 작업이 성공할 때까지 기다립니다.
+1. **명단을 바탕으로 AD 계정을 만듭니다.** [명단 검사](../bootstrap/roster.py)를 통과하면 재직 중인 직원의 이름과 메일로 Backstage 카탈로그를 만듭니다. [디렉터리 초기화](../bootstrap/directory.py)는 계정에 사번 `E0004`와 메일 `minji.kim@example.org`를 기록하고 김민지를 `Employee`, `division-Technology`, `department-Data`, `team-Analytics`에 추가합니다.
+2. **Grouper가 영구 식별자를 부여합니다.** [독립 예약 작업](../grouper/mounts/connections/ad.properties)이 매분 사용자와 그룹을 확인합니다. `mS-DS-ConsistencyGuid`가 비어 있으면 여기에 `objectGUID`를 복사합니다. 새 환경에서 `./start.sh ad`만 실행하면 이 작업은 시작되지 않습니다. `sso`가 포함된 묶음을 실행하면 AD가 준비된 뒤 예약 작업이 성공할 때까지 기다립니다.
 3. **Keycloak이 로그인 역할을 연결합니다.** Keycloak은 식별자가 있는 사용자와 그룹을 가져옵니다. 김민지는 `/ldap/Employee`를 통해 [Backstage와 Grouper에 로그인할 역할](../keycloak/mounts/realms/world/groups.yaml)을 받습니다. [그룹별 역할과 로그인 식별자](../keycloak/immutable-id.md)를 확인합니다.
 4. **소속에 따라 신청 자격이 정해집니다.** [Grouper 조직 동기화](../grouper/mounts/scripts/organization.gsh)는 처음 기동할 때와 이후 30초마다 AD의 조직 그룹, `Employee`, `Grouper Admin`을 `access:org`에 반영합니다. 김민지는 `access:org:department-Data` 소속이므로 데이터 연구 자료 열람을 신청할 수 있습니다.
 
@@ -39,14 +39,14 @@ hana.lee|하나|이|이하나|Technology|Data|Pipelines|Data Engineer|선임|개
 
 ### 시작 전에 확인할 사항
 
-- **사번과 로그인 ID**는 직원과 외주 인력을 통틀어 각각 고유해야 합니다. 사번은 영문 대문자·숫자·하이픈으로 최대 16자이며 하이픈으로 시작할 수 없습니다.
+- **사번과 로그인 ID**는 직원과 외주 인력을 통틀어 각각 고유해야 합니다. 사번은 영문 대문자, 숫자, 하이픈을 조합해 16자 이내로 정합니다. 첫 글자에는 하이픈을 쓸 수 없습니다.
 - **로그인 ID**는 이메일 주소와 Backstage 사용자 이름에도 쓰입니다. `minji.kim`처럼 영문 소문자로 시작하고 소문자나 숫자로 끝나는 3~20자로 정합니다. 중간에는 점과 하이픈도 쓸 수 있지만 점은 연속으로 쓸 수 없습니다. 승인자와 좌석 운영자의 ID도 같은 규칙을 따릅니다.
 - **기존 행**의 사번, 로그인 ID, 직원·외주 구분은 그대로 둡니다. `Missing roster row`가 나오면 빠진 행을 복원하고 상태를 명시합니다. AD 계정이 사라졌거나 `objectGUID`·사번이 바뀌었다면 원래 계정과 `poc_state` 볼륨의 `kube/roster.json`, `directory-accounts.json`을 대조하세요. 이름만 같은 새 계정을 만들면 다른 AD 개체가 됩니다.
-- **직속 상사 정보를 바꾸고 결재 업무를 인계합니다.** 예를 들어 Sofia Chen(`sofia.chen`)이 휴직하면 [외주 명단](../ad/mounts/contractors.psv)에서 류현(`hyeon.ryu`)의 `manager`를 박재(`jae.park`)로 바꿉니다. [권한 원장](../config/permissions.yaml)에서도 Sofia가 맡았던 AWS **운영 환경 조회**의 승인자를 변경합니다. 상사·승인자·좌석 운영자에는 재직 중인 직원을 지정하고 [미결 건 인계](workflows.md#승인자-인계하기)도 확인하세요.
+- **직속 상사 정보를 바꾸고 결재 업무를 인계합니다.** 예를 들어 Sofia Chen(`sofia.chen`)이 휴직하면 [외주 명단](../ad/mounts/contractors.psv)에서 류현(`hyeon.ryu`)의 `manager`를 박재(`jae.park`)로 바꿉니다. [권한 원장](../config/permissions.yaml)에서도 Sofia가 맡았던 AWS **운영 환경 조회**의 승인자를 변경합니다. 상사·승인자·좌석 운영자로는 재직 중인 직원을 지정하고 [미결 건 인계](workflows.md#승인자-인계하기)도 확인하세요.
 
 ### 휴직과 복직 실습
 
-이 실습은 이하나의 기존 권한과 신청에 영향을 주므로 전용 실습 환경에서 합니다. 변경 전에는 아래 두 번째 명령으로 두 GUID와 소속을 조회해 기록합니다. 직원 명단의 `hana.lee` 행에서 마지막 열만 `leave`로 바꾼 뒤 두 명령을 순서대로 실행합니다.
+휴직 처리는 이하나의 기존 권한과 신청에 영향을 주므로 전용 실습 환경에서 진행하세요. 명단을 바꾸기 전에 먼저 아래 두 번째 명령으로 이하나의 Object GUID, Consistency GUID와 소속을 조회해 기록합니다. 직원 명단의 `hana.lee` 행에서 마지막 열만 `leave`로 바꾼 뒤 두 명령을 순서대로 실행합니다.
 
 ```sh
 ./start.sh backstage
@@ -54,9 +54,9 @@ docker compose exec -T ad samba-tool user show hana.lee \
   --attributes=employeeID,objectGUID,mS-DS-ConsistencyGuid,userAccountControl,memberOf
 ```
 
-1. 사번은 `E0006`이고 `userAccountControl`에 계정 비활성화 비트(`2`)가 설정돼야 합니다. 기본 계정에서는 이 값이 `512`에서 `514`로 바뀝니다. `memberOf`에서 `Employee`와 이전 소속이 빠집니다. Backstage 직원 명단과 `.local/demo-accounts`에서도 이하나의 계정이 사라집니다.
+1. 사번은 `E0006`이고 `userAccountControl`에 계정 비활성화 비트(`2`)가 설정돼야 합니다. 기본 설정에서는 `userAccountControl` 값이 `512`에서 `514`로 바뀝니다. `memberOf`에서 `Employee`와 이전 소속이 빠집니다. Backstage 직원 명단과 `.local/demo-accounts`에서도 이하나의 계정이 사라집니다.
 2. [Grouper](grouper-configuration.md#휴직과-퇴사-처리-확인)에서 미결 신청이 종료되고 권한이 회수됐는지 확인합니다. [연동 서비스](scim.md#휴직과-퇴사-처리-확인)에서는 이하나의 계정이 비활성화됐는지, 해당 계정이 모든 권한 그룹에서 빠졌는지 확인합니다. Figma 좌석과 ChatGPT 예산은 [원장](licenses.md)에서도 확인합니다. 기존 로그인 세션은 [Keycloak과 각 앱](../keycloak/immutable-id.md)에서 별도로 회수합니다.
-3. `memberOf`에서 `Portal-VPN` 같은 앱 그룹이 빠지면 같은 행의 마지막 열을 `active`로 되돌리고 위 명령을 다시 실행합니다. 두 GUID가 이전과 같은지, AD와 자동 부여 서비스에서 계정이 다시 활성화됐는지 확인합니다.
+3. `memberOf`에서 `Portal-VPN` 같은 앱 그룹이 빠지면 같은 행의 마지막 열을 `active`로 되돌리고 위 명령을 다시 실행합니다. 두 GUID가 이전과 같은지, AD 계정과 자동 가입 대상 서비스의 계정이 다시 활성화됐는지 확인합니다.
 
 | 복직이 멈춘 이유 | 조치 |
 | --- | --- |
@@ -77,7 +77,7 @@ docker compose exec -T ad samba-tool user show minji.kim --attributes=mail,depar
 
 ## 계정 종류와 조회 범위
 
-[도메인 초기화](../ad/mounts/ad.sh) 스크립트는 `DC=directory,DC=poc,DC=test` 아래에 `OU=World`를 만들고 그 아래에 표에 나온 세 OU를 만듭니다. 직원과 외주 인력의 사용자 로그인 이름(UPN)은 메일 주소와 같습니다.
+[도메인 초기화](../ad/mounts/ad.sh) 스크립트는 `DC=directory,DC=poc,DC=test` 아래에 `OU=World`를 만들고 그 안에 다음 세 OU를 구성합니다. 직원과 외주 인력의 사용자 로그인 이름(UPN)은 메일 주소와 같습니다.
 
 | 위치 | 기본 구성 | 관리 기준 |
 | --- | --- | --- |
@@ -93,7 +93,7 @@ docker compose exec -T ad samba-tool user show minji.kim --attributes=mail,depar
 
 본인의 식별자는 Backstage [개인 설정 → 일반 → 내 프로필](https://backstage.poc.localhost:8443/settings)에서 확인합니다. 동료의 식별자가 필요하면 [서비스 목록에서 해당 직원을 찾아](portal.md#동료의-소속과-계정-찾기) **AD 계정 식별자**를 펼치세요. 두 화면 모두 SID와 두 GUID를 복사할 수 있습니다. 외주 인력처럼 직원 카탈로그에 없는 사람은 [Grouper](grouper.md)에서 찾으세요. 식별자를 아는 것만으로 권한이 생기지는 않습니다.
 
-| 표시 | 확인할 때 |
+| 표시 | 용도 |
 | --- | --- |
 | SID(`objectSid`) | Windows의 사용자·그룹 권한을 대조합니다. |
 | Object GUID(`objectGUID`) | 특정 AD 개체가 교체됐는지 확인합니다. 새 포리스트에서 개체를 다시 만들면 달라질 수 있습니다. |

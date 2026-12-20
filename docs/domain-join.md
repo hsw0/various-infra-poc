@@ -18,11 +18,11 @@ Compose 호스트에서 저장소 루트로 이동해 DC를 준비합니다. 포
 docker compose ps ad
 ```
 
-`healthy`는 DC 내부에서 LDAPS 응답을 확인한 결과입니다. **기본 Compose 설정에서는 AD 포트를 호스트에 공개하지 않습니다.** 대상 PC나 VM에서 DC의 실습망 주소로 접속할 수 있도록 격리망을 먼저 준비하세요. 브라우저용 `localhost:8443`은 AD 가입에 사용할 수 없습니다.
+`healthy`는 DC 내부에서 LDAPS 응답을 확인한 결과입니다. **기본 Compose 설정에서는 AD 포트를 호스트에 공개하지 않습니다.** 대상 PC나 VM과 DC가 서로 통신할 수 있는 격리된 실습망을 먼저 준비하세요. 브라우저용 `localhost:8443`은 AD 가입에 사용할 수 없습니다.
 
-- **DNS와 시각**을 확인합니다. PC의 DNS 서버로 DC를 지정합니다. 도메인은 `directory.poc.test`, DC는 `dc.directory.poc.test`입니다. PC와 DC의 시계를 동기화합니다.
-- **통신 요건**을 확인합니다. DNS, Kerberos, LDAP, SMB와 RPC 통신이 필요합니다. RPC에는 동적 포트도 필요합니다. [Microsoft의 통신 요건](https://learn.microsoft.com/en-us/troubleshoot/windows-server/active-directory/active-directory-domain-join-troubleshooting-guidance#port-requirements)과 [DC 설정](../ad/mounts/dc-policy.conf)을 대조합니다. Kerberos 영역은 `DIRECTORY.POC.TEST`이고 DC는 AES128·AES256과 서명된 SMB 3.1.1 이상을 사용합니다.
-- **고유한 컴퓨터 이름과 가입 계정**을 준비합니다. PC의 로컬 관리자 권한과 AD의 [컴퓨터 계정 생성 권한](domain.md#컴퓨터-계정-생성과-위임)이 필요합니다. 일반 직원의 기본 생성 한도는 0입니다. 실습 예시는 [계정 파일](setup.md#로컬-계정과-tls) `.local/samba-admin`의 `POC\admin`을 사용합니다. 운영에서는 가입 권한을 위임한 계정과 전용 컴퓨터 OU를 지정하세요.
+- **DNS와 시각**을 확인합니다. PC의 DNS 서버로 DC를 지정합니다. 도메인은 `directory.poc.test`, DC는 `dc.directory.poc.test`입니다. PC와 DC의 시각을 동기화합니다.
+- **통신 요건**을 확인합니다. DNS, Kerberos, LDAP, SMB와 RPC 통신을 허용해야 합니다. RPC 통신에는 동적 포트도 필요합니다. [Microsoft의 통신 요건](https://learn.microsoft.com/en-us/troubleshoot/windows-server/active-directory/active-directory-domain-join-troubleshooting-guidance#port-requirements)과 [DC 설정](../ad/mounts/dc-policy.conf)을 대조합니다. Kerberos 영역은 `DIRECTORY.POC.TEST`이고 DC는 AES128·AES256과 서명된 SMB 3.1.1 이상을 사용합니다.
+- **고유한 컴퓨터 이름과 가입 계정**을 준비합니다. PC의 로컬 관리자 권한과 AD의 [컴퓨터 계정 생성 권한](domain.md#컴퓨터-계정-생성과-위임)이 필요합니다. 일반 직원이 기본 권한으로 만들 수 있는 컴퓨터 계정은 0개입니다. 실습 예시는 [계정 파일](setup.md#로컬-계정과-tls) `.local/samba-admin`의 `POC\admin`을 사용합니다. 운영에서는 가입 권한을 위임한 계정과 전용 컴퓨터 OU를 지정하세요.
 
 컴퓨터와 gMSA는 [직원·그룹 영구 식별자 작업](ad-identity.md) 대상에서 제외합니다. 컴퓨터를 `OU=Users,OU=World`에 넣거나 가입 담당자에게 직원 식별자 쓰기 권한을 줄 필요가 없습니다.
 
@@ -43,7 +43,7 @@ Resolve-DnsName dc.directory.poc.test
 Add-Computer -DomainName directory.poc.test -Credential (Get-Credential 'POC\admin') -Restart
 ```
 
-재부팅 후 `POC\alice`로 로그인합니다. Alice의 암호는 `.local/demo-accounts`의 `alice@example.org` 행에서 확인합니다. Alice로 로그인한 터미널에서 `whoami`를 실행해 `poc\alice`가 표시되는지 확인합니다. 관리자 권한으로 PowerShell을 열고 다음 명령을 실행합니다. 결과가 `True`이면 컴퓨터와 도메인 사이의 보안 채널도 정상입니다.
+재부팅 후 `POC\alice`로 로그인합니다. Alice의 암호는 `.local/demo-accounts`의 `alice@example.org` 행에서 확인합니다. 터미널에서 `whoami`를 실행해 `poc\alice`가 표시되는지 확인합니다. 관리자 권한으로 PowerShell을 열고 다음 명령을 실행합니다. 결과가 `True`이면 컴퓨터와 도메인 사이의 보안 채널도 정상입니다.
 
 ```powershell
 Test-ComputerSecureChannel
@@ -72,7 +72,7 @@ id alice@directory.poc.test
 
 ### 위임받은 계정으로 시험하기
 
-[EL10 위임 가입 검사](testing.md#el10-위임-가입)는 별도 실습 컨테이너와 임시 OU를 사용합니다. [검사 코드](../test/el10-join.sh)는 도메인 가입 직후와 머신 암호 변경 후에 각각 호스트 서비스 티켓을 검증하고 키 버전이 올랐는지 확인합니다. `adcli join`을 직접 호출할 때는 OU를 `--domain-ou`로 지정합니다. `--os-name=AlmaLinux`를 쓰려면 [위임 항목](../test/el10-join-ou.py)에 `operatingSystem` 쓰기 권한도 포함합니다.
+[EL10 위임 가입 검사](testing.md#el10-위임-가입)는 별도 실습 컨테이너와 임시 OU를 사용합니다. [검사 코드](../test/el10-join.sh)는 도메인 가입 직후와 머신 암호를 바꾼 뒤에 호스트 서비스 티켓을 각각 검증합니다. 암호를 바꾼 뒤 키 버전이 올랐는지도 확인합니다. `adcli join`을 직접 호출할 때는 OU를 `--domain-ou`로 지정합니다. `--os-name=AlmaLinux`를 쓰려면 [위임 항목](../test/el10-join-ou.py)에 `operatingSystem` 쓰기 권한도 포함합니다.
 
 ## 가입이 되지 않을 때
 
@@ -118,4 +118,4 @@ sudo adcli testjoin --domain=directory.poc.test
 id alice@directory.poc.test
 ```
 
-옵션을 지원하지 않거나 복구가 실패하면 기존 SSSD 설정과 가입 오류를 보존하고 컴퓨터 계정의 재사용 권한을 확인합니다. Toolbox는 전용 keytab과 가입 스크립트를 사용하므로 [Toolbox 진단 절차](toolbox.md#사용자를-찾지-못할-때)를 따릅니다.
+옵션을 지원하지 않거나 복구가 실패하면 기존 SSSD 설정과 가입 오류 로그를 보관하고 컴퓨터 계정의 재사용 권한을 확인합니다. Toolbox는 전용 keytab과 가입 스크립트를 사용하므로 [Toolbox 진단 절차](toolbox.md#사용자를-찾지-못할-때)를 따릅니다.
