@@ -421,7 +421,7 @@ services:
       - "/root:mode=0700"
       - /var/cache/samba
       - /var/log/samba
-    image: docker.io/smblds/smblds:latest@sha256:45dd3ab4ac0bffff0395015324279a02da9e5d187ff29db60bdb45f22059bd50
+    image: docker.io/smblds/smblds:latest@sha256:f3e9b39e14de4cda1341aba44f28c61bd9da53b37be3ea130ceac6cd2504029a
     hostname: dc
     dns: [127.0.0.1]
     networks:
@@ -454,7 +454,7 @@ services:
   postgres:
     <<: *rootfs
     image: >-
-      docker.io/library/postgres:17.12-bookworm@sha256:1eff563f6c868b9b433566e9f3cf6e5c79fbd3b95bf70ec7277d376cdbfc50d7
+      docker.io/library/postgres:17.12-bookworm@sha256:b05ed042e6779f57c6a9b67eb475035c254a7ac8b6dfb1280491aa5bd83da3b8
     environment:
       <<: *locale
       POSTGRES_PASSWORD: ${POC_POSTGRES_PASSWORD:-}
