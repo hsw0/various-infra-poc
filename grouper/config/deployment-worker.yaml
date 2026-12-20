@@ -1,0 +1,188 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: grouper-worker
+  namespace: grouper
+  labels:
+    app.kubernetes.io/name: grouper
+    app.kubernetes.io/component: daemon
+    app.kubernetes.io/part-of: infra-poc
+spec:
+  replicas: 1
+  # Do not overlap the directory-only scheduler with the full provisioning job set.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: grouper
+      app.kubernetes.io/component: daemon
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: grouper
+        app.kubernetes.io/component: daemon
+        app.kubernetes.io/part-of: infra-poc
+    spec:
+      containers:
+        - name: grouper-worker
+          image: localhost/envoygateway-poc-grouper:7.10.1
+          imagePullPolicy: Never
+          volumeMounts:
+            - name: run-secrets
+              mountPath: /run/secrets
+              readOnly: true
+            - name: trust
+              mountPath: /run/configmaps/trust
+              readOnly: true
+            - name: run-configmaps-grouper
+              mountPath: /run/configmaps/grouper
+              readOnly: true
+            - name: run-configmaps-grouper
+              mountPath: /opt/grouper/grouperWebapp/WEB-INF/classes/grouper-loader.properties
+              subPath: grouper-loader.properties
+              readOnly: true
+            - name: run-grouper-scripts
+              mountPath: /run/grouper/scripts
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+            - name: run
+              mountPath: /run
+          args:
+            - daemon
+          readinessProbe:
+            exec:
+              command:
+                - curl
+                - -fsS
+                - -o
+                - /dev/null
+                - http://127.0.0.1:8080/grouper/status?diagnosticType=trivial
+            periodSeconds: 10
+            timeoutSeconds: 5
+          securityContext:
+            runAsNonRoot: true
+            readOnlyRootFilesystem: true
+          env:
+            - name: AD_DOMAIN
+              value: DIRECTORY.POC.TEST
+            - name: GROUPER_AUTO_DDL_UPTOVERSION
+              value: v7.*.*
+            - name: GROUPER_DATABASE_CONNECTION_POOL_SIZE
+              value: '32'
+            - name: GROUPER_DATABASE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: grouper-worker-env
+                  key: GROUPER_DATABASE_PASSWORD
+            - name: GROUPER_DATABASE_URL
+              value: jdbc:postgresql://postgres.poc-datastore.svc.cluster.local:5432/grouper?currentSchema=grouper&connectTimeout=2
+            - name: GROUPER_DATABASE_USERNAME
+              value: svc_grouper
+            - name: GROUPER_LDAP_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: grouper-worker-env
+                  key: GROUPER_LDAP_PASSWORD
+            - name: GROUPER_MORPHSTRING_ENCRYPT_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: grouper-worker-env
+                  key: GROUPER_MORPHSTRING_ENCRYPT_KEY
+            - name: GROUPER_UI_URL
+              value: https://grouper.poc.localhost:8443/grouper
+            - name: JAVA_TOOL_OPTIONS
+              value: -Djavax.net.ssl.trustStore=/tmp/grouper-runtime/cacerts -Duser.home=/tmp
+            - name: LANG
+              value: C
+            - name: LC_COLLATE
+              value: C
+            - name: LC_CTYPE
+              value: C.UTF8
+            - name: LDAP_BIND_USER
+              value: svc_grouper@directory.poc.test
+            - name: LDAP_URL
+              value: ldaps://dc.directory.poc.test:636
+            - name: LICENSE_DATABASE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: grouper-worker-env
+                  key: LICENSE_DATABASE_PASSWORD
+            - name: OIDC_CLIENT_ID
+              value: grouper
+            - name: OIDC_CLIENT_SECRET_FILE
+              value: /run/secrets/grouper-oidc
+            - name: OIDC_ISSUER
+              value: https://sso.poc.localhost:8443/realms/world
+            - name: SMTP_PASSWORD_FILE
+              value: /run/secrets/grouper-smtp
+            - name: TZ
+              value: :/etc/localtime
+      volumes:
+        - name: run-secrets
+          hostPath:
+            path: /var/lib/poc/poc_grouper
+            type: DirectoryOrCreate
+        - name: trust
+          projected:
+            sources:
+              - clusterTrustBundle:
+                  name: gateway
+                  path: gateway.pem
+              - clusterTrustBundle:
+                  name: ad-dc
+                  path: ad-dc.pem
+              - configMap:
+                  name: mailpit
+                  items:
+                    - key: mailpit.pem
+                      path: mailpit.pem
+        - name: run-configmaps-grouper
+          configMap:
+            name: grouper-connections
+            items:
+              - key: ad.properties
+                path: ad.properties
+              - key: directory-loader.properties
+                path: directory-loader.properties
+              - key: grouper-loader.properties
+                path: grouper-loader.properties
+              - key: grouper-ui.properties
+                path: grouper-ui.properties
+              - key: grouper.properties
+                path: grouper.properties
+              - key: subject.properties
+                path: subject.properties
+        - name: run-grouper-scripts
+          configMap:
+            name: grouper-scripts
+            items:
+              - key: ad-consistency-guid.gsh
+                path: ad-consistency-guid.gsh
+              - key: bootstrap.gsh
+                path: bootstrap.gsh
+              - key: directory-groups.gsh
+                path: directory-groups.gsh
+              - key: employment.gsh
+                path: employment.gsh
+              - key: licenseDesk.gsh
+                path: forms/licenseDesk.gsh
+              - key: organization.gsh
+                path: organization.gsh
+              - key: portal-licenses.gsh
+                path: portal-licenses.gsh
+              - key: portal-workflow.gsh
+                path: portal-workflow.gsh
+              - key: scim-accounts.gsh
+                path: scim-accounts.gsh
+              - key: seed.gsh
+                path: seed.gsh
+        - name: tmp
+          emptyDir:
+            medium: Memory
+        - name: run
+          emptyDir:
+            medium: Memory
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 30

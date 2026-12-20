@@ -1,5 +1,7 @@
 # Kubernetes 배포 원본
 
+각 서비스의 `config/`에서 Kubernetes 매니페스트와 Helm values를 수정합니다. 예를 들어 [Backstage의 Service](../backstage/config/service.yaml)에서 수신 포트를, [Deployment](../backstage/config/deployment.yaml)에서 환경 변수와 마운트를 변경합니다. 이미지를 직접 만드는 서비스는 [Dockerfile과 빌드 소스](../backstage/image/)를 `image/`에 둡니다. 실행 중에 읽는 [설정 파일](../backstage/mounts/)은 `mounts/`에 있습니다.
+
 ## 설정 위치
 
 | 변경할 내용 | 수정할 파일 |
@@ -12,3 +14,29 @@
 | 인증서 | [cert-manager values](../cert-manager/config/values.yaml) · [실습용 CA](../cert-manager/config/ca.yaml) · [외부 HTTPS](../gateway/config/infrastructure/certificate.yml) · [모의 메트릭](../mock-metrics/config/certificate.yaml) · [AD CA](../ad/config/issuer.yaml)와 [LDAPS](../ad/config/certificate.yaml) |
 | Valkey와 ACL 마운트 | [Valkey values](../valkey/config/values.yaml) |
 | 부하 실험 | [실험용 Pod](../mock-metrics/config/origins.yaml) · [집계 API](../mock-metrics/config/api.yaml) · [모의 메트릭 서버](../mock-metrics/config/deployment.yaml) |
+
+## 서비스 선택과 포트
+
+- 앱은 `app.kubernetes.io/name`으로 선택합니다. Grouper는 [웹과 WS](../grouper/config/deployment-web.yaml)에 `app.kubernetes.io/component: ws`, [백그라운드 작업](../grouper/config/deployment-worker.yaml)에 `daemon`을 지정합니다. [Service](../grouper/config/service.yaml)는 `ws`만 선택합니다.
+- 실행기가 직접 정리할 리소스에는 `app.kubernetes.io/part-of: infra-poc`를 붙입니다. Helm과 Envoy Gateway가 관리하는 리소스에는 각 도구가 지정한 레이블을 유지합니다.
+- HTTP는 TCP 80과 8080 모두 `http`입니다. [Gateway](../gateway/config/infrastructure/services.yml)는 TCP 443을 `https`, UDP 443을 `quic`으로 구분합니다. [AD](../ad/config/service.yaml)는 CoreDNS처럼 UDP 53에 `dns`, TCP 53에 `dns-tcp`를 씁니다. 88번 포트는 UDP면 `kerberos-udp`, TCP면 `kerberos-tcp`입니다.
+
+## Pod 교체 방식
+
+기본값은 `RollingUpdate`입니다. 일반적으로 Service는 준비된 Pod에만 트래픽을 보냅니다. `publishNotReadyAddresses: true`를 지정한 Service는 준비가 끝나기 전에도 Pod 주소를 게시합니다.
+Deployment 중에서 기존 Pod를 먼저 종료해야 하는 다음 항목에만 `Recreate`를 지정합니다.
+
+| 대상 | 동시에 실행하지 않는 이유 |
+| --- | --- |
+| 오류 확장 서버, RLS | 각각 `/eg-extension/server.sock`, `/metrics/rls.sock`을 열기 전에 기존 소켓을 지웁니다. |
+| Envoy Gateway 컨트롤러 | 리더 선출을 껐으므로 컨트롤러가 둘이면 같은 리소스를 동시에 갱신할 수 있습니다. |
+| Keycloak | `KC_CACHE=local`이므로 로그인 도중 다른 Pod로 연결되면 진행 상태를 공유하지 못합니다. |
+| Grouper 워커 | [디렉터리 초기화](../grouper/mounts/connections/directory-loader.properties)가 끝나면 모든 예약 작업을 실행하는 워커로 교체합니다. 이때 두 워커가 동시에 실행되지 않도록 합니다. |
+
+Valkey는 공식 차트의 단일 노드 기본값을 따릅니다.
+
+## Samba AD와 PostgreSQL
+
+[Samba AD](../ad/config/statefulset.yaml)와 [PostgreSQL](../postgres/config/statefulset.yaml)은 각각 StatefulSet으로 실행합니다. 두 StatefulSet 모두 복제본 수를 1로 유지하세요. 복제본을 늘리거나 실행 중인 Pod를 강제로 삭제하면 두 Pod가 같은 데이터 파일을 열 수 있습니다.
+
+`ad-pods`와 `postgres-pods`는 각 Pod에 DNS 이름을 부여하는 헤드리스 Service입니다. 앱은 기존 `ad`와 `postgres` Service에 접속합니다. Samba가 도메인 컨트롤러를 계속 `DC`로 인식하도록 컨테이너의 호스트 이름은 `hostnameOverride`로 `dc`에 고정합니다.
