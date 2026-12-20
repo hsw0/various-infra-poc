@@ -7,23 +7,23 @@ root=$state/credentials
 exec 9>"$state/init.lock"
 flock 9
 prepare_smtp() (
-  root=$1
+  local credentials=$1
   # Also replace the original 90-day certificates on the first upgrade.
-  if [ -s "$root/smtp/mail.key" ] &&
-     openssl x509 -in "$root/smtp/mail.crt" -noout -checkend 7776000 >/dev/null 2>&1; then
+  if [ -s "$credentials/smtp/mail.key" ] &&
+     openssl x509 -in "$credentials/smtp/mail.crt" -noout -checkend 7776000 >/dev/null 2>&1; then
     return
   fi
-  tmp=$(mktemp -d "$root/.smtp.XXXXXXXX")
+  tmp=$(mktemp -d "$credentials/.smtp.XXXXXXXX")
   trap 'rm -rf "$tmp"' EXIT
   dir=$tmp/smtp
   mkdir "$dir"
   openssl req -x509 -newkey rsa:3072 -nodes -days 1825 -config mail/smtp-cert.cnf \
     -keyout "$dir/mail.key" -out "$dir/mail.crt"
   chmod 0444 "$dir"/{mail.crt,mail.key}
-  if [ -d "$root/smtp" ]; then
+  if [ -d "$credentials/smtp" ]; then
     # Leave the expiring certificate in place until the new key is ready.
-    mv "$dir/mail.key" "$root/smtp/"
-    mv "$dir/mail.crt" "$root/smtp/"
+    mv "$dir/mail.key" "$credentials/smtp/"
+    mv "$dir/mail.crt" "$credentials/smtp/"
     return
   fi
   for app in keycloak grouper; do
@@ -33,21 +33,21 @@ prepare_smtp() (
     printf 'svc_%s:%s\n' "$app" "$hash" >>"$dir/users"
   done
   chmod 0444 "$dir"/{grouper,keycloak,users}
-  mv "$dir" "$root/"
+  mv "$dir" "$credentials/"
 )
 prepare_backstage() (
-  root=$1
-  tmp=$(mktemp -d "$root/.backstage.XXXXXXXX")
+  local credentials=$1
+  tmp=$(mktemp -d "$credentials/.backstage.XXXXXXXX")
   trap 'rm -rf "$tmp"' EXIT
-  if [ ! -s "$root/backstage-oidc" ]; then
+  if [ ! -s "$credentials/backstage-oidc" ]; then
     openssl rand -hex 32 | tr -d '\n' >"$tmp/oidc"
     chmod 0444 "$tmp/oidc"
-    mv "$tmp/oidc" "$root/backstage-oidc"
+    mv "$tmp/oidc" "$credentials/backstage-oidc"
   fi
   for key in db session; do
-    [ ! -s "$root/backstage-$key.env" ] || continue
+    [ ! -s "$credentials/backstage-$key.env" ] || continue
     printf 'BACKSTAGE_%s=%s\n' "$(printf %s "$key" | tr '[:lower:]' '[:upper:]')" "$(openssl rand -hex 32)" >"$tmp/$key"
-    mv "$tmp/$key" "$root/backstage-$key.env"
+    mv "$tmp/$key" "$credentials/backstage-$key.env"
   done
 )
 publish() {
@@ -56,21 +56,21 @@ publish() {
   mv "$dest.new" "$dest"
 }
 prepare_scim() (
-  root=$1
-  tmp=$(mktemp -d "$root/.scim.XXXXXXXX")
+  local credentials=$1
+  tmp=$(mktemp -d "$credentials/.scim.XXXXXXXX")
   trap 'rm -rf "$tmp"' EXIT
   catalog=$state/kube/permissions.json
   services=$(jq -er '.directories[].service' "$catalog")
   for service in $services; do
     [[ $service =~ ^[a-z][a-z0-9-]{0,45}[a-z0-9]$ ]]
     token=scim-$service-token
-    if [ ! -s "$root/$token" ]; then
+    if [ ! -s "$credentials/$token" ]; then
       openssl rand -hex 24 | tr -d '\n' >"$tmp/token"
-      mv "$tmp/token" "$root/$token"
+      mv "$tmp/token" "$credentials/$token"
     fi
-    hash=$(openssl dgst -sha256 -r <"$root/$token" | cut -d' ' -f1)
+    hash=$(openssl dgst -sha256 -r <"$credentials/$token" | cut -d' ' -f1)
     printf '%s %s\n' "$service" "$hash" >>"$tmp/hashes"
-    publish 0444 "$root/$token" "grouper/$token"
+    publish 0444 "$credentials/$token" "grouper/$token"
   done
   # The database only needs hashes. Publish the approved catalog as a single input,
   # including when a new connector is promoted while the database is already up.
@@ -78,7 +78,7 @@ prepare_scim() (
     ($hashes | split("\n") | map(select(length > 0) | split(" ") | {(.[0]): .[1]}) | add) as $by_service |
     [.directories[] | {service, workspace_id: .workspace, label: .directory, token_hash: $by_service[.service]}]
   ' "$catalog" >"$tmp/directories.json"
-  mv "$tmp/directories.json" "$root/scim-directories.json"
+  mv "$tmp/directories.json" "$credentials/scim-directories.json"
   publish 0444 "$state/kube/provisioning.properties" grouper/provisioning.properties
 )
 generate_credentials() (
