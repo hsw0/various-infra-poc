@@ -20,6 +20,10 @@ VALUES = {
 }
 
 
+def namespaces():
+    yield from yaml.safe_load_all((ROOT / "k8s/config/namespaces.yaml").read_bytes())
+
+
 def values_file(name):
     return yaml.safe_load(VALUES[name].read_bytes())
 
