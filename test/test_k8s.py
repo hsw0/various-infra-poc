@@ -1,14 +1,16 @@
 """Check native Kubernetes resources, official Helm charts and their runtime bindings."""
 
+import base64
 import json
 import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
 import yaml
 
 from scripts.k8s import manifests, upstream
-from scripts.k8s.manifests import GROUPS, image_refs, services
+from scripts.k8s.manifests import GROUPS, image_refs, services, workload
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -32,6 +34,16 @@ def helm_resources(name, values):
         env=upstream.helm_env(),
     )
     return [obj for obj in yaml.safe_load_all(content) if obj]
+
+
+def credentials_for(name):
+    containers = manifests.template(name)["spec"]["template"]["spec"]["containers"]
+    return {
+        "POC_" + var["valueFrom"]["secretKeyRef"]["key"]: "test-sentinel"
+        for container in containers
+        for var in container.get("env", [])
+        if "secretKeyRef" in var.get("valueFrom", {})
+    }
 
 
 class NativeResources(unittest.TestCase):
@@ -137,6 +149,41 @@ class KubernetesLab(unittest.TestCase):
             return rls["patch"]["value"]["spec"]["template"]["spec"]
         return manifests.template(name)["spec"]["template"]["spec"]
 
+    def test_grouper_worker_loads_the_directory_only_during_initialization(self):
+        name = "grouper-worker"
+        loader = workload(name, self.lab, ROOT, credentials=credentials_for(name), directory=True)[-1]
+        def mounted_loader(pod):
+            return next(m["subPath"] for m in pod["containers"][0]["volumeMounts"] if "subPath" in m)
+
+        self.assertEqual(mounted_loader(loader["spec"]["template"]["spec"]), "directory-loader.properties")
+        self.assertEqual(mounted_loader(self.pod_spec(name)), "grouper-loader.properties")
+
+    def test_workload_scopes(self):
+        for name in GROUPS["all"]:
+            with self.subTest(name=name):
+                pod = self.pod_spec(name)
+                self.assertEqual(
+                    pod["automountServiceAccountToken"], name in {"envoy-gateway", "custom-extension", "rls", "toolbox"}
+                )
+                volumes = {v["name"]: v for v in pod["volumes"]}
+                self.assertEqual(len(volumes), len(pod["volumes"]))
+                mounted = set()
+                for c in pod.get("initContainers", []) + pod["containers"]:
+                    self.assertTrue(c["securityContext"]["readOnlyRootFilesystem"])
+                    expected = "IfNotPresent" if "@sha256:" in c["image"] else "Never"
+                    self.assertEqual(c["imagePullPolicy"], expected)
+                    for m in c["volumeMounts"]:
+                        mounted.add(m["name"])
+                        v = volumes[m["name"]]
+                        if "emptyDir" in v:
+                            self.assertEqual(v["emptyDir"]["medium"], "Memory")
+                        if "hostPath" in v:
+                            path = v["hostPath"]["path"]
+                            self.assertTrue(path.startswith("/var/lib/poc/"))
+                        if "configMap" in v and name in manifests.WORKLOAD_FILES:
+                            self.assertTrue(m["readOnly"])
+                self.assertEqual(mounted, set(volumes))
+
     def test_gateway_token_and_test_credentials_are_separate(self):
         controller = self.pod_spec("envoy-gateway")
         tests = self.pod_spec("tests")
@@ -149,6 +196,45 @@ class KubernetesLab(unittest.TestCase):
         self.assertCountEqual(
             [target for target in GROUPS if "tests" in GROUPS[target]], ["limits", "gateway-tests", "all"]
         )
+
+    def test_secrets_are_required_and_trigger_container_replacement(self):
+        name = "postgres"
+        with self.assertRaisesRegex(ValueError, "Missing generated credential"):
+            workload(name, self.lab, ROOT, credentials={})
+        env = credentials_for(name)
+        _, secret, dep = workload(name, self.lab, ROOT, credentials=env)
+        self.assertEqual(base64.b64decode(secret["data"]["POSTGRES_PASSWORD"]), b"test-sentinel")
+        self.assertNotIn("test-sentinel", json.dumps(dep))
+        env["POC_POSTGRES_PASSWORD"] = "changed"
+        updated = workload(name, self.lab, ROOT, credentials=env)[-1]
+        self.assertNotEqual(dep["spec"]["template"]["metadata"], updated["spec"]["template"]["metadata"])
+
+    def test_backstage_config_is_projected_and_rolled_out_without_host_mounts(self):
+        name = "backstage"
+        env = credentials_for(name)
+        config, secret, dep = workload(name, self.lab, ROOT, credentials=env)
+        self.assertEqual(config["metadata"], {"namespace": "portal", "name": "backstage-config"})
+        self.assertEqual(set(config["data"]), {"app-config.backend.yaml", "app-config.integrations.yaml", "catalog.yaml"})
+        self.assertNotIn("test-sentinel", json.dumps(config))
+        self.assertEqual(secret["metadata"]["namespace"], "portal")
+        pod = dep["spec"]["template"]["spec"]
+        self.assertFalse(any("hostPath" in v for v in pod["volumes"]))
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            src = root / "backstage/mounts"
+            src.mkdir(parents=True)
+            (src / "examples").mkdir()
+            for key in config["data"]:
+                path = src / ("examples/catalog.yaml" if key == "catalog.yaml" else key)
+                path.write_text(key)
+            (src / "unlisted.yaml").write_text("not public")
+            new_config, _, new_dep = workload(name, self.lab, root, credentials=env)
+            self.assertNotIn("unlisted.yaml", new_config["data"])
+            self.assertNotEqual(dep["spec"]["template"]["metadata"], new_dep["spec"]["template"]["metadata"])
+            (src / "examples/catalog.yaml").unlink()
+            (src / "examples/catalog.yaml").symlink_to(src / "unlisted.yaml")
+            with self.assertRaisesRegex(ValueError, "Invalid public config"):
+                workload(name, self.lab, root, credentials=env)
 
     def test_services_select_their_workload(self):
         pods = {}

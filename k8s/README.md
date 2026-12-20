@@ -46,3 +46,11 @@ Valkey는 공식 차트의 단일 노드 기본값을 따릅니다.
 [Samba AD](../ad/config/statefulset.yaml)와 [PostgreSQL](../postgres/config/statefulset.yaml)은 각각 StatefulSet으로 실행합니다. 두 StatefulSet 모두 복제본 수를 1로 유지하세요. 복제본을 늘리거나 실행 중인 Pod를 강제로 삭제하면 두 Pod가 같은 데이터 파일을 열 수 있습니다.
 
 `ad-pods`와 `postgres-pods`는 각 Pod에 DNS 이름을 부여하는 헤드리스 Service입니다. 앱은 기존 `ad`와 `postgres` Service에 접속합니다. Samba가 도메인 컨트롤러를 계속 `DC`로 인식하도록 컨테이너의 호스트 이름은 `hostnameOverride`로 `dc`에 고정합니다.
+
+## 기동할 때 정해지는 값
+
+- [실행기](../scripts/k8s/manifests.py)가 Service의 `poc.localhost/host-aliases`와 실제 ClusterIP로 Pod의 `hostAliases`를 설정합니다. 이미지 다이제스트와 Secret 값도 기동할 때 연결합니다.
+- [공개 파일 목록](../scripts/export-config.sh)과 각 Pod 템플릿의 `configMap.items`에 함께 지정한 파일을 서비스별 ConfigMap으로 올립니다. 파일을 수정하면 Pod 템플릿의 체크섬이 달라져 Pod가 교체됩니다. [Backstage](../backstage/config/deployment.yaml)는 `portal`의 ConfigMap 두 개(`backstage-config`, `backstage-catalog`)와 Secret 하나(`backstage-oidc`)를 마운트합니다. 이 중 `backstage-catalog`와 `backstage-oidc`는 초기화할 때 Toolbox가 만듭니다.
+- [네임스페이스](config/namespaces.yaml)는 대체로 서비스 이름을 따릅니다. Backstage는 `portal`, PostgreSQL은 `poc-datastore`에 두고 Valkey는 Gateway와 함께 `poc-gateway`에 둡니다. 기동 스크립트에서 `eg-extension`으로 부르는 오류 확장 서버는 `envoygateway-system`에서 `custom-extension`이라는 이름으로 배포합니다.
+- `scimsandbox`의 `scim` Service는 `scim-server-impl-go`로, `scim-ui` Service는 `scim-server-ui-spring`으로 연결됩니다. [ReferenceGrant](../scim/config/reference-grant.yaml) 하나로 `poc-gateway`의 HTTPRoute가 두 Service를 참조할 수 있도록 허용합니다.
+- `observability`의 [두 Service](../aspire/config/service.yaml)는 같은 `aspire-dashboard` Pod로 연결됩니다. 브라우저 요청은 `aspire`로, 로그·트레이스·메트릭은 `otel-collector`로 보냅니다.

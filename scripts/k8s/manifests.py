@@ -1,5 +1,6 @@
 """Bind Kubernetes manifests and Helm values to the running node."""
 
+import base64
 import hashlib
 import json
 from pathlib import Path
@@ -66,6 +67,26 @@ VALUES = {
     "headlamp": ROOT / "headlamp/config/values.yaml",
     "valkey": ROOT / "valkey/config/values.yaml",
     "cert-manager": ROOT / "cert-manager/config/values.yaml",
+}
+# Only files listed by both scripts/export-config.sh and the volume's items are published.
+# A ConfigMap supplied independently (e.g. backstage-catalog) has no entry here.
+CONFIG_SOURCES = {
+    "ad-roster": "ad/mounts",
+    "ad-domain": "ad/mounts",
+    "backstage-config": "backstage/mounts",
+    "gateway-policies": "gateway/config",
+    "gateway-lua": "gateway/mounts",
+    "grouper-templates": "grouper/templates",
+    "grouper-connections": "grouper/mounts/connections",
+    "grouper-scripts": "grouper/mounts/scripts",
+    "keycloak-config": "keycloak/mounts",
+    "mailpit-config": "mailpit/mounts",
+    "mock-idp-config": "mock-idp/mounts",
+    "portal-config": "portal/config",
+    "postgres-init": "postgres/mounts",
+    "tests-code": "tests",
+    "toolbox-bootstrap": "bootstrap",
+    "toolbox-kubeconfig": "toolbox/config",
 }
 
 
@@ -184,6 +205,11 @@ def host_aliases(ips):
     return aliases
 
 
+def resource(kind, name, *, namespace, **fields):
+    meta = {"name": name, "namespace": namespace}
+    return dict(apiVersion="v1", kind=kind, metadata=meta, **fields)
+
+
 def services():
     # eg-extension uses a Unix socket, and the Grouper daemon does not serve requests.
     paths = {
@@ -202,3 +228,80 @@ def check_host_path(path):
         raise ValueError(f"Invalid node mount: {path}")
     if path.relative_to(DATA).parts[0] in {"k3s", "node", "buildkit", "private"}:
         raise ValueError(f"Reserved node mount: {path}")
+
+
+def public_configmaps(pod, namespace, config):
+    for volume in pod["volumes"]:
+        ref = volume.get("configMap", {})
+        name = ref.get("name")
+        if name not in CONFIG_SOURCES:
+            continue
+        directory = config / CONFIG_SOURCES[name]
+        data = {}
+        for item in ref["items"]:
+            path = directory / item["path"]
+            if not path.is_file() or path.resolve() != path or not path.is_relative_to(directory):
+                raise ValueError(f"Invalid public config: {path}")
+            if item["key"] in data:
+                raise ValueError(f"Duplicate ConfigMap key in {name}: {item['key']}")
+            data[item["key"]] = path.read_text(encoding="utf-8")
+        yield resource("ConfigMap", name, namespace=namespace, data=data)
+
+
+def workload(name, lab, config, *, credentials, directory=False):
+    """Bind a workload to the node's immutable config and prepared image revisions."""
+    obj = template(name)
+    tpl = obj["spec"]["template"]
+    pod = tpl["spec"]
+    # The kubelet already maps this Pod's own FQDN to its Pod IP.
+    pod["hostAliases"] = [alias for alias in lab["aliases"] if pod.get("hostnameOverride") not in alias["hostnames"]]
+    for volume in pod["volumes"]:
+        if "hostPath" in volume:
+            check_host_path(volume["hostPath"]["path"])
+        if name == "toolbox" and volume["name"] == "trust":
+            # A standalone toolbox may already be running when the first CA is published.
+            # Recreate it with required projections before running bootstrap.
+            providers = {"gateway": "envoy-gateway", "ad-dc": "ad"}
+            for source in volume["projected"]["sources"]:
+                anchor = source["clusterTrustBundle"]
+                if providers[anchor["name"]] in lab["images"]:
+                    anchor.pop("optional", None)
+    annotations = {}
+    namespace = obj["metadata"]["namespace"]
+    result = list(public_configmaps(pod, namespace, config))
+    if result:
+        # Files mounted with subPath and applications that only read on startup need a rollout.
+        annotations["poc.localhost/config"] = hashlib.sha256(json.dumps(result, sort_keys=True).encode()).hexdigest()
+    for ct in pod["containers"]:
+        if name == "grouper-worker" and directory:
+            for mount in ct["volumeMounts"]:
+                if mount.get("subPath") == "grouper-loader.properties":
+                    mount["subPath"] = "directory-loader.properties"
+        service = ct["name"]
+        ref = lab["images"][service]
+        ct["image"] = ref
+        ct["imagePullPolicy"] = "IfNotPresent" if "@sha256:" in ref else "Never"
+        if ref in lab.get("revisions", {}):
+            annotations[f"poc.localhost/{service}-image"] = lab["revisions"][ref]
+        data = {}
+        for var in ct.get("env", []):
+            if name in {"grouper-web", "grouper-worker"} and var["name"] in {"LDAP_URL", "LDAP_BIND_USER"}:
+                var["value"] = credentials.get("POC_GROUPER_" + var["name"]) or var["value"]
+            secret = var.get("valueFrom", {}).get("secretKeyRef")
+            if not secret:
+                continue
+            key = secret["key"]
+            if secret["name"] != f"{service}-env":
+                raise ValueError(f"Unexpected Secret reference in {service}")
+            value = credentials.get("POC_" + key)
+            if not value:
+                raise ValueError(f"Missing generated credential: {key}")
+            data[key] = base64.b64encode(value.encode()).decode()
+        if data:
+            result.append(resource("Secret", f"{service}-env", namespace=namespace, data=data))
+            annotations[f"poc.localhost/{service}-env"] = hashlib.sha256(
+                json.dumps(data, sort_keys=True).encode()
+            ).hexdigest()
+    if annotations:
+        tpl["metadata"].setdefault("annotations", {}).update(annotations)
+    return [*result, obj]
