@@ -7,7 +7,7 @@ files=(
   ad/mounts/{ad.sh,contractors.psv,dc-policy.conf,idmap_init.ldif,service-access.sh,staff.psv}
   backstage/mounts/{app-config.backend.yaml,app-config.integrations.yaml,examples/catalog.yaml}
   backstage/mounts/postgres/init.sql
-  bootstrap/{__main__.py,directory.py,kube.py,policies.sh,permissions.py,roster.py,sync_access.py,tool_clients.py,tool_routes.py}
+  bootstrap/{__main__.py,directory.py,kube.py,policies.sh,permissions.py,roster.py,scim.py,sync_access.py,tool_clients.py,tool_routes.py}
   toolbox/config/kubeconfig.yaml
   portal/config/{components,permissions,tool-routes}.yaml
   gateway/config/routes/{app,example-gateway,example-httpbun,example-naver,grouper}.yml

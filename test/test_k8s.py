@@ -832,6 +832,7 @@ class KubernetesLab(unittest.TestCase):
             self.assertEqual(binding["refreshPolicy"], "CreatedOnce")
             self.assertEqual(binding["dataFrom"][0]["sourceRef"]["generatorRef"]["name"], generator)
         self.assertEqual(resources["Password", "oidc-client"]["secretKeys"], ["client-secret"])
+        self.assertEqual(resources["Password", "scim-token"]["secretKeys"], ["token"])
         self.assertEqual(len(set(resources["Password", "runtime-keys"]["secretKeys"])), 9)
         self.assertCountEqual(resources["Password", "smtp"]["secretKeys"], ["keycloak", "grouper"])
         self.assertEqual(resources["ExternalSecret", "smtp"]["target"]["template"]["mergePolicy"], "Merge")

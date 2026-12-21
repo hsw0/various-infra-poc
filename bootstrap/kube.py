@@ -31,18 +31,16 @@ def generated(name):
     return {key: base64.b64decode(value, validate=True) for key, value in json.loads(raw)["data"].items()}
 
 
-def oidc_secret(client):
-    # The set of clients follows the approved and candidate access catalogs.
-    name = ("local" if client == "client" else client) + "-oidc-client"
-    previous = generated(name).get("client-secret") if os.environ.get("RENEW_POC_KEYS") == "1" else None
+def generated_password(name, generator, key, *, policy, renew=False):
+    previous = generated(name).get(key) if renew else None
     source = {
         "apiVersion": "generators.external-secrets.io/v1alpha1",
         "kind": "Password",
-        "name": "oidc-client",
+        "name": generator,
     }
     apply(
         "external-secrets", "ExternalSecret", name, api_version="external-secrets.io/v1",
-        spec={"refreshPolicy": "OnChange", "dataFrom": [{"sourceRef": {"generatorRef": source}}]},
+        spec={"refreshPolicy": policy, "dataFrom": [{"sourceRef": {"generatorRef": source}}]},
     )
     kubectl = ["kubectl", "-n", "external-secrets"]
     if previous:
@@ -55,12 +53,20 @@ def oidc_secret(client):
     # Ready may still describe the previous reconciliation immediately after a renewal request.
     deadline = time.monotonic() + 90
     while time.monotonic() < deadline:
-        value = generated(name).get("client-secret")
+        value = generated(name).get(key)
         if value and value != previous:
-            secret("poc-gateway", name, {"client-secret": value})
-            return
+            return value
         time.sleep(1)
-    raise TimeoutError(f"No new client secret for {name}")
+    raise TimeoutError(f"Timed out waiting for ESO to issue {name}")
+
+
+def oidc_secret(client):
+    # The set of clients follows the approved and candidate access catalogs.
+    name = ("local" if client == "client" else client) + "-oidc-client"
+    value = generated_password(
+        name, "oidc-client", "client-secret", policy="OnChange", renew=os.environ.get("RENEW_POC_KEYS") == "1"
+    )
+    secret("poc-gateway", name, {"client-secret": value})
 
 
 def valkey_credentials():

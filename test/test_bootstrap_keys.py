@@ -1,13 +1,45 @@
 """Exercise shared-key distribution without reading or changing a live cluster."""
 
+import hashlib
+import json
 import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from bootstrap import kube
+from bootstrap import kube, scim
 
 
 class SharedKeys(unittest.TestCase):
+    def test_scim_uses_only_the_active_catalog_and_keeps_plaintext_out_of_state(self):
+        with (
+            TemporaryDirectory() as root,
+            patch.dict(os.environ, RENEW_POC_KEYS="1"),
+            patch.object(kube, "apply") as apply,
+            patch.object(kube, "generated", return_value={"token": b"a" * 48}),
+            patch.object(kube.subprocess, "run") as run,
+        ):
+            state, files = Path(root) / "state", Path(root) / "tmp"
+            (state / "kube/candidate").mkdir(parents=True)
+            (state / "credentials").mkdir()
+            files.mkdir()
+            entry = {"service": "test-forecast", "workspace": "id", "directory": "Forecast"}
+            (state / "kube/permissions.json").write_text(json.dumps({"directories": {"Test": entry}}))
+            (state / "kube/candidate/permissions.json").write_text('{"directories": {}}')
+            scim.prepare(state, files)
+            (declared,) = apply.call_args_list
+            self.assertEqual(declared.args, ("external-secrets", "ExternalSecret", "scim-test-forecast-token"))
+            self.assertEqual(declared.kwargs["spec"]["refreshPolicy"], "CreatedOnce")
+            self.assertFalse(any("annotate" in c.args[0] for c in run.call_args_list))
+            token = (files / "scim-test-forecast-token").read_bytes()
+            self.assertEqual(token, b"a" * 48)
+            (stored,) = (state / "credentials").iterdir()
+            self.assertEqual(json.loads(stored.read_bytes()), [{
+                "service": "test-forecast", "workspace_id": "id", "label": "Forecast",
+                "token_hash": hashlib.sha256(token).hexdigest(),
+            }])
+
     def test_valkey_chart_gets_only_its_users_and_rls_only_its_two_passwords(self):
         users = {name: name.encode() for name in ("default", "rls", "quota", "admin", "fault")}
         keys = {f"valkey-{name}": password for name, password in users.items()}

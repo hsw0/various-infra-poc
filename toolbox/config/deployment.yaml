@@ -205,6 +205,8 @@ spec:
                 path: policies.sh
               - key: roster.py
                 path: roster.py
+              - key: scim.py
+                path: scim.py
               - key: sync_access.py
                 path: sync_access.py
               - key: tool_clients.py

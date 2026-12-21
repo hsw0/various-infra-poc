@@ -77,10 +77,13 @@ Valkey는 공식 차트의 단일 노드 기본값을 따릅니다.
 - [Toolbox](../bootstrap/kube.py)는 Gateway의 로컬 앱과 카탈로그에 등록한 앱마다 `OnChange` 정책의 ExternalSecret을 만듭니다. OIDC 클라이언트 비밀값은 [명시적으로 갱신](../docs/poc-infra.md#인증서와-키-갱신)할 수 있습니다. 아직 심사 중인 앱은 승인 후에만 Keycloak에 게시합니다.
 - [초기화 스크립트](../bootstrap/bin/poc-init)가 각 네임스페이스에 필요한 항목만 전달합니다. 예를 들어 Keycloak의 파일 Vault와 Backstage에는 같은 OIDC 비밀값을 전달합니다. Valkey 공식 차트는 [사용자별 암호와 권한](../docs/poc-infra.md#valkey-영속화)으로 ACL을 만듭니다. 전체 `runtime-keys`를 앱 Pod에 마운트하지 않습니다.
 - `ExternalSecret/smtp`는 `CreatedOnce`로 Keycloak과 Grouper의 SMTP 암호를 각각 발급하고 bcrypt 해시가 담긴 계정 파일을 만듭니다. Toolbox는 두 앱에 각자의 암호만 전달하고 [Mailpit](../mailpit/config/deployment.yaml)에는 계정 파일만 `mailpit/smtp`로 전달합니다. cert-manager가 `mailpit-tls`의 [서버 인증서와 개인 키](../docs/poc-infra.md#인증서와-키-갱신)를 갱신해도 SMTP 암호는 바뀌지 않습니다.
-- Toolbox는 DB·AD 계정 암호와 Grouper 암호화 키를 데이터와 함께 보존합니다. 이 값만 새로 만들면 기존 계정으로 로그인하거나 저장된 값을 복호화할 수 없습니다. [SCIM 디렉터리 토큰](../docs/scim.md#연결과-조회)도 Toolbox가 보관합니다. Grouper에는 토큰을 전달하고 모의 SCIM 서버의 DB에는 해시만 등록합니다.
+- [모의 SCIM 디렉터리](../docs/scim.md#연결과-조회)마다 `CreatedOnce` 정책의 ExternalSecret을 하나씩 둡니다. [Toolbox](../bootstrap/scim.py)는 승인된 서비스의 토큰만 Grouper에 전달하고 모의 SCIM 서버의 DB에는 해시만 등록합니다. `RENEW_POC_KEYS=1`로 Gateway의 키를 교체해도 SCIM 토큰과 SMTP 암호는 유지됩니다.
+- Toolbox는 DB·AD 계정 암호와 Grouper 암호화 키를 데이터와 함께 보존합니다. 이 값만 새로 만들면 기존 계정으로 로그인하거나 저장된 값을 복호화할 수 없습니다.
 - Gateway의 쿠키 HMAC 키와 내부 인증서는 Envoy Gateway가 관리합니다. Headlamp와 워크로드 인증에는 별도 클라이언트 비밀값을 두지 않습니다.
 
-기존 클러스터에서 처음 전환할 때 SMTP 암호 두 개가 한 번 바뀝니다. `runtime-keys`에 남아 있는 예전 SMTP 암호는 더 이상 사용하지 않습니다. 이 항목을 지우려고 Secret을 수정하거나 삭제하면 ESO가 다른 공용 비밀값까지 다시 발급할 수 있습니다.
+기존 클러스터에서 처음 전환할 때 SMTP 암호 두 개와 모의 SCIM 토큰이 한 번 바뀝니다. SCIM을 쓰고 있다면 `./stop.sh`로 중지한 뒤 `./start.sh grouper`, `./start.sh backstage`, `./start.sh all` 중 원래 쓰던 명령으로 시작하세요. Grouper와 모의 SCIM 서버에 새 토큰이 함께 반영됩니다.
+
+`runtime-keys`에 남아 있는 예전 SMTP 암호와 Toolbox 볼륨의 옛 SCIM 토큰 파일은 더 이상 사용하지 않습니다. 이전 SMTP 항목을 지우려고 `runtime-keys`를 수정하거나 삭제하면 ESO가 다른 공용 비밀값까지 다시 발급할 수 있습니다.
 
 Toolbox가 만든 설정과 비밀값은 각각 ConfigMap과 Secret으로 배포합니다. [실행기](../scripts/k8s/engine.py)는 배포 시점의 `resourceVersion`을 Pod 템플릿에 기록합니다. 설정이나 비밀값이 바뀌면 새 Pod가 준비될 때까지 기다립니다. 그래야 초기화 직후에 실행하는 명령도 새 파일을 읽습니다.
 

@@ -291,7 +291,8 @@ spec:
 
 ### 연결과 조회
 
-- [Gateway 설정 생성기](../bootstrap/tool_routes.py)가 워크스페이스별 `/ws/<UUID>/scim/v2` 경로를 등록합니다. [Toolbox](../bootstrap/bin/poc-init)는 서비스마다 `scim-<서비스 ID>-token`을 한 번 생성해 Grouper에 전달합니다. [DB 초기화](../scim/mounts/postgres/init.sql)는 워크스페이스와 토큰 해시를 등록합니다. 관리자가 폐기한 토큰은 재기동해도 다시 활성화되지 않습니다.
+- [Gateway 설정 생성기](../bootstrap/tool_routes.py)가 워크스페이스별 `/ws/<UUID>/scim/v2` 경로를 등록합니다. [Toolbox](../bootstrap/scim.py)는 승인된 디렉터리마다 `scim-<서비스 ID>-token`이라는 ExternalSecret을 만듭니다. [ESO의 Password 생성기](../external-secrets/config/generators.yaml)가 `CreatedOnce` 정책에 따라 서비스마다 다른 토큰을 한 번씩 발급합니다. 디렉터리를 추가해도 기존 토큰은 유지됩니다.
+- Grouper는 `/run/secrets/scim-<서비스 ID>-token`에서 토큰을 읽습니다. [모의 SCIM 서버의 DB 초기화](../scim/mounts/postgres/init.sql)에는 워크스페이스 정보와 토큰의 SHA-256 해시만 전달합니다. 토큰을 교체해도 기존 워크스페이스와 토큰 ID가 유지되며 관리자가 폐기한 토큰은 다시 활성화되지 않습니다.
 - [설정 생성기](../bootstrap/sync_access.py)가 [연결 주소와 작업](../grouper/templates/scim-jobs.properties), [공통 SCIM 설정](../grouper/templates/scim-generic.properties)과 [AWS·Slack 예외 설정](../grouper/templates/scim-targets.properties)을 조합합니다. Grouper 7.10.1은 기본 설정에서 사용자 정보 응답의 직책을 읽지 않으므로 `/title`을 직접 매핑합니다.
 - 대상 서비스의 사용자 ID는 `grouper.grouper_sync_member`의 `member_from_id2`에 보관합니다. [ScimAttributes](../grouper/image/src/java/io/syscall/identity/grouper/ScimAttributes.java)는 Grouper 내장 뷰 `grouper.grouper_prov_user_attr_v`에서 직원 한 명의 디렉터리별 계정 정보를 한 번에 읽습니다. 직원 프로필을 열 때마다 외부 서비스를 호출하지 않습니다. [조회 SQL과 표시 항목](grouper-configuration.md#서비스-계정-조회)을 참고하세요.
 - [업무 도구](../grouper/mounts/scripts/portal-workflow.gsh)를 열면 각 서비스의 SCIM API로 계정과 그룹을 조회합니다. AD 로그인 이름이 바뀌어도 Grouper 멤버 ID는 유지됩니다. 활성 계정의 멤버십만 사용 중으로 표시하고, 비활성 계정도 그룹에서 빠져야 반납이 완료됩니다.

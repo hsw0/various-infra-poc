@@ -14,31 +14,6 @@ publish() {
   shift
   kubectl -n "$namespace" create "$@" --dry-run=client -o json | kubectl apply --server-side -f -
 }
-prepare_scim() (
-  local credentials=$1
-  tmp=$(mktemp -d "$credentials/.scim.XXXXXXXX")
-  trap 'rm -rf "$tmp"' EXIT
-  catalog=$state/kube/permissions.json
-  services=$(jq -er '.directories[].service' "$catalog")
-  for service in $services; do
-    [[ $service =~ ^[a-z][a-z0-9-]{0,45}[a-z0-9]$ ]]
-    token=scim-$service-token
-    if [ ! -s "$credentials/$token" ]; then
-      openssl rand -hex 24 | tr -d '\n' >"$tmp/token"
-      mv "$tmp/token" "$credentials/$token"
-    fi
-    hash=$(openssl dgst -sha256 -r <"$credentials/$token" | cut -d' ' -f1)
-    printf '%s %s\n' "$service" "$hash" >>"$tmp/hashes"
-    install -m 0600 "$credentials/$token" "$files/grouper/$token"
-  done
-  # The database only needs hashes. Publish the approved catalog as a single input,
-  # including when a new connector is promoted while the database is already up.
-  jq -ec --rawfile hashes "$tmp/hashes" '
-    ($hashes | split("\n") | map(select(length > 0) | split(" ") | {(.[0]): .[1]}) | add) as $by_service |
-    [.directories[] | {service, workspace_id: .workspace, label: .directory, token_hash: $by_service[.service]}]
-  ' "$catalog" >"$tmp/directories.json"
-  mv "$tmp/directories.json" "$credentials/scim-directories.json"
-)
 generate_credentials() (
   secret() { openssl rand -hex 24; }
   printf 'Aa1-%s' "$(secret)" >"$stage/demo-password"
@@ -90,7 +65,7 @@ read_password keycloak <<<"$smtp" >"$files/keycloak/world_keycloak-smtp"
 read_password grouper <<<"$smtp" >"$files/grouper/grouper-smtp"
 jq -erj '.data.users | @base64d | select(length > 0)' <<<"$smtp" >"$files/users"
 unset smtp
-prepare_scim "$root"
+(cd /poc && /poc/.venv/bin/python -m bootstrap.scim "$files/grouper")
 
 publish tests secret generic client-keys --from-file="$root/demo-accounts" --from-file="$state/kube/jwt.pem"
 

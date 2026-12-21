@@ -86,3 +86,18 @@ spec:
   encoding: hex
   secretKeys:
     - client-secret
+---
+# Each approved SCIM service has a separate ExternalSecret.
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata:
+  name: scim-token
+  namespace: external-secrets
+spec:
+  length: 24
+  digits: 8
+  symbols: 0
+  allowRepeat: true
+  encoding: hex
+  secretKeys:
+    - token
