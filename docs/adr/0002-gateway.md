@@ -13,7 +13,7 @@
 [Envoy Gateway](../../gateway/config/controller/values.yml)가 [전용 서비스 계정](../../gateway/config/infrastructure/access.yml)으로 클러스터의 라우트와 정책을 감시합니다. 컨트롤러와 [EnvoyProxy](../../gateway/config/infrastructure/system.yml)는 `envoygateway-system`에 둡니다. `GatewayNamespace` 모드에서 `mergeGateways: false`를 지정해 Gateway의 네임스페이스에 프록시 Deployment와 Service를 만듭니다. 컨트롤러와 프록시는 공식 이미지를 사용합니다.
 
 - **진입 경로**는 [리스너](../../gateway/config/routes/example-gateway.yml)로 나눕니다. 브라우저가 `sso.poc.localhost:8443`에 접속하면 호스트는 요청을 Envoy의 443번 포트로 전달합니다. Pod에서는 `hostAliases`로 같은 호스트 이름에 해당하는 IP를 찾아 Envoy의 내부 8443번 포트에 연결합니다. 브라우저 요청은 HTTPS 리스너 하나에서 호스트 이름에 따라 라우팅합니다. 브라우저가 다른 앱에 접속할 때 기존 HTTP/2 연결을 재사용해도 올바른 경로를 찾을 수 있습니다.
-- **인증서**는 용도별로 발급합니다. [cert-manager의 실습용 CA](../../cert-manager/config/)가 `*.poc.localhost`와 모의 메트릭의 서버 인증서를 발급합니다. [공식 차트](../../gateway/config/controller/values.yml)의 `certgen` Job이 EG 내부 인증서와 OIDC HMAC 키를 관리합니다. 프록시는 전용 ServiceAccount 토큰으로 xDS에 인증합니다.
+- **인증서**는 용도별로 발급합니다. [cert-manager의 실습용 CA](../../cert-manager/config/)가 `*.poc.localhost`, 모의 메트릭 서버, [Mailpit SMTP 서버](../../mailpit/config/certificate.yaml)에 인증서를 발급합니다. [공식 차트](../../gateway/config/controller/values.yml)의 `certgen` Job이 EG 내부 인증서와 OIDC HMAC 키를 관리합니다. 프록시는 전용 ServiceAccount 토큰으로 xDS에 인증합니다.
 - **요청 한도**는 실험용 라우트에 적용합니다. 테넌트별 고정 한도와 CPU 부하에 따른 임시 차단을 따로 시험합니다. 한도를 넘으면 429, RLS 호출에 실패하면 [503](../../gateway/config/limits/rls-patch.yml)을 반환합니다. 직원 포털은 이 실험의 대상에서 뺍니다.
 - **장애 진단**에 쓸 요청 ID는 [공통 오류 화면](../../gateway/mounts/errors.lua)에 표시합니다. 백엔드가 보낸 오류는 그대로 전달합니다. 대시보드를 켜면 [OpenTelemetry](../../gateway/config/infrastructure/system.yml)로 접근 로그를 Aspire에 보냅니다. 여기서 요청 ID로 로그를 찾고 트레이스와 메트릭을 함께 살핍니다.
 

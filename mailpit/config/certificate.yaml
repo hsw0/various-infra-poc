@@ -1,0 +1,21 @@
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: mailpit
+  namespace: mailpit
+spec:
+  secretName: mailpit-tls
+  dnsNames:
+    - mailpit
+    - mailpit.mailpit.svc
+    - mailpit.mailpit.svc.cluster.local
+  duration: 2160h
+  renewBefore: 360h
+  privateKey:
+    algorithm: ECDSA
+    size: 384
+    rotationPolicy: Always
+  usages:
+    - digital signature
+    - server auth
+  issuerRef: {name: poc-ca, kind: ClusterIssuer}

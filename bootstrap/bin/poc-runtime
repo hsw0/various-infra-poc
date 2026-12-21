@@ -83,7 +83,8 @@ case "$1" in
   scim-*-token)
     [[ $1 =~ ^scim-([a-z][a-z0-9-]{0,45}[a-z0-9])-token$ ]]
     jq -e --arg service "${BASH_REMATCH[1]}" 'any(.[]; .service == $service)' "$root/scim-directories.json" >/dev/null
-    cat "$root/$1"
+    kubectl -n grouper get secret/grouper-credentials -o json |
+      jq -erj --arg key "$1" '.data[$key] | @base64d | select(length > 0)'
     ;;
   gateway-ca) cat "$trust/gateway.pem" ;;
   permissions) cat /var/lib/poc/kube/permissions.json ;;
@@ -104,7 +105,6 @@ case "$1" in
     export VALKEYCLI_AUTH
     exec valkey-cli -h valkey.poc-gateway.svc.cluster.local --user "$user" "$@"
     ;;
-  mailpit-ca) cat "$root/smtp/mailpit.crt" ;;
   gateway-cert) kubectl -n poc-gateway get secret/cert-1 -o 'jsonpath={.data.tls\.crt}' | base64 -d ;;
   verify-issuers)
     wait_issuer sso-admin.poc.localhost master 30s

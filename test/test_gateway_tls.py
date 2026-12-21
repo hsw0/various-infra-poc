@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class GatewayTLS(unittest.TestCase):
-    def test_gateway_and_metering_use_the_private_ca(self):
+    def test_services_use_the_private_ca(self):
         issuer, root, ca = yaml.safe_load_all((ROOT / "cert-manager/config/ca.yaml").read_bytes())
         self.assertEqual(issuer["spec"], {"selfSigned": {}})
         self.assertEqual(issuer["metadata"]["namespace"], "cert-manager")
@@ -22,6 +22,7 @@ class GatewayTLS(unittest.TestCase):
         self.assertEqual(ca["spec"]["ca"]["secretName"], root["spec"]["secretName"])
         for filename, namespace, secret, host in [
             ("gateway/config/infrastructure/certificate.yml", "poc-gateway", "cert-1", "*.poc.localhost"),
+            ("mailpit/config/certificate.yaml", "mailpit", "mailpit-tls", "mailpit.mailpit.svc.cluster.local"),
             ("mock-metrics/config/certificate.yaml", "mock-metrics", "mock-metrics-tls", "mock-metrics.mock-metrics.svc"),
         ]:
             cert = yaml.safe_load((ROOT / filename).read_bytes())
@@ -92,13 +93,11 @@ class GatewayTLS(unittest.TestCase):
             expected = {"ad-dc"} if name == "ad" else {"gateway"}
             if name in directory_apps or name == "toolbox":
                 expected.add("ad-dc")
-            anchors = [s["clusterTrustBundle"] for s in sources if "clusterTrustBundle" in s]
+            anchors = [s["clusterTrustBundle"] for s in sources]
             self.assertEqual({a["name"] for a in anchors}, expected)
             for anchor in anchors:
                 self.assertEqual(anchor["path"], anchor["name"] + ".pem")
                 self.assertEqual(bool(anchor.get("optional")), name == "toolbox")
-            configs = [s["configMap"]["name"] for s in sources if "configMap" in s]
-            self.assertEqual(configs, ["mailpit"] if name in directory_apps else [])
             container = spec["containers"][0]
             if name == "scim-server-ui-spring":
                 (init,) = spec["initContainers"]

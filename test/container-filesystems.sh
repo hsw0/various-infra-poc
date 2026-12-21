@@ -24,7 +24,7 @@ expected = {
   "mock-idp": {"/run/configmaps/mock-idp"},
   "postgres": {"/docker-entrypoint-initdb.d"},
   "relay": {"/run/configmaps/notifications"},
-  "mailpit": {"/run/secrets"},
+  "mailpit": {"/run/secrets/smtp", "/run/secrets/tls"},
   "backstage": {"/run/configmaps/backstage", "/run/configmaps/catalog", "/run/secrets"},
 }
 namespaces = by_namespace(GROUPS["all"])

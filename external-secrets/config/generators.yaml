@@ -15,8 +15,6 @@ spec:
     - backstage-session
     - grouper-oidc
     - scim-cursor
-    - smtp-grouper
-    - smtp-keycloak
     - valkey-admin
     - valkey-default
     - valkey-fault
@@ -37,6 +35,43 @@ spec:
           kind: Password
           name: runtime-keys
 ---
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata:
+  name: smtp
+  namespace: external-secrets
+spec:
+  length: 32
+  digits: 8
+  symbols: 0
+  allowRepeat: true
+  encoding: hex
+  secretKeys:
+    - keycloak
+    - grouper
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: smtp
+  namespace: external-secrets
+spec:
+  refreshPolicy: CreatedOnce
+  target:
+    template:
+      # Keep the two passwords for their senders. Mailpit gets only the htpasswd file.
+      mergePolicy: Merge
+      data:
+        users: |
+          {{ htpasswd "svc_keycloak" .keycloak "bcrypt" }}
+          {{ htpasswd "svc_grouper" .grouper "bcrypt" }}
+  dataFrom:
+    - sourceRef:
+        generatorRef:
+          apiVersion: generators.external-secrets.io/v1alpha1
+          kind: Password
+          name: smtp
+---
 # Each catalog client has its own ExternalSecret with explicit renewal.
 apiVersion: generators.external-secrets.io/v1alpha1
 kind: Password
@@ -51,3 +86,18 @@ spec:
   encoding: hex
   secretKeys:
     - client-secret
+---
+# Each approved SCIM service has a separate ExternalSecret.
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata:
+  name: scim-token
+  namespace: external-secrets
+spec:
+  length: 24
+  digits: 8
+  symbols: 0
+  allowRepeat: true
+  encoding: hex
+  secretKeys:
+    - token

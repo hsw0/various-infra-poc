@@ -38,9 +38,6 @@ spec:
             - name: opt-poc-keycloak
               mountPath: /opt/poc/keycloak
               readOnly: true
-            - name: opt-poc-mailpit
-              mountPath: /opt/poc/mailpit
-              readOnly: true
             - name: poc-bootstrap
               mountPath: /poc/bootstrap
               readOnly: true
@@ -142,12 +139,6 @@ spec:
             items:
               - key: application.yaml
                 path: realms/world/application.yaml
-        - name: opt-poc-mailpit
-          configMap:
-            name: mailpit-config
-            items:
-              - key: smtp-cert.cnf
-                path: smtp-cert.cnf
         - name: backstage-sql
           configMap:
             name: backstage-sql
@@ -214,6 +205,8 @@ spec:
                 path: policies.sh
               - key: roster.py
                 path: roster.py
+              - key: scim.py
+                path: scim.py
               - key: sync_access.py
                 path: sync_access.py
               - key: tool_clients.py

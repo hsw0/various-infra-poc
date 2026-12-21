@@ -144,7 +144,7 @@ TLS 경고가 보이면 해당 환경의 최신 공개 CA를 가져왔는지 확
 
 [External Secrets Operator](../external-secrets/config/generators.yaml)가 Grouper용 OIDC 클라이언트 암호를 발급합니다. Toolbox는 이 값을 Keycloak의 파일 Vault와 Grouper의 `/run/secrets/grouper-oidc`에 배포합니다.
 
-Mailpit은 `mailpit.mailpit.svc.cluster.local:1025`에 연결하는 시점부터 TLS와 발신자 인증을 요구합니다. 발신자는 `svc_keycloak`과 `svc_grouper`입니다. 로컬 SMTP 인증서의 유효기간은 1,825일입니다. 초기화 시점에 유효기간이 90일 이하로 남아 있으면 인증서와 키만 교체합니다. 교체 후에는 관련 서비스를 재시작해 새 신뢰 설정을 적용합니다.
+Keycloak과 Grouper는 `mailpit.mailpit.svc.cluster.local:1025`에 TLS로 연결하고 각각 `svc_keycloak`과 `svc_grouper`로 인증합니다. 두 앱은 `gateway` 신뢰 번들로 [Mailpit의 SMTP 인증서](../mailpit/config/certificate.yaml)를 검증합니다. [서버 인증서가 갱신되면](poc-infra.md#인증서와-키-갱신) Mailpit만 재시작하면 됩니다.
 
 ## Grouper 접속 설정
 
