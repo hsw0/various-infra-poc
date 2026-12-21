@@ -294,11 +294,17 @@ def uninstall_charts():
 
 def init_api():
     apply_bytes((ROOT / "external-secrets/config/generators.yaml").read_bytes())
-    run([*KUBECTL, "-n", "external-secrets", "wait", "--for=condition=Ready", "externalsecret/runtime-keys", "--timeout=90s"])
+    run([
+        *KUBECTL, "-n", "external-secrets", "wait", "--for=condition=Ready",
+        "externalsecret/runtime-keys", "externalsecret/smtp", "--timeout=90s",
+    ])
     issue_certificate("gateway/config/infrastructure/certificate.yml")
-    if "ad" in json.loads(STATE.read_bytes())["images"]:
+    images = json.loads(STATE.read_bytes())["images"]
+    if "ad" in images:
         install_ca("ad/config/issuer.yaml", "ad-dc", "ad-dc")
         issue_certificate("ad/config/certificate.yaml")
+    if "mailpit" in images:
+        issue_certificate("mailpit/config/certificate.yaml")
     crds = [
         ROOT / "portal/config/crds/accesspolicies.yaml",
         ROOT / "portal/config/crds/components.yaml",

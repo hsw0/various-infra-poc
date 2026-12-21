@@ -6,28 +6,9 @@ state=/var/lib/poc
 root=$state/credentials
 exec 9>"$state/init.lock"
 flock 9
-prepare_smtp() (
-  local credentials=$1
-  tmp=$(mktemp -d "$credentials/.smtp.XXXXXXXX")
-  trap 'rm -rf "$tmp"' EXIT
-  mkdir -p "$credentials/smtp"
-  if [ ! -s "$credentials/smtp/mailpit.key" ] ||
-     ! openssl x509 -in "$credentials/smtp/mailpit.crt" -noout -checkend 7776000 >/dev/null 2>&1; then
-    openssl req -x509 -newkey rsa:3072 -nodes -days 1825 -config mailpit/smtp-cert.cnf \
-      -keyout "$tmp/mailpit.key" -out "$tmp/mailpit.crt"
-    mv "$tmp"/{mailpit.key,mailpit.crt} "$credentials/smtp/"
-  fi
-  # Keep the password hashes stable across certificate renewals and restarts.
-  cat "$2"/smtp-{keycloak,grouper} | sha256sum >"$tmp/accounts.sha256"
-  if [ -s "$credentials/smtp/users" ] && cmp -s "$credentials/smtp/accounts.sha256" "$tmp/accounts.sha256"; then
-    return
-  fi
-  for app in keycloak grouper; do
-    hash=$(openssl passwd -6 -stdin <"$2/smtp-$app")
-    printf 'svc_%s:%s\n' "$app" "$hash" >>"$tmp/users"
-  done
-  mv "$tmp"/{users,accounts.sha256} "$credentials/smtp/"
-)
+read_password() {
+  jq -erj --arg key "$1" '.data[$key] | @base64d | select(test("^[a-f0-9]{64}$"))'
+}
 publish() {
   local namespace=$1
   shift
@@ -100,11 +81,15 @@ files=$(mktemp -d /tmp/poc-init.XXXXXXXX)
 trap 'rm -rf "$files"' EXIT
 mkdir "$files"/{keycloak,grouper}
 runtime=$(kubectl -n external-secrets get secret/runtime-keys -o json)
-for key in backstage-oidc grouper-oidc smtp-keycloak smtp-grouper; do
-  jq -erj --arg key "$key" '.data[$key] | @base64d | select(test("^[a-f0-9]{64}$"))' <<<"$runtime" >"$files/$key"
+for key in backstage-oidc grouper-oidc; do
+  read_password "$key" <<<"$runtime" >"$files/$key"
 done
 unset runtime
-prepare_smtp "$root" "$files"
+smtp=$(kubectl -n external-secrets get secret/smtp -o json)
+read_password keycloak <<<"$smtp" >"$files/keycloak/world_keycloak-smtp"
+read_password grouper <<<"$smtp" >"$files/grouper/grouper-smtp"
+jq -erj '.data.users | @base64d | select(length > 0)' <<<"$smtp" >"$files/users"
+unset smtp
 prepare_scim "$root"
 
 publish tests secret generic client-keys --from-file="$root/demo-accounts" --from-file="$state/kube/jwt.pem"
@@ -121,22 +106,16 @@ done
 install -m 0600 "$root/keycloak-ldap" "$files/keycloak/world_keycloak-ldap"
 install -m 0600 "$files/grouper-oidc" "$files/keycloak/world_grouper-oidc"
 install -m 0600 "$files/backstage-oidc" "$files/keycloak/world_backstage-oidc"
-install -m 0600 "$files/smtp-keycloak" "$files/keycloak/world_keycloak-smtp"
 publish keycloak secret generic keycloak-vault --from-file="$files/keycloak"
 publish keycloak configmap keycloak-catalog --from-file="$state/kube/applications.yaml"
 
-# SMTP uses a self-signed leaf, which cannot be a ClusterTrustBundle anchor.
-for namespace in grouper keycloak; do
-  publish "$namespace" configmap mailpit --from-file=mailpit.pem="$root/smtp/mailpit.crt"
-done
-publish mailpit secret generic smtp --from-file="$root/smtp/users" --from-file="$root/smtp/mailpit.key" \
-  --from-file="$root/smtp/mailpit.crt"
+publish mailpit secret generic smtp --from-file="$files/users"
 publish portal secret generic backstage-oidc --from-file="$files/backstage-oidc"
 publish portal configmap backstage-catalog --from-file=people.yaml="$root/backstage-people.yaml" \
   --from-file="$state/kube/components.yaml"
 
 publish grouper secret generic grouper-credentials --from-file="$files/grouper" \
-  --from-file="$files/grouper-oidc" --from-file=grouper-smtp="$files/smtp-grouper" \
+  --from-file="$files/grouper-oidc" \
   --from-file="$state/kube/employment.json"
 catalog=(--from-file="$state/kube/permissions.json" --from-file="$state/kube/provisioning.properties")
 if [[ -s $state/kube/candidate/permissions.json ]]; then

@@ -84,7 +84,6 @@ CONFIG_SOURCES = {
     "grouper-sql": "grouper/mounts/postgres",
     "keycloak-config": "keycloak/mounts",
     "keycloak-sql": "keycloak/mounts/postgres",
-    "mailpit-config": "mailpit/mounts",
     "mock-idp-config": "mock-idp/mounts",
     "portal-config": "portal/config",
     "postgres-init": "postgres/mounts",

@@ -25,7 +25,6 @@ files=(
   keycloak/mounts/postgres/init.sql
   keycloak/mounts/realms/world/{api-scopes,application,authentication,federation,groups,identity-providers,profile,realm,workloads}.yaml
   keycloak/mounts/realms/world/clients/{aspire,backstage,gateway,grouper,kubernetes,scim-ui}.yaml
-  mailpit/mounts/smtp-cert.cnf
   mock-idp/mounts/{accounts.html,config.json}
   postgres/mounts/init-toolbox.sql
   scim/mounts/postgres/{check,init}.sql

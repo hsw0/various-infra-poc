@@ -143,11 +143,6 @@ spec:
               - clusterTrustBundle:
                   name: ad-dc
                   path: ad-dc.pem
-              - configMap:
-                  name: mailpit
-                  items:
-                    - key: mailpit.pem
-                      path: mailpit.pem
         - name: run-configmaps-grouper
           configMap:
             name: grouper-connections

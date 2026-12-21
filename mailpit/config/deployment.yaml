@@ -22,8 +22,11 @@ spec:
           image: docker.io/axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
           imagePullPolicy: IfNotPresent
           volumeMounts:
-            - name: run-secrets
-              mountPath: /run/secrets
+            - name: smtp
+              mountPath: /run/secrets/smtp
+              readOnly: true
+            - name: tls
+              mountPath: /run/secrets/tls
               readOnly: true
             - name: tmp
               mountPath: /tmp
@@ -39,19 +42,22 @@ spec:
             - name: LC_CTYPE
               value: C.UTF8
             - name: MP_SMTP_AUTH_FILE
-              value: /run/secrets/users
+              value: /run/secrets/smtp/users
             - name: MP_SMTP_REQUIRE_TLS
               value: 'true'
             - name: MP_SMTP_TLS_CERT
-              value: /run/secrets/mailpit.crt
+              value: /run/secrets/tls/tls.crt
             - name: MP_SMTP_TLS_KEY
-              value: /run/secrets/mailpit.key
+              value: /run/secrets/tls/tls.key
             - name: TZ
               value: :/etc/localtime
       volumes:
-        - name: run-secrets
+        - name: smtp
           secret:
             secretName: smtp
+        - name: tls
+          secret:
+            secretName: mailpit-tls
         - name: tmp
           emptyDir:
             medium: Memory

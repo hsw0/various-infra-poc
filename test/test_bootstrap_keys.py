@@ -11,7 +11,7 @@ class SharedKeys(unittest.TestCase):
     def test_valkey_chart_gets_only_its_users_and_rls_only_its_two_passwords(self):
         users = {name: name.encode() for name in ("default", "rls", "quota", "admin", "fault")}
         keys = {f"valkey-{name}": password for name, password in users.items()}
-        keys["smtp-keycloak"] = b"unrelated"
+        keys["backstage-session"] = b"unrelated"
         with patch.object(kube, "generated", return_value=keys), patch.object(kube, "secret") as publish:
             kube.valkey_credentials()
         acl, rls = [call.args for call in publish.call_args_list]

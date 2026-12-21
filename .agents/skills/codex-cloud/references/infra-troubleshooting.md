@@ -25,7 +25,7 @@ Codex Cloud 셸과 노드 컨테이너는 서로 다른 `/dev`를 볼 수 있다
 ## API와 응답
 
 - `./poc kubectl -n envoygateway-system get deploy,envoyproxy`에서 컨트롤러와 프록시 설정을 확인한다. `./poc kubectl -n poc-gateway get gateway,deploy`에서 Gateway와 Envoy를 확인한다.
-- 외부 HTTPS 또는 모의 메트릭 TLS 문제는 `./poc kubectl get certificates -A`로 확인한다. EG 내부 인증서는 공식 차트의 certgen이 관리한다.
+- 외부 HTTPS, 모의 메트릭, Mailpit SMTP와 AD LDAPS의 인증서 상태는 `./poc kubectl get certificates -A`로 확인한다. Mailpit과 Samba는 [인증서 갱신 후 재시작](../../../../docs/poc-infra.md#인증서와-키-갱신)해야 새 인증서를 읽는다. EG 내부 인증서는 공식 차트의 certgen이 관리한다.
 
 - CRD와 RBAC는 노드에서 설치한다. 실습용 Toolbox의 권한 오류는 [서비스 계정과 `cluster-admin` 바인딩](../../../../toolbox/config/access.yaml)을 확인한다.
 - OIDC 요청에서 401이 반환되면 발급자, 공개 CA와 대상 클라이언트를 점검한다. 403이 반환되면 [사용자별 권한](../../../../docs/oidc.md#kubernetes-로그인-확인)을 먼저 확인한다.

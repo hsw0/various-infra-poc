@@ -823,11 +823,18 @@ class KubernetesLab(unittest.TestCase):
         self.assertIn("--namespace=external-secrets", container["args"])
         self.assertIn("--enable-secret-store-reconciler=false", container["args"])
         self.assertRegex(container["image"], r"@sha256:[a-f0-9]{64}$")
-        common, binding, client = yaml.safe_load_all((ROOT / name / "config/generators.yaml").read_bytes())
-        self.assertEqual(binding["spec"]["refreshPolicy"], "CreatedOnce")
-        self.assertEqual(binding["spec"]["dataFrom"][0]["sourceRef"]["generatorRef"]["name"], common["metadata"]["name"])
-        self.assertEqual(client["spec"]["secretKeys"], ["client-secret"])
-        self.assertEqual(len(set(common["spec"]["secretKeys"])), 11)
+        resources = {
+            (obj["kind"], obj["metadata"]["name"]): obj["spec"]
+            for obj in yaml.safe_load_all((ROOT / name / "config/generators.yaml").read_bytes())
+        }
+        for generator in ("runtime-keys", "smtp"):
+            binding = resources["ExternalSecret", generator]
+            self.assertEqual(binding["refreshPolicy"], "CreatedOnce")
+            self.assertEqual(binding["dataFrom"][0]["sourceRef"]["generatorRef"]["name"], generator)
+        self.assertEqual(resources["Password", "oidc-client"]["secretKeys"], ["client-secret"])
+        self.assertEqual(len(set(resources["Password", "runtime-keys"]["secretKeys"])), 9)
+        self.assertCountEqual(resources["Password", "smtp"]["secretKeys"], ["keycloak", "grouper"])
+        self.assertEqual(resources["ExternalSecret", "smtp"]["target"]["template"]["mergePolicy"], "Merge")
 
     def test_valkey_chart_prepares_its_acl_from_the_existing_secret(self):
         common = next(yaml.safe_load_all((ROOT / "external-secrets/config/generators.yaml").read_bytes()))

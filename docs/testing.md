@@ -79,7 +79,6 @@ PC에서 실행할 테스트 명령 앞에 `./poc run`을 붙이세요. 실행�
 uv run --frozen --package bootstrap python -m unittest discover -s test -p 'test_*.py'
 bash test/start-progress.sh
 bash test/config-export.sh
-bash test/smtp-renewal.sh
 go test relay/image/src/main.go relay/image/src/main_test.go
 (cd loadshed/image && go test ./...)
 ```
@@ -91,7 +90,6 @@ go test relay/image/src/main.go relay/image/src/main_test.go
 | [Backstage 동료 프로필](../test/portal-profile.test.ts) | 사내 아이디 하나만 허용하고 [동료에게 표시할 항목](backstage-configuration.md#본인과-동료의-프로필-조회)만 반환합니다. 서비스 계정이 하나도 없는 경우와 조회 실패를 구분합니다. |
 | Backstage 알림 | 알림을 보내거나 발송 기록을 저장하지 못해도 다른 수신자에게는 알림을 전달합니다. 실패한 작업은 다음 실행 때 다시 시도합니다. |
 | 시작과 내보내기 | 모의 엔진에서 시작 순서와 오류가 난 단계를 확인합니다. 설정 내보내기 검사에서는 워크로드별 마운트를 점검하고 사본에서 비공개 파일이 제외되는지 확인합니다. |
-| SMTP 인증서 | 임시 디렉터리에서 만료가 임박한 인증서만 교체하고 SMTP 계정을 유지합니다. OpenSSL과 `sha256sum`을 사용합니다. |
 | Go | 모의 Slack API로 알림 중계기의 중복 처리와 전송 오류를 검사합니다. RLS의 검사 대상은 [부하 차단 정책](load-shedding.md)입니다. |
 
 셸 파일이나 편집 규칙을 바꿨다면 각 도구를 설치한 환경에서 다음 검사도 실행합니다. `shfmt -d`는 변경이 필요한 부분을 출력합니다.
@@ -280,7 +278,7 @@ done
 - `python3 -B test/scim-org.py`는 Slack의 직원 명단과 프로필, 서비스별 그룹, 네 워크스페이스의 분리 상태와 계정 연결을 대조합니다. 멤버십은 변경하지 않습니다.
 - `python3 -B test/slack-profile.py`는 서유나의 AD 직책을 잠시 바꿔 기존 Slack 사용자 ID에 변경 사항이 반영되는지 검사합니다. 종료할 때는 원래 직책을 복원하고 동기화를 기다립니다. 두 번의 변경이 모두 반영되기까지 약 10분이 걸릴 수 있습니다.
 - [SCIM 추가·회수 검사](scim.md#추가회수-테스트)는 AWS·WorkOS·Slack의 요청 형식을 모의 서버와 대조합니다. 이어서 이하나에게 AWS, ChatGPT Enterprise와 Figma 팀 권한을 부여한 뒤 반납과 재가입을 시험합니다. 세 대상의 권한이 없는 전용 실습 계정이 필요합니다.
-- `python3 -B test/smtp.py`는 Mailpit이 TLS와 발신자 인증을 요구하고 Keycloak과 Grouper가 보낸 메일을 받는지 확인합니다. 메일함에 테스트 메시지가 남습니다.
+- `python3 -B test/smtp.py`는 `gateway` 신뢰 번들로 SMTP 서버의 인증서와 호스트명을 검증합니다. Mailpit이 익명 발송을 거부하고 Keycloak과 Grouper가 보낸 메일을 받는지도 확인합니다. 메일함에 테스트 메시지가 남습니다.
 
 ### Slack 알림
 

@@ -8,12 +8,12 @@ import uuid
 from urllib.parse import urlencode
 
 from keycloak_admin import admin_token, opener, world_request
-from poc_runtime import runtime
 
 pod_exec = [os.environ.get("CONTAINER_ENGINE", "./scripts/k8s/engine.py"), "exec", "-T"]
 probe = """
-import smtplib, ssl, sys
-with smtplib.SMTP_SSL("mailpit.mailpit.svc.cluster.local", 1025, context=ssl.create_default_context(cadata=sys.stdin.read()), timeout=10) as smtp:
+import smtplib, ssl
+context = ssl.create_default_context(cafile="/run/configmaps/trust/gateway.pem")
+with smtplib.SMTP_SSL("mailpit.mailpit.svc.cluster.local", 1025, context=context, timeout=10) as smtp:
   smtp.ehlo()
   assert smtp.has_extn("auth")
   try:
@@ -23,7 +23,7 @@ with smtplib.SMTP_SSL("mailpit.mailpit.svc.cluster.local", 1025, context=ssl.cre
   else:
     raise AssertionError("Mailpit accepted unauthenticated mail")
 """
-subprocess.run(pod_exec + ["toolbox", "/poc/.venv/bin/python", "-c", probe], input=runtime("mailpit-ca"), check=True)
+subprocess.run(pod_exec + ["toolbox", "/poc/.venv/bin/python", "-c", probe], check=True)
 
 
 def inbox(sender, recipient):

@@ -104,7 +104,6 @@ case "$1" in
     export VALKEYCLI_AUTH
     exec valkey-cli -h valkey.poc-gateway.svc.cluster.local --user "$user" "$@"
     ;;
-  mailpit-ca) cat "$root/smtp/mailpit.crt" ;;
   gateway-cert) kubectl -n poc-gateway get secret/cert-1 -o 'jsonpath={.data.tls\.crt}' | base64 -d ;;
   verify-issuers)
     wait_issuer sso-admin.poc.localhost master 30s
