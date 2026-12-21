@@ -1,4 +1,5 @@
 """Exercise the OIDC code flow, reference RLS and shared-IP quota."""
+from base64 import urlsafe_b64encode
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 import ssl
@@ -88,7 +89,16 @@ def verify_headlamp(ctx):
             binding = client.get(cluster + "/" + HEADLAMP_BINDING)
             assert binding.status_code == 200, binding.status_code
             assert_headlamp_view(binding.json())
-    print("Headlamp: Alice and Bob can list nodes, events and routes", flush=True)
+
+            encoded = urlsafe_b64encode(ui.url.params["cluster"].encode()).decode().rstrip("=")
+            path = f"/encoded-clusters/{encoded}"
+            logout = client.post(HEADLAMP + path + "/oidc-logout", json={}, headers={"Accept": "application/json"})
+            assert logout.status_code == 200, logout.status_code
+            landing = client.get(httpx2.URL(HEADLAMP).join(logout.json()["redirectURL"]))
+            assert landing.status_code == 200, landing.status_code
+            assert any(r.url.path == "/realms/world/protocol/openid-connect/logout" for r in landing.history)
+            assert landing.url.host == "headlamp.poc.localhost" and landing.url.path == path + "/login"
+    print("Headlamp: Alice and Bob listed nodes, events and routes, then signed out", flush=True)
 
 
 def verify_callback(ctx):
