@@ -171,7 +171,7 @@ Backstage는 `backstage` DB 안에서 플러그인마다 스키마를 나눠 씁
 | 카탈로그 항목 | 확인할 내용 |
 | --- | --- |
 | 업무 도구 신청·승인 API | [OpenAPI 명세](../backstage/image/src/examples/api/grouper.yaml)에서 [본인과 동료의 조회 범위](#본인과-동료의-프로필-조회)를 확인합니다. |
-| [Keycloak Admin REST API 26.8.3](https://backstage.poc.localhost:8443/catalog/default/api/keycloak-admin/definition) | `kc-admin-api` 범위를 사용합니다. 실습 환경에서 `GET /admin/realms/world/users/count`를 호출하면 일반 직원은 403, `admin`은 200을 받아야 합니다. 명세를 볼 수 있는 사용자라도 관리 권한이 있는지는 Keycloak이 따로 확인합니다. |
+| [Keycloak Admin REST API 26.8.4](https://backstage.poc.localhost:8443/catalog/default/api/keycloak-admin/definition) | `kc-admin-api` 범위를 사용합니다. 실습 환경에서 `GET /admin/realms/world/users/count`를 호출하면 일반 직원은 403, `admin`은 200을 받아야 합니다. 명세를 볼 수 있는 사용자라도 관리 권한이 있는지는 Keycloak이 따로 확인합니다. |
 | SCIM 2.0과 서비스별 명세 | 기본 항목은 AWS IAM Identity Center입니다. ChatGPT Enterprise, Slack, Figma를 포함한 네 [실습용 워크스페이스](scim.md)는 각각 독립적으로 인증합니다. |
 | Grouper Web Services 7.10.1 | Swagger 명세를 참조용으로 제공합니다. |
 

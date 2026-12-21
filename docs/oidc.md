@@ -132,7 +132,9 @@ Envoy의 `remote_address`에서 IP 대역을 구합니다. IPv4 매핑 IPv6 주�
 
 [공개 클라이언트 `kubernetes`](../keycloak/mounts/realms/world/clients/kubernetes.yaml)는 Headlamp와 [kubelogin](https://github.com/int128/kubelogin)에서 함께 사용합니다. 두 앱 모두 PKCE(S256)로 로그인하고 발급받은 ID 토큰으로 Kubernetes API를 호출합니다.
 
-[kubelogin의 기본 주소](https://github.com/int128/kubelogin/blob/v1.36.5/docs/usage.md)는 `http://localhost:8000`입니다. 8000번이 사용 중이면 18000번을 씁니다. [Keycloak의 HTTP 루프백 처리](https://github.com/keycloak/keycloak/blob/26.8.3/services/src/main/java/org/keycloak/protocol/oidc/utils/RedirectUtils.java#L132-L137) 덕분에 `http://localhost` 한 항목으로 포트가 바뀌어도 로그인할 수 있습니다. 콜백에 경로를 추가하거나 호스트를 `127.0.0.1`로 바꾸면 해당 주소를 따로 등록하세요.
+[kubelogin의 기본 주소](https://github.com/int128/kubelogin/blob/v1.36.5/docs/usage.md)는 `http://localhost:8000`입니다. 8000번이 사용 중이면 18000번을 씁니다. Keycloak은 [HTTP 루프백 주소가 등록된 주소와 다르면 포트를 기본값으로 바꿔 한 번 더 비교합니다](https://github.com/keycloak/keycloak/blob/26.8.4/services/src/main/java/org/keycloak/protocol/oidc/utils/RedirectUtils.java#L132-L137). 그래서 `http://localhost`만 등록해도 두 포트는 물론 다른 포트도 쓸 수 있습니다. 콜백에 경로를 추가하거나 호스트를 `127.0.0.1`로 바꾸면 해당 주소를 따로 등록하세요.
+
+이 실습의 [`world` realm](../keycloak/mounts/realms/world/realm.yaml)에서는 `Secure Redirect URIs Enforcer`를 사용하지 않습니다. 이 정책을 쓰는 환경에서는 [Keycloak 26.8.4부터](https://www.keycloak.org/docs/26.8.4/upgrading/index.html#redirect-uri-loopback-exceptions-require-literal-ip-addresses) 루프백 예외가 IP 주소에만 적용됩니다. 이미 등록한 `localhost` 주소도 로그인할 때 허용 도메인과 HTTP 설정을 검사합니다. `OAuth 2.1 Compliant`를 켜면 `localhost`를 사용할 수 없습니다.
 
 ### kind에서 kubectl로 로그인하기
 

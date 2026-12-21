@@ -13,7 +13,8 @@ clients:
       - http://localhost
     attributes:
       pkce.code.challenge.method: S256
-      post.logout.redirect.uris: https://headlamp.poc.localhost:8443/encoded-clusters/Z2F0ZXdheQ/login
+      # Headlamp encodes the default context name "main" as unpadded base64url.
+      post.logout.redirect.uris: https://headlamp.poc.localhost:8443/encoded-clusters/bWFpbg/login
 roles:
   client:
     kubernetes:

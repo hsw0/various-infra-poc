@@ -39,11 +39,11 @@ Keep AD group names editable without transferring a Keycloak group's roles.
 +        }
          return proxy(realm, local, ldapObject, false);
      }
-@@ -732,2 +747,3 @@
+@@ -733,2 +748,3 @@
                  if (existingLocalUser != null) {
 +                    confirmAdRename(realm, existingLocalUser, ldapUser);
                      imported = existingLocalUser;
-@@ -1109,1 +1125,11 @@
+@@ -1110,1 +1126,11 @@
 +    // An import by name can encounter another DN before validation by LDAP_ID.
 +    void confirmAdRename(RealmModel realm, UserModel local, LDAPObject entry) {
 +        if (!ldapIdentityStore.getConfig().isAdConsistencyGuid()
@@ -55,7 +55,7 @@ Keep AD group names editable without transferring a Keycloak group's roles.
 +    }
 +
      public LDAPObject loadLDAPUserByUuid(RealmModel realm, String uuid) {
-@@ -1116,3 +1142,6 @@
+@@ -1117,3 +1143,6 @@
              String uuidLDAPAttributeName = this.ldapIdentityStore.getConfig().getUuidLDAPAttributeName();
 -            Condition usernameCondition = conditionsBuilder.equal(uuidLDAPAttributeName, uuid);
 +            // Keep the normal search filters and let getFirstResult reject duplicate GUIDs.
