@@ -24,8 +24,13 @@ def get(path):
 
 
 def remove(path):
-    with world_request(admin_token(), path, "DELETE"):
-        pass
+    try:
+        with world_request(admin_token(), path, "DELETE"):
+            pass
+    except HTTPError as error:
+        # Keycloak can discard an imported user when it no longer finds the LDAP entry.
+        if error.code != 404:
+            raise
 
 
 def last_run():
@@ -122,7 +127,8 @@ assert not find(label) and not find("r" + label)
 
 # Start just after a real completion so the missing-value search cannot race the next tick.
 baseline = next_run(last_run())
-with directory_pair() as read, ExitStack() as cleanup:
+# Remove the AD entries first. Deleting a Keycloak group can import its LDAP members again.
+with ExitStack() as cleanup, directory_pair() as read:
     original = read()
     (user_bytes,), (group_bytes,) = original["user"], original["group"]
     user_guid = str(UUID(bytes_le=bytes.fromhex(user_bytes)))
