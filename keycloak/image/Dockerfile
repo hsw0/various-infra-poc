@@ -1,8 +1,8 @@
 # syntax=docker.io/docker/dockerfile:1.29.0@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 
 ARG CONFIG_CLI_DIGEST=sha256:1fafe0823820981c5d33d0e7682a27a817f4a178ab6933387a5c2fca366f92f2
-ARG KEYCLOAK_VERSION=26.8.3
-ARG KEYCLOAK_DIGEST=sha256:d4b6ba7b426d96b94d4b47d631d6eaa435c86a4857785491522aec92c51bc222
+ARG KEYCLOAK_VERSION=26.8.4
+ARG KEYCLOAK_DIGEST=sha256:787cf57bff6f1b363a17e15bb87e08b9807159c67c22dc643cf794b740157504
 ARG ALMA_DIGEST=sha256:37494fde965664316a6ce8579baec3bd9830ce150278ac1d39a94a06fbd35243
 FROM scratch AS tini-amd64
 ADD --chmod=0555 --checksum=sha256:93dcc18adc78c65a028a84799ecf8ad40c936fdfc5f2a57b1acda5a8117fa82c \
@@ -20,7 +20,7 @@ FROM docker.io/almalinux/10-minimal:10.3@${ALMA_DIGEST} AS base
 
 FROM scratch AS ldap-source
 ARG KEYCLOAK_VERSION
-ADD --checksum=sha256:5bd7130caa74f779fc01a8049c78e52e809461a6cbf8ce040ab8666f56aba473 \
+ADD --checksum=sha256:fda0b4bd72848c91e37f9fde428203d597cc5c8d41059dc96cb6fa86b2943fe6 \
   https://repo.maven.apache.org/maven2/org/keycloak/keycloak-ldap-federation/${KEYCLOAK_VERSION}/keycloak-ldap-federation-${KEYCLOAK_VERSION}-sources.jar /ldap-sources.jar
 
 FROM base AS provider-tools
@@ -32,7 +32,7 @@ microdnf -y --setopt=cachedir=/var/cache/dnf --setopt=install_weak_deps=0 instal
   java-21-openjdk-devel patch
 RUNEOF
 
-# Keycloak 26.8.3 only handles objectGUID as an AD binary key. Patch the existing
+# Keycloak only handles objectGUID as an AD binary key. Patch the existing
 # provider before Quarkus augmentation, without adding a second LDAP provider.
 FROM provider-tools AS ldap-build
 ARG KEYCLOAK_VERSION

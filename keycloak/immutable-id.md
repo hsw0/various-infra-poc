@@ -29,7 +29,7 @@
 | --- | --- |
 | 공급자 | `vendor=ad`, `editMode=READ_ONLY`, `importEnabled=true`, `syncRegistrations=false`, `cachePolicy=NO_CACHE`입니다. |
 | 사용자 조회 | 로그인 이름으로 `sAMAccountName`을, RDN으로 `cn`을 씁니다. 사용자 식별자는 **`uuidLDAPAttribute=mS-DS-ConsistencyGuid`**로 설정합니다. |
-| 사용자 속성 매퍼 | `ldap.attribute`와 `user.model.attribute`를 모두 `mS-DS-ConsistencyGuid`로 지정합니다. AD에 저장된 16바이트를 Keycloak에서 UUID 문자열로 읽습니다. `read.only`, `always.read.value.from.ldap`, `is.binary.attribute`를 모두 켜고 `binary.attribute.decoder=uuid`로 지정합니다. [기본 바이너리 매퍼](https://github.com/keycloak/keycloak/blob/26.8.3/federation/ldap/src/main/java/org/keycloak/storage/ldap/mappers/UserAttributeLDAPStorageMapper.java#L84-L93)는 이 프로필 값을 로컬 사용자 속성 테이블에 복제하지 않습니다. |
+| 사용자 속성 매퍼 | `ldap.attribute`와 `user.model.attribute`를 모두 `mS-DS-ConsistencyGuid`로 지정합니다. AD에 저장된 16바이트를 Keycloak에서 UUID 문자열로 읽습니다. `read.only`, `always.read.value.from.ldap`, `is.binary.attribute`를 모두 켜고 `binary.attribute.decoder=uuid`로 지정합니다. [기본 바이너리 매퍼](https://github.com/keycloak/keycloak/blob/26.8.4/federation/ldap/src/main/java/org/keycloak/storage/ldap/mappers/UserAttributeLDAPStorageMapper.java#L84-L93)는 이 프로필 값을 로컬 사용자 속성 테이블에 복제하지 않습니다. |
 | 그룹 매퍼 | `READ_ONLY` 모드에서는 그룹을 모두 `/ldap` 바로 아래에 둡니다. `LOAD_GROUPS_BY_MEMBER_ATTRIBUTE`로 그룹의 `member`에 현재 사용자의 DN이 있는지 확인합니다. |
 
 ## 사용자와 그룹의 이름을 바꿀 때
@@ -44,7 +44,7 @@
 
 **AD 그룹의 `cn`을 바꿔도** 그룹 GUID가 같으면 Keycloak은 기존 그룹의 이름을 갱신합니다. 연결된 역할도 해당 그룹에 남습니다. 같은 이름이 다른 GUID에 이미 연결돼 있으면 매퍼가 변경을 거절합니다.
 
-- [설정 적용](mounts/reconcile.sh) 단계에서 Kerberos 설정을 확정하고 LDAP 전체 동기화를 요청합니다. [그룹 동기화](https://github.com/keycloak/keycloak/blob/26.8.3/federation/ldap/src/main/java/org/keycloak/storage/ldap/LDAPStorageProviderFactory.java#L632-L685)가 끝나면 설정 CLI가 앱 역할을 연결합니다.
+- [설정 적용](mounts/reconcile.sh) 단계에서 Kerberos 설정을 확정하고 LDAP 전체 동기화를 요청합니다. [그룹 동기화](https://github.com/keycloak/keycloak/blob/26.8.4/federation/ldap/src/main/java/org/keycloak/storage/ldap/LDAPStorageProviderFactory.java#L632-L685)가 끝나면 설정 CLI가 앱 역할을 연결합니다.
 - [역할 배포](https://github.com/adorsys/keycloak-config-cli/blob/v6.6.0/src/main/java/de/adorsys/keycloak/config/service/GroupImportService.java#L252-L286)에는 그룹 이름을 사용합니다. `Employee`, `KC Realm Admin`, `Portal-*` 이름을 바꾸기 전에 AD와 설정에서 각 이름이 어느 GUID에 대응하는지 확인하세요. 앱 그룹은 [권한 원장](../portal/config/permissions.yaml)과 AD 위임도 함께 검토합니다. Grouper는 등록된 이름과 GUID가 일치할 때만 멤버십을 씁니다.
 - **이 Keycloak DB에서는 `world` realm만 해당 AD 그룹을 가져옵니다.** 그룹 ID는 DB 전체에서 고유해야 합니다. 같은 그룹을 다른 realm에도 연결하려면 별도 DB를 사용하거나 realm별 그룹 ID와 원본 GUID를 분리해야 합니다.
 
@@ -54,13 +54,13 @@
 
 기본 범위를 바꿔도 기존 클라이언트의 설정은 바뀌지 않습니다. 기존 앱은 관리 콘솔의 **Clients → 해당 앱 → Client scopes**에서 `basic`과 `subject-from-ConsistencyGuid`가 모두 **Default**인지 확인하세요. 내장 관리 콘솔과 계정 콘솔은 기존 설정을 유지합니다. 여러 앱이 같은 식별자를 받으므로 외부 서비스에 연결하기 전에 서비스 간에 계정을 연결해도 되는지 확인하세요.
 
-- `basic`의 [기본 Subject 매퍼](https://github.com/keycloak/keycloak/blob/26.8.3/services/src/main/java/org/keycloak/protocol/oidc/mappers/SubMapper.java#L77-L87)는 액세스 토큰과 인트로스펙션 응답에 내부 ID를 넣습니다. [우선순위](https://github.com/keycloak/keycloak/blob/26.8.3/services/src/main/java/org/keycloak/protocol/ProtocolMapperUtils.java#L85-L100)가 `-10`인 기본 매퍼가 먼저 실행되고 사용자 속성 매퍼(`0`)가 이어서 [`sub`를 갱신](https://github.com/keycloak/keycloak/blob/26.8.3/services/src/main/java/org/keycloak/protocol/oidc/mappers/OIDCAttributeMapperHelper.java#L107-L109)합니다. 같은 클라이언트에 다른 `sub` 매퍼나 Pairwise Subject 매퍼를 추가하지 마세요.
-- `oidc-usermodel-attribute-mapper`는 `mS-DS-ConsistencyGuid`를 문자열 하나로 전달합니다. 사용자 세션이 있는 인증 코드 흐름에서는 ID 토큰과 액세스 토큰, UserInfo, 인트로스펙션 응답과 경량 액세스 토큰에 이 매퍼가 적용됩니다. [세션 없는 토큰](https://github.com/keycloak/keycloak/blob/26.8.3/services/src/main/java/org/keycloak/protocol/oidc/TokenManager.java#L317-L344)은 내부 사용자 ID에 의존하는지 별도로 검증해야 합니다.
-- 로컬 사용자와 서비스 계정은 `mS-DS-ConsistencyGuid`가 없어 기본 주체를 유지합니다. [속성 조회 로직](https://github.com/keycloak/keycloak/blob/26.8.3/server-spi-private/src/main/java/org/keycloak/models/utils/KeycloakModelUtils.java#L776-L796)은 사용자에게 값이 없으면 그룹에서도 찾습니다. **그룹 속성에는 `mS-DS-ConsistencyGuid`를 지정하지 마세요.**
+- `basic`의 [기본 Subject 매퍼](https://github.com/keycloak/keycloak/blob/26.8.4/services/src/main/java/org/keycloak/protocol/oidc/mappers/SubMapper.java#L77-L87)는 액세스 토큰과 인트로스펙션 응답에 내부 ID를 넣습니다. [우선순위](https://github.com/keycloak/keycloak/blob/26.8.4/services/src/main/java/org/keycloak/protocol/ProtocolMapperUtils.java#L85-L100)가 `-10`인 기본 매퍼가 먼저 실행되고 사용자 속성 매퍼(`0`)가 이어서 [`sub`를 갱신](https://github.com/keycloak/keycloak/blob/26.8.4/services/src/main/java/org/keycloak/protocol/oidc/mappers/OIDCAttributeMapperHelper.java#L107-L109)합니다. 같은 클라이언트에 다른 `sub` 매퍼나 Pairwise Subject 매퍼를 추가하지 마세요.
+- `oidc-usermodel-attribute-mapper`는 `mS-DS-ConsistencyGuid`를 문자열 하나로 전달합니다. 사용자 세션이 있는 인증 코드 흐름에서는 ID 토큰과 액세스 토큰, UserInfo, 인트로스펙션 응답과 경량 액세스 토큰에 이 매퍼가 적용됩니다. [세션 없는 토큰](https://github.com/keycloak/keycloak/blob/26.8.4/services/src/main/java/org/keycloak/protocol/oidc/TokenManager.java#L317-L344)은 내부 사용자 ID에 의존하는지 별도로 검증해야 합니다.
+- 로컬 사용자와 서비스 계정은 `mS-DS-ConsistencyGuid`가 없어 기본 주체를 유지합니다. [속성 조회 로직](https://github.com/keycloak/keycloak/blob/26.8.4/server-spi-private/src/main/java/org/keycloak/models/utils/KeycloakModelUtils.java#L776-L796)은 사용자에게 값이 없으면 그룹에서도 찾습니다. **그룹 속성에는 `mS-DS-ConsistencyGuid`를 지정하지 마세요.**
 
 ### Grouper에서 토큰 상태를 조회할 때
 
-`sub`는 누가 로그인했는지, 액세스 토큰의 `aud`는 어느 서비스가 토큰을 받을 수 있는지 나타냅니다. Grouper가 Keycloak 26.8.3에 토큰 상태를 물으면 Keycloak은 `aud`에 `grouper`가 있는지 확인합니다. 없으면 토큰이 만료되기 전이라도 `active: false`를 반환합니다. 이때 `INTROSPECT_TOKEN_ERROR` 이벤트에서 수신 대상이 일치하는지 확인합니다.
+`sub`는 누가 로그인했는지, 액세스 토큰의 `aud`는 어느 서비스가 토큰을 받을 수 있는지 나타냅니다. Grouper가 Keycloak 26.8.4에 토큰 상태를 물으면 Keycloak은 `aud`에 `grouper`가 있는지 확인합니다. 없으면 토큰이 만료되기 전이라도 `active: false`를 반환합니다. 이때 `INTROSPECT_TOKEN_ERROR` 이벤트에서 수신 대상이 일치하는지 확인합니다.
 
 일반 화면에 로그인할 때는 API 범위가 필요 없습니다. [OIDC 검사](../test/oidc.ts)는 Grouper가 직접 상태를 조회할 토큰을 받기 위해 `openid email grouper-ws`를 요청합니다. Backstage는 [토큰 교환](../backstage/image/src/plugins/grouper-backend/src/index.ts) 때 `grouper-ws`를 요청합니다. 이 선택 범위를 쓰는 클라이언트는 두 개뿐입니다. 클라이언트가 이 범위를 요청한 경우에만 매퍼가 액세스 토큰의 수신 대상에 `grouper`를 추가합니다.
 
@@ -74,12 +74,12 @@
 
 **검색 필터만으로는 세션이 회수되지 않습니다.** `NO_CACHE`를 사용해도 이미 발급된 JWT와 앱의 세션은 남을 수 있습니다. 퇴사 등으로 모든 접근 권한을 회수할 때는 AD 계정을 중지하고 Keycloak과 각 앱의 세션을 종료합니다. 특정 앱의 권한만 회수할 때는 해당 그룹에서 직원을 제외하고 그 앱에 남아 있는 세션을 확인합니다.
 
-- **값이 없어졌을 때**는 해당 계정의 로그인을 중지하고 [변경 기록](../docs/ad-delegation.md#windows에서-변경과-삭제-감시하기)을 확인합니다. 예약 작업이 빈 값을 다시 채울 수 있으므로 이관 식별자가 사라졌다면 작업을 멈추고 원본을 대조하세요. 기존 키로 재조회했는데 [LDAP 검증](https://github.com/keycloak/keycloak/blob/26.8.3/federation/ldap/src/main/java/org/keycloak/storage/ldap/LDAPStorageProvider.java#L197-L204)이 사용자를 찾지 못하면 [기본 설정](https://github.com/keycloak/keycloak/blob/26.8.3/model/storage/src/main/java/org/keycloak/storage/UserStorageProviderModel.java#L128-L138)에 따라 [로컬 사용자 레코드도 삭제될 수 있습니다](https://github.com/keycloak/keycloak/blob/26.8.3/model/storage-private/src/main/java/org/keycloak/storage/UserStorageManager.java#L166-L197). GUID를 지워 계정을 중지하지 마세요.
+- **값이 없어졌을 때**는 해당 계정의 로그인을 중지하고 [변경 기록](../docs/ad-delegation.md#windows에서-변경과-삭제-감시하기)을 확인합니다. 예약 작업이 빈 값을 다시 채울 수 있으므로 이관 식별자가 사라졌다면 작업을 멈추고 원본을 대조하세요. 기존 키로 재조회했는데 [LDAP 검증](https://github.com/keycloak/keycloak/blob/26.8.4/federation/ldap/src/main/java/org/keycloak/storage/ldap/LDAPStorageProvider.java#L197-L204)이 사용자를 찾지 못하면 [기본 설정](https://github.com/keycloak/keycloak/blob/26.8.4/model/storage/src/main/java/org/keycloak/storage/UserStorageProviderModel.java#L128-L138)에 따라 [로컬 사용자 레코드도 삭제될 수 있습니다](https://github.com/keycloak/keycloak/blob/26.8.4/model/storage-private/src/main/java/org/keycloak/storage/UserStorageManager.java#L166-L197). GUID를 지워 계정을 중지하지 마세요.
 - **여러 개체에서 같은 GUID가 조회되면** 로그인을 중지하고 이관 기록과 양쪽 OU를 대조합니다. AD는 여러 개체에 같은 값을 저장할 수 있습니다. 패치를 적용한 Keycloak은 UUID로 조회한 사용자가 여러 명이면 연결을 거절합니다. 다른 DN의 사용자를 기존 `LDAP_ID`에 다시 연결할 때도 일치하는 사용자가 한 명뿐인지 확인합니다. 그룹 전체를 동기화할 때도 GUID가 중복된 그룹은 가져오지 않습니다. 신규 개체를 포함해 모든 사용자와 그룹 사이에 중복이 있는지는 [별도 배치](../docs/ad-identity.md)가 검사합니다.
 
 ## SAML 서비스에 같은 식별자 전달하기
 
-서비스 공급자(SP)와 NameID 형식에 합의한 뒤 SAML 클라이언트에 아래 항목을 추가합니다. 예시에서는 `unspecified` 형식을 사용합니다. [클라이언트 설정](https://github.com/keycloak/keycloak/blob/26.8.3/services/src/main/java/org/keycloak/protocol/saml/SamlClient.java#L74-L106)에서 이 형식의 키는 `username`입니다. 실제 값은 [NameID 매퍼](https://github.com/keycloak/keycloak/blob/26.8.3/services/src/main/java/org/keycloak/protocol/saml/mappers/UserAttributeNameIdMapper.java)에서 정합니다.
+서비스 공급자(SP)와 NameID 형식에 합의한 뒤 SAML 클라이언트에 아래 항목을 추가합니다. 예시에서는 `unspecified` 형식을 사용합니다. [클라이언트 설정](https://github.com/keycloak/keycloak/blob/26.8.4/services/src/main/java/org/keycloak/protocol/saml/SamlClient.java#L74-L106)에서 이 형식의 키는 `username`입니다. 실제 값은 [NameID 매퍼](https://github.com/keycloak/keycloak/blob/26.8.4/services/src/main/java/org/keycloak/protocol/saml/mappers/UserAttributeNameIdMapper.java)에서 정합니다.
 
 ```yaml
 attributes:
@@ -108,9 +108,9 @@ protocolMappers:
 
 ### 바이너리 속성 매퍼만 설정해도 될까
 
-**Keycloak 26.8.3에서 프로필에 Consistency GUID만 표시한다면 가능합니다.** LDAP 공급자의 **UUID LDAP attribute**를 `objectGUID`로 두고 `mS-DS-ConsistencyGuid` 매퍼에서 **Is Binary Attribute**를 켠 뒤 **Decode Binary Attribute As**를 `uuid`로 지정합니다. 이때 Keycloak은 여전히 `objectGUID`로 기존 계정을 찾습니다.
+**Keycloak 26.8.4에서 프로필에 Consistency GUID만 표시한다면 가능합니다.** LDAP 공급자의 **UUID LDAP attribute**를 `objectGUID`로 두고 `mS-DS-ConsistencyGuid` 매퍼에서 **Is Binary Attribute**를 켠 뒤 **Decode Binary Attribute As**를 `uuid`로 지정합니다. 이때 Keycloak은 여전히 `objectGUID`로 기존 계정을 찾습니다.
 
-LDAP 공급자의 연결 키까지 바꾸면 결과가 달라집니다. 두 옵션을 그대로 둔 채 같은 16바이트를 [속성 매퍼](https://github.com/keycloak/keycloak/blob/26.8.3/federation/ldap/src/main/java/org/keycloak/storage/ldap/mappers/UserAttributeLDAPStorageMapper.java#L405-L421)에 넘겨 비교했습니다.
+LDAP 공급자의 연결 키까지 바꾸면 결과가 달라집니다. 두 옵션을 그대로 둔 채 같은 16바이트를 [속성 매퍼](https://github.com/keycloak/keycloak/blob/26.8.4/federation/ldap/src/main/java/org/keycloak/storage/ldap/mappers/UserAttributeLDAPStorageMapper.java#L410-L426)에 넘겨 비교했습니다.
 
 | LDAP 공급자의 연결 키 | 프로필의 Consistency GUID | Keycloak이 다시 조회할 때 쓰는 `LDAP_ID` |
 | --- | --- | --- |
@@ -118,7 +118,7 @@ LDAP 공급자의 연결 키까지 바꾸면 결과가 달라집니다. 두 옵�
 | 기본 모듈의 `mS-DS-ConsistencyGuid` | Base64 문자열 | `[B@…` 형태의 자바 배열 문자열. 같은 값도 다시 읽으면 달라질 수 있습니다. |
 | 패치한 모듈의 `mS-DS-ConsistencyGuid` | UUID | 프로필과 같은 Consistency GUID |
 
-[LDAPConfig](https://github.com/keycloak/keycloak/blob/26.8.3/federation/ldap/src/main/java/org/keycloak/storage/ldap/LDAPConfig.java#L171-L187)는 연결 키가 `objectGUID`일 때만 AD GUID 형식을 선택합니다. 이 조건을 [프로필 값 변환](https://github.com/keycloak/keycloak/blob/26.8.3/federation/ldap/src/main/java/org/keycloak/storage/ldap/idm/store/ldap/LDAPUtil.java#L261-L277), [내부 키 읽기](https://github.com/keycloak/keycloak/blob/26.8.3/federation/ldap/src/main/java/org/keycloak/storage/ldap/idm/store/ldap/LDAPOperationManager.java#L773-L784), [바이너리 검색 필터 생성](https://github.com/keycloak/keycloak/blob/26.8.3/federation/ldap/src/main/java/org/keycloak/storage/ldap/idm/store/ldap/LDAPOperationManager.java#L418-L437)에 모두 사용합니다.
+[LDAPConfig](https://github.com/keycloak/keycloak/blob/26.8.4/federation/ldap/src/main/java/org/keycloak/storage/ldap/LDAPConfig.java#L171-L187)는 연결 키가 `objectGUID`일 때만 AD GUID 형식을 선택합니다. 이 조건을 [프로필 값 변환](https://github.com/keycloak/keycloak/blob/26.8.4/federation/ldap/src/main/java/org/keycloak/storage/ldap/idm/store/ldap/LDAPUtil.java#L261-L277), [내부 키 읽기](https://github.com/keycloak/keycloak/blob/26.8.4/federation/ldap/src/main/java/org/keycloak/storage/ldap/idm/store/ldap/LDAPOperationManager.java#L783-L794), [바이너리 검색 필터 생성](https://github.com/keycloak/keycloak/blob/26.8.4/federation/ldap/src/main/java/org/keycloak/storage/ldap/idm/store/ldap/LDAPOperationManager.java#L418-L437)에 모두 사용합니다.
 
 ### 버전을 올릴 때 다시 확인할 패치
 
@@ -130,7 +130,7 @@ LDAP 공급자의 연결 키까지 바꾸면 결과가 달라집니다. 두 옵�
 | `LDAPUtil` | 16바이트가 아닌 GUID를 거절합니다. 실습용 AD에서는 Consistency GUID의 길이를 제한하지 않습니다. 기본 변환 함수는 17번째 바이트를 버려 다른 두 값을 같은 UUID로 읽을 수 있습니다. |
 | `LDAPStorageProvider` | `sAMAccountName`을 바꾸고 기존 이메일로 로그인해도 다음 전체 동기화를 기다리지 않고 새 이름으로 Kerberos 인증을 받습니다. GUID 검색 결과가 여러 건이면 첫 번째 계정을 임의로 선택하지 않습니다. |
 | `LDAPStorageProviderFactory` | 전체·증분 동기화에서도 같은 GUID의 DN이 바뀌면 계정을 다시 확인합니다. 사용자가 로그인할 때와 동기화 작업이 사용자를 갱신할 때 실행하는 코드가 다릅니다. |
-| `GroupLDAPStorageMapper` | [기본 매퍼](https://github.com/keycloak/keycloak/blob/26.8.3/federation/ldap/src/main/java/org/keycloak/storage/ldap/mappers/membership/group/GroupLDAPStorageMapper.java#L355-L407)는 이름으로 그룹을 찾습니다. AD 그룹의 이름이 바뀌어도 기존 역할은 유지하고 같은 이름으로 새로 만든 그룹에는 역할을 넘기지 않아야 합니다. 패치는 `/ldap` 아래에서 `cn`을 이름으로 쓰는 읽기 전용 평면 그룹에만 적용합니다. |
+| `GroupLDAPStorageMapper` | [기본 매퍼](https://github.com/keycloak/keycloak/blob/26.8.4/federation/ldap/src/main/java/org/keycloak/storage/ldap/mappers/membership/group/GroupLDAPStorageMapper.java#L355-L407)는 이름으로 그룹을 찾습니다. AD 그룹의 이름이 바뀌어도 기존 역할은 유지하고 같은 이름으로 새로 만든 그룹에는 역할을 넘기지 않아야 합니다. 패치는 `/ldap` 아래에서 `cn`을 이름으로 쓰는 읽기 전용 평면 그룹에만 적용합니다. |
 
 버전을 올릴 때는 이미지 다이제스트를 갱신하고 소스 체크섬도 해당 버전에 맞춥니다. 공식 구현에 같은 기능이 추가됐다면 [GUID 변환 검사](image/ldap/CheckAdGuid.java)와 [사용자·그룹 충돌 검사](image/ldap/CheckAdGroups.java)를 실행하고 실제 LDAP에도 연동해 해당 패치가 여전히 필요한지 확인합니다.
 
