@@ -14,7 +14,7 @@ if not __debug__ or sys.argv[1:] != ["--demo"]:
 
 from keycloak_admin import admin_token, root, world_request
 
-compose = [os.getenv("CONTAINER_ENGINE", "docker"), "compose", "exec", "-T"]
+pod_exec = [os.getenv("CONTAINER_ENGINE", "./scripts/k8s/engine.py"), "exec", "-T"]
 label = "guid" + uuid4().hex[:12]
 
 
@@ -35,7 +35,7 @@ def last_run():
              WHERE job_name = 'OTHER_JOB_adConsistencyGuidInitializer' AND ended_time IS NOT NULL
              ORDER BY ended_time DESC LIMIT 1"""
     return subprocess.check_output(
-        compose + ["postgres", "psql", "-XqAt", "-U", "postgres", "-d", "grouper", "-c", sql], cwd=root, text=True,
+        pod_exec + ["toolbox", "poc-runtime", "psql", "-qAt", "-d", "grouper", "-c", sql], cwd=root, text=True,
     ).strip().split("|")
 
 
@@ -56,7 +56,7 @@ def next_run(previous, expected=None):
 @contextmanager
 def directory_pair():
     fixture = (root / "test/immutable-ldap.py").read_text()
-    cmd = compose + ["toolbox", "/poc/.venv/bin/python", "-c", fixture, label]
+    cmd = pod_exec + ["toolbox", "/poc/.venv/bin/python", "-c", fixture, label]
     with subprocess.Popen(cmd, cwd=root, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as child:
         def read(operation="read"):
             print(operation, file=child.stdin, flush=True)

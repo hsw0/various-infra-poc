@@ -3,16 +3,14 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 import math
-import os
 import ssl
-import subprocess
 import time
 
 import httpx2
 
-from poc_runtime import root, runtime
+from poc_runtime import runtime
+from recovery import check_running, stack_pods
 
-COMPOSE = [os.environ.get("CONTAINER_ENGINE", "docker"), "compose", "exec", "-T"]
 ROUTES = {
     "valkey": ("app.poc.localhost", "/quota"),
     "postgres": ("scim.poc.localhost", "/ws/c3c2b806-418b-4e41-8643-02427334327c/scim/v2/Users?count=1"),
@@ -20,14 +18,11 @@ ROUTES = {
 }
 PERIOD = 0.4
 SAMPLES = 20
-
-
-def execute(*args):
-    return subprocess.check_output([*COMPOSE, *args], cwd=root, text=True, timeout=15).strip()
+TRANSITION = 10
 
 
 def sql(query):
-    return execute("postgres", "psql", "-XqAt", "-v", "ON_ERROR_STOP=1", "-U", "postgres", "-d", "scim", "-c", query)
+    return runtime("psql", "-qAt", "-d", "scim", "-c", query, timeout=15).decode()
 
 
 def connections():
@@ -79,16 +74,25 @@ def evaluate(label, rows, baseline=None, fault=None):
                 raise RuntimeError(f"{name} latency remains high during {label}")
 
 
-def sample(pool, clients, count, fault=None):
+def sample(pool, clients, fault=None):
     # Schedule by wall time so a blocked route cannot starve the control probes.
     futures = {name: [] for name in ROUTES}
+    lock = pool.submit(slow_db) if fault == "postgres" else None
+    remaining = TRANSITION if fault else 0
     start = time.monotonic()
-    for tick in range(count):
+    tick = 0
+    while tick < SAMPLES or remaining:
         time.sleep(max(0, start + tick * PERIOD - time.monotonic()))
+        # Keep probing during kubectl/psql startup. Count only probes sent after ROLLBACK.
+        if tick >= SAMPLES and (lock is None or lock.done()):
+            remaining -= 1
         for name, series in futures.items():
             series.append(pool.submit(request, clients[name], name))
         if fault and tick == 10:
             during = pool.submit(connections)
+        tick += 1
+    if lock is not None:
+        lock.result()
     rows = {name: [f.result() for f in series] for name, series in futures.items()}
     if fault:
         total, waiting = during.result()
@@ -99,6 +103,7 @@ def sample(pool, clients, count, fault=None):
 
 
 def main():
+    ids = stack_pods()
     tls = ssl.create_default_context(cadata=runtime("gateway-ca").decode())
     with ExitStack() as stack, ThreadPoolExecutor(16) as pool:
         clients = {}
@@ -108,31 +113,28 @@ def main():
                 base_url="https://127.0.0.1:8443", headers={"Host": host + ":8443"},
                 verify=tls, trust_env=False, timeout=1.6))
         clients["postgres"].headers["Authorization"] = "Bearer " + runtime("scim-aws-token").decode().strip()
-        baseline = sample(pool, clients, SAMPLES)
+        baseline = sample(pool, clients)
         evaluate("Baseline", baseline)
         print("SCIM connections, waiters:", connections(), flush=True)
         for cycle in (1, 2):
             for fault in ("valkey", "postgres"):
                 print(f"Cycle {cycle}, delaying {fault} for 8s", flush=True)
                 if fault == "valkey":
-                    pause = 'VALKEYCLI_AUTH=$(cat /run/secrets/fault) valkey-cli -e --user fault CLIENT PAUSE 8000 ALL'
-                    if execute("valkey", "sh", "-ec", pause) != "OK":
+                    result = runtime("valkey-fault", "-e", "CLIENT", "PAUSE", "8000", "ALL", timeout=15)
+                    if result.strip() != b"OK":
                         raise RuntimeError("CLIENT PAUSE failed")
-                else:
-                    lock = pool.submit(slow_db)
-                rows = sample(pool, clients, 30, fault)
-                if fault == "postgres":
-                    lock.result()
+                rows = sample(pool, clients, fault)
                 # Discard the first second for fault activation. Observe the
                 # transition separately from the sustained recovery check.
                 evaluate("During delay", {k: v[3:19] for k, v in rows.items()}, baseline, fault)
-                print("  First 4s after delay:", dict(Counter(c for c, _ in rows[fault][20:])), flush=True)
-                settled = sample(pool, clients, SAMPLES)
+                print("  First 4s after delay:", dict(Counter(c for c, _ in rows[fault][-TRANSITION:])), flush=True)
+                settled = sample(pool, clients)
                 evaluate("After recovery", settled, baseline)
                 total, waiting = connections()
                 print(f"  SCIM connections={total}, lock waiters={waiting}", flush=True)
                 if waiting or total > 5:
                     raise RuntimeError("SCIM connection pool did not settle")
+    check_running(ids)
     print("All repeated delays recovered without a restart")
 
 

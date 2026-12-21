@@ -38,7 +38,7 @@ identities.each { line ->
   assert person.getAttributeValue("objectGUID") == expectedGuid
   assert person.getAttributeValue("mS-DS-ConsistencyGuid") == expectedConsistencyGuid
 }
-def catalog = GrouperUtil.objectMapper.readValue(new File("/run/secrets/permissions.json"), Map)
+def catalog = GrouperUtil.objectMapper.readValue(new File("/run/configmaps/catalog/permissions.json"), Map)
 def workflows = catalog.requests
 def checkAssignments = { group, names ->
   assert group.members.collect { it.subjectId }.toSet() == names.collect { loginToId[it] }.toSet()

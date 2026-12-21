@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { PortalData, PortalPermission, PortalProduct } from './portal-types.ts';
-import { recentHistory } from '../backstage/src/plugins/grouper-backend/src/history.ts';
+import { recentHistory } from '../backstage/image/src/plugins/grouper-backend/src/history.ts';
 import {
   access, applicantName, budget, cents, employeeGroups, expectedSeat, history, lastReturn, matchesProduct, pending,
   permissionTitle, permissionsFor, refreshStats, requestState, seatBudget, seatControls, seatDetails, seatLabel,
   seatProduct, stillAvailable, titleFor,
-} from '../backstage/src/plugins/grouper/src/services.mjs';
+} from '../backstage/image/src/plugins/grouper/src/services.mjs';
 
 // Each scenario needs only the fields read by the service under test.
 type Row<T, K extends keyof T> = Pick<T, K> & Partial<T>;
@@ -190,7 +190,7 @@ test('IAM Identity Center tracks each permission separately and VPN reads AD', (
   assert.equal(access(portal({ available: [] }), vpn).label, '신청 불가');
 });
 
-test('a sole reviewer can return a group grant but cannot submit a request that needs another reviewer', () => {
+test('unavailable grants and seats do not disable other permissions', () => {
   const data = portal({ products: [{ ...design, canRequest: false }], available: [prod] });
   assert.equal(access(data, figma).label, '신청 불가');
   assert.equal(access(data, dev).label, '신청 불가');

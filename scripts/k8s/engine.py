@@ -1,0 +1,575 @@
+#!/usr/bin/env python3
+"""Manage only this checkout's Kubernetes node, without using a host kubeconfig."""
+
+import argparse
+import base64
+import json
+import os
+import re
+import subprocess
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from urllib.parse import urlsplit
+
+import yaml
+
+ROOT = Path(__file__).resolve().parents[2]
+if not __package__:
+    sys.path.insert(0, str(ROOT))
+
+from scripts.k8s import images, manifests, upstream
+from scripts.k8s.runtime import EXEC, KUBECONFIG, NAME, NODE, STATE, node_arch
+
+KUBECTL = [*NODE, "kubectl", f"--kubeconfig={KUBECONFIG}"]
+GATEWAY = [*KUBECTL, "-n", upstream.GATEWAY_NAMESPACE]
+TOOLBOX = [*KUBECTL, "-n", "toolbox", "exec", "deployment/toolbox", "--"]
+WORKLOADS = {*manifests.GROUPS["all"], "envoy"}
+
+
+def workload_kube(name):
+    return [*KUBECTL, "-n", manifests.namespace_for(name)]
+
+
+def wait_for_workloads(names, timeout):
+    for namespace, group in manifests.by_namespace(names).items():
+        run(
+            [
+                *KUBECTL,
+                "-n",
+                namespace,
+                "rollout",
+                "status",
+                *(manifests.workload_ref(name) for name in group),
+                f"--timeout={timeout}s",
+            ]
+        )
+
+
+def run(command, **kwargs):
+    return subprocess.run(command, check=True, **kwargs)
+
+
+def output(command):
+    return subprocess.check_output(command, text=True).strip()
+
+
+def apply_bytes(content):
+    run([*KUBECTL, "apply", "--server-side", "--validate=strict", "-f", "-"], input=content)
+
+
+def apply(objects):
+    apply_bytes(json.dumps({"kind": "List", "apiVersion": "v1", "items": list(objects)}).encode())
+
+
+def config_root():
+    return Path(os.environ["POC_CONFIG_ROOT"]).resolve()
+
+
+def cached_images():
+    return {
+        ref: image["id"]
+        for image in json.loads(output([*NODE, "crictl", "images", "-o", "json"]))["images"]
+        for ref in (image.get("repoTags") or []) + (image.get("repoDigests") or [])
+    }
+
+
+def prepare_images(target, cached):
+    def pull(ref):
+        print(f"[pull] {pulls[ref]} ({ref.split('@')[0]})", flush=True)
+        run([*NODE, "crictl", "pull", ref], stdin=subprocess.DEVNULL)
+
+    # CRI normalizes refs to repository@digest. Keep the upstream tag in source for review.
+    refs = manifests.image_refs(target)
+    if os.environ.get("POC_IMAGES") == "registry":
+        refs = images.resolve(refs)
+    pulls = {}
+    for name, ref in refs.items():
+        if "@sha256:" in ref:
+            repo, digest = ref.split("@")
+            refs[name] = re.sub(r":[^/:]+$", "", repo) + "@" + digest
+            if refs[name] not in cached:
+                pulls.setdefault(refs[name], name)
+        elif ref not in cached:
+            sys.exit(f"Missing local image {ref}. Run ./start.sh {target} without POC_PREBUILT.")
+    if pulls:
+        print(f"Pulling {len(pulls)} missing images into {NAME}", flush=True)
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            list(pool.map(pull, sorted(pulls)))
+    return refs
+
+
+def prepare(target):
+    # Applying a StatefulSet leaves an existing Deployment free to write to the same volume.
+    for name in manifests.GROUPS[target]:
+        if manifests.workload_kind(name) == "StatefulSet" and output([
+            *workload_kube(name), "get", f"deployment/{name}", "--ignore-not-found", "-o", "name"
+        ]):
+            sys.exit(f"Deployment {name} still owns the data volume. Run ./stop.sh before starting again.")
+    cached = cached_images()
+    refs = prepare_images(target, cached)
+    apply(manifests.namespaces())
+    # With WaitForFirstConsumer a claim binds only after a Pod uses it.
+    apply(manifests.claims(target))
+    apply(manifests.services())
+    access = [
+        ROOT / "gateway/config/infrastructure/access.yml",
+        ROOT / "eg-extension/config/access.yaml",
+        ROOT / "toolbox/config/access.yaml",
+        ROOT / "headlamp/config/access.yaml",
+    ]
+    for service in ("keycloak", "tests"):
+        if service in refs:
+            access.append(ROOT / service / "config/service-account.yaml")
+    if "grouper-worker" in refs:
+        access.append(ROOT / "grouper/config/service-account.yaml")
+    if "mock-metrics" in refs:
+        access.append(ROOT / "mock-metrics/config/access.yaml")
+    apply_bytes(b"\n---\n".join(path.read_bytes() for path in access))
+    selector = "app.kubernetes.io/part-of=infra-poc"
+    ips = {
+        (s["metadata"]["namespace"], s["metadata"]["name"]): s["spec"]["clusterIP"]
+        for s in json.loads(output([*KUBECTL, "get", "services", "-A", "-l", selector, "-o", "json"]))["items"]
+    }
+    lab = {
+        "images": refs,
+        "target": target,
+        "aliases": manifests.host_aliases(ips),
+        "revisions": {ref: cached[ref] for ref in refs.values() if "@sha256:" not in ref},
+    }
+    pending = STATE.with_suffix(".tmp")
+    pending.write_text(json.dumps(lab))
+    pending.replace(STATE)
+
+
+def install_crds(name, content):
+    # Wait only for the CRDs from this bundle. The Gateway API bundle also includes admission policies.
+    print(f"[{name}] Apply CRDs", flush=True)
+    result = subprocess.check_output(
+        [*KUBECTL, "apply", "--server-side", "--validate=strict", "-o", "name", "-f", "-"], input=content
+    )
+    crds = [
+        line
+        for line in result.decode().splitlines()
+        if line.startswith("customresourcedefinition.apiextensions.k8s.io/")
+    ]
+    if not crds:
+        sys.exit(f"No CRDs in {name}")
+    run([*KUBECTL, "wait", "--for=condition=Established", *crds, "--timeout=90s"])
+
+
+def helm(*args, **kwargs):
+    binary = upstream.helm(f"linux-{node_arch()}")
+    env = [f"KUBECONFIG={KUBECONFIG}", "HELM_PLUGINS=/opt/poc/helm-plugins"]
+    run([*EXEC, "env", *env, "/opt/poc/" + binary.name, *args], **kwargs)
+
+
+def install_chart(name):
+    lab = None
+    if name == "external-secrets":
+        run(
+            [
+                *KUBECTL, "get", "crd", "externalsecrets.external-secrets.io",
+                "passwords.generators.external-secrets.io", "generatorstates.generators.external-secrets.io",
+            ],
+            stdout=subprocess.DEVNULL,
+        )
+    elif name == "cert-manager":
+        run(
+            [*KUBECTL, "get", "crd", "certificates.cert-manager.io", "clusterissuers.cert-manager.io"],
+            stdout=subprocess.DEVNULL,
+        )
+    if name == "envoy-gateway":
+        run(
+            [*KUBECTL, "get", "crd", "gateways.gateway.networking.k8s.io", "envoyproxies.gateway.envoyproxy.io"],
+            stdout=subprocess.DEVNULL,
+        )
+        eg_extension = manifests.workload_name("eg-extension")
+        if STATE.is_file() and output([
+            *workload_kube(eg_extension), "get", manifests.workload_ref(eg_extension), "--ignore-not-found", "-o", "name"
+        ]):
+            lab = json.loads(STATE.read_bytes())
+    elif name == "headlamp":
+        if not STATE.is_file():
+            sys.exit("Initialize the lab with ./poc up dashboards first.")
+        lab = json.loads(STATE.read_bytes())
+    elif name == "valkey" and not output([*GATEWAY, "get", "secret/valkey-users", "--ignore-not-found", "-o", "name"]):
+        sys.exit("Missing valkey-users. Initialize the lab with ./poc up limits first.")
+    values = manifests.chart_values(name, lab)
+    archive = upstream.chart(name)
+    print(f"[{name}] Install {archive.name} with Helm", flush=True)
+    helm(
+        "upgrade",
+        "--install",
+        name,
+        "/opt/poc/" + archive.name,
+        "--namespace",
+        upstream.CHARTS[name],
+        "--reset-values",
+        "--skip-crds",
+        "--wait=legacy",
+        "--timeout=180s",
+        "--history-max=2",
+        *upstream.chart_flags(name),
+        "-f",
+        "-",
+        input=json.dumps(values).encode(),
+    )
+    if name == "envoy-gateway" and lab:
+        run([*GATEWAY, "wait", "--for=create", "deployment/envoy", "--timeout=180s"])
+        run([*GATEWAY, "rollout", "status", "deployment/envoy", "--timeout=180s"])
+    if name == "cert-manager":
+        install_ca("cert-manager/config/ca.yaml", "poc-ca", "gateway")
+
+
+def install_ca(file, issuer, bundle):
+    # The chart's startupapicheck hook waits for a working admission webhook.
+    # The root and its key live in cert-manager's cluster resource namespace.
+    apply_bytes((ROOT / file).read_bytes())
+    run(
+        [
+            *KUBECTL,
+            "-n",
+            "cert-manager",
+            "wait",
+            "--for=condition=Ready",
+            "issuer/poc-selfsigned",
+            "certificate/" + issuer,
+            "clusterissuer/" + issuer,
+            "--timeout=120s",
+        ]
+    )
+    # Publish only the public self-signed root. Kubernetes validates the CA constraints.
+    cm = [*KUBECTL, "-n", "cert-manager"]
+    encoded = output([*cm, "get", "secret/" + issuer, "-o", r"jsonpath={.data.tls\.crt}"])
+    pem = base64.b64decode(encoded, validate=True).decode("ascii").strip()
+    if not re.fullmatch(r"-----BEGIN CERTIFICATE-----[A-Za-z0-9+/=\r\n]+-----END CERTIFICATE-----", pem):
+        raise ValueError("Expected one public CA certificate")
+    apply(
+        [
+            {
+                "apiVersion": "certificates.k8s.io/v1",
+                "kind": "ClusterTrustBundle",
+                "metadata": {"name": bundle},
+                "spec": {"trustBundle": pem + "\n"},
+            }
+        ]
+    )
+
+
+def issue_certificate(file):
+    certificate = yaml.safe_load((ROOT / file).read_bytes())
+    apply([certificate])
+    meta = certificate["metadata"]
+    run([*KUBECTL, "-n", meta["namespace"], "wait", "--for=condition=Ready", "certificate/" + meta["name"], "--timeout=90s"])
+
+
+def install(name):
+    if name in upstream.CHARTS:
+        apply(manifests.namespaces())
+        install_chart(name)
+    elif name == "external-secrets-crds":
+        install_crds(name, upstream.generator_crds())
+    elif name in upstream.CRDS:
+        source = upstream.fetch(name, upstream.ASSETS / upstream.crd_filename(name))
+        install_crds(name, source.read_bytes())
+    else:
+        sys.exit(f"Unknown component: {name}")
+
+
+def uninstall_charts():
+    # Keep the cluster controllers, CRDs and issuer available across lab restarts.
+    for name in upstream.APP_CHARTS:
+        if output([*workload_kube(name), "get", "secrets", "-l", f"owner=helm,name={name}", "-o", "name"]):
+            helm(
+                "uninstall",
+                name,
+                "--namespace",
+                upstream.CHARTS[name],
+                "--ignore-not-found",
+                "--wait=legacy",
+                "--timeout=120s",
+            )
+
+
+def init_api():
+    apply_bytes((ROOT / "external-secrets/config/generators.yaml").read_bytes())
+    run([*KUBECTL, "-n", "external-secrets", "wait", "--for=condition=Ready", "externalsecret/runtime-keys", "--timeout=90s"])
+    issue_certificate("gateway/config/infrastructure/certificate.yml")
+    if "ad" in json.loads(STATE.read_bytes())["images"]:
+        install_ca("ad/config/issuer.yaml", "ad-dc", "ad-dc")
+        issue_certificate("ad/config/certificate.yaml")
+    crds = [
+        ROOT / "portal/config/crds/accesspolicies.yaml",
+        ROOT / "portal/config/crds/components.yaml",
+        ROOT / "gateway/config/crds/gatewayerrorpolicy.yml",
+    ]
+    install_crds("poc-crds", b"\n---\n".join(path.read_bytes() for path in crds))
+    grants = sorted(ROOT.glob("*/config/reference-grant.yaml"))
+    apply_bytes(b"\n---\n".join(path.read_bytes() for path in grants))
+    apply_bytes((ROOT / "aspire/config/otlp.yaml").read_bytes())
+    apply_bytes((ROOT / "httpbun/config/traffic-policy.yaml").read_bytes())
+    apply_bytes((ROOT / "gateway/config/infrastructure/system.yml").read_bytes())
+
+
+def configure_api():
+    lab = json.loads(STATE.read_text())
+    auth = yaml.safe_load((ROOT / "k8s/config/authentication.yaml").read_bytes())
+    issuer = auth["jwt"][0]["issuer"]
+    issuer["certificateAuthority"] = output([*TOOLBOX, "poc-runtime", "gateway-ca"]) + "\n"
+    host = urlsplit(issuer["url"]).hostname
+    ip = next(alias["ip"] for alias in lab["aliases"] if host in alias["hostnames"])
+    run([*EXEC, "sh", "/opt/poc/issuer.sh", ip, host], input=json.dumps(auth).encode())
+    if "mock-metrics" in lab["images"]:
+        configure_metrics()
+
+
+def configure_metrics():
+    issue_certificate("mock-metrics/config/certificate.yaml")
+    apply_bytes((ROOT / "mock-metrics/config/origins.yaml").read_bytes())
+    metrics = workload_kube("mock-metrics")
+    run([*metrics, "wait", "--for=condition=Ready", "pod/origin-a", "pod/origin-b", "--timeout=90s"])
+    pool = {
+        pod["metadata"]["name"]: pod["metadata"]["uid"]
+        for pod in json.loads(
+            output([*metrics, "get", "pods", "-l", "app.kubernetes.io/name=shedding-origin", "-o", "json"])
+        )["items"]
+    }
+    data = json.loads(
+        output([*KUBECTL, "-n", "kube-system", "get", "configmap", "extension-apiserver-authentication", "-o", "json"])
+    )["data"]
+    data = {
+        "ca.crt": data["requestheader-client-ca-file"],
+        "allowed-names.json": data["requestheader-allowed-names"],
+        "pool.json": json.dumps(pool),
+    }
+    apply([manifests.resource("ConfigMap", "metrics-proxy-ca", namespace="mock-metrics", data=data)])
+
+
+def register_metrics():
+    # Publish discovery only after the backing Deployment accepts requests.
+    apply_bytes((ROOT / "mock-metrics/config/api.yaml").read_bytes())
+    run([*KUBECTL, "wait", "--for=jsonpath={.spec.caBundle}", "apiservice/v1beta1.metrics.k8s.io", "--timeout=90s"])
+    run([*KUBECTL, "wait", "--for=condition=Available", "apiservice/v1beta1.metrics.k8s.io", "--timeout=90s"])
+
+
+def bind_runtime_volumes(workload):
+    # An immediate exec (seed, reconcile) must see newly published data even on a warm start.
+    # Pin just the resource versions. File-backed public ConfigMaps already have a checksum.
+    template = workload["spec"]["template"]
+    refs = set()
+    for volume in template["spec"]["volumes"]:
+        for source in volume.get("projected", {}).get("sources", [volume]):
+            if "secret" in source:
+                secret = source["secret"]
+                refs.add("secret/" + (secret.get("secretName") or secret["name"]))
+            if "configMap" in source:
+                name = source["configMap"]["name"]
+                if name not in manifests.CONFIG_SOURCES and name != "kube-root-ca.crt":
+                    refs.add("configmap/" + name)
+    if refs:
+        namespace = workload["metadata"]["namespace"]
+        versions = output([
+            *KUBECTL, "-n", namespace, "get", *sorted(refs),
+            "--no-headers", "-o", "custom-columns=VERSION:.metadata.resourceVersion",
+        ])
+        template["metadata"].setdefault("annotations", {})["poc.localhost/runtime-versions"] = ",".join(versions.split())
+
+
+def deploy(args):
+    lab = json.loads(STATE.read_text())
+    names = list(args.names)
+    managed = []
+    if "rls" in names:
+        names.remove("rls")
+        managed.append("rls")
+    config = config_root()
+    resources = []
+    for name in names:
+        directory = name == "grouper-worker" and os.getenv("POC_GROUPER_LOADER") == "directory"
+        workload = manifests.workload(name, lab, config, credentials=os.environ, directory=directory)
+        bind_runtime_volumes(workload[-1])
+        resources.extend(workload)
+    if resources:
+        apply(resources)
+    if args.wait:
+        for name in managed:
+            run([*workload_kube(name), "wait", "--for=create", manifests.workload_ref(name), f"--timeout={args.timeout}s"])
+        if managed:
+            # EG does not reset a Deployment scaled to zero by ./poc stop limits.
+            scale("start", managed)
+        wait_for_workloads(names + managed, args.timeout)
+    if "mock-metrics" in names:
+        register_metrics()
+
+
+def verify():
+    lab = json.loads(STATE.read_text())
+    target, required = lab["target"], list(lab["images"])
+    wait_for_workloads(required, 90)
+    workloads = []
+    for namespace, group in manifests.by_namespace(required).items():
+        refs = [manifests.workload_ref(name) for name in group]
+        result = json.loads(output([*KUBECTL, "-n", namespace, "get", *refs, "-o", "json"]))
+        workloads.extend(result.get("items", [result]))
+    ready = {
+        d["metadata"]["name"]
+        for d in workloads
+        if d["status"].get("observedGeneration") == d["metadata"]["generation"]
+        and d["status"].get("updatedReplicas") == d["status"].get("availableReplicas") == 1
+    }
+    missing = set(required) - ready
+    if missing:
+        sys.exit("Workloads not ready: " + ", ".join(sorted(missing)))
+    if "envoy" in required:
+        conditions = ["--for=condition=Accepted", "--for=condition=Programmed"]
+        run(
+            [*GATEWAY, "wait", "gateway/example", *conditions, "--timeout=90s"],
+            stdout=subprocess.DEVNULL,
+        )
+        gateway = json.loads(output([*GATEWAY, "get", "gateway/example", "-o", "json"]))
+        address = output([*GATEWAY, "get", "service/envoy", "-o", "jsonpath={.spec.clusterIP}"])
+        if address not in {item["value"] for item in gateway["status"].get("addresses", [])}:
+            sys.exit("Gateway address does not match the managed Envoy Service")
+        for workload in workloads:
+            name = workload["metadata"]["name"]
+            pod = workload["spec"]["template"]
+            if name in upstream.CHARTS and workload["metadata"]["labels"].get(manifests.MANAGED_BY) != "Helm":
+                sys.exit(f"Expected Helm to manage {name}")
+            if name in {"envoy", "rls"} and pod["metadata"]["labels"].get(manifests.MANAGED_BY) != "envoy-gateway":
+                sys.exit(f"Expected Envoy Gateway to manage {name}")
+            if name == "envoy":
+                owners = workload["metadata"].get("ownerReferences", [])
+                if not any(o["kind"] == "Gateway" and o["uid"] == gateway["metadata"]["uid"] for o in owners):
+                    sys.exit("Expected Gateway/example to own the proxy in GatewayNamespace mode")
+            if any(k.startswith("prometheus.io/") for k in (pod["metadata"].get("annotations") or {})):
+                sys.exit(f"Unexpected Prometheus discovery annotation on {name}")
+            actual = pod["spec"]["containers"][0]["image"]
+            if actual.split("@")[-1] != lab["images"][name].split("@")[-1]:
+                sys.exit(f"Unexpected image for {name}")
+    print(f"Ready: {len(required)} required workloads ({target})")
+
+
+def execute(args):
+    env, user = {}, None
+    tty = sys.stdin.isatty() and sys.stdout.isatty()
+    while args and args[0].startswith("-"):
+        flag = args.pop(0)
+        if flag == "-e" and args:
+            key, sep, value = args.pop(0).partition("=")
+            if not re.fullmatch("[A-Za-z_][A-Za-z0-9_]*", key):
+                sys.exit("Invalid environment variable name")
+            if not sep and key not in os.environ:
+                sys.exit(f"Missing environment variable {key}")
+            env[key] = value if sep else os.environ[key]
+        elif flag == "--user" and args:
+            user = args.pop(0)
+        elif flag == "-T":
+            tty = False
+        else:
+            sys.exit(f"Unsupported exec option {flag}")
+    name = manifests.workload_name(args.pop(0)) if args else ""
+    if not args or name not in WORKLOADS:
+        sys.exit("Usage: ./poc exec SERVICE COMMAND [ARG...]")
+    cmd = [*workload_kube(name), "exec", "-i", manifests.workload_ref(name), "-c", name, "--"]
+    if tty and not env:
+        # Both the node and kubectl need a terminal for an interactive shell.
+        cmd = ["-it" if arg == "-i" else arg for arg in cmd]
+    if user:
+        if name != "toolbox" or user not in ("10001:10001", "nobody"):
+            sys.exit("Unknown Toolbox identity")
+        uid = "65534" if user == "nobody" else "10001"
+        cmd.extend(["setpriv", f"--reuid={uid}", f"--regid={uid}", "--clear-groups"])
+    if env:
+        # Keep environment data (including credentials and multiline test inputs)
+        # out of exec URLs. The script reads only the framed prefix before exec.
+        read_env = """
+        while IFS= read -r line && [ -n "$line" ]; do
+            value=$(printf %s "${line#*=}" | base64 -d && printf .)
+            export "${line%%=*}=${value%.}"
+        done
+        exec "$@"
+        """
+        prefix = b"".join(k.encode() + b"=" + base64.b64encode(v.encode()) + b"\n" for k, v in env.items())
+        body = b"" if sys.stdin.isatty() else sys.stdin.buffer.read()
+        run([*cmd, "sh", "-ec", read_env, "env", *args], input=prefix + b"\n" + body)
+        return
+    os.execvp(cmd[0], [*cmd, *args])
+
+
+def scale(action, names):
+    if not names or set(names) - WORKLOADS:
+        sys.exit("Specify one or more lab workloads")
+    if action == "stop":
+        # A running controller can immediately restore the proxy's replica count.
+        names = sorted(names, key=lambda name: name != "envoy-gateway")
+    for name in names:
+        ref = manifests.workload_ref(name)
+        kube = workload_kube(name)
+        workload = output([*kube, "get", ref, "--ignore-not-found", "-o", "json"])
+        if workload:
+            spec = json.loads(workload)["spec"]
+            if action == "start" and spec.get("replicas", 1) != 0:
+                continue
+            run([*kube, "scale", ref, "--replicas=" + ("1" if action == "start" else "0")])
+            if action == "stop":
+                labels = spec["selector"]["matchLabels"]
+                selector = ",".join(f"{key}={value}" for key, value in labels.items())
+                run([*kube, "wait", "--for=delete", "pod", "-l", selector, "--timeout=120s"])
+
+
+def main(action, *args):
+    if action == "exec":
+        execute(list(args))
+    elif action == "kubectl":
+        os.execvp(KUBECTL[0], KUBECTL + list(args))
+    elif action == "prepare":
+        prepare(*args)
+    elif action == "install":
+        install(*args)
+    elif action == "init-api":
+        init_api()
+    elif action == "configure-api":
+        configure_api()
+    elif action == "uninstall-charts":
+        uninstall_charts()
+    elif action == "helm":
+        helm(*args, *(["--all-namespaces"] if args == ("list",) else []))
+    elif action == "verify":
+        verify()
+    elif action == "deploy":
+        parser = argparse.ArgumentParser()
+        parser.add_argument("--wait", action="store_true")
+        parser.add_argument("--timeout", type=int, default=240)
+        parser.add_argument(
+            "names",
+            nargs="+",
+            type=manifests.workload_name,
+            choices=sorted(set(manifests.GROUPS["all"]) - set(upstream.CHARTS)),
+        )
+        deploy(parser.parse_args(args))
+    elif action == "running":
+        name = manifests.workload_name(args[0])
+        ready = output(
+            [
+                *workload_kube(name),
+                "get",
+                manifests.workload_ref(name),
+                "--ignore-not-found",
+                "-o",
+                "jsonpath={.status.readyReplicas}",
+            ]
+        )
+        if ready == "1":
+            print(args[0])
+    elif action in ("start", "stop"):
+        scale(action, [manifests.workload_name(name) for name in args])
+    else:
+        sys.exit(f"Unknown Kubernetes operation: {action}")
+
+
+if __name__ == "__main__":
+    try:
+        main(*sys.argv[1:])
+    except subprocess.CalledProcessError as exc:
+        sys.exit(exc.returncode)

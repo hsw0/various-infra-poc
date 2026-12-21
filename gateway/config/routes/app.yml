@@ -1,0 +1,72 @@
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: app-ingest
+  namespace: poc-gateway
+spec:
+  parentRefs: [{name: example, sectionName: https}]
+  hostnames:
+    - app.poc.localhost
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /ingest
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplaceFullPath
+              replaceFullPath: /status/200
+      backendRefs: [{name: httpbun, namespace: httpbun, port: 80}]
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: app-profile
+  namespace: poc-gateway
+spec:
+  parentRefs: [{name: example, sectionName: https}]
+  hostnames:
+    - app.poc.localhost
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /profile
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplaceFullPath
+              replaceFullPath: /headers
+        - type: ResponseHeaderModifier
+          responseHeaderModifier:
+            set:
+              - name: Cache-Control
+                value: no-store
+      backendRefs: [{name: httpbun, namespace: httpbun, port: 80}]
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: app-static
+  namespace: poc-gateway
+spec:
+  parentRefs:
+    - {name: example, sectionName: https}
+  hostnames:
+    - app.poc.localhost
+  rules:
+    - matches:
+        - path:
+            type: Exact
+            value: /robots.txt
+        - path:
+            type: Exact
+            value: /favicon.ico
+        - path:
+            type: PathPrefix
+            value: /static/
+      backendRefs:
+        - {name: httpbun, namespace: httpbun, port: 80}

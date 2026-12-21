@@ -12,7 +12,7 @@ from bootstrap import permissions, sync_access, tool_routes
 
 
 ROOT = Path(__file__).resolve().parents[1]
-CONFIG = ROOT / "config"
+CONFIG = ROOT / "portal/config"
 KEYCLOAK = ROOT / "keycloak/mounts"
 WORLD = KEYCLOAK / "realms/world"
 
@@ -35,7 +35,7 @@ class ToolConfig(unittest.TestCase):
     for obj in yaml.safe_load_all(rendered["tools.yaml"]):
       configs = resources[obj["kind"]]
       name = obj["metadata"]["name"]
-      if obj["metadata"]["namespace"] != "poc" or name in configs:
+      if obj["metadata"]["namespace"] != "poc-gateway" or name in configs:
         raise AssertionError(f"Unexpected namespace or duplicate {obj['kind']} {name}")
       configs[name] = obj["spec"]
     cls.routes = resources["HTTPRoute"]
@@ -63,7 +63,6 @@ class ToolConfig(unittest.TestCase):
     self.assertCountEqual(roles, grants.values())
     self.assertCountEqual(clients, [app["client"] for app in self.apps.values()])
     self.assertEqual(len(self.policies), len(self.apps))
-    hosts = []
     for name, spec in self.apps.items():
       with self.subTest(application=name):
         app = spec["client"]
@@ -75,7 +74,6 @@ class ToolConfig(unittest.TestCase):
         self.assertEqual(name, client["name"])
         self.assertEqual(client["baseUrl"], f"https://{app}.poc.localhost:8443/")
         home = urlsplit(client["baseUrl"])
-        hosts.append(home.hostname)
         route = "tool-" + app
         self.assertEqual(self.routes[route]["hostnames"], [home.hostname])
         policy = self.policies[route]
@@ -91,7 +89,7 @@ class ToolConfig(unittest.TestCase):
         self.assertIn(f'href="{oidc["logoutPath"]}"', self.lua)
         landing = urljoin(client["baseUrl"], "/signed-out")
         self.assertEqual(client["attributes"]["post.logout.redirect.uris"], landing)
-    self.assertCountEqual(self.routes["tool-signed-out"]["hostnames"], hosts)
+        self.assertEqual(self.routes["signed-out-" + app]["hostnames"], [home.hostname])
 
   def test_gateway_serves_every_scim_target(self):
     route = self.scim
@@ -110,7 +108,7 @@ class ToolConfig(unittest.TestCase):
     self.assertCountEqual(paths, [{"type": "PathPrefix", "value": url.path} for url in endpoints])
 
   def test_only_the_ui_catchall_is_static(self):
-    resources = yaml.safe_load_all((CONFIG / "resource/grouper.yaml").read_bytes())
+    resources = yaml.safe_load_all((ROOT / "gateway/config/routes/grouper.yml").read_bytes())
     routes = {obj["metadata"]["name"]: obj["spec"] for obj in resources if obj["kind"] == "HTTPRoute"}
     self.assertNotIn("scim", routes)
     ui = routes["scim-ui"]
@@ -166,12 +164,22 @@ class ToolConfig(unittest.TestCase):
         self.assertIn(f'request:get("{claim["header"]}")', self.lua)
 
   def test_signed_out_page_does_not_restart_login(self):
-    self.assertCountEqual(self.routes, [*self.policies, "tool-signed-out"])
-    self.assert_local_route("tool-signed-out", "/signed-out")
+    landings = ["signed-out-" + app["client"] for app in self.apps.values()]
+    self.assertCountEqual(self.routes, [*self.policies, *landings])
+    for name in landings:
+      self.assert_local_route(name, "/signed-out")
     self.assertCountEqual(self.pages["targetRefs"], [route_ref(name) for name in self.routes])
     (backstage,) = yaml.safe_load((WORLD / "clients/backstage.yaml").read_bytes())["clients"]
     self.assertIn(f'href="{backstage["baseUrl"]}"', self.lua)
     self.assertRegex(self.lua, r'\["cache-control"\]\s*=\s*"no-store"')
+
+  def test_more_than_sixteen_apps_have_distinct_logout_routes(self):
+    apps = {f"app{i}": {"client": f"app{i}", "title": str(i)} for i in range(17)}
+    *resources, pages, _ = tool_routes.render(apps, {}, CONFIG)
+    routes = {r["metadata"]["name"]: r["spec"] for r in resources if r["kind"] == "HTTPRoute"}
+    self.assertCountEqual(pages["spec"]["targetRefs"], [route_ref(name) for name in routes])
+    for app in apps:
+      self.assertEqual(routes["signed-out-" + app]["hostnames"], [app + ".poc.localhost"])
 
   def test_application_replacement_and_escaped_title(self):
     app = {"client": "support-desk", "title": '고객 "지원" & <상담>\\처리\n$tools'}
@@ -179,7 +187,8 @@ class ToolConfig(unittest.TestCase):
     self.assertEqual(route["spec"]["hostnames"], ["support-desk.poc.localhost"])
     self.assertEqual(landing["spec"]["hostnames"], route["spec"]["hostnames"])
     self.assertEqual(policy["spec"]["targetRefs"], [route_ref("tool-support-desk")])
-    self.assertEqual(pages["spec"]["targetRefs"], [route_ref("tool-support-desk"), route_ref("tool-signed-out")])
+    self.assertEqual(pages["spec"]["targetRefs"],
+                     [route_ref("tool-support-desk"), route_ref("signed-out-support-desk")])
     lua = pages["spec"]["lua"][0]["inline"]
     self.assertIn(r'["support-desk.poc.localhost"] = {id = "support-desk", '
                   r'title = "고객 &quot;지원&quot; &amp; &lt;상담&gt;\\처리\n$tools"}', lua)

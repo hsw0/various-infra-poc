@@ -7,13 +7,13 @@ import runtime from './poc-runtime.ts';
 
 const home = 'https://grouper.poc.localhost:8443/';
 const profile = home + 'grouper/grouperUi/app/UiV2Main.index?operation=UiV2Subject.viewSubject&sourceId=ad';
-const engine = process.env.CONTAINER_ENGINE || 'docker';
+const engine = process.env.CONTAINER_ENGINE || './scripts/k8s/engine.py';
 
 export type AdIdentity = { sid: string; guid: string; consistencyGuid: string; displayName: string };
 
 // Decode the directory bytes independently of Grouper and Keycloak, including migrated accounts.
 export function adIdentifiers(login: string): AdIdentity {
-  const output = execFileSync(engine, ['compose', 'exec', '-T', 'ad', 'python3', '-', login], {
+  const output = execFileSync(engine, ['exec', '-T', 'ad', 'python3', '-', login], {
     encoding: 'utf8',
     input: `
 import json, ldb, sys, uuid
@@ -48,8 +48,8 @@ function directoryAccounts(logins: string[]) {
     directories: Record<string, { service: string; name: string; directory: string }>;
   };
   const workspaces = JSON.parse(execFileSync(engine, [
-    'compose', 'exec', '-T', 'postgres', 'psql', '-U', 'postgres', '-d', 'scim', '-XqAtw',
-    '-v', 'ON_ERROR_STOP=1', '-v', 'logins=' + logins.join(','),
+    'exec', '-T', 'toolbox', 'poc-runtime', 'psql', '-qAt', '-d', 'scim',
+    '-v', 'logins=' + logins.join(','),
   ], {
     encoding: 'utf8',
     input: `select json_agg(json_build_object('name', w.name, 'ids', (

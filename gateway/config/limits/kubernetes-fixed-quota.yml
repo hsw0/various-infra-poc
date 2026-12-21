@@ -1,0 +1,26 @@
+# The standalone OIDC verification and a managed Gateway use the same quota policy.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: per-route-tenant
+  namespace: poc-gateway
+spec:
+  mergeType: StrategicMerge
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: app-ingest
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: app-profile
+  rateLimit:
+    global:
+      rules:
+        - shared: false
+          clientSelectors:
+            - headers:
+                - name: proxy-identity-tenant
+                  type: Distinct
+          limit:
+            requests: 3
+            unit: Second

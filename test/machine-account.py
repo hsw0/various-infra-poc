@@ -9,7 +9,7 @@ from samba.samdb import SamDB
 
 config = LoadParm()
 config.load_default()
-config.set("tls cafile", "/var/lib/samba/private/tls/ca.pem")
+config.set("tls cafile", "/run/configmaps/trust/ad-dc.pem")
 config.set("tls verify peer", "ca_and_name")
 
 

@@ -1,0 +1,69 @@
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: ingest
+  namespace: poc-gateway
+spec:
+  parentRefs:
+    - {name: example, sectionName: http}
+    - {name: example, sectionName: https}
+  hostnames:
+    - load.poc.localhost
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /ingest
+      backendRefs: [{name: tests, namespace: tests, port: 19181}]
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: profile
+  namespace: poc-gateway
+spec:
+  parentRefs:
+    - {name: example, sectionName: http}
+    - {name: example, sectionName: https}
+  hostnames:
+    - load.poc.localhost
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /profile
+      backendRefs: [{name: tests, namespace: tests, port: 19181}]
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: SecurityPolicy
+metadata:
+  name: shedding-identity
+  namespace: poc-gateway
+spec:
+  targetRefs:
+    - {group: gateway.networking.k8s.io, kind: HTTPRoute, name: ingest}
+    - {group: gateway.networking.k8s.io, kind: HTTPRoute, name: profile}
+  jwt:
+    providers:
+      - name: poc
+        issuer: https://id.example.test
+        audiences:
+          - shedding-api
+        extractFrom:
+          headers:
+            - name: Authorization
+              valuePrefix: 'Bearer '
+        localJWKS:
+          type: ValueRef
+          valueRef: {group: '', kind: ConfigMap, name: shedding-jwks}
+        claimToHeaders:
+          - claim: tenant_id
+            header: proxy-identity-tenant
+  authorization:
+    defaultAction: Deny
+    rules:
+      - name: require-tenant
+        action: Allow
+        cel: >-
+          request.headers['proxy-identity-tenant'].size() <= 64 &&
+          request.headers['proxy-identity-tenant'].matches('^[A-Za-z0-9_-]+$')

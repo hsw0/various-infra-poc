@@ -1,4 +1,4 @@
-"""Exercise Component and AccessPolicy compilation and kcp readback without a cluster."""
+"""Exercise Component and AccessPolicy compilation and API readback without a cluster."""
 import json
 from functools import partial
 from pathlib import Path
@@ -9,21 +9,22 @@ from unittest.mock import patch
 from bootstrap import permissions, sync_access
 
 
-CONFIG = Path(__file__).resolve().parents[1] / "config"
-TEMPLATES = CONFIG.parent / "grouper/templates"
+ROOT = Path(__file__).resolve().parents[1]
+CONFIG = ROOT / "portal/config"
+TEMPLATES = ROOT / "grouper/templates"
 API = "portal.syscall.io/v1alpha1"
 
 
 def policy(name, target, **rules):
     ref = dict(group="portal.syscall.io", kind="Component", name=target)
-    return dict(apiVersion=API, kind="AccessPolicy", metadata=dict(namespace="poc", name=name),
+    return dict(apiVersion=API, kind="AccessPolicy", metadata=dict(namespace="portal", name=name),
                 spec=dict(targetRef=ref, **rules))
 
 
 def application(client="test-forecast"):
     # Different kinds may use the same name in a namespace.
     component = dict(apiVersion=API, kind="Component",
-                     metadata=dict(namespace="poc", name=client, annotations={}),
+                     metadata=dict(namespace="portal", name=client, annotations={}),
                      spec=dict(type="website", title="매출 예측", description="월 매출을 예측합니다.", icon="chart",
                                owner="employees", lifecycle="experimental"))
     rule = policy(client, client, application=dict(name="TestForecast", request=dict(approvers=["alice", "bob"])))
@@ -318,7 +319,7 @@ class Permissions(unittest.TestCase):
         annotations = next(item["metadata"]["annotations"] for item in public
                            if item["metadata"]["name"] == "test-forecast")
         self.assertEqual(annotations["github.com/project-slug"], "org/repo")
-        self.assertEqual(annotations["portal.syscall.io/component"], "poc/test-forecast")
+        self.assertEqual(annotations["portal.syscall.io/component"], "portal/test-forecast")
         self.assertNotRegex(json.dumps(public), r"private-note|internal[.]reviewer|AccessPolicy")
 
     def test_reject_duplicate_resources_and_permissions(self):
@@ -451,11 +452,12 @@ class PublishedAccess(unittest.TestCase):
         self.kube.mkdir()
         self.candidate = self.kube / "candidate"
         self.enterContext(patch.multiple(sync_access, CONFIG=CONFIG, STATE=self.kube, GROUPER=TEMPLATES,
-                                         KEYCLOAK=CONFIG.parent / "keycloak/mounts"))
-        validate = partial(sync_access.roster.validate_catalog, source=CONFIG.parent / "ad/mounts", state=state)
+                                         KEYCLOAK=ROOT / "keycloak/mounts"))
+        validate = partial(sync_access.roster.validate_catalog, source=ROOT / "ad/mounts", state=state)
         self.enterContext(patch.object(sync_access.roster, "validate_catalog", validate))
         self.env = self.enterContext(patch.dict(sync_access.os.environ, POC_GROUPER="true"))
         self.secrets = self.enterContext(patch.object(sync_access, "oidc_secret"))
+        self.validate_routes = self.enterContext(patch.object(sync_access.subprocess, "run"))
         self.read = self.enterContext(patch.object(sync_access, "read_components"))
         self.catalog = permissions.load(CONFIG / "permissions.yaml")
         self.read.return_value = self.catalog
@@ -472,6 +474,17 @@ class PublishedAccess(unittest.TestCase):
         component, rule = application("office-vpn")
         rule["spec"]["application"]["name"] = "VPN"
         self.read.return_value = permissions.catalog([*resources, component, rule])
+
+    def test_rejected_routes_never_replace_the_deployed_catalog(self):
+        self.assertIn("--dry-run=server", self.validate_routes.call_args.args[0])
+        self.assertEqual(self.validate_routes.call_args.kwargs["input"], self.deployed["tools.yaml"])
+        self.move_vpn()
+        self.validate_routes.side_effect = sync_access.subprocess.CalledProcessError(1, "kubectl")
+        with self.assertRaises(sync_access.subprocess.CalledProcessError):
+            sync_access.sync()
+        self.assertIn(b"office-vpn", self.validate_routes.call_args.kwargs["input"])
+        self.assertFalse(self.candidate.exists())
+        self.assertEqual(self.files(self.kube), self.deployed)
 
     def test_unsuccessful_seed_then_core_restart_keeps_the_original_deployment(self):
         self.move_vpn()
@@ -513,7 +526,7 @@ class PublishedAccess(unittest.TestCase):
         self.assertFalse(self.candidate.exists())
 
     def test_new_hire_can_replace_a_reviewer_going_on_leave_in_the_same_deployment(self):
-        people = sync_access.roster.read_people(CONFIG.parent / "ad/mounts")
+        people = sync_access.roster.read_people(ROOT / "ad/mounts")
         people["new.hire"] = dict(people["sofia.chen"], login="new.hire", employee_id="E0998")
         people["sofia.chen"]["status"] = "leave"
         for employee in people.values():

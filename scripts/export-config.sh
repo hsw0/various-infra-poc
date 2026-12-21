@@ -3,44 +3,40 @@ set -euo pipefail
 
 # Allow only the source files consumed by the runtime and the test container.
 # Do not archive directories or expand globs that could include local secrets.
-tests=(tests/{__init__,base_routes,verify,verify_kcp_oidc,verify_login,verify_metrics,verify_reload}.py)
-if [[ ${1:-} == --tests ]]; then
-  files=("${tests[@]}")
-  shift
-else
-  files=(
-    ad/mounts/{ad.sh,contractors.psv,dc-policy.conf,idmap_init.ldif,service-access.sh,staff.psv}
-    backstage/mounts/{app-config.backend.yaml,app-config.integrations.yaml,examples/catalog.yaml}
-    bootstrap/{__main__.py,certs.sh,directory.py,kcp.sh,metrics.sh,permissions.py,roster.py,sync_access.py,tool_clients.py,tool_routes.py}
-    config/kcp/{access,metrics-endpoint-crd,metrics-export,metrics,workspace}.yaml
-    config/kcp/crds/{accesspolicies,components,gatewayerrorpolicy,network,watch}.yaml
-    config/{components,permissions,tool-routes}.yaml
-    config/resource/{app,aspire,gateway-errors,grouper,headlamp,keycloak,kubernetes-fixed-quota}.yaml
-    config/resource/{oidc-local,orca,rls-patch,rls,routes,shared-ip}.yaml
-    config/resource/{example-gateway,example-httpbun,example-naver,system}.yml
-    config/errors.lua
-    gateway/config.yaml
-    grouper/mounts/connections/{ad,directory-loader,grouper,grouper-loader,grouper-ui,subject}.properties
-    grouper/mounts/scripts/{ad-consistency-guid,bootstrap,directory-groups,employment,organization,portal-licenses,portal-workflow,scim-accounts,seed}.gsh
-    grouper/templates/scim-{generic,jobs,provisioner,targets}.properties
-    grouper/mounts/scripts/forms/licenseDesk.gsh
-    keycloak/mounts/{krb5.conf,reconcile.sh,realms/master/realm.yaml}
-    keycloak/mounts/realms/world/{api-scopes,application,authentication,federation,groups,idp-demo,profile,realm}.yaml
-    keycloak/mounts/realms/world/clients/{aspire,backstage,gateway,grouper,headlamp,scim-ui}.yaml
-    mail/mounts/smtp-cert.cnf
-    mock-idp/mounts/{accounts.html,config.json}
-    postgres/mounts/{backstage,employment,init-db,licenses,seat-requests,workflow-notifications}.sql
-    postgres/mounts/scim/{init.sql,schema/LICENSE}
-    postgres/mounts/scim/schema/sql/{V1__init_common_schema,V2__alter_request_path_to_text,V3__add_case_insensitive_user_name_unique_index}.sql
-    postgres/mounts/scim/schema/sql/{V4__create_scim_async_events,V5__security_integrity_constraints}.sql
-    bootstrap/bin/{poc-init,poc-runtime}
-    valkey/valkey.conf
-    "${tests[@]}"
-  )
-fi
+files=(
+  ad/mounts/{ad.sh,contractors.psv,dc-policy.conf,idmap_init.ldif,service-access.sh,staff.psv}
+  backstage/mounts/{app-config.backend.yaml,app-config.integrations.yaml,examples/catalog.yaml}
+  backstage/mounts/postgres/init.sql
+  bootstrap/{__main__.py,directory.py,kube.py,policies.sh,permissions.py,roster.py,sync_access.py,tool_clients.py,tool_routes.py}
+  toolbox/config/kubeconfig.yaml
+  portal/config/{components,permissions,tool-routes}.yaml
+  gateway/config/routes/{app,example-gateway,example-httpbun,example-naver,grouper}.yml
+  gateway/config/identity/{keycloak,oidc-local,workload}.yml
+  gateway/config/limits/{kubernetes-fixed-quota,orca,rls-patch,routes,shared-ip}.yml
+  gateway/config/observability/aspire.yml
+  gateway/config/errors/gateway-errors.yml
+  gateway/mounts/errors.lua
+  grouper/mounts/connections/{ad,directory-loader,grouper,grouper-loader,grouper-ui,subject}.properties
+  grouper/mounts/postgres/{employment,init,licenses,seat-requests,workflow-notifications}.sql
+  grouper/mounts/scripts/{ad-consistency-guid,bootstrap,directory-groups,employment,notifications,organization,portal-licenses,portal-workflow,scim-accounts,seed}.gsh
+  grouper/templates/scim-{generic,jobs,provisioner,targets}.properties
+  grouper/mounts/scripts/forms/licenseDesk.gsh
+  keycloak/mounts/{krb5.conf,reconcile.sh,realms/master/realm.yaml}
+  keycloak/mounts/postgres/init.sql
+  keycloak/mounts/realms/world/{api-scopes,application,authentication,federation,groups,identity-providers,profile,realm,workloads}.yaml
+  keycloak/mounts/realms/world/clients/{aspire,backstage,gateway,grouper,kubernetes,scim-ui}.yaml
+  mailpit/mounts/smtp-cert.cnf
+  mock-idp/mounts/{accounts.html,config.json}
+  postgres/mounts/init-toolbox.sql
+  scim/mounts/postgres/{check,init}.sql
+  scim/mounts/postgres/schema/sql/{V1__init_common_schema,V2__alter_request_path_to_text,V3__add_case_insensitive_user_name_unique_index}.sql
+  scim/mounts/postgres/schema/sql/{V4__create_scim_async_events,V5__security_integrity_constraints}.sql
+  bootstrap/bin/{poc-init,poc-runtime}
+  tests/{__init__,base_routes,verify,verify_oidc,verify_workload,verify_login,verify_metrics,verify_reload}.py
+)
 
 if (($# > 1)); then
-  printf 'Usage: %s [--tests] [empty destination directory]\n' "$0" >&2
+  printf 'Usage: %s [empty destination directory]\n' "$0" >&2
   exit 2
 fi
 case ${1:-} in
@@ -65,7 +61,7 @@ for file in "${files[@]}"; do
   done
 done
 
-archive() { tar -cf - -- "${files[@]}"; }
+archive() { COPYFILE_DISABLE=1 tar -cf - -- "${files[@]}"; }
 if [[ -z $destination ]]; then
   archive
 else

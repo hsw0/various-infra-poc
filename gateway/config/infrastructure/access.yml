@@ -1,0 +1,35 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+# Helm owns the standard controller RBAC. Only the GatewayErrorPolicy rules belong here.
+metadata:
+  name: poc-gateway
+rules:
+  - apiGroups:
+      - extension.envoygateway.syscall.io
+    resources:
+      - gatewayerrorpolicies
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
+      - extension.envoygateway.syscall.io
+    resources:
+      - gatewayerrorpolicies/status
+    verbs:
+      - get
+      - update
+      - patch
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: poc-gateway
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: poc-gateway
+subjects:
+  - kind: ServiceAccount
+    name: envoy-gateway
+    namespace: envoygateway-system

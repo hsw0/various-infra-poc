@@ -64,7 +64,7 @@ async function verifyCatalog(page: Page, data: PortalData) {
     if (name === 'grouper') {
       assert.ok(spec.providesApis?.length === 1 && spec.providesApis[0] === 'grouper-portal', label + ' API');
     }
-    assert.ok(metadata.annotations['portal.syscall.io/component'] === 'poc/' + name, label + ' source');
+    assert.ok(metadata.annotations['portal.syscall.io/component'] === 'portal/' + name, label + ' source');
     assert.ok(metadata.annotations['github.com/project-slug'] === 'hsw0/various-infra-poc', label + ' project');
     const link = metadata.links.find(item => item.url === origin + '/grouper?system=' + name);
     assert.ok(link, label + ' portal link');
@@ -184,19 +184,22 @@ async function verifyAccount(page: Page, name: string) {
   await signOut.waitFor({ state: 'hidden' });
   await page.goto(origin + '/grouper');
   await page.getByRole('heading', { name: '업무 도구', exact: true }).waitFor();
-  // A reviewer may request access from a colleague, but cannot approve their own request.
+  // Only a sole reviewer can decide their own request.
   const data = await refresh(page);
-  const others = (ids: string[]) => ids.filter(id => id !== name).length;
+  const reviewerCount = (ids: string[]) => ids.filter(id => ids.length === 1 || id !== name).length;
   const policies = requests();
+  for (const app of data.applications) {
+    await product(page, data.titles[app.group]).waitFor();
+  }
   for (const item of [...data.applications, ...data.permissions]) {
-    const count = others(policies[item.group].approvers);
-    assert.equal(item.approvers.length, count, item.group);
-    if (count === 0) assert.ok(!data.available.includes(item.group));
+    const ids = policies[item.group].approvers;
+    assert.equal(item.approvers.length, reviewerCount(ids), item.group);
+    assert.equal(item.approvers.includes(data.employee), ids.length === 1 && ids[0] === name, item.group);
   }
   for (const item of products()) {
     if (!item.approvers) continue;
     const seat = data.products.find(row => row.id === item.id);
-    const count = others(item.approvers);
+    const count = reviewerCount(item.approvers);
     assert.equal(seat?.approvers?.length, count, item.id);
     assert.equal(seat?.canRequest, count > 0, item.id);
   }

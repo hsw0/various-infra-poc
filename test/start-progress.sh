@@ -5,6 +5,8 @@ fixture=$(mktemp -d)
 trap 'rm -rf "$fixture"' EXIT
 mkdir "$fixture/bin"
 cp start.sh init-local.sh stop.sh "$fixture/"
+mkdir "$fixture/scripts"
+cp scripts/host.sh "$fixture/scripts/"
 mkdir -p "$fixture/ad/mounts"
 touch "$fixture/ad/mounts/service-access.sh"
 
@@ -12,83 +14,69 @@ cat <<'ENGINE' >"$fixture/bin/engine"
 #!/bin/sh
 printf '%s\n' "$*" >>"$calls"
 case "$*" in
-  'compose up -d --build --wait --wait-timeout 240 toolbox')
+  'deploy --wait --timeout 240 toolbox')
     exit "${init_status:-0}"
     ;;
-  'compose up -d kcp')
-    if [ "${POC_PREBUILT:-0}" != 1 ]; then
-      grep -Fxq 'compose build gateway' "$calls" || exit 48
-    fi
+  'install envoy-gateway')
+    grep -Fxq configure-api "$calls" || exit 46
+    grep -Fxq 'install envoy-gateway-crds' "$calls" || exit 45
+    exit "${controller_status:-0}"
     ;;
-  'compose exec -T --user 10001:10001 toolbox kubectl config view --raw --minify')
-    printf 'fixture-kubeconfig\n'
-    ;;
-  'compose run --rm --no-deps -T -e KUBECONFIG=/dev/stdin --entrypoint envoy-gateway gateway certgen --disable-topology-injector')
-    grep -qx fixture-kubeconfig || exit 46
-    exit "${certgen_status:-0}"
-    ;;
-  'compose exec -T toolbox poc-runtime env')
+  'exec -T toolbox poc-runtime env')
     printf 'POSTGRES_PASSWORD=fixture-password\n'
     ;;
-  'compose exec -T toolbox poc-runtime catalog-pending')
+  'exec -T toolbox poc-runtime catalog-pending')
     printf '%s\n' "${candidate:-false}"
     ;;
-  'compose exec -T toolbox poc-runtime scim-directories.json')
-    if grep -q -- '--promote' "$calls"; then printf 'published\n'; else printf 'active\n'; fi
+  'exec -T postgres '*)
+    echo "Application initialization must run in Toolbox" >&2
+    exit 58
     ;;
-  *'/opt/poc/scim/init.sql')
-    if grep -q -- '--promote' "$calls"; then
-      test "$SCIM_DIRECTORIES" = published
-    else
-      test "$SCIM_DIRECTORIES" = active
-    fi
-    ;;
-  'compose exec -T toolbox poc-runtime inactive')
+  'exec -T toolbox poc-runtime inactive')
     printf '%s\n' "${inactive_status:-false}"
     ;;
-  *'/opt/poc/employment.sql')
+  'exec -T toolbox poc-runtime psql -f grouper/employment.sql -qAt')
     printf '%s\n' "${paused_status:-f}"
     ;;
   *"to_regclass('ext.portal_workflow_applications')"*)
     printf '%s\n' "${installed:-f}"
     ;;
   *'/run/grouper/scripts/employment.gsh'*)
-    grep -qx 'compose stop grouper-worker' "$calls" || exit 50
+    grep -qx 'stop grouper-worker' "$calls" || exit 50
     ;;
   *'/run/grouper/scripts/scim-accounts.gsh'*)
-    grep -q 'up -d .*grouper-worker scim-ui' "$calls" || exit 51
+    grep -q 'deploy .*grouper-worker scim-ui' "$calls" || exit 51
     ;;
   *'/run/grouper/scripts/seed.gsh'*)
     exit "${seed_status:-0}"
     ;;
-  *'/poc/bootstrap/kcp.sh --promote')
+  *'/poc/bootstrap/policies.sh --promote')
     grep -q '/run/grouper/scripts/seed.gsh' "$calls" || exit 49
     ;;
-  'compose up -d --wait --wait-timeout 240 gateway httpbun'*)
+  'deploy --wait --timeout 240 eg-extension httpbun'*)
     test "$POC_POSTGRES_PASSWORD" = fixture-password
     ;;
-  'compose up -d --no-build --no-deps --wait --wait-timeout 300 grouper-worker')
+  'deploy --wait --timeout 300 grouper-worker')
     [ "$POC_GROUPER_LOADER" = directory ] || exit 56
     grep -q 'python -m bootstrap.directory$' "$calls" || exit 44
     grep -q 'exec -T -e PORTAL_GROUPS=.* ad sh -eu$' "$calls" || exit 45
-    grep -q '/opt/poc/init-db.sql$' "$calls" || exit 52
-    if [ "${POC_PREBUILT:-0}" != 1 ]; then
-      grep -Fxq 'compose build grouper-web' "$calls" || exit 53
-    fi
+    grep -Fxq 'exec -T toolbox poc-runtime psql -f grouper/init.sql' "$calls" || exit 52
+    grep -Fxq 'exec -T toolbox poc-runtime psql -f keycloak/init.sql' "$calls" || exit 53
+
     ;;
-  'compose exec -T postgres psql -XqAt -U postgres -d grouper -v ON_ERROR_STOP=1 -v since='*)
+  'exec -T toolbox poc-runtime psql -qAt -d grouper -v since='*)
     grep -q 'OTHER_JOB_adConsistencyGuidInitializer'
     printf '%s\n' "${identity_status:-SUCCESS}"
     ;;
-  'compose up -d --build --no-deps keycloak mock-idp'|'compose up -d --no-build --no-deps keycloak mock-idp')
-    grep -q 'compose up .*--no-deps --wait --wait-timeout 300 grouper-worker' "$calls" || exit 54
+  'deploy --wait keycloak mock-idp')
+    grep -q 'deploy --wait --timeout 300 grouper-worker' "$calls" || exit 54
     grep -q -- '-v since=' "$calls" || exit 57
     exit "${kc_status:-0}"
     ;;
-  'compose exec -T toolbox poc-runtime wait-grouper')
-    grep -q 'up .*--wait --wait-timeout 300 scim relay grouper-web scim-ui$' "$calls" || exit 58
+  'exec -T toolbox poc-runtime wait-grouper')
+    grep -q 'deploy --wait --timeout 300 scim relay grouper-web scim-ui$' "$calls" || exit 58
     ;;
-  'compose exec -T toolbox poc-runtime wait-scim-ui')
+  'exec -T toolbox poc-runtime wait-scim-ui')
     grep -q '/run/grouper/scripts/seed.gsh' "$calls"
     ;;
 esac
@@ -97,18 +85,17 @@ chmod +x "$fixture/bin/engine"
 export CONTAINER_ENGINE="$fixture/bin/engine"
 export calls="$fixture/calls"
 
-if command -v flock >/dev/null; then
-  mkdir -p "$fixture/.local"
-  (
-    exec 9<"$fixture/.local"
-    flock -n 9
-    for script in start.sh init-local.sh; do
-      if "$fixture/$script" >"$fixture/out" 2>"$fixture/err"; then exit 1; fi
-      grep -q 'Another deployment' "$fixture/err"
-      test ! -s "$calls"
-    done
-  )
-fi
+mkdir -p "$fixture/.local"
+(
+  source scripts/host.sh
+  exec 9>>"$fixture/.local/start.lock"
+  lock_fd 9 'Failed to lock the test checkout.'
+  for script in start.sh init-local.sh; do
+    if "$fixture/$script" >"$fixture/out" 2>"$fixture/err"; then exit 1; fi
+    grep -q 'Another deployment' "$fixture/err"
+    test ! -s "$calls"
+  done
+)
 
 export init_status=42
 status=0
@@ -119,9 +106,8 @@ if grep -q 'Ready:' "$fixture/out" "$fixture/err"; then exit 1; fi
 
 export init_status=0
 status=0
-certgen_status=47 "$fixture/start.sh" >"$fixture/out" 2>"$fixture/err" || status=$?
+controller_status=47 "$fixture/start.sh" >"$fixture/out" 2>"$fixture/err" || status=$?
 test "$status" = 47
-if grep -q 'bootstrap/certs.sh' "$calls"; then exit 1; fi
 
 : >"$calls"
 status=0
@@ -134,13 +120,13 @@ export kc_status=43
 status=0
 "$fixture/start.sh" sso >"$fixture/out" 2>"$fixture/err" || status=$?
 test "$status" = 43
-test "$(tail -1 "$calls")" = 'compose up -d --build --no-deps keycloak mock-idp'
+test "$(tail -1 "$calls")" = 'deploy --wait keycloak mock-idp'
 grep -Fx 'Startup stopped at [sso] (exit 43)' "$fixture/err"
 
 export kc_status=0
 : >"$calls"
 "$fixture/start.sh" all >"$fixture/out" 2>"$fixture/err"
-test "$(find "$fixture/.local" -type f | wc -l | tr -d ' ')" = 3
+test "$(find "$fixture/.local" -type f ! -name start.lock | wc -l | tr -d ' ')" = 3
 grep -Fx 'Ready: all' "$fixture/err"
 grep -q 'python -m bootstrap$' "$calls"
 grep -q 'poc-runtime wait-backstage' "$calls"
@@ -156,23 +142,24 @@ run_group toolbox
 test "$(wc -l <"$calls")" -eq 1
 run_group
 check_bootstrap false false
-test "$(grep -cx 'compose build gateway' "$calls")" = 1
-grep -q 'toolbox sh /poc/bootstrap/certs.sh$' "$calls"
-grep -q 'gateway httpbun$' "$calls"
+test "$(grep -E '^(install .*crds|install cert-manager|install external-secrets|init-api)$' "$calls")" = $'install gateway-api-crds\ninstall envoy-gateway-crds\ninstall cert-manager-crds\ninstall cert-manager\ninstall external-secrets-crds\ninstall external-secrets\ninit-api'
+grep -q 'eg-extension httpbun$' "$calls"
 if grep -Ev 'poc-runtime' "$calls" | grep -Eq 'valkey|rls|keycloak|postgres|backstage'; then exit 1; fi
 run_group limits
 check_bootstrap true false
+grep -q 'eg-extension httpbun tests$' "$calls"
 grep -q 'mock-metrics rls$' "$calls"
 if grep -Eq 'postgres|mock-idp|backstage' "$calls"; then exit 1; fi
 run_group grouper
 check_bootstrap false true
-test "$(grep -cx 'compose build grouper-web' "$calls")" = 1
+test "$(grep -cx 'deploy --wait --timeout 300 grouper-worker' "$calls")" = 1
 if grep -qE 'run .*grouper-web|ad-consistency-guid[.]gsh' "$calls"; then exit 1; fi
 grep -q 'gsh.sh -lightWeightProfile -runarg .*scripts/bootstrap.gsh.*scripts/seed.gsh' "$calls"
-grep -q '/opt/poc/licenses.sql$' "$calls"
+grep -Fxq 'exec -T toolbox poc-runtime psql -f grouper/licenses.sql' "$calls"
 if grep -Eq 'valkey|rls|backstage' "$calls"; then exit 1; fi
 run_group backstage
 check_bootstrap false true
+grep -Fxq 'exec -T toolbox poc-runtime psql -f backstage/init.sql' "$calls"
 if grep -Eq 'employment.gsh|scim-accounts.gsh' "$calls"; then exit 1; fi
 inactive_status=true run_group backstage
 grep -q 'employment.gsh' "$calls"
@@ -183,13 +170,15 @@ grep -q 'scim-accounts.gsh' "$calls"
 if grep -q -- '--promote' "$calls"; then exit 1; fi
 candidate=true run_group backstage
 test "$(grep -c -- '--promote' "$calls")" = 1
-test "$(grep -c '/opt/poc/scim/init.sql' "$calls")" = 2
+test "$(grep -Fxc 'exec -T toolbox poc-runtime psql -f scim/init.sql' "$calls")" = 2
+awk '/--promote/ {published=1} /psql -f scim\/init.sql/ {if (published) after++; else before++}
+     END {exit !(before == 1 && after == 1)}' "$calls"
 test "$(grep -c 'keycloak/reconcile.sh' "$calls")" = 2
 : >"$calls"
 status=0
 candidate=true seed_status=45 "$fixture/start.sh" backstage >"$fixture/out" 2>"$fixture/err" || status=$?
 test "$status" = 45
-test "$(grep -c '/opt/poc/scim/init.sql' "$calls")" = 1
+test "$(grep -Fxc 'exec -T toolbox poc-runtime psql -f scim/init.sql' "$calls")" = 1
 if grep -q -- '--promote' "$calls"; then exit 1; fi
 test "$(grep -c 'keycloak/reconcile.sh' "$calls")" = 1
 for installed in t f; do
@@ -207,15 +196,16 @@ for installed in t f; do
 done
 run_group gateway-tests
 check_bootstrap true false
-grep -q 'headlamp aspire$' "$calls"
+grep -qx 'install headlamp' "$calls"
+grep -qx 'deploy --wait aspire' "$calls"
 grep -q 'mock-metrics rls$' "$calls"
 if grep -Eq 'seed.gsh|backstage' "$calls"; then exit 1; fi
 POC_PREBUILT=1 run_group all
 check_bootstrap true true
-grep -q 'gateway certgen --disable-topology-injector$' "$calls"
-if grep -Eq 'compose build | --build ' "$calls"; then exit 1; fi
-grep -q 'up -d --no-build --wait --wait-timeout 240 toolbox$' "$calls"
-grep -q 'up -d --no-build --no-deps keycloak mock-idp$' "$calls"
-grep -q 'up -d --no-build --no-deps backstage$' "$calls"
+grep -qx 'install valkey' "$calls"
+grep -qx 'install envoy-gateway' "$calls"
+grep -q 'deploy --wait --timeout 240 toolbox$' "$calls"
+grep -q 'deploy --wait keycloak mock-idp$' "$calls"
+grep -q 'deploy backstage$' "$calls"
 "$fixture/stop.sh" limits
-test "$(tail -1 "$calls")" = 'compose stop rls mock-metrics valkey'
+test "$(tail -1 "$calls")" = 'stop tests rls mock-metrics valkey'

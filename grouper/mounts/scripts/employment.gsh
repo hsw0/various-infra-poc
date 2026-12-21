@@ -10,9 +10,8 @@ import edu.internet2.middleware.grouperClient.jdbc.GcDbAccess
 import io.syscall.identity.grouper.AdSubjectSource
 
 def root = GrouperSession.startRootSession()
-def read = { name -> GrouperUtil.objectMapper.readValue(new File('/run/secrets/' + name + '.json'), Map) }
-def catalog = read('permissions')
-def status = read('employment')
+def catalog = GrouperUtil.objectMapper.readValue(new File('/run/configmaps/catalog/permissions.json'), Map)
+def status = GrouperUtil.objectMapper.readValue(new File('/run/secrets/employment.json'), Map)
 def query = { sql, Object... args -> new GcDbAccess().sql(sql).bindVars(*args) }
 def people = AdSubjectSource.byLogins(status.leave + status.departed)
 def employees = GroupFinder.findByName(root, 'access:org:Employee', true)

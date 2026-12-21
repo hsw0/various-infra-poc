@@ -35,7 +35,7 @@ def states = form.workflowApprovalStates
 def reviewers = Workflows.getApprovers(states.getStateByName('groupManager'))
 assert reviewers.size() == 1 && reviewers[0].sourceId == 'ad' && reviewers[0].id == reviewer.id
 assert states.getStateByName('complete').actions*.actionArg0 == [group.id]
-assert config.propertyValueStringRequired('mail.smtp.server') == 'mail'
+assert config.propertyValueStringRequired('mail.smtp.server') == 'mailpit.mailpit.svc.cluster.local'
 assert config.propertyValueInt('mail.smtp.port') == 1025 && config.propertyValueBoolean('mail.smtp.enabled', true)
 
 // Exercise the registered portal template, including its actor, policy and SQL checks.

@@ -1,6 +1,6 @@
 # Keycloak 로그인 설정 관리
 
-**직원이 앱을 열 수 있는지**는 Keycloak이 로그인할 때 확인합니다. **누가 권한을 신청하고 승인할 수 있는지**는 [업무 권한 원장](../config/permissions.yaml)에서 정합니다. 예를 들어 VPN 승인자를 바꾸거나 Figma 좌석을 추가할 때는 Keycloak 클라이언트를 수정할 필요가 없습니다.
+Keycloak은 로그인할 때 **직원이 해당 앱을 열 수 있는지** 확인합니다. **누가 권한을 신청하고 승인할 수 있는지**는 [업무 권한 원장](../portal/config/permissions.yaml)에서 정합니다. 예를 들어 VPN 승인자를 바꾸거나 Figma 좌석을 추가할 때는 Keycloak 클라이언트를 수정할 필요가 없습니다.
 
 - 로그인 결과를 직접 보려면 [김민지의 VPN 신청과 반납](../docs/oidc.md#업무-도구별-로그인-확인)을 따라 하세요.
 - 새 앱을 연결하려면 [설정 파일](#변경할-파일-찾기)과 [등록 방법](#새-앱을-연결할-때)을 확인하세요.
@@ -18,9 +18,10 @@
 | Backstage와 Grouper가 API를 호출할 때 요청할 수 있는 선택 범위 | [api-scopes.yaml](mounts/realms/world/api-scopes.yaml) |
 | 프로필 편집 권한, 외부 접속 주소, 관리자 이벤트 보존 기간 | [profile.yaml](mounts/realms/world/profile.yaml) |
 | AD 검색 범위, 사용자 속성, 그룹 동기화 | [federation.yaml](mounts/realms/world/federation.yaml) |
-| 브라우저 로그인 단계와 첫 로그인 시 AD 계정 연결 | [authentication.yaml](mounts/realms/world/authentication.yaml) · [idp-demo.yaml](mounts/realms/world/idp-demo.yaml) |
+| 브라우저 로그인 단계와 첫 로그인 시 AD 계정 연결 | [authentication.yaml](mounts/realms/world/authentication.yaml) · [identity-providers.yaml](mounts/realms/world/identity-providers.yaml) |
+| Kubernetes ServiceAccount로 클라이언트 인증 | [공급자](mounts/realms/world/identity-providers.yaml) · [클라이언트와 대상 API](mounts/realms/world/workloads.yaml) · [실행 방법](../docs/oidc.md#pod에서-keycloak으로-인증하기) |
 | Backstage, Grouper 등 개별 앱의 콜백 주소, 역할, 토큰 | [clients/](mounts/realms/world/clients/) · [groups.yaml](mounts/realms/world/groups.yaml) |
-| 포털에서 신청하는 사내 앱의 공통 로그인 설정 | [application.yaml](mounts/realms/world/application.yaml) · [Gateway 정책](../config/tool-routes.yaml) |
+| 포털에서 신청하는 사내 앱의 공통 로그인 설정 | [application.yaml](mounts/realms/world/application.yaml) · [Gateway 정책](../portal/config/tool-routes.yaml) |
 
 직원의 이름과 이메일은 [AD에서 고칩니다](../docs/domain.md#직원-한-명이-포털에-나타나기까지). `world`에서는 AD 사용자와 `/ldap` 아래 그룹을 읽기 전용으로 연결합니다. Keycloak에서 직접 관리할 그룹은 `/ldap` 밖에 만드세요. 이 실습에서는 사용자 캐시를 끕니다(`NO_CACHE`). AD 조회 횟수는 늘지만 다음 인증 때 그룹 변경 사항을 확인할 수 있습니다.
 
@@ -32,9 +33,9 @@
 
 ### 데모 로그인 중지하기
 
-1. [데모 공급자](mounts/realms/world/idp-demo.yaml)의 `enabled`를 `false`로 바꿔 [적용](#적용과-확인)합니다. 관리 콘솔의 **world → Identity providers**에서 `demo`가 꺼졌는지 확인합니다. 공급자 설정 파일을 교체할 때는 [적용 목록](mounts/reconcile.sh)과 [내보내기 목록](../scripts/export-config.sh)도 함께 갱신합니다.
-2. [Gateway 설정](../config/resource/keycloak.yaml)에서 `demo-login`과 `demo-broker` 라우트, `demo-login` 확장 정책, `mock-idp` 백엔드를 제거합니다. `BackendTrafficPolicy`의 두 데모 라우트 참조도 지웁니다. 직원용 `keycloak`과 관리자용 `keycloak-admin` 라우트는 유지합니다.
-3. [Compose](../compose.yaml)와 [시작 스크립트](../start.sh)에서 `mock-idp`를 기동하는 부분을 제거합니다. 기존 데모 세션과 계정 연결을 정리한 뒤 브라우저를 새로 열어 계정 선택 버튼이 사라졌는지 확인합니다. 실습 명단과 [공용 암호로 만드는 계정](../bootstrap/roster.py)도 운영 환경에 배포하지 않습니다.
+1. [데모 공급자](mounts/realms/world/identity-providers.yaml)에서 `alias: demo`의 `enabled`를 `false`로 바꿔 [적용](#적용과-확인)합니다. 관리 콘솔의 **world → Identity providers**에서 `demo`가 꺼졌는지 확인합니다. 공급자 설정 파일을 교체할 때는 [적용 목록](mounts/reconcile.sh)과 [내보내기 목록](../scripts/export-config.sh)도 함께 갱신합니다.
+2. [Gateway 설정](../gateway/config/identity/keycloak.yml)에서 `demo-login`과 `demo-broker` 라우트, `demo-login` 확장 정책, `mock-idp` 백엔드를 제거합니다. `BackendTrafficPolicy`의 두 데모 라우트 참조도 지웁니다. 직원용 `keycloak`과 관리자용 `keycloak-admin` 라우트는 유지합니다.
+3. [서비스 묶음](../scripts/k8s/manifests.py)과 [시작 스크립트](../start.sh)에서 `mock-idp`를 기동하는 부분을 제거합니다. 기존 데모 세션과 계정 연결을 정리한 뒤 브라우저를 새로 열어 계정 선택 버튼이 사라졌는지 확인합니다. 실습 명단과 [공용 암호로 만드는 계정](../bootstrap/roster.py)도 운영 환경에 배포하지 않습니다.
 
 ### 사내 인증 방식 선택하기
 
@@ -42,15 +43,15 @@
 
 직원이 브라우저에서 여는 주소는 `https://sso.poc.localhost:8443`입니다. HTTPS를 써도 웹 서비스의 SPN은 `HTTP/sso.poc.localhost`입니다. [Kerberos KDC](mounts/krb5.conf)와 LDAP 서버에 연결할 때는 도메인 컨트롤러의 주소인 `dc.directory.poc.test`를 씁니다. Keycloak은 로그인 폼에서 받은 암호를 검증할 때 서비스 티켓과 키탭을 사용합니다. 브라우저가 Kerberos 티켓으로 자동 로그인하는 SPNEGO는 꺼져 있습니다.
 
-로그인 호스트를 바꾸면 [AD의 `svc_keycloak`](../bootstrap/directory.py), [키탭 내보내기](../ad/mounts/service-access.sh), [Keycloak의 `serverPrincipal`](mounts/realms/world/federation.yaml) 세 곳에서 SPN을 맞추세요. 실습 환경에서 `./start.sh sso`를 실행하면 세 설정이 함께 적용됩니다. 초기화 스크립트는 계정의 기존 SPN 목록을 모두 교체하므로 Keycloak 전용 계정을 사용하세요.
+로그인 호스트를 바꾸면 [AD의 `svc_keycloak`](../bootstrap/directory.py), [키탭 내보내기](../ad/mounts/service-access.sh), [Keycloak의 `serverPrincipal`](mounts/realms/world/federation.yaml) 세 곳의 SPN을 일치시키세요. 실습 환경에서 `./start.sh sso`를 실행하면 세 설정이 함께 적용됩니다. 초기화 스크립트는 계정의 기존 SPN 목록을 모두 교체하므로 Keycloak 전용 계정을 사용하세요.
 
 **회사 OIDC 공급자를 통해 로그인한다면** 해당 공급자에 Keycloak을 클라이언트로 등록합니다. `world`에 새 공급자 별칭을 만든 뒤 Keycloak에 표시되는 리디렉션 URI를 회사 OIDC 공급자에 등록합니다. 발급자, 인가·토큰·서명 키 주소와 클라이언트 인증 방식은 회사 공급자의 설정과 대조합니다. 회사 로그인만 허용할 계획이라면 브라우저 흐름에 남아 있는 AD 암호 로그인도 함께 검토하세요.
 
-[데모 응답](../mock-idp/mounts/config.json)에는 세 사람의 `sub`와 이메일이 미리 정해져 있습니다. 처음 로그인하면 `trustEmail: true`와 `trusted-idp-first-login` 설정에 따라 기존 계정에 자동으로 연결됩니다. 회사 공급자를 쓸 때는 어느 직원의 계정과 연결할지 확인하는 절차를 먼저 정합니다. 다시 로그인해도 처음 로그인한 사람의 계정이 유지되는지, 이메일 주소가 바뀌거나 직원이 퇴사했을 때 다른 사람의 계정에 연결되지 않는지 확인하세요.
+[데모 응답](../mock-idp/mounts/config.json)에는 세 사람의 `sub`와 이메일이 미리 정해져 있습니다. 처음 로그인하면 `trustEmail: true`와 `trusted-idp-first-login` 설정에 따라 기존 계정에 자동으로 연결됩니다. 회사 공급자를 쓸 때는 어느 직원의 계정과 연결할지 확인하는 절차를 먼저 정합니다. 다시 로그인했을 때 같은 계정으로 연결되는지, 이메일 주소가 바뀌거나 직원이 퇴사했을 때 다른 사람의 계정에 연결되지 않는지 확인하세요.
 
 ### 전환 결과 확인하기
 
-인증 방식을 바꿔도 앱은 Keycloak `world`에서 발급한 토큰을 받습니다. [Backstage](../backstage/mounts/app-config.integrations.yaml)는 직원 명단에서 이메일로 사용자를 찾고 [사내 앱](../config/tool-routes.yaml)은 `preferred_username`으로 사용자를 표시합니다. 시험 환경에서 직원 한 명을 골라 두 값을 AD와 대조하고 [앱별 로그인 권한](#앱-로그인-권한-변경)이 유지되는지 확인합니다. 외주 계정으로는 직원 전용 앱이 열리지 않아야 합니다.
+인증 방식을 바꿔도 앱은 Keycloak `world`에서 발급한 토큰을 받습니다. [Backstage](../backstage/mounts/app-config.integrations.yaml)는 직원 명단에서 이메일로 사용자를 찾고 [사내 앱](../portal/config/tool-routes.yaml)은 `preferred_username`으로 사용자를 표시합니다. 시험 환경에서 직원 한 명을 골라 두 값을 AD와 대조하고 [앱별 로그인 권한](#앱-로그인-권한-변경)이 유지되는지 확인합니다. 외주 계정으로는 직원 전용 앱이 열리지 않아야 합니다.
 
 [로그인 검사](../test/oidc.ts)와 [realm 검사](../test/keycloak-world.py)는 데모 공급자가 있다고 가정합니다. 인증 방식을 바꿨다면 검사 코드의 공급자 이름과 로그인 단계를 새 환경에 맞춘 뒤 실행하세요. SaaS 사용자 생성과 회수는 [SCIM 전환 절차](../docs/scim.md#실제-서비스로-전환할-때)에서 따로 확인합니다.
 
@@ -58,35 +59,35 @@
 
 [로그인 정책](mounts/realms/world/realm.yaml)은 `any-client` 조건으로 `restrict-client-auth-enforce`를 실행합니다. [로그인 제한 플러그인](https://github.com/sventorben/keycloak-restrict-client-auth/blob/v26.2.0/src/main/java/de/sventorben/keycloak/authorization/client/access/role/ClientRoleBasedAccessProvider.java#L19-L29)은 `signin` 역할을 정의한 앱에서만 사용자의 역할을 확인합니다.
 
-[Keycloak 이미지](Dockerfile)의 `KC_SPI_RESTRICT_CLIENT_AUTH_ACCESS_PROVIDER__CLIENT_ROLE__CLIENT_ROLE_NAME` 기본값은 `signin`입니다. 배포할 때 이 값만 바꾸면 플러그인이 기존 앱의 로그인 제한을 건너뜁니다. 역할 이름을 바꿀 때는 [앱 설정](mounts/realms/world/clients/)과 [그룹별 역할](mounts/realms/world/groups.yaml), [사내 앱 설정을 생성하는 코드](../bootstrap/tool_clients.py)도 함께 갱신하세요.
+[Keycloak 이미지](image/Dockerfile)의 `KC_SPI_RESTRICT_CLIENT_AUTH_ACCESS_PROVIDER__CLIENT_ROLE__CLIENT_ROLE_NAME` 기본값은 `signin`입니다. 배포할 때 이 값만 바꾸면 플러그인이 기존 앱의 로그인 제한을 건너뜁니다. 역할 이름을 바꿀 때는 [앱 설정](mounts/realms/world/clients/)과 [그룹별 역할](mounts/realms/world/groups.yaml), [사내 앱 설정을 생성하는 코드](../bootstrap/tool_clients.py)도 함께 갱신하세요.
 
 | 앱 | 클라이언트 ID | `signin`을 받는 AD 그룹 |
 | --- | --- | --- |
 | [업무 도구](mounts/realms/world/clients/backstage.yaml) | `backstage` | `Employee` |
 | [Grouper](mounts/realms/world/clients/grouper.yaml) | `grouper` | `Employee` |
 | [Gateway 요청 한도 데모](mounts/realms/world/clients/gateway.yaml) | `shedding-client` | 역할 없이 로그인 가능 |
-| [Headlamp](mounts/realms/world/clients/headlamp.yaml) | `kubernetes` | `Employee` |
+| [Kubernetes API](mounts/realms/world/clients/kubernetes.yaml) · [Headlamp와 kubelogin](../docs/oidc.md#kubernetes-로그인-확인) | `kubernetes` | `Employee` |
 | [Aspire](mounts/realms/world/clients/aspire.yaml) | `aspire-dashboard` | `Employee` |
 | [SCIM 관리 UI](mounts/realms/world/clients/scim-ui.yaml) | `scim-ui` | `KC Realm Admin` |
 | [사내망 원격 접속](https://vpn.poc.localhost:8443/) | `vpn` | `Portal-VPN` |
 | [경영 지표 열람](https://reporting.poc.localhost:8443/) | `reporting` | `Portal-Reporting` |
 | [데이터 연구 자료 열람](https://data-research.poc.localhost:8443/) | `data-research` | `Portal-DataResearch` |
 
-직원과 관리자의 역할은 [groups.yaml](mounts/realms/world/groups.yaml)에 연결합니다. VPN, Reporting, DataResearch는 [권한 원장](../config/permissions.yaml)에서 설정을 생성합니다. 예를 들어 Bob이 김민지의 VPN 신청을 승인하면 [Grouper가 AD 그룹을 갱신](../docs/grouper-configuration.md#사내-앱-권한을-ad에-반영하는-과정)합니다. 김민지는 다음에 로그인할 때 `/ldap/Portal-VPN` 그룹을 통해 `vpn`의 `signin` 역할을 받습니다.
+[groups.yaml](mounts/realms/world/groups.yaml)에서 직원과 관리자 그룹에 역할을 연결합니다. VPN, Reporting, DataResearch는 [권한 원장](../portal/config/permissions.yaml)에서 설정을 생성합니다. 예를 들어 Bob이 김민지의 VPN 신청을 승인하면 [Grouper가 AD 그룹을 갱신](../docs/grouper-configuration.md#사내-앱-권한을-ad에-반영하는-과정)합니다. 김민지는 다음에 로그인할 때 `/ldap/Portal-VPN` 그룹을 통해 `vpn`의 `signin` 역할을 받습니다.
 
-**요청 한도 데모**는 외주 직원도 사용할 수 있습니다. 이 앱도 [OIDC 로그인과 테넌트 검증](../docs/oidc.md#인증-코드-교환과-jwt-검증)을 거칩니다. 기존 환경에서 역할을 없앨 때는 그룹 연결과 앱의 역할 정의를 모두 지우세요. [설정 적용 스크립트](mounts/reconcile.sh)가 기존 역할을 보존하므로 관리 콘솔의 **Clients → shedding-client → Roles**에 `signin`이 남아 있다면 이 앱의 역할만 삭제합니다.
+**요청 한도 데모**는 외주 직원도 사용할 수 있습니다. 이 앱도 [OIDC 로그인과 테넌트 검증](../docs/oidc.md#인증-코드-교환과-jwt-검증)을 거칩니다. 기존 환경에서 역할을 없앨 때는 그룹 연결과 앱의 역할 정의를 모두 지우세요. [설정 적용 스크립트](mounts/reconcile.sh)가 기존 역할을 보존하므로 관리 콘솔의 **Clients → shedding-client → Roles**에 `signin`이 남아 있다면 `shedding-client`의 `signin` 역할만 삭제합니다.
 
-아홉 앱 모두 `alwaysDisplayInConsole: true`로 등록하므로 [계정 콘솔](https://sso.poc.localhost:8443/realms/world/account/applications)에서 처음 쓰는 앱도 찾을 수 있습니다. Keycloak은 앱 링크를 열 때 로그인 권한을 검사합니다. 앱 안에서 쓸 수 있는 권한은 별도로 확인합니다. 예를 들어 Alice와 Bob은 모두 Headlamp에 로그인할 수 있지만 [kcp 워크스페이스 관리자](../docs/oidc.md#headlamp에서-kcp-보기)는 Bob입니다.
+아홉 앱 모두 `alwaysDisplayInConsole: true`로 등록하므로 [계정 콘솔](https://sso.poc.localhost:8443/realms/world/account/applications)에서 처음 쓰는 앱도 찾을 수 있습니다. Keycloak은 앱 링크를 열 때 로그인 권한을 검사합니다. 앱 안에서 쓸 수 있는 권한은 별도로 확인합니다. 예를 들어 Alice와 Bob은 모두 Headlamp에 로그인할 수 있지만 [라우트 조회 권한](../docs/oidc.md#headlamp에서-라우트-보기)은 Bob에게만 부여합니다.
 
 ### 새 앱을 연결할 때
 
-**직원이 포털에서 신청할 사내 앱**을 연결하려면 [components.yaml](../config/components.yaml)에 앱을 등록하고 [permissions.yaml](../config/permissions.yaml)에 `AccessPolicy`를 추가합니다. VPN을 예로 들면 `spec.targetRef.name`은 클라이언트 ID `vpn`이고 `spec.application.name`은 `VPN`입니다. 이 앱 이름에 따라 AD 그룹 이름이 `Portal-VPN`으로 정해집니다.
+**직원이 포털에서 신청할 사내 앱**을 연결하려면 [components.yaml](../portal/config/components.yaml)에 앱을 등록하고 [permissions.yaml](../portal/config/permissions.yaml)에 `AccessPolicy`를 추가합니다. VPN을 예로 들면 `spec.targetRef.name`은 클라이언트 ID `vpn`이고 `spec.application.name`은 `VPN`입니다. 이 앱 이름에 따라 AD 그룹 이름이 `Portal-VPN`으로 정해집니다.
 
-[초기화 코드](../bootstrap/sync_access.py)는 같은 원장을 읽어 [Gateway 경로와 정책](../docs/poc-infra.md#사내-앱의-라우트와-로그인-정책)을 만들고 [공통 템플릿](mounts/realms/world/application.yaml)에 앱 이름과 ID를 채웁니다. [생성기](../bootstrap/tool_clients.py)가 만든 클라이언트, `signin` 역할, 그룹 연결 정보는 Keycloak의 `/run/secrets/vault/applications.yaml`에 들어갑니다. 생성 결과를 직접 편집하거나 `clients/`와 `groups.yaml`에 중복 등록하지 마세요.
+[초기화 코드](../bootstrap/sync_access.py)는 같은 원장을 읽어 [Gateway 경로와 정책](../docs/poc-infra.md#사내-앱의-라우트와-로그인-정책)을 만들고 [공통 템플릿](mounts/realms/world/application.yaml)에 앱 이름과 ID를 채웁니다. [생성기](../bootstrap/tool_clients.py)가 만든 클라이언트, `signin` 역할, 그룹 연결 정보는 Keycloak의 `/run/configmaps/catalog/applications.yaml`에 들어갑니다. 생성 결과를 직접 편집하거나 `clients/`와 `groups.yaml`에 중복 등록하지 마세요.
 
 **별도 로그인 연동이 필요한 앱**은 다음 순서로 등록합니다.
 
-1. [공개 클라이언트](mounts/realms/world/clients/aspire.yaml) 또는 [서버가 시크릿을 보관하는 클라이언트](mounts/realms/world/clients/headlamp.yaml)를 참고해 `clients/`에 YAML 파일을 추가합니다. `name`에는 계정 콘솔에 표시할 이름을, `baseUrl`에는 앱의 홈 주소를 넣습니다. 콜백 주소는 앱에서 쓰는 주소와 포트, 경로까지 일치시킵니다. PKCE는 `S256`을 씁니다.
+1. [공개 클라이언트](mounts/realms/world/clients/aspire.yaml) 또는 [서버가 시크릿을 보관하는 클라이언트](mounts/realms/world/clients/grouper.yaml)를 참고해 `clients/`에 YAML 파일을 추가합니다. `name`에는 계정 콘솔에 표시할 이름을, `baseUrl`에는 앱의 홈 주소를 넣습니다. 콜백 주소는 앱에서 쓰는 주소와 포트, 경로까지 일치시킵니다. PKCE는 `S256`을 씁니다.
 2. 시크릿이 필요하면 [poc-init](../bootstrap/bin/poc-init)에서 앱과 Keycloak 파일 Vault에 같은 값을 전달합니다. 예를 들어 `${vault.grouper-oidc}`는 `/run/secrets/vault/world_grouper-oidc`를 가리킵니다. YAML에는 참조만 남깁니다.
 3. 앱의 `signin` 역할을 정의하고 `groups.yaml`에서 대상 그룹에 연결합니다. [내보내기 목록](../scripts/export-config.sh)에 새 파일을 넣습니다. [reconcile.sh](mounts/reconcile.sh)가 `clients/*.yaml`을 읽습니다.
 
@@ -96,17 +97,17 @@ Keycloak 26.8.3은 [클라이언트를 만들 때](https://github.com/keycloak/k
 
 ## 토큰에 넣을 역할 고르기
 
-이 프로젝트에서 관리하는 아홉 앱은 모두 **`fullScopeAllowed: false`**를 명시합니다. 사용자가 이미 가진 역할 중에서도 해당 앱이 직접 정의했거나 앱의 역할 범위에 추가한 역할만 토큰에 담을 수 있습니다.
+이 프로젝트에서 관리하는 아홉 앱은 모두 **`fullScopeAllowed: false`**를 명시합니다. 사용자가 가진 역할 중 앱에서 직접 정의했거나 앱의 역할 범위에 추가한 역할만 토큰에 담을 수 있습니다.
 
-[Backstage](mounts/realms/world/clients/backstage.yaml)에만 `clientScopeMappings`로 `realm-management`의 `realm-admin`을 연결합니다. 이 설정을 적용하면 사용자가 이미 가진 역할을 토큰에 담을 수 있습니다. 사용자는 [`KC Realm Admin` 그룹](mounts/realms/world/groups.yaml)을 통해 이 역할을 받습니다.
+[Backstage](mounts/realms/world/clients/backstage.yaml)에만 `clientScopeMappings`로 `realm-management`의 `realm-admin`을 연결합니다. 이 설정은 이미 `realm-admin` 역할을 가진 사용자의 토큰에 그 역할을 넣을 수 있게 합니다. 사용자는 [`KC Realm Admin` 그룹](mounts/realms/world/groups.yaml)을 통해 이 역할을 받습니다.
 
 - [Backstage 로그인](../backstage/mounts/app-config.integrations.yaml)은 `kc-admin-api` 범위를 요청합니다. [Keycloak API 문서](https://backstage.poc.localhost:8443/catalog/default/api/keycloak-admin/definition)에서 `GET /admin/realms/world/users/count`를 호출하면 일반 직원 `alice`는 403, 관리자 `admin`은 200을 받습니다.
-- [Grouper API 호출](../backstage/src/plugins/grouper-backend/src/index.ts)에는 `grouper-ws` 범위를 요청해 대상이 `grouper`인 액세스 토큰으로 교환합니다. [Grouper가 직접 토큰 상태를 조회](immutable-id.md#grouper에서-토큰-상태를-조회할-때)할 때도 같은 선택 범위를 사용합니다.
-- Backstage는 UserInfo의 표준 `name`을 계정 메뉴에 표시합니다. [이름 매퍼](oidc/DirectoryFullNameMapper.java)는 `world`에서 AD 직원의 `displayName`을 우선합니다. 값이 비어 있거나 로컬 계정이면 Keycloak이 기존 방식대로 이름과 성을 조합합니다.
+- [Grouper API 호출](../backstage/image/src/plugins/grouper-backend/src/index.ts)에는 `grouper-ws` 범위를 요청해 대상이 `grouper`인 액세스 토큰으로 교환합니다. [Grouper가 직접 토큰 상태를 조회](immutable-id.md#grouper에서-토큰-상태를-조회할-때)할 때도 같은 선택 범위를 사용합니다.
+- Backstage는 UserInfo의 표준 `name`을 계정 메뉴에 표시합니다. [이름 매퍼](image/oidc/DirectoryFullNameMapper.java)는 `world`에서 AD 직원의 `displayName`을 우선합니다. 값이 비어 있거나 로컬 계정이면 Keycloak이 기존 방식대로 이름과 성을 조합합니다.
 
 ### 버전과 생성 경로에 따른 기본값
 
-[실습 이미지](Dockerfile)는 Keycloak **26.8.3**과 keycloak-config-cli **6.6.0**을 사용합니다. [26.8.0부터](https://www.keycloak.org/docs/26.8.3/upgrading/index.html#full-scope-allowed-switch-on-clients-is-deprecated) Full Scope Allowed는 사용 중단 예정입니다. 이 옵션이 켜진 OIDC 앱에 토큰을 발급하면 경고가 남습니다. 내장 관리 클라이언트 `admin-cli`와 `security-admin-console`은 경고 대상에서 제외됩니다.
+[실습 이미지](image/Dockerfile)는 Keycloak **26.8.3**과 keycloak-config-cli **6.6.0**을 사용합니다. [26.8.0부터](https://www.keycloak.org/docs/26.8.3/upgrading/index.html#full-scope-allowed-switch-on-clients-is-deprecated) Full Scope Allowed는 사용 중단 예정입니다. 이 옵션이 켜진 OIDC 앱에 토큰을 발급하면 경고가 남습니다. 내장 관리 클라이언트 `admin-cli`와 `security-admin-console`은 경고 대상에서 제외됩니다.
 
 | 생성 경로 | `fullScopeAllowed`를 생략하면 |
 | --- | --- |
@@ -126,10 +127,10 @@ uv run --frozen --package bootstrap python -m unittest discover -s test -p test_
 uv run --frozen --package bootstrap python -m unittest discover -s test -p test_tool_config.py
 ```
 
-- **Keycloak 설정만 바꿨다면** `./start.sh sso`로 적용합니다. 로컬 원본을 마운트한 Keycloak이 실행 중이라면 `docker compose exec -T keycloak bash /run/configmaps/keycloak/reconcile.sh`로 개별 앱과 realm 설정을 다시 읽을 수 있습니다. [LDAP 공급자 패치](immutable-id.md)가 들어 있는 이미지를 먼저 빌드해야 합니다.
-- **권한 원장이나 공통 앱 템플릿을 바꿨다면** `./start.sh backstage`로 생성 파일까지 갱신합니다. [Codex Cloud](../docs/poc-infra.md#codex-cloud)에서는 `bash scripts/codex-cloud.sh up backstage`로 설정 사본도 갱신합니다.
+- **Keycloak 설정만 바꿨다면** `./start.sh sso`로 적용합니다. 실행 중인 Keycloak에 마운트된 파일로 개별 앱과 realm 설정을 다시 적용할 때는 `./poc exec keycloak bash /run/configmaps/keycloak/reconcile.sh`를 사용할 수 있습니다. 기본 이미지에 포함된 [LDAP 공급자 패치](immutable-id.md)를 직접 수정했다면 이미지를 먼저 다시 빌드해야 합니다.
+- **권한 원장이나 공통 앱 템플릿을 바꿨다면** `./start.sh backstage`로 생성 파일까지 갱신합니다.
 
-[reconcile.sh](mounts/reconcile.sh)는 먼저 `master`와 AD 공급자를 준비합니다. 공급자를 만들 때 Keycloak은 `krbPrincipalAttribute=userPrincipalName`을 설정합니다. 이 실습에서는 이메일 도메인과 [Kerberos 영역](mounts/krb5.conf)이 달라 이 설정이 맞지 않습니다. 두 번째로 설정을 적용할 때 값을 비워 `sAMAccountName@DIRECTORY.POC.TEST`로 인증합니다. [그룹과 사용자를 GUID로 동기화](immutable-id.md)한 뒤 클라이언트를 만들고 해당 그룹에 역할을 연결합니다.
+[reconcile.sh](mounts/reconcile.sh)는 먼저 `master`와 AD 공급자를 준비합니다. 공급자를 만들 때 Keycloak은 `krbPrincipalAttribute=userPrincipalName`을 설정합니다. 이 실습에서는 이메일 도메인과 [Kerberos 영역](mounts/krb5.conf)이 달라 이 설정이 맞지 않습니다. 두 번째로 설정을 적용할 때 `krbPrincipalAttribute`를 비워 `sAMAccountName@DIRECTORY.POC.TEST`로 인증합니다. [그룹과 사용자를 GUID로 동기화](immutable-id.md)한 뒤 클라이언트를 만들고 해당 그룹에 역할을 연결합니다.
 
 재적용하면 YAML에 명시한 값은 파일 기준으로 돌아갑니다. [생략한 값은 유지](https://github.com/adorsys/keycloak-config-cli/blob/v6.6.0/src/main/java/de/adorsys/keycloak/config/service/ClientImportService.java#L229-L239)되므로 이미 켜진 서비스 계정을 끄려면 `serviceAccountsEnabled: false`를 명시합니다. `IMPORT_MANAGED_CLIENTSCOPEMAPPING=no-delete`는 Backstage의 역할 범위를 적용할 때 내장 `account-console`의 `view-groups`와 `manage-account`를 보존합니다. 앱을 폐기할 때는 `no-delete`로 남을 수 있는 클라이언트, 그룹, 역할과 역할 범위를 따로 점검합니다.
 

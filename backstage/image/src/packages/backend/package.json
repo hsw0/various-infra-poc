@@ -1,0 +1,45 @@
+{
+  "name": "backend",
+  "version": "0.0.0",
+  "main": "src/index.ts",
+  "type": "module",
+  "private": true,
+  "backstage": {
+    "role": "backend"
+  },
+  "scripts": {
+    "start": "backstage-cli package start",
+    "build": "backstage-cli package build",
+    "lint": "backstage-cli package lint",
+    "test": "backstage-cli package test",
+    "clean": "backstage-cli package clean"
+  },
+  "dependencies": {
+    "@backstage/backend-defaults": "^0.20.0",
+    "@backstage/backend-plugin-api": "^1.12.1",
+    "@portal/plugin-api-test-backend": "workspace:*",
+    "@portal/plugin-grouper-backend": "workspace:*",
+    "@backstage/plugin-app-backend": "^0.5.21",
+    "@backstage/plugin-auth-backend": "^0.32.0",
+    "@backstage/plugin-auth-backend-module-oidc-provider": "0.4.24",
+    "@backstage/plugin-auth-node": "^0.8.0",
+    "@backstage/plugin-catalog-backend": "^4.1.0",
+    "@backstage/plugin-catalog-backend-module-logs": "^0.1.29",
+    "@backstage/plugin-notifications-backend": "^0.6.12",
+    "@backstage/plugin-permission-backend": "^0.7.19",
+    "@backstage/plugin-permission-backend-module-allow-all-policy": "^0.2.26",
+    "@backstage/plugin-search-backend": "^2.1.10",
+    "@backstage/plugin-search-backend-module-catalog": "^0.3.22",
+    "@backstage/plugin-search-backend-module-pg": "^0.5.62",
+    "@backstage/plugin-signals-backend": "^0.3.22",
+    "@backstage/plugin-user-settings-backend": "^0.4.10",
+    "app": "workspace:*",
+    "pg": "^8.11.3"
+  },
+  "devDependencies": {
+    "@backstage/cli": "^0.37.0"
+  },
+  "files": [
+    "src"
+  ]
+}

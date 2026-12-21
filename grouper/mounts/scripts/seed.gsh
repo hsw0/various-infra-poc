@@ -27,6 +27,7 @@ import edu.internet2.middleware.grouper.util.GrouperUtil
 import edu.internet2.middleware.grouperClient.jdbc.GcDbAccess
 import io.syscall.identity.grouper.AdIdentifiers
 import io.syscall.identity.grouper.AdSubjectSource
+import io.syscall.identity.grouper.ScimDirectory
 
 def session = GrouperSession.startRootSession()
 def saveGroup = { name -> new GroupSave(session).assignName(name).assignCreateParentStemsIfNotExist(true).save() }
@@ -37,9 +38,9 @@ def provision = { group, targets ->
     GrouperProvisioningService.saveOrUpdateProvisioningAttributes(assignment, group)
   }
 }
-def candidate = new File("/run/secrets/permissions.candidate.json")
+def candidate = new File("/run/configmaps/catalog/permissions.candidate.json")
 def pending = candidate.isFile()
-def catalogFile = pending ? candidate : new File("/run/secrets/permissions.json")
+def catalogFile = pending ? candidate : new File("/run/configmaps/catalog/permissions.json")
 def catalog = GrouperUtil.objectMapper.readValue(catalogFile, Map)
 def policy = catalog.requests
 def catalogKey = "portal.syscall.catalog"
@@ -62,42 +63,24 @@ paused.each { service ->
 // Users keep their SCIM account after the last group is returned. Do not lose
 // the channel that deactivates them on leave or departure.
 oldConnectors.each { service, connector ->
-  if (connectors[service] != connector && new GcDbAccess().connectionName("portalScim").
-      sql("select exists(select from ext.portal_accounts where service = ? and active)").
-      bindVars(service).select(Boolean) != false) {
+  if (connectors[service] != connector && new ScimDirectory(service).hasActiveAccounts()) {
     throw new IllegalStateException("Deactivate the remaining SCIM accounts before retiring " + service)
   }
 }
-// Check the whole inventory, including retired services and manually created workspaces.
-// Only a staged catalog may refer to a workspace that will be created after approval.
+// The mock server validates its workspace inventory during its own database setup.
 def staged = new Properties()
 if (pending) {
-  new File("/run/secrets/provisioning.candidate.properties").withReader("UTF-8") { staged.load(it) }
+  new File("/run/configmaps/catalog/provisioning.candidate.properties").withReader("UTF-8") { staged.load(it) }
 }
-def workspaces = new GcDbAccess().connectionName("portalScim").sql("""
-  select d.service, coalesce(d.workspace_id, w.id)::text as workspace, d.label, w.name, w.id is not null as registered
-  from ext.portal_directories d full join ext.portal_workspace_names w on w.id = d.workspace_id
-""").selectList(Map)
-def ids = [] as Set
-def labels = [] as Set
-catalog.directories.values().each { directory ->
+catalog.directories.each { target, directory ->
   def service = directory.service
   def workspace = directory.workspace
-  def label = directory.directory?.strip()
-  def current = workspaces.find { it.service == service }
-  if (!workspace || (!current && !pending) || (current && (!current.registered || current.workspace != workspace)) ||
-      !ids.add(workspace) || workspaces.any { it.service != service && it.workspace == workspace }) {
-    throw new IllegalArgumentException("Check the registered SCIM workspace for " + service)
-  }
-  if (!label || !labels.add(label.toLowerCase(Locale.ROOT)) || workspaces.any { other ->
-    other.service != service && (label.equalsIgnoreCase(other.label?.strip()) || label.equalsIgnoreCase(other.name?.strip()))
-  }) {
-    throw new IllegalArgumentException("Choose a distinct SCIM workspace name for " + service)
-  }
   def endpoint = "grouper.wsBearerToken." + service.replace("-", "_") + ".endpoint"
   def url = pending ? staged.getProperty(endpoint) :
     GrouperLoaderConfig.retrieveConfig().propertyValueStringRequired(endpoint)
-  if (url != "https://scim.poc.localhost:8443/ws/" + workspace + "/scim/v2") {
+  def address = url ? new URI(url) : null
+  if (address?.scheme != "https" || !address.host || address.userInfo || address.query || address.fragment ||
+      (address.host == "scim.poc.localhost" && url != "https://scim.poc.localhost:8443/ws/" + workspace + "/scim/v2")) {
     throw new IllegalArgumentException("Check the SCIM endpoint for " + service)
   }
   if (pending && paused.contains(service) && url != GrouperLoaderConfig.retrieveConfig().propertyValueStringRequired(endpoint)) {
@@ -159,9 +142,11 @@ def inFlight = { instance ->
 }
 def requireReturned = { target, scim ->
   if (!target.members.isEmpty()) throw new IllegalStateException("Return all memberships before retiring " + target.name)
-  if (scim && new GcDbAccess().connectionName("portalScim").
-      sql("select exists(select from ext.portal_access where group_name = ?)").bindVars(target.name).select(Boolean) != false) {
-    throw new IllegalStateException("Wait for SCIM membership removal before retiring " + target.name)
+  (scim ?: []).findAll { it != "membershipBudget" }.each { id ->
+    def service = previous.directories[id]?.service
+    if (!service || new ScimDirectory(service).hasMembers(target.id, target.name)) {
+      throw new IllegalStateException("Wait for SCIM membership removal before retiring " + target.name)
+    }
   }
 }
 def changes = [:]
@@ -169,17 +154,9 @@ previous.requests?.each { name, former ->
   def next = policy[name]
   def moved = !next || ["form", "client", "directoryGroup", "targets"].any { former[it] != next[it] }
   def sameForm = !moved && former.eligible == next.eligible
-  if (sameForm && next.approvers.size() > 1) return
+  if (sameForm) return
   def target = GroupFinder.findByName(session, name, true)
   def instances = GrouperWorkflowInstanceService.getWorkflowInstances(target, former.form)
-  if (sameForm) {
-    // A reviewer handover must leave someone who can decide each open request.
-    if (instances.any { instance ->
-      instance.workflowInstanceState in ["initiate", "groupManager"] &&
-        instance.initiatorSubject?.id == subjects[next.approvers.first()].id
-    }) throw new IllegalStateException("Keep another reviewer for pending requests on " + name)
-    return
-  }
   if (instances.any(inFlight)) {
     throw new IllegalStateException("Resolve pending requests and wait for workflow completion before changing " + name)
   }
@@ -227,12 +204,6 @@ previous.products?.findAll { it.seats }?.each { former ->
       )""").bindVars(former.id, code).select(Boolean)) {
       throw new IllegalStateException("Return or change assigned seats before removing " + former.id + "/" + code)
     }
-  }
-  def reviewers = next.approvers
-  if (seatRequests && reviewers.size() == 1 && new GcDbAccess().sql("""select exists(
-      select from ext.portal_seat_requests where service = ? and applicant = ? and state = 'pending'
-    )""").bindVars(former.id, subjects[reviewers.first()].id).select(Boolean)) {
-    throw new IllegalStateException("Keep another reviewer for pending seats on " + former.id)
   }
 }
 

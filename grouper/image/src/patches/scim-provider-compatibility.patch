@@ -1,0 +1,64 @@
+--- GrouperScim2ApiCommands.java
++++ GrouperScim2ApiCommands.java
+@@ -2,0 +3 @@
++import java.nio.charset.StandardCharsets;
+@@ -11,0 +13 @@
++import java.util.function.Consumer;
+@@ -34,0 +37,13 @@
++  private static boolean isAwsIdentityCenter(String configId) {
++    return GrouperLoaderConfig.retrieveConfig().propertyValueBoolean(
++        "grouper.wsBearerToken." + configId + ".scimAwsIdentityCenter", false);
++  }
++
++  private static void forEachAwsResource(Map<String, Object> debugMap, String configId,
++      String resourcePath, int pageSize, ScimSettings settings, Consumer<JsonNode> consumer) {
++    io.syscall.identity.grouper.ScimDirectory.forEachPage(true, pageSize,
++        query -> executeMethod(debugMap, debugLabel(debugMap, "retrieveAwsScimPage"),
++            GrouperHttpMethod.get, configId, resourcePath + "?" + query,
++            GrouperUtil.toSet(200), new int[] { -1 }, null, settings), consumer);
++  }
++
+@@ -1048,0 +1065 @@
++        grouperHttpClient.assignRequestBodyCharset(StandardCharsets.UTF_8);
+@@ -1469,0 +1487,9 @@
++      if (isAwsIdentityCenter(configId)) {
++        forEachAwsResource(debugMap, configId, "/Users", pageSize, scimSettings, userNode -> {
++          GrouperScim2User user = GrouperScim2User.fromJson(userNode);
++          results.add(user);
++          populateMembershipsFromUser(grouperScim2MembershipCache, userNode, user, scimSettings);
++          GrouperScim2ProvisioningTargetNativeSync.captureUserJsonFromCurrentProvisioner(userNode);
++        });
++        return results;
++      }
+@@ -1751 +1777,2 @@
+-        urlSuffix = "/Groups?startIndex=1&count="+pageSize+"&filter=" + GrouperUtil.escapeUrlEncode(fieldName)
++        String query = isAwsIdentityCenter(configId) ? "filter=" : "startIndex=1&count=" + pageSize + "&filter=";
++        urlSuffix = "/Groups?" + query + GrouperUtil.escapeUrlEncode(fieldName)
+@@ -2259 +2286 @@
+-      for (String userId: userIds) {
++      if (isAwsIdentityCenter(configId)) {
+@@ -2264,2 +2291,5 @@
+-        //  members[value eq "89bb1940-b905-4575-9e7f-6f887cfb368e"]
+-        operationNode.put("path", "members[value eq \"" + StringEscapeUtils.escapeJson(userId) + "\"]");
++        operationNode.put("path", "members");
++        ArrayNode values = operationNode.putArray("value");
++        for (String userId : userIds) {
++          values.addObject().put("value", userId);
++        }
+@@ -2267,0 +2298,6 @@
++      } else {
++        for (String userId : userIds) {
++          ObjectNode operationNode = operationsNode.addObject();
++          operationNode.put("op", "remove");
++          operationNode.put("path", "members[value eq \"" + StringEscapeUtils.escapeJson(userId) + "\"]");
++        }
+@@ -2412,0 +2449,9 @@
++      if (isAwsIdentityCenter(configId)) {
++        forEachAwsResource(debugMap, configId, "/Groups", pageSize, scimSettings, groupNode -> {
++          GrouperScim2Group group = GrouperScim2Group.fromJson(groupNode);
++          results.add(group);
++          populateMembershipsFromGroup(grouperScim2MembershipCache, groupNode, group, scimSettings);
++          GrouperScim2ProvisioningTargetNativeSync.captureGroupJsonFromCurrentProvisioner(groupNode);
++        });
++        return results;
++      }

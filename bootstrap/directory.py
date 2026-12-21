@@ -270,13 +270,15 @@ def seed(db, credentials, *, source=SOURCE, state=STATE):
     print(f"Provisioned {len(dns)} people and {len(teams)} organization groups")
 
 
+def directory_tls():
+    return Tls(version=ssl.PROTOCOL_TLS_CLIENT, validate=ssl.CERT_REQUIRED,
+               ca_certs_file="/run/configmaps/trust/ad-dc.pem")
+
+
 if __name__ == "__main__":
     os.umask(0o077)
     settings = dict(line.split("=", 1) for line in (SECRETS / "ad.env").read_text().splitlines())
-    # Samba's DC certificate lacks an authority key identifier. Use the TLS
-    # client context with ldap3's mandatory chain and hostname verification.
-    tls = Tls(version=ssl.PROTOCOL_TLS_CLIENT, validate=ssl.CERT_REQUIRED,
-              ca_certs_file="/poc-volumes/trust/ad-ca.pem")
+    tls = directory_tls()
     server = Server("dc.directory.poc.test", use_ssl=True, tls=tls, get_info=NONE, connect_timeout=10)
     with (SECRETS.parent / "init.lock").open("a") as lock:
         flock(lock, LOCK_EX)

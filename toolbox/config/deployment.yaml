@@ -1,0 +1,304 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: toolbox
+  namespace: toolbox
+  labels:
+    app.kubernetes.io/name: toolbox
+    app.kubernetes.io/part-of: infra-poc
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: toolbox
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: toolbox
+        app.kubernetes.io/part-of: infra-poc
+    spec:
+      containers:
+        - name: toolbox
+          image: localhost/envoygateway-poc-toolbox:0.1.0
+          imagePullPolicy: Never
+          volumeMounts:
+            - name: home
+              mountPath: /home
+            - name: var-lib-poc
+              mountPath: /var/lib/poc
+            - name: trust
+              mountPath: /run/configmaps/trust
+              readOnly: true
+            - name: opt-poc-ad
+              mountPath: /opt/poc/ad
+              readOnly: true
+            - name: opt-poc-grouper
+              mountPath: /opt/poc/grouper
+              readOnly: true
+            - name: opt-poc-keycloak
+              mountPath: /opt/poc/keycloak
+              readOnly: true
+            - name: opt-poc-mailpit
+              mountPath: /opt/poc/mailpit
+              readOnly: true
+            - name: poc-bootstrap
+              mountPath: /poc/bootstrap
+              readOnly: true
+            - name: backstage-sql
+              mountPath: /run/configmaps/postgres/backstage
+              readOnly: true
+            - name: grouper-sql
+              mountPath: /run/configmaps/postgres/grouper
+              readOnly: true
+            - name: keycloak-sql
+              mountPath: /run/configmaps/postgres/keycloak
+              readOnly: true
+            - name: scim-sql
+              mountPath: /run/configmaps/postgres/scim
+              readOnly: true
+            - name: portal
+              mountPath: /run/configmaps/portal
+              readOnly: true
+            - name: gateway
+              mountPath: /run/configmaps/gateway
+              readOnly: true
+            - name: gateway-errors
+              mountPath: /run/configmaps/errors.lua
+              subPath: errors.lua
+              readOnly: true
+            - name: kubeconfig
+              mountPath: /run/configmaps/kubeconfig.yaml
+              subPath: kubeconfig.yaml
+              readOnly: true
+            - name: eg-extension
+              mountPath: /eg-extension
+            - name: metrics
+              mountPath: /metrics
+            - name: tmp
+              mountPath: /tmp
+            - name: run
+              mountPath: /run
+            - name: var-log
+              mountPath: /var/log
+            - name: var-lib-sss
+              mountPath: /var/lib/sss
+          readinessProbe:
+            exec:
+              command:
+                - /bin/sh
+                - -ec
+                - test -s /run/sshd.pid && kill -0 "$(cat /run/sshd.pid)"
+            periodSeconds: 1
+            timeoutSeconds: 2
+          securityContext:
+            readOnlyRootFilesystem: true
+          env:
+            - name: HOME
+              value: /tmp
+            - name: KUBECONFIG
+              value: /run/configmaps/kubeconfig.yaml
+      volumes:
+        - name: home
+          persistentVolumeClaim:
+            claimName: toolbox-home
+        - name: var-lib-poc
+          persistentVolumeClaim:
+            claimName: toolbox-state
+        - name: trust
+          projected:
+            sources:
+              - clusterTrustBundle:
+                  name: gateway
+                  path: gateway.pem
+                  # The standalone toolbox target runs before cert-manager is installed.
+                  optional: true
+              - clusterTrustBundle:
+                  name: ad-dc
+                  path: ad-dc.pem
+                  optional: true
+        - name: opt-poc-ad
+          configMap:
+            name: ad-roster
+            items:
+              - key: contractors.psv
+                path: contractors.psv
+              - key: staff.psv
+                path: staff.psv
+        - name: opt-poc-grouper
+          configMap:
+            name: grouper-templates
+            items:
+              - key: scim-generic.properties
+                path: scim-generic.properties
+              - key: scim-jobs.properties
+                path: scim-jobs.properties
+              - key: scim-provisioner.properties
+                path: scim-provisioner.properties
+              - key: scim-targets.properties
+                path: scim-targets.properties
+        - name: opt-poc-keycloak
+          configMap:
+            name: keycloak-config
+            items:
+              - key: application.yaml
+                path: realms/world/application.yaml
+        - name: opt-poc-mailpit
+          configMap:
+            name: mailpit-config
+            items:
+              - key: smtp-cert.cnf
+                path: smtp-cert.cnf
+        - name: backstage-sql
+          configMap:
+            name: backstage-sql
+            items:
+              - key: init.sql
+                path: init.sql
+        - name: grouper-sql
+          configMap:
+            name: grouper-sql
+            items:
+              - key: init.sql
+                path: init.sql
+              - key: employment.sql
+                path: employment.sql
+              - key: licenses.sql
+                path: licenses.sql
+              - key: seat-requests.sql
+                path: seat-requests.sql
+              - key: workflow-notifications.sql
+                path: workflow-notifications.sql
+        - name: keycloak-sql
+          configMap:
+            name: keycloak-sql
+            items:
+              - key: init.sql
+                path: init.sql
+        - name: scim-sql
+          configMap:
+            name: scim-sql
+            items:
+              - key: init.sql
+                path: init.sql
+              - key: check.sql
+                path: check.sql
+              - key: V1__init_common_schema.sql
+                path: schema/sql/V1__init_common_schema.sql
+              - key: V2__alter_request_path_to_text.sql
+                path: schema/sql/V2__alter_request_path_to_text.sql
+              - key: V3__add_case_insensitive_user_name_unique_index.sql
+                path: schema/sql/V3__add_case_insensitive_user_name_unique_index.sql
+              - key: V4__create_scim_async_events.sql
+                path: schema/sql/V4__create_scim_async_events.sql
+              - key: V5__security_integrity_constraints.sql
+                path: schema/sql/V5__security_integrity_constraints.sql
+        - name: poc-bootstrap
+          configMap:
+            name: toolbox-bootstrap
+            items:
+              - key: __main__.py
+                path: __main__.py
+              - key: poc-init
+                path: bin/poc-init
+                mode: 0555
+              - key: poc-runtime
+                path: bin/poc-runtime
+                mode: 0555
+              - key: directory.py
+                path: directory.py
+              - key: kube.py
+                path: kube.py
+              - key: permissions.py
+                path: permissions.py
+              - key: policies.sh
+                path: policies.sh
+              - key: roster.py
+                path: roster.py
+              - key: sync_access.py
+                path: sync_access.py
+              - key: tool_clients.py
+                path: tool_clients.py
+              - key: tool_routes.py
+                path: tool_routes.py
+        - name: portal
+          configMap:
+            name: portal-config
+            items:
+              - key: components.yaml
+                path: components.yaml
+              - key: permissions.yaml
+                path: permissions.yaml
+              - key: tool-routes.yaml
+                path: tool-routes.yaml
+        - name: gateway
+          configMap:
+            name: gateway-policies
+            items:
+              - key: gateway-errors.yml
+                path: errors/gateway-errors.yml
+              - key: keycloak.yml
+                path: identity/keycloak.yml
+              - key: oidc-local.yml
+                path: identity/oidc-local.yml
+              - key: workload.yml
+                path: identity/workload.yml
+              - key: kubernetes-fixed-quota.yml
+                path: limits/kubernetes-fixed-quota.yml
+              - key: orca.yml
+                path: limits/orca.yml
+              - key: rls-patch.yml
+                path: limits/rls-patch.yml
+              - key: routes.yml
+                path: limits/routes.yml
+              - key: shared-ip.yml
+                path: limits/shared-ip.yml
+              - key: aspire.yml
+                path: observability/aspire.yml
+              - key: app.yml
+                path: routes/app.yml
+              - key: example-gateway.yml
+                path: routes/example-gateway.yml
+              - key: example-httpbun.yml
+                path: routes/example-httpbun.yml
+              - key: example-naver.yml
+                path: routes/example-naver.yml
+              - key: grouper.yml
+                path: routes/grouper.yml
+        - name: gateway-errors
+          configMap:
+            name: gateway-lua
+            items:
+              - key: errors.lua
+                path: errors.lua
+        - name: kubeconfig
+          configMap:
+            name: toolbox-kubeconfig
+            items:
+              - key: kubeconfig.yaml
+                path: kubeconfig.yaml
+        - name: eg-extension
+          hostPath:
+            path: /var/lib/poc/eg-extension-socket
+            type: DirectoryOrCreate
+        - name: metrics
+          hostPath:
+            path: /var/lib/poc/metrics-data
+            type: DirectoryOrCreate
+        - name: tmp
+          emptyDir:
+            medium: Memory
+        - name: run
+          emptyDir:
+            medium: Memory
+        - name: var-log
+          emptyDir:
+            medium: Memory
+        - name: var-lib-sss
+          emptyDir:
+            medium: Memory
+      automountServiceAccountToken: true
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 30
+      # adcli and sshd must agree on the host service principal.
+      hostnameOverride: toolbox.directory.poc.test
+      serviceAccountName: toolbox

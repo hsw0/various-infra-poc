@@ -1,0 +1,103 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backstage
+  namespace: portal
+  labels:
+    app.kubernetes.io/name: backstage
+    app.kubernetes.io/part-of: infra-poc
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: backstage
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: backstage
+        app.kubernetes.io/part-of: infra-poc
+    spec:
+      containers:
+        - name: backstage
+          image: localhost/envoygateway-poc-backstage:0.1.0
+          imagePullPolicy: Never
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /.backstage/health/v1/readiness
+              port: http
+            periodSeconds: 3
+            timeoutSeconds: 2
+          volumeMounts:
+            - name: trust
+              mountPath: /run/configmaps/trust
+              readOnly: true
+            - name: run-secrets
+              mountPath: /run/secrets
+              readOnly: true
+            - name: run-configmaps-catalog
+              mountPath: /run/configmaps/catalog
+              readOnly: true
+            - name: backstage-config
+              mountPath: /run/configmaps/backstage
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+            - name: run
+              mountPath: /run
+          securityContext:
+            runAsNonRoot: true
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+            allowPrivilegeEscalation: false
+          env:
+            - name: BACKSTAGE_BASE_URL
+              value: https://backstage.poc.localhost:8443
+            - name: BACKSTAGE_DB
+              valueFrom:
+                secretKeyRef:
+                  name: backstage-env
+                  key: BACKSTAGE_DB
+            - name: BACKSTAGE_SESSION
+              valueFrom:
+                secretKeyRef:
+                  name: backstage-env
+                  key: BACKSTAGE_SESSION
+            - name: NODE_EXTRA_CA_CERTS
+              value: /run/configmaps/trust/gateway.pem
+      volumes:
+        - name: trust
+          projected:
+            sources:
+              - clusterTrustBundle:
+                  name: gateway
+                  path: gateway.pem
+        - name: run-secrets
+          secret:
+            secretName: backstage-oidc
+        - name: run-configmaps-catalog
+          configMap:
+            name: backstage-catalog
+        - name: backstage-config
+          configMap:
+            name: backstage-config
+            items:
+              - key: app-config.backend.yaml
+                path: app-config.backend.yaml
+              - key: app-config.integrations.yaml
+                path: app-config.integrations.yaml
+              - key: catalog.yaml
+                path: examples/catalog.yaml
+        - name: tmp
+          emptyDir:
+            medium: Memory
+        - name: run
+          emptyDir:
+            medium: Memory
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 30

@@ -3,11 +3,11 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 fixture_engine() {
-  [[ $1 == compose && $2 == exec && $3 == -T ]] || return 1
-  shift 3
+  [[ $1 == exec && $2 == -T ]] || return 1
+  shift 2
   case "$*" in
     'toolbox sha256sum '*) echo fixture-file ;;
-    'toolbox kubectl -n poc get '*)
+    'toolbox kubectl -n portal get '*)
       if [[ ${empty:-} == yes ]]; then echo '{"items":[]}'; return; fi
       printf '{"items":[{"kind":"Component","metadata":{"name":"vpn","uid":"%s"},"spec":{}},
         {"kind":"AccessPolicy","metadata":{"name":"vpn"},"spec":{"approvers":["%s"]}}]}' \
@@ -21,7 +21,7 @@ fixture_engine() {
         printf 'sAMAccountName: sample-user\nmS-DS-ConsistencyGuid:: %s\n' "${person:-sample-user-id}"
       fi
       ;;
-    'postgres psql '*)
+    'toolbox poc-runtime psql '*)
       [[ ${failed:-} != yes ]] || return 1
       grep -q 'portal_seat_requests' && echo "${seat:-sample-seat}"
       return 0

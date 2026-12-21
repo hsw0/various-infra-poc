@@ -1,5 +1,6 @@
 #!/bin/sh
 set -eu
+chmod go-w /etc/samba /var/lib/samba
 include='include = /opt/poc/dc-policy.conf'
 if ! grep -Fxq "$include" /etc/samba/smb.conf; then
   printf '\n[global]\n%s\n' "$include" >>/etc/samba/smb.conf

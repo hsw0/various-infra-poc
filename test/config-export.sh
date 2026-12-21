@@ -4,87 +4,108 @@ cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 
 fixture=$(mktemp -d)
 trap 'rm -rf "$fixture"' EXIT
-mkdir "$fixture/full" "$fixture/tests-only" "$fixture/roundtrip"
+mkdir "$fixture/full" "$fixture/roundtrip"
 bash scripts/export-config.sh "$fixture/full"
-bash scripts/export-config.sh --tests "$fixture/tests-only"
 test -x "$fixture/full/bootstrap/bin/poc-init"
 test -x "$fixture/full/bootstrap/bin/poc-runtime"
-diff -r "$fixture/full/tests" "$fixture/tests-only/tests"
-test "$(ls -A "$fixture/tests-only")" = tests
 
-engine=${CONTAINER_ENGINE:-docker}
-POC_CONFIG_ROOT="$fixture/full" POC_TEST_ROOT="$fixture/tests-only" \
-  "$engine" compose -f compose.yaml --profile test config --format json |
-  python3 -c '
-import json
-from pathlib import Path
+# Validate all public ConfigMap projections before starting a node.
+python3 - "$fixture/full" <<'PY'
 import sys
+from pathlib import Path
+from scripts.k8s import manifests
 
-config, tests = (Path(path).resolve() for path in sys.argv[1:])
-for name, service in json.load(sys.stdin)["services"].items():
-    for mount in service.get("volumes", []):
-        if mount["type"] != "bind":
-            continue
-        source = Path(mount["source"])
-        if name == "tests":
-            assert source == tests / "tests", source
-        else:
-            assert config in source.parents, source
-        assert source.exists(), source
-' "$fixture/full" "$fixture/tests-only"
+config = Path(sys.argv[1]).resolve()
+# Toolbox applies every exported gateway policy recursively. Never send it controller
+# values, CRDs, RBAC or certificates. Catch a missing allowlist entry for a new route.
+gateway = Path("gateway/config")
+policies = {p for p in gateway.glob("*/*.yml") if p.parent.name not in {"controller", "crds", "infrastructure"}}
+policies.remove(gateway / "observability/headlamp.yml")  # Released with the Headlamp Service by Helm.
+exported = {p.relative_to(config) for p in (config / gateway).rglob("*") if p.is_file()}
+assert policies == exported, policies ^ exported
+assert not (config / "portal/config/crds").exists()
+assert not (config / "k8s").exists()
+assert {p.name for p in (config / "postgres/mounts").iterdir()} == {"init-toolbox.sql"}
+for app in ("backstage", "grouper", "keycloak", "scim"):
+    sql = config / app / "mounts/postgres"
+    assert (sql / "init.sql").is_file()
+    assert all(p.suffix == ".sql" for p in sql.rglob("*") if p.is_file())
+settings = config / "backstage/mounts"
+assert {str(p.relative_to(settings)) for p in settings.rglob("*") if p.is_file()} == {
+    "app-config.backend.yaml", "app-config.integrations.yaml", "examples/catalog.yaml", "postgres/init.sql"
+}
+checked = set()
+for name in manifests.WORKLOAD_FILES:
+    spec = manifests.template(name)["spec"]["template"]["spec"]
+    namespace = manifests.namespace_for(name)
+    maps = {cm["metadata"]["name"]: cm["data"] for cm in manifests.public_configmaps(spec, namespace, config)}
+    checked.update(maps)
+    for volume in spec["volumes"]:
+        if "hostPath" in volume:
+            assert volume["hostPath"]["path"].startswith("/var/lib/poc/")
+        ref = volume.get("configMap", {})
+        if ref.get("name") in maps:
+            assert maps[ref["name"]].keys() == {item["key"] for item in ref["items"]}
+        if ref.get("name") == "scim-sql":
+            init = maps["scim-sql"]["init.sql"]
+            includes = {line.split()[1] for line in init.splitlines() if line.startswith("\\ir ")}
+            mounted = {item["path"] for item in ref["items"] if item["path"].startswith("schema/")}
+            assert includes == mounted, includes ^ mounted
+assert checked == manifests.CONFIG_SOURCES.keys()
+PY
 
 mkdir "$fixture/full/scripts" "$fixture/full/.local"
 cp scripts/export-config.sh "$fixture/full/scripts/"
 printf 'local scratch\n' >"$fixture/full/.local/samba-admin"
 printf 'private scratch\n' >"$fixture/full/ad/mounts/private.key"
+printf 'private scratch\n' >"$fixture/full/backstage/mounts/app-config.local.yaml"
 bash "$fixture/full/scripts/export-config.sh" "$fixture/roundtrip"
 test ! -e "$fixture/roundtrip/.local"
 test ! -e "$fixture/roundtrip/ad/mounts/private.key"
+test ! -e "$fixture/roundtrip/backstage/mounts/app-config.local.yaml"
 
 (
-  cp scripts/codex-cloud.sh "$fixture/full/scripts/"
+  cp scripts/{codex-cloud,kind,lab,host}.sh "$fixture/full/scripts/"
+  cp poc "$fixture/full/"
   cd "$fixture/full"
-  mkdir -p local/codex-cloud test
-  printf 'test "$CONTAINER_ENGINE" = docker && test -n "$DOCKER_HOST"\n' >test/valkey-acl.sh
+  mkdir -p local/{kind,codex-cloud} test
   export saved_config="$fixture/roundtrip"
+  printf '%s\n' "$saved_config" >local/kind/config-root
+  env -u POC_PROVIDER DOCKER_CONTEXT=desktop-linux ./poc run bash -euc '
+    test "$POC_PROVIDER" = kind
+    test "$DOCKER_CONTEXT" = desktop-linux
+    test "$POC_CONFIG_ROOT" = "$saved_config"
+  '
   printf '%s\n' "$saved_config" >local/codex-cloud/config-root
-  DOCKER_CONTEXT=outer CONTAINER_ENGINE=podman bash scripts/codex-cloud.sh run bash -euc '
+  POC_PROVIDER=codex-cloud DOCKER_CONTEXT=outer CONTAINER_ENGINE=unused ./poc run bash -euc '
+    test "$POC_PROVIDER" = codex-cloud
     test -z "${DOCKER_CONTEXT:-}"
-    test "$CONTAINER_ENGINE" = docker
-    test "$DOCKER_HOST" = "unix://$PWD/local/codex-cloud/socket/docker.sock"
-    test "$COMPOSE_FILE" = compose.yaml:compose.build-ca.yaml:compose.cloud.yaml
+    test -z "${DOCKER_HOST+x}"
+    test "$CONTAINER_ENGINE" = "$PWD/scripts/k8s/engine.py"
     test "$POC_CONFIG_ROOT" = "$saved_config"
     test "$1" = "one argument"
   ' check "one argument"
   if bash scripts/codex-cloud.sh run bash -c 'exit 42'; then exit 1; else test "$?" = 42; fi
-  for test_source in verify verify_kcp_oidc verify_reload; do
-    printf '\n# Test source changed after startup.\n' >>"tests/$test_source.py"
-  done
-  printf 'old-project\n' >local/codex-cloud/ca.pem
-
-  docker() {
-    test "$POC_CONFIG_ROOT" = "$saved_config"
-    test ! -e "$POC_TEST_ROOT/gateway"
-    case $3 in
-      cp)
-        test "$4" = gateway:/resources/ca.pem
-        printf 'current-project\n' >"$5" ;;
-      run) cmp tests/verify.py "$POC_TEST_ROOT/tests/verify.py" ;;
-      exec) grep -Fqx '# Test source changed after startup.' ;;
-      *) return 1 ;;
-    esac
-  }
-  curl() {
-    grep -qx current-project local/codex-cloud/ca.pem || return 1
-    case $1 in
-      --http2) printf '2 200\n' ;;
-      --http3-only) printf '3 200\n' ;;
-      *) return 1 ;;
-    esac
-  }
-  export -f docker curl
-  bash scripts/codex-cloud.sh test
   test "$(<local/codex-cloud/config-root)" = "$saved_config"
+
+  # Simulate an old mount after a partial deployment, and an edit since startup.
+  export pod="$fixture/pod"
+  mkdir "$pod"
+  cp -R tests "$pod/"
+  # The child Bash process running codex-cloud.sh calls this exported function.
+  # shellcheck disable=SC2329
+  docker() {
+    [[ $* == *'exec -i deployment/tests -- sha256sum --check --quiet' ]] &&
+      (cd "$pod" && sha256sum --check --quiet)
+  }
+  export -f docker
+  for file in tests/verify_reload.py "$pod/tests/verify.py"; do
+    printf '# changed\n' >>"$file"
+    if bash scripts/codex-cloud.sh test >test.log 2>&1; then exit 1; fi
+    grep -q "$(basename "$file"): FAILED" test.log
+    grep -q 'Run ./poc up gateway-tests' test.log
+    cp "$saved_config/tests/$(basename "$file")" "$file"
+  done
 )
 
 mv "$fixture/full/ad/mounts/staff.psv" "$fixture/full/ad/mounts/staff.original.psv"
@@ -95,4 +116,4 @@ if bash "$fixture/full/scripts/export-config.sh" >"$fixture/blocked.tar" 2>"$fix
 fi
 test ! -s "$fixture/blocked.tar"
 grep -Fx 'Expected a regular file: ad/mounts/staff.psv' "$fixture/blocked.log"
-printf 'Verified public config export and separate test mounts.\n'
+printf 'Verified public config export and test source checks.\n'

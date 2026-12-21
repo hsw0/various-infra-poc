@@ -9,9 +9,18 @@ realm=DIRECTORY.POC.TEST
 fqdn=$label.$domain
 dc=dc.$domain
 principal=${label^^}\$@$realm
-args=(-D "$domain" -S "$dc")
+# /etc/krb5.keytab points here, as in the Toolbox join script. adcli needs
+# the destination path to create the file under the container's overlay.
+keytab=/var/lib/poc/toolbox/krb5.keytab
+args=(-D "$domain" -S "$dc" -K "$keytab")
 runtime=$(mktemp -d)
-trap 'rm -rf "$runtime"' EXIT
+trap '
+  if [[ -n ${sssd_pid:-} ]]; then
+    kill "$sssd_pid" 2>/dev/null || true
+    wait "$sssd_pid" || true
+  fi
+  rm -rf "$runtime"
+' EXIT
 export KRB5CCNAME=FILE:$runtime/ccache
 export LC_ALL=C
 adcli join "${args[@]}" -H "$fqdn" --os-name=AlmaLinux --domain-ou="OU=$label,DC=directory,DC=poc,DC=test" \
@@ -32,12 +41,17 @@ after=$(current_kvno)
 test "$after" -gt "$before"
 printf 'Host service ticket decrypted with keytab before and after rotation, KVNO %s -> %s\n' "$before" "$after"
 
+chown root:sssd "$keytab"
+chmod 0640 "$keytab"
 authselect select sssd --force >/dev/null
-install -m 600 "$(dirname "$0")/sssd.conf" /etc/sssd/sssd.conf
+install -g sssd -m 0640 "$(dirname "$0")/sssd.conf" /etc/sssd/sssd.conf
 printf '\nad_hostname = %s\n' "$fqdn" >>/etc/sssd/sssd.conf
-sssd -D
+env -u KRB5CCNAME sssd -i --logger=stderr -d 1 &
+sssd_pid=$!
 for ((attempt = 1; attempt <= 12; attempt++)); do
-  if id alice@directory.poc.test; then exit 0; fi
+  kill -0 "$sssd_pid"
+  if id alice@directory.poc.test 2>/dev/null; then exit 0; fi
   sleep 2
 done
+echo "SSSD did not resolve the test user" >&2
 exit 1

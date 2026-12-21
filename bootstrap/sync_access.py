@@ -1,4 +1,4 @@
-"""Render kcp policies and keep the last deployment until Grouper accepts a change."""
+"""Render portal policies and keep the last deployment until Grouper accepts a change."""
 import argparse
 import json
 import os
@@ -9,9 +9,9 @@ import subprocess
 import yaml
 
 from . import permissions, roster, tool_clients, tool_routes
-from .__main__ import oidc_secret
+from .kube import oidc_secret
 
-CONFIG = Path("/run/configmaps")
+CONFIG = Path("/run/configmaps/portal")
 STATE = Path("/var/lib/poc/kube")
 KEYCLOAK = Path("/opt/poc/keycloak")
 GROUPER = Path("/opt/poc/grouper")
@@ -30,7 +30,7 @@ def read_components(source: str):
     elif source != "cluster":
         raise ValueError("PORTAL_CATALOG_SOURCE must be file or cluster")
     response = subprocess.check_output([
-        "kubectl", "-n", "poc", "get", "components.portal.syscall.io,accesspolicies.portal.syscall.io", "-o", "json",
+        "kubectl", "-n", "portal", "get", "components.portal.syscall.io,accesspolicies.portal.syscall.io", "-o", "json",
     ])
     resources = json.loads(response)["items"]
     if source == "file":
@@ -120,7 +120,7 @@ def promote():
     candidate = STATE / "candidate"
     if not candidate.is_dir():
         return
-    # Never reread kcp here. Publish exactly the files checked by this seed run.
+    # Never reread the cluster here. Publish exactly the files checked by this seed run.
     files = {name: (candidate / name).read_text(encoding="utf-8") for name in OUTPUTS}
     for name, contents in files.items():
         publish(STATE / name, contents)
@@ -147,6 +147,10 @@ def sync():
     # The server may include reviewers managed outside the local manifests.
     roster.validate_catalog(data)
     files = render(data)
+    # Reject invalid routes before they can become the active catalog on disk.
+    if active is None or (STATE / "tools.yaml").read_text(encoding="utf-8") != files["tools.yaml"]:
+        subprocess.run(["kubectl", "apply", "--server-side", "--dry-run=server", "--validate=strict", "-f", "-"],
+                       input=files["tools.yaml"].encode(), stdout=subprocess.DEVNULL, check=True)
     for client in clients | {app["client"] for app in data["applications"].values()}:
         oidc_secret(client)
     if active is None:

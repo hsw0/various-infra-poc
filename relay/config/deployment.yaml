@@ -1,0 +1,56 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: relay
+  namespace: relay
+  labels:
+    app.kubernetes.io/name: relay
+    app.kubernetes.io/part-of: infra-poc
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: relay
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: relay
+        app.kubernetes.io/part-of: infra-poc
+    spec:
+      containers:
+        - name: relay
+          image: localhost/envoygateway-poc-relay:0.1.0
+          imagePullPolicy: Never
+          volumeMounts:
+            - name: run-notifications
+              mountPath: /run/configmaps/notifications
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+            - name: run
+              mountPath: /run
+          securityContext:
+            runAsNonRoot: true
+            readOnlyRootFilesystem: true
+          env:
+            - name: LANG
+              value: C
+            - name: LC_COLLATE
+              value: C
+            - name: LC_CTYPE
+              value: C.UTF8
+            - name: TZ
+              value: :/etc/localtime
+      volumes:
+        - name: run-notifications
+          configMap:
+            name: notifications
+        - name: tmp
+          emptyDir:
+            medium: Memory
+        - name: run
+          emptyDir:
+            medium: Memory
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 30

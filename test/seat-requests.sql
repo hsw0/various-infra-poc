@@ -11,7 +11,7 @@ BEGIN
     OR NOT EXISTS (SELECT FROM grouper_groups WHERE id = 'f' AND name = 'app:figma:users')
   THEN RAISE EXCEPTION 'Expected the disposable Grouper tables from test/licenses.sql'; END IF;
 
-  -- Backstage reads notifications. Only Grouper operates on requests and seat snapshots.
+  -- Only Grouper operates on requests and seat snapshots.
   ASSERT NOT EXISTS (SELECT FROM pg_class WHERE relnamespace = 'grouper'::regnamespace AND relname LIKE 'portal_%');
   ASSERT NOT has_table_privilege('svc_backstage', 'ext.portal_seat_requests', 'SELECT,INSERT,UPDATE,DELETE');
   ASSERT NOT has_table_privilege('svc_backstage', 'ext.portal_seat_choices', 'SELECT');
@@ -133,11 +133,10 @@ BEGIN
       AND id IN (SELECT id FROM portal_pending_seat_approvers WHERE approver = 'jisoo.han');
   ASSERT NOT FOUND;
 
-  BEGIN
-    UPDATE portal_seat_requests SET state = 'approved', reviewer = applicant, decided_at = clock_timestamp()
-      WHERE id = request_id;
-    RAISE EXCEPTION 'Self-approval accepted';
-  EXCEPTION WHEN check_violation THEN NULL; END;
+  UPDATE portal_seat_requests SET state = 'approved', reviewer = applicant, decided_at = clock_timestamp()
+    WHERE id = request_id AND state = 'pending'
+      AND id IN (SELECT id FROM portal_pending_seat_approvers WHERE approver = 'hana.lee');
+  ASSERT NOT FOUND, 'A joint reviewer cannot approve their own request';
   BEGIN
     UPDATE portal_seat_requests SET state = 'rejected', reviewer = 'daniel.cho' WHERE id = request_id;
     RAISE EXCEPTION 'Decision accepted without a timestamp';
@@ -180,6 +179,23 @@ END
 $$;
 ROLLBACK TO rotate_reviewers;
 RELEASE SAVEPOINT rotate_reviewers;
+
+-- Removing the other reviewer lets the applicant decide their own request.
+SAVEPOINT sole_reviewer;
+EXECUTE submit('figma', 'hana.lee', 'Full', 2000, '{}');
+SET LOCAL ROLE NONE;
+DELETE FROM grouper_memberships_lw_v WHERE group_id = 'figma-review' AND subject_id = 'daniel.cho';
+SET LOCAL ROLE svc_grouper;
+DO $$
+BEGIN
+  ASSERT (SELECT array_agg(approver::text) FROM portal_pending_seat_approvers) = ARRAY['hana.lee'];
+  ASSERT EXISTS (SELECT FROM portal_pending_seat_notifications WHERE recipient = 'hana.lee');
+  UPDATE portal_seat_requests SET state = 'approved', reviewer = applicant, decided_at = now()
+    WHERE state = 'pending' AND id IN (SELECT id FROM portal_pending_seat_approvers WHERE approver = 'hana.lee');
+  ASSERT FOUND;
+END $$;
+ROLLBACK TO sole_reviewer;
+RELEASE SAVEPOINT sole_reviewer;
 
 -- Stand in for Grouper's membership API. The application role never writes these fixture tables directly.
 SET LOCAL ROLE NONE;

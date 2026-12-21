@@ -2,9 +2,9 @@
 set -euo pipefail
 umask 077
 root=/var/lib/poc/credentials
-trust=/poc-volumes/trust
+trust=/run/configmaps/trust
 
-# Use the Gateway's public HTTPS listener on the Compose network. Port 8443
+# Use the Gateway's public HTTPS listener inside the cluster. Port 8443
 # here is the internal listener, not the host's published port.
 wait_http() {
   local timeout=$1 status=$2 url=$3
@@ -28,22 +28,56 @@ wait_login() {
     --expect-header 'Location=^https://sso[.]poc[.]localhost:8443/realms/world/protocol/openid-connect/auth[?]'
 }
 
-store_trust() {
-  local file=$1
-  shift
-  temp=$(mktemp "$trust/.$file.XXXXXXXX")
-  trap 'rm -f "$temp"' EXIT
-  cat >"$temp"
-  "$@" <"$temp" >/dev/null
-  chmod 0644 "$temp"
-  mv "$temp" "$trust/$file"
+db_password() {
+  grep -m1 "^$2=" "$root/$1.env" | cut -d= -f2-
 }
 
 case "$1" in
   env)
     cat "$root/"*.env
+    kubectl -n external-secrets get secret/runtime-keys -o json | jq -er '
+      .data | "BACKSTAGE_SESSION=\(."backstage-session" | @base64d)\nGO_CURSOR_SECRET=\(."scim-cursor" | @base64d)"'
     ;;
-  keycloak-admin|samba-admin|demo-accounts|grouper-oidc|scim-directories.json)
+  grouper-oidc)
+    kubectl -n grouper get secret/grouper-credentials -o 'jsonpath={.data.grouper-oidc}' | base64 -d
+    ;;
+  psql)
+    shift
+    cd /run/configmaps/postgres
+    export PGHOST=postgres.poc-datastore.svc.cluster.local PGDATABASE=postgres PGUSER=svc_toolbox PGCONNECT_TIMEOUT=5
+    export PGPASSWORD
+    PGPASSWORD=$(db_password postgres TOOLBOX_DB_PASSWORD)
+    # Only the script creating each role needs the application's password.
+    case "${1-} ${2-}" in
+      '-f grouper/init.sql')
+        export GROUPER_DATABASE_PASSWORD LICENSE_DATABASE_PASSWORD
+        GROUPER_DATABASE_PASSWORD=$(db_password grouper GROUPER_DATABASE_PASSWORD)
+        LICENSE_DATABASE_PASSWORD=$(db_password license LICENSE_DATABASE_PASSWORD)
+        ;;
+      '-f keycloak/init.sql')
+        export KC_DB_PASSWORD
+        KC_DB_PASSWORD=$(db_password keycloak KC_DB_PASSWORD)
+        ;;
+      '-f backstage/init.sql')
+        export BACKSTAGE_DB
+        BACKSTAGE_DB=$(db_password backstage-db BACKSTAGE_DB)
+        ;;
+      '-f scim/check.sql')
+        file=/var/lib/poc/kube/permissions.json
+        if [[ -s /var/lib/poc/kube/candidate/permissions.json ]]; then file=/var/lib/poc/kube/candidate/permissions.json; fi
+        export SCIM_PROPOSAL
+        SCIM_PROPOSAL=$(jq -ec '[.directories[] | {service, workspace_id: .workspace, label: .directory}]' "$file")
+        ;;
+      '-f scim/init.sql')
+        export SCIM_DIRECTORIES SCIM_DB_PASSWORD SCIM_UI_DB_PASSWORD
+        SCIM_DB_PASSWORD=$(db_password scim GO_DATASOURCE_PASSWORD)
+        SCIM_UI_DB_PASSWORD=$(db_password scim-ui SPRING_DATASOURCE_PASSWORD)
+        SCIM_DIRECTORIES=$(<"$root/scim-directories.json")
+        ;;
+    esac
+    exec psql -X -w -v ON_ERROR_STOP=1 "$@"
+    ;;
+  keycloak-admin|samba-admin|demo-accounts)
     cat "$root/$1"
     ;;
   scim-*-token)
@@ -62,16 +96,16 @@ case "$1" in
   catalog-pending)
     if [[ -s /var/lib/poc/kube/candidate/permissions.json ]]; then echo true; else echo false; fi
     ;;
-  valkey-admin)
+  valkey-admin|valkey-default|valkey-fault|valkey-rls|valkey-quota)
+    user=${1#valkey-}
+    VALKEYCLI_AUTH=$(kubectl -n external-secrets get secret/runtime-keys -o "jsonpath={.data.$1}" | base64 -d)
+    test -n "$VALKEYCLI_AUTH"
     shift
-    VALKEYCLI_AUTH=$(</var/lib/poc/kube/valkey-admin)
     export VALKEYCLI_AUTH
-    exec valkey-cli -h valkey.poc.svc.cluster.local --user admin "$@"
+    exec valkey-cli -h valkey.poc-gateway.svc.cluster.local --user "$user" "$@"
     ;;
-  mail-ca) cat "$trust/mail.pem" ;;
-  gateway-cert) yq -r '.data."tls.crt"' /resources/credentials/gateway.yaml | base64 -d ;;
-  store-ad-ca) store_trust ad-ca.pem openssl x509 -noout ;;
-  wait-keycloak) wait_issuer sso-admin.poc.localhost master 240s ;;
+  mailpit-ca) cat "$root/smtp/mailpit.crt" ;;
+  gateway-cert) kubectl -n poc-gateway get secret/cert-1 -o 'jsonpath={.data.tls\.crt}' | base64 -d ;;
   verify-issuers)
     wait_issuer sso-admin.poc.localhost master 30s
     wait_issuer sso.poc.localhost world 30s

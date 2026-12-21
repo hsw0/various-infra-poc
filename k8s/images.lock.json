@@ -1,0 +1,57 @@
+{
+  "images": {
+    "backstage": {
+      "digest": "sha256:3d1facf0e26f592022603407a8ffc5ac1500b27b5a1e9b285206de0f00dd7396",
+      "package": "ghcr.io/hsw0/various-infra-poc/backstage",
+      "revision": "19277e45c206378d76a4166048c3e2ead0fbc4ab",
+      "source": "d2d3ef7b09ebc5a906d183d077252bbf6cda015d012b51ac04a4ecd8773e11a2"
+    },
+    "eg-extension": {
+      "digest": "sha256:15a86c91972887d904c9ff87ad079fae22d7deb6c2d2643dcc31fd4ca83daf47",
+      "package": "ghcr.io/hsw0/various-infra-poc/envoygateway-extension",
+      "revision": "8d1bcc8d5bb8991e8b33e00ee343f6037b73723c",
+      "source": "ff554230e222089c580725d919cc1a2a8ef6ddd6c44f6604381475d7908d795c"
+    },
+    "grouper-worker": {
+      "digest": "sha256:46a39d98fd9271d3043171f40bca27abc21840afb94e0ac66264b88b460bf0fa",
+      "package": "ghcr.io/hsw0/various-infra-poc/grouper",
+      "revision": "19277e45c206378d76a4166048c3e2ead0fbc4ab",
+      "source": "abe68c714d9e3239cce5d5f64dd44f1e1c08a75b7d3b5036358e2fdfad19334d"
+    },
+    "keycloak": {
+      "digest": "sha256:091dc5f6c1270da4391befc9192fec0b840b5beb04dcf89938a5708e1417bfc8",
+      "package": "ghcr.io/hsw0/various-infra-poc/keycloak",
+      "revision": "0589f4139ad04a50e43ca19a2063ca08589d9df7",
+      "source": "670f60e30ca0d1bb71225fe3d04793ca263651b6b1f1b5c6c9b8c484207d72cc"
+    },
+    "mock-metrics": {
+      "digest": "sha256:6d755824fb08071a5e44924b3f572094cc7273c5bd4f0f7dec622147eaa05899",
+      "package": "ghcr.io/hsw0/various-infra-poc/mock-metrics",
+      "revision": "38e437283fa2a59b5e8d9c94eb823245e95a305c",
+      "source": "1048138a338678a81e0210eaae6bd8c8398119629f2e5816a5d347316de731cd"
+    },
+    "relay": {
+      "digest": "sha256:0d5a78ac9c9058bf6694c89d18503b99ef0b9f579044abf132bc7566190bc995",
+      "package": "ghcr.io/hsw0/various-infra-poc/relay",
+      "revision": "38e437283fa2a59b5e8d9c94eb823245e95a305c",
+      "source": "4065413de71a29598aa0ef18dea4b29c19ba8e6db9aead9b8b5f999d11bae8db"
+    },
+    "rls": {
+      "digest": "sha256:1d9209ecedf711843ca457e917d85fb4dd0ffcfb869b308d52c057067849cf30",
+      "package": "ghcr.io/hsw0/various-infra-poc/rls",
+      "revision": "38e437283fa2a59b5e8d9c94eb823245e95a305c",
+      "source": "1117777eb0a66a07e28a01ac05722523ab57e6775dec2d1167cf1ec38e6f2230"
+    },
+    "toolbox": {
+      "digest": "sha256:29239764798bc97637e32ea041e5c70d5a259673f319971cb6e8a6ea13d30700",
+      "package": "ghcr.io/hsw0/various-infra-poc/toolbox",
+      "revision": "38e437283fa2a59b5e8d9c94eb823245e95a305c",
+      "source": "52be94f20296c709aeb9b6bc6ec22b42c57e2c8d9569dadbb9d550734fdc7b0b"
+    }
+  },
+  "platforms": [
+    "linux/amd64",
+    "linux/arm64"
+  ],
+  "revision": "8d1bcc8d5bb8991e8b33e00ee343f6037b73723c"
+}

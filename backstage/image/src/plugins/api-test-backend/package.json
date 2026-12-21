@@ -1,0 +1,29 @@
+{
+  "name": "@portal/plugin-api-test-backend",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "main": "src/index.ts",
+  "backstage": {
+    "role": "backend-plugin",
+    "pluginId": "api-test"
+  },
+  "configSchema": {
+    "type": "object",
+    "properties": {
+      "apiTest": {
+        "type": "object",
+        "required": ["catalog", "trustedProxy"],
+        "properties": {
+          "catalog": { "type": "string", "minLength": 1 },
+          "trustedProxy": { "type": "string", "minLength": 1 }
+        }
+      }
+    }
+  },
+  "dependencies": {
+    "@backstage/backend-plugin-api": "^1.12.1",
+    "undici": "8.14.1",
+    "yaml": "2.9.1"
+  }
+}

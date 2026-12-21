@@ -1,4 +1,4 @@
-"""Render the world realm fragment for applications in config/permissions.yaml."""
+"""Render the world realm fragment for applications in portal/config/permissions.yaml."""
 
 from pathlib import Path
 from string import Template

@@ -1,0 +1,151 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: ad
+  namespace: ad
+  labels:
+    app.kubernetes.io/name: ad
+    app.kubernetes.io/part-of: infra-poc
+spec:
+  serviceName: ad-pods
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: ad
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: ad
+        app.kubernetes.io/part-of: infra-poc
+    spec:
+      containers:
+        - name: ad
+          image: docker.io/smblds/smblds:latest@sha256:f3e9b39e14de4cda1341aba44f28c61bd9da53b37be3ea130ceac6cd2504029a
+          imagePullPolicy: IfNotPresent
+          volumeMounts:
+            - name: trust
+              mountPath: /run/configmaps/trust
+              readOnly: true
+            - name: ldaps
+              mountPath: /run/secrets/ldaps
+              readOnly: true
+            - name: domain
+              mountPath: /entrypoint.d/10-domain-policy
+              subPath: ad.sh
+              readOnly: true
+            - name: domain
+              mountPath: /opt/poc/dc-policy.conf
+              subPath: dc-policy.conf
+              readOnly: true
+            - name: domain
+              mountPath: /usr/share/samba/setup/idmap_init.ldif
+              subPath: idmap_init.ldif
+              readOnly: true
+            - name: etc-samba
+              mountPath: /etc/samba
+            - name: var-lib-samba
+              mountPath: /var/lib/samba
+            - name: run-secrets-keytabs
+              mountPath: /run/secrets/keytabs
+            - name: tmp
+              mountPath: /tmp
+            - name: run
+              mountPath: /run
+            - name: root
+              mountPath: /root
+            - name: var-cache-samba
+              mountPath: /var/cache/samba
+            - name: var-log-samba
+              mountPath: /var/log/samba
+          readinessProbe:
+            exec:
+              command:
+                - /bin/sh
+                - -ec
+                - 'LDAPTLS_REQCERT=demand LDAPTLS_CACERT=/run/configmaps/trust/ad-dc.pem /usr/bin/ldapsearch -LLL -x -H
+                  ldaps://dc.directory.poc.test -s base -b '''' defaultNamingContext | grep -iq ''^defaultNamingContext:
+                  DC=directory,DC=poc,DC=test'''
+            periodSeconds: 5
+            timeoutSeconds: 4
+          securityContext:
+            readOnlyRootFilesystem: true
+          env:
+            - name: ADMINPASS
+              valueFrom:
+                secretKeyRef:
+                  name: ad-env
+                  key: ADMINPASS
+            - name: DOMAIN
+              value: POC
+            - name: LANG
+              value: C
+            - name: LC_COLLATE
+              value: C
+            - name: LC_CTYPE
+              value: C.UTF8
+            - name: REALM
+              value: DIRECTORY.POC.TEST
+            - name: SERVER_SERVICES
+              value: s3fs rpc ldap cldap kdc drepl winbindd kcc dnsupdate dns
+            - name: TZ
+              value: :/etc/localtime
+      volumes:
+        - name: trust
+          projected:
+            sources:
+              - clusterTrustBundle:
+                  name: ad-dc
+                  path: ad-dc.pem
+        - name: ldaps
+          secret:
+            secretName: ad-dc-tls
+            defaultMode: 0600
+            items:
+              - key: tls.crt
+                path: tls.crt
+              - key: tls.key
+                path: tls.key
+        - name: domain
+          configMap:
+            name: ad-domain
+            items:
+              - key: ad.sh
+                path: ad.sh
+                mode: 0555
+              - key: dc-policy.conf
+                path: dc-policy.conf
+              - key: idmap_init.ldif
+                path: idmap_init.ldif
+        - name: etc-samba
+          persistentVolumeClaim:
+            claimName: ad-config
+        - name: var-lib-samba
+          persistentVolumeClaim:
+            claimName: ad-data
+        - name: run-secrets-keytabs
+          emptyDir:
+            medium: Memory
+        - name: tmp
+          emptyDir:
+            medium: Memory
+        - name: run
+          emptyDir:
+            medium: Memory
+        - name: root
+          emptyDir:
+            medium: Memory
+        - name: var-cache-samba
+          emptyDir:
+            medium: Memory
+        - name: var-log-samba
+          emptyDir:
+            medium: Memory
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 30
+      # Keep Samba's DC name when the StatefulSet assigns the Pod name ad-0.
+      hostnameOverride: dc
+      dnsPolicy: None
+      dnsConfig:
+        nameservers:
+          - 127.0.0.1

@@ -21,6 +21,7 @@ import edu.internet2.middleware.subject.SubjectNotFoundException
 import io.syscall.identity.grouper.AdIdentifiers
 import io.syscall.identity.grouper.AdSubjectSource
 import io.syscall.identity.grouper.ScimAttributes
+import io.syscall.identity.grouper.ScimDirectory
 import javax.naming.ldap.LdapName
 import org.ldaptive.FilterTemplate
 import org.ldaptive.ad.GlobalIdentifier
@@ -40,22 +41,20 @@ def blocksAction = { name -> query("""select exists(select from ext.portal_workf
     (applying or (? = 'request' and coalesce(state, '') not in ('complete','exception','rejected'))))""",
   name, actor.id, action).select(Boolean) }
 def eligible = { group, form, reviewers ->
-  !group.hasMember(actor) &&
-    reviewers.any { it.sourceId == 'ad' && it.id != actor.id } &&
-    form.canSubjectInitiateWorkflow(actor)
+  !group.hasMember(actor) && !reviewers.isEmpty() && form.canSubjectInitiateWorkflow(actor)
 }
 def pendingDecision = { group, form ->
   // Resolve only a pending request for the current group and form. A supplied ID
   // alone must never select an arbitrary Grouper attribute assignment.
-  def id = query("""select id from ext.portal_workflow_applications
-    where id = ? and group_name = ? and config = ? and state = 'groupManager' and applicant <> ?""",
+  def id = query("""select id from ext.portal_pending_workflow_approvers
+    where id = ? and group_name = ? and config = ? and approver = ?""",
     input.path('id').asText(), group.name, form.attributeAssignmentMarkerId, actor.id).select(String)
   if (!id) return null
   def instance = GrouperWorkflowInstanceService.getWorkflowInstance(id)
   def submitted = instance.grouperWorkflowInstanceLogEntries?.logEntries?.find { it.action == 'initiate' }
   if (instance.ownerGrouperObject?.id != group.id ||
       instance.workflowInstanceConfigMarkerAssignmentId != form.attributeAssignmentMarkerId ||
-      submitted?.subjectSourceId != 'ad' || !submitted.subjectId || submitted.subjectId == actor.id ||
+      submitted?.subjectSourceId != 'ad' || !submitted.subjectId ||
       instance.workflowInstanceState != 'groupManager' ||
       !GrouperWorkflowInstanceService.canInstanceBeApproved(instance, actor)) return null
   instance
@@ -159,12 +158,17 @@ if (actor.sourceId == 'ad') {
     // A deleted AD account can still have a Grouper member and a placeholder Subject.
     // Resolve the current reviewers once, even when one person reviews several services.
     def assignments = action in ['list', 'request'] ?
-      query('select group_id, group_name, subject_id from ext.portal_reviewers').selectList(Map) : []
+      query('select group_id, group_name, subject_id, sole from ext.portal_reviewers where not managers').selectList(Map) : []
     def reviewerIds = assignments*.subject_id as Set
     def peopleById = reviewerIds ? SubjectFinder.findByIds(reviewerIds, 'ad', false, true) : [:]
     def reviewersFor = { form ->
       def id = form.workflowApprovalStates.getStateByName('groupManager')?.approverGroupId
-      assignments.findAll { it.group_id == id }.collect { peopleById[it.subject_id] }.findAll()
+      assignments.findAll { it.group_id == id }
+    }
+    // Resolve names only after checking the whole group. A failed AD lookup
+    // must not turn a joint reviewer into a sole reviewer.
+    def approverNames = { reviewers ->
+      reviewers.findAll { it.sole || it.subject_id != actor.id }.collect { peopleById[it.subject_id]?.name }.findAll().sort()
     }
     // Approvers need no administrator privileges on the application group.
     def managed = forms.findAll { name, formId -> own.contains('app:approvers:' + formId) }.keySet()
@@ -176,29 +180,34 @@ if (actor.sourceId == 'ad') {
       def permissions = []
       def applications = []
       def canReview = !managed.isEmpty()
-      // Keep the complete assignment list for the inbox. Only colleagues may decide my request.
-      def approverNames = { reviewers -> reviewers.findAll { it.id != actor.id }*.name.sort() }
       def products = catalog.products.collect { product ->
         if (!product.seats) return product
         def name = 'app:approvers:' + product.id + 'Seats'
         if (own.contains(name)) canReview = true
-        def reviewers = assignments.findAll { it.group_name == name }.collect { peopleById[it.subject_id] }.findAll()
-        def approvers = approverNames(reviewers)
+        def approvers = approverNames(assignments.findAll { it.group_name == name })
         product + [approvers: approvers, canRequest: !approvers.isEmpty()]
       }
       def titles = [:]
-      def budgetGroups = products.findAll { it.fulfillment == 'groupBudget' }*.group as Set
+      def serviceByGroup = policy.findAll { name, request -> request.service }.
+        collectEntries { name, request -> [(name): request.service] }
+      products.findAll { it.fulfillment == 'groupBudget' }.each { serviceByGroup[it.group] = it.id }
       def provisioned = null
       def retainedGroups = null
       try {
         // SCIM userName can lag behind an AD rename. Only the stable member ID identifies
         // this employee, including inactive accounts still waiting for group removal.
-        def observed = new GcDbAccess().connectionName('portalScim').
-          sql('select group_name, active from ext.portal_access where member_id = ?').
-          bindVars(member.id).selectList(Map).
-          findAll { budgetGroups.contains(it.group_name) || policy.containsKey(it.group_name) }
-        provisioned = observed.findAll { it.active }*.group_name
-        retainedGroups = observed*.group_name
+        def observed = [:]
+        serviceByGroup.values().toSet().each { service ->
+          def directory = new ScimDirectory(service)
+          def account = directory.account(member.id, null)
+          if (account) {
+            directory.groups(account.id()).each { name ->
+              if (serviceByGroup[name] == service) observed[name] = account.active()
+            }
+          }
+        }
+        provisioned = observed.findAll { name, active -> active }.keySet().sort()
+        retainedGroups = observed.keySet().sort()
       } catch (Exception unavailable) {
         // No observation is different from a successful lookup with zero assignments.
         log.warn('SCIM directory read unavailable')
@@ -292,7 +301,7 @@ if (actor.sourceId == 'ad') {
           def pending = rows.any { row ->
             row.applicant == actor.id && (row.applying || !(row.state in ['complete', 'exception', 'rejected']))
           }
-          if (canView && !pending && eligible(group, form, reviewers)) available << name
+          if (canView && !pending && eligible(group, form, approvers)) available << name
           rows.findAll { it.config == form.attributeAssignmentMarkerId }.each { row ->
             def person = people[row.applicant]
             def item = [id: row.id, group: name, applicantLogin: person ? AdSubjectSource.login(person) : '',
@@ -307,8 +316,9 @@ if (actor.sourceId == 'ad') {
               }
               if (row.state == 'rejected' && row.decision_reason) item.decisionReason = row.decision_reason
               history << item + [action: row.action, state: row.state, applying: row.applying]
-            } else if (managed.contains(name) && row.applicant != actor.id &&
-                       reviewers.any { it.sourceId == actor.sourceId && it.id == actor.id }) {
+            }
+            if (row.state == 'groupManager' && row.action == 'initiate' && managed.contains(name) &&
+                reviewers.any { it.subject_id == actor.id && (it.sole || row.applicant != actor.id) }) {
               approvals << item
             }
           }
@@ -328,7 +338,7 @@ if (actor.sourceId == 'ad') {
         if (!group) return null
         def form = GrouperWorkflowConfigService.getWorkflowConfig(group, forms[name])
         if (action == 'request' && form && group.canHavePrivilege(actor, 'view', false) &&
-            eligible(group, form, reviewersFor(form)) && !blocksAction(name)) {
+            eligible(group, form, approverNames(reviewersFor(form))) && !blocksAction(name)) {
           def notes = input.path('reason').asText('').strip()
           if (!notes || notes.length() > 500) {
             result = [status: 400]

@@ -1,4 +1,4 @@
-"""Exercise Envoy Gateway with kcp, Host Envoy, RLS and a local origin."""
+"""Exercise Envoy Gateway and its managed Envoy and RLS deployments on Kubernetes."""
 import argparse
 import base64
 from concurrent.futures import ThreadPoolExecutor
@@ -26,8 +26,8 @@ from starlette.routing import Route
 
 from .base_routes import BROWSER_ACCEPT, active_config, assert_html, assert_problem, verify_base_routes
 
-KEYS = Path("/run/secrets")
-GATEWAY_CA = "/run/gateway-ca/ca.pem"
+KEYS = Path("/run/secrets/tests")
+GATEWAY_CA = "/run/configmaps/trust/gateway.pem"
 ISSUER = "https://id.example.test"
 AUDIENCE = "shedding-api"
 
@@ -209,13 +209,13 @@ def verify():
         start_origin(stack)
         stop, snapshot = start_experiment(stack, "orca")
         def ready():
-            return client.get("http://127.0.0.1:19001/ready").status_code == 200 and request("/ingest", steady)[0] == 200
+            return client.get("http://gateway.poc-gateway.svc.cluster.local:19001/ready").status_code == 200 and request("/ingest", steady)[0] == 200
         eventually(ready, 40)
         verify_base_routes(tls)
-        dump = client.get("http://127.0.0.1:19001/config_dump", params={"mask": "bootstrap.stats_sinks"})
+        dump = client.get("http://gateway.poc-gateway.svc.cluster.local:19001/config_dump", params={"mask": "bootstrap.stats_sinks"})
         bootstrap = dump.raise_for_status().json()["configs"][0]["bootstrap"]
         assert any(s["name"] == "envoy.stat_sinks.open_telemetry" for s in bootstrap["stats_sinks"])
-        runtime = client.get("http://127.0.0.1:19001/runtime").raise_for_status().json()["entries"]
+        runtime = client.get("http://gateway.poc-gateway.svc.cluster.local:19001/runtime").raise_for_status().json()["entries"]
         assert runtime["tracing.opentelemetry.min_flush_spans"]["final_value"] == "64"
         assert runtime["tracing.opentelemetry.flush_interval_ms"]["final_value"] == "1000"
         upstream = client.get("/ingest/upstream-429", headers={"Authorization": "Bearer " + steady,
@@ -240,7 +240,7 @@ def verify():
             assert address["port_value"] == port and address.get("protocol", "TCP") == protocol, name
         for name in ("tcp-443", "udp-443"):
             chain, = listeners[name]["filter_chains"]
-            assert chain["name"] == "poc/example/https", name
+            assert chain["name"] == "poc-gateway/example/https", name
             if name == "tcp-443":
                 tls_config = chain["transport_socket"]["typed_config"]["common_tls_context"]
                 assert "h2" in tls_config["alpn_protocols"], name
@@ -267,7 +267,7 @@ def verify():
             grpc_service = config["rate_limit_service"]["grpc_service"]
             assert grpc_service["envoy_grpc"]["cluster_name"] == "ratelimit_cluster"
             assert config["status_on_error"]["code"] == "ServiceUnavailable"
-            assert config["domain"] == "poc/example/https"
+            assert config["domain"] == "poc-gateway/example/https"
             print(f"{name}: shared HTTPS filter chain and RLS domain", flush=True)
         clusters = [item["cluster"] for item in active_config(client, "dynamic_active_clusters")]
         for route in ("ingest", "profile"):
@@ -308,7 +308,7 @@ def verify():
         assert request("/ingest/no-report", steady, {"endpoint-load-metrics": 'JSON {"cpu_utilization":1}'},
                        body=b"x" * 37)[0] == 200
         eventually(lambda: any(t["Bytes"] == 37 and t["Tenant"] == "steady" for t in snapshot()["traffic"]), 2)
-        route_id = "httproute/poc/ingest/rule/0/match/0/load_poc_localhost"
+        route_id = "httproute/poc-gateway/ingest/rule/0/match/0/load_poc_localhost"
         assert snapshot()["completion"] == [[route_id, route_id], ["rule-0-match-0", "steady"]]
         print("ORCA read from upstream response only; client header ignored", flush=True)
         # Place two equal traffic batches one window apart. At the hot sample the
@@ -363,7 +363,7 @@ if __name__ == "__main__":
         app = Starlette(middleware=[Middleware(OriginLoadReport)],
                         routes=[Route("/ingest/work", cpu_work),
                                 Route("/{path:path}", echo, methods=["GET", "POST"])])
-        uvicorn.run(app, host="127.0.0.1", port=19181, access_log=False, log_level="warning")
+        uvicorn.run(app, host="0.0.0.0", port=19181, access_log=False, log_level="warning")
     else:
         logging.basicConfig(level=logging.INFO)
         verify()

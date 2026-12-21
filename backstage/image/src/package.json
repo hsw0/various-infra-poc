@@ -1,0 +1,25 @@
+{
+  "name": "grouper-backstage",
+  "version": "1.0.0",
+  "private": true,
+  "packageManager": "pnpm@12.30.1",
+  "engines": {
+    "node": "^24.15.0"
+  },
+  "workspaces": [
+    "packages/*",
+    "plugins/*"
+  ],
+  "scripts": {
+    "build": "pnpm --filter app build"
+  },
+  "dependencies": {
+    "app": "workspace:*"
+  },
+  "devDependencies": {
+    "@backstage/cli": "^0.37.0",
+    "@backstage/cli-defaults": "^0.1.9",
+    "typescript": "~6.0.3",
+    "yaml": "2.9.1"
+  }
+}

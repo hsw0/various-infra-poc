@@ -23,7 +23,7 @@ try:
     pass
   assert realm(token)["eventsExpiration"] != baseline["eventsExpiration"]
   subprocess.run(
-    [os.environ.get("CONTAINER_ENGINE", "docker"), "compose", "exec", "-T", "keycloak", "bash", "/run/configmaps/keycloak/reconcile.sh"],
+    [os.environ.get("CONTAINER_ENGINE", "./scripts/k8s/engine.py"), "exec", "-T", "keycloak", "bash", "/run/configmaps/keycloak/reconcile.sh"],
     cwd=root,
     check=True,
   )

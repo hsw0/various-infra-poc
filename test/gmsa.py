@@ -44,7 +44,7 @@ def can_read(dn, bind, secret):
     check=True,
     env={
       **os.environ,
-      "LDAPTLS_CACERT": "/var/lib/samba/private/tls/ca.pem",
+      "LDAPTLS_CACERT": "/run/configmaps/trust/ad-dc.pem",
       "LDAPTLS_REQCERT": "demand",
     },
   )

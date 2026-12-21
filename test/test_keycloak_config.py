@@ -21,7 +21,7 @@ def settings(path):
 class KeycloakConfig(unittest.TestCase):
   @classmethod
   def setUpClass(cls):
-    applications = permissions.load(ROOT / "config/permissions.yaml")["applications"]
+    applications = permissions.load(ROOT / "portal/config/permissions.yaml")["applications"]
     cls.tools = {spec["client"]: name for name, spec in applications.items()}
     cls.generated = tool_clients.render(applications, MOUNTS)
 
@@ -41,18 +41,71 @@ class KeycloakConfig(unittest.TestCase):
     auth = settings("authentication.yaml")
     flows = {flow["alias"]: flow for flow in auth["authenticationFlows"]}
     self.assertTrue(flows[auth["browserFlow"]]["topLevel"])
-    for idp in settings("idp-demo.yaml")["identityProviders"]:
+    for idp in settings("identity-providers.yaml")["identityProviders"]:
+      if idp["providerId"] == "kubernetes":
+        self.assertTrue(idp["hideOnLogin"])
+        continue
       self.assertTrue(flows[idp["firstBrokerLoginFlowAlias"]]["topLevel"])
     for flow in flows.values():
       for step in flow["authenticationExecutions"]:
         if step["authenticatorFlow"]:
           self.assertFalse(flows[step["flowAlias"]]["topLevel"])
 
+  def test_headlamp_uses_keycloak_directly_and_preserves_user_rbac(self):
+    (client,) = settings("clients/kubernetes.yaml")["clients"]
+    self.assertTrue(client["publicClient"])
+    self.assertNotIn("secret", client)
+    (auth,) = yaml.safe_load((ROOT / "k8s/config/authentication.yaml").read_bytes())["jwt"]
+    self.assertEqual(auth["issuer"]["audiences"], [client["clientId"]])
+    self.assertIn({"claim": "azp", "requiredValue": client["clientId"]}, auth["claimValidationRules"])
+    oidc = yaml.safe_load((ROOT / "headlamp/config/values.yaml").read_bytes())["config"]["oidc"]
+    self.assertEqual(oidc["clientID"], client["clientId"])
+    self.assertEqual(oidc["issuerURL"], auth["issuer"]["url"])
+    self.assertCountEqual(client["redirectUris"], [oidc["callbackURL"], "http://localhost"])
+    self.assertTrue(oidc["usePKCE"] and oidc["autoLogin"])
+    self.assertNotIn("clientSecret", oidc)
+    route = (ROOT / "gateway/config/observability/headlamp.yml").read_text()
+    self.assertNotIn("kind: SecurityPolicy", route)
+    self.assertNotIn("Cookie", route)
+
+  def test_service_account_and_client_assertion_bindings(self):
+    providers = settings("identity-providers.yaml")["identityProviders"]
+    (idp,) = (p for p in providers if p["providerId"] == "kubernetes")
+    self.assertTrue(idp["enabled"] and idp["hideOnLogin"])
+    self.assertEqual(idp["config"]["issuer"], "https://kubernetes.default.svc.cluster.local")
+    api, probe, notifications = settings("workloads.yaml")["clients"]
+    self.assertTrue(api["bearerOnly"])
+    self.assertEqual(probe["protocolMappers"][0]["config"]["included.client.audience"], api["clientId"])
+    (access,) = settings(ROOT / "backstage/mounts/app-config.backend.yaml")["backend"]["auth"]["externalAccess"]
+    self.assertEqual(notifications["protocolMappers"][0]["config"]["included.custom.audience"],
+                     access["options"]["audience"])
+    self.assertEqual(access["options"]["claims"]["azp"], notifications["clientId"])
+    self.assertEqual(access["accessRestrictions"], [{"plugin": "notifications"}])
+    for client, service, manifest in [(probe, "tests", "deployment.yaml"),
+                                      (notifications, "grouper", "deployment-worker.yaml")]:
+      self.assertTrue(client["serviceAccountsEnabled"])
+      self.assertFalse(client["standardFlowEnabled"] or client["directAccessGrantsEnabled"] or client["fullScopeAllowed"])
+      self.assertNotIn("secret", client)
+      self.assertEqual(client["clientAuthenticatorType"], "federated-jwt")
+      self.assertEqual(client["attributes"]["jwt.credential.issuer"], idp["alias"])
+      self.assertEqual(client["attributes"]["access.token.lifespan"], "120")
+      directory = ROOT / service / "config"
+      account = yaml.safe_load((directory / "service-account.yaml").read_bytes())["metadata"]
+      self.assertEqual(client["attributes"]["jwt.credential.sub"],
+                       "system:serviceaccount:{namespace}:{name}".format(**account))
+      pod = yaml.safe_load((directory / manifest).read_bytes())["spec"]["template"]["spec"]
+      self.assertEqual(pod["serviceAccountName"], account["name"])
+      self.assertFalse(pod["automountServiceAccountToken"])
+      (token,) = (s["serviceAccountToken"] for v in pod["volumes"] for s in v.get("projected", {}).get("sources", [])
+                  if "serviceAccountToken" in s)
+      self.assertEqual(token["audience"], access["options"]["issuer"])
+      self.assertEqual(token["expirationSeconds"], 600)
+
   def test_client_logins(self):
     configs = [self.generated]
     for path in sorted(WORLD.parent.rglob("*.yaml")):
       config = settings(path)
-      if config.get("clients") and path != WORLD / "api-scopes.yaml":
+      if config.get("clients") and path.name not in ("api-scopes.yaml", "workloads.yaml"):
         self.assertEqual(path.parent, WORLD / "clients")
         self.assertEqual(len(config["clients"]), 1)
         configs.append(config)
@@ -84,7 +137,10 @@ class KeycloakConfig(unittest.TestCase):
           self.assertIs(client.get(field, False), False, field)
         self.assertEqual(client["attributes"]["pkce.code.challenge.method"], "S256")
         for uri in client["redirectUris"]:
-          self.assertTrue(uri.startswith("https://"), uri)
+          if uri == "http://localhost":
+            self.assertEqual(name, "kubernetes")
+          else:
+            self.assertTrue(uri.startswith("https://"), uri)
           self.assertNotIn("*", uri)
         if client.get("publicClient"):
           self.assertNotIn("secret", client)
@@ -110,10 +166,11 @@ class KeycloakConfig(unittest.TestCase):
 
   def test_signin_policy(self):
     role_key = "KC_SPI_RESTRICT_CLIENT_AUTH_ACCESS_PROVIDER__CLIENT_ROLE__CLIENT_ROLE_NAME"
-    dockerfile = (ROOT / "keycloak/Dockerfile").read_text(encoding="utf-8")
+    dockerfile = (ROOT / "keycloak/image/Dockerfile").read_text(encoding="utf-8")
     self.assertIn(f"ENV {role_key}=signin", dockerfile.splitlines())
-    compose = yaml.safe_load((ROOT / "compose.yaml").read_text(encoding="utf-8"))
-    self.assertNotIn(role_key, compose["services"]["keycloak"]["environment"])
+    deploy = yaml.safe_load((ROOT / "keycloak/config/deployment.yaml").read_bytes())
+    container, = deploy["spec"]["template"]["spec"]["containers"]
+    self.assertNotIn(role_key, {var["name"] for var in container["env"]})
     realm = settings("realm.yaml")
     (policy,) = realm["clientPolicies"]["policies"]
     (profile,) = realm["clientProfiles"]["profiles"]
@@ -221,7 +278,7 @@ class KeycloakConfig(unittest.TestCase):
     imports = (MOUNTS / "reconcile.sh").read_text(encoding="utf-8")
     scopes = imports.index("$world/api-scopes.yaml")
     self.assertLess(imports.index("$world/clients/*.yaml"), scopes)
-    self.assertLess(imports.index("/run/secrets/vault/applications.yaml"), scopes)
+    self.assertLess(imports.index("/run/configmaps/catalog/applications.yaml"), scopes)
     self.assertEqual(settings("api-scopes.yaml"), {
       "realm": "world",
       "clients": [

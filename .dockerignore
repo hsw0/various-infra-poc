@@ -1,8 +1,0 @@
-**
-!toolbox/
-!uv.lock
-
-/bin/
-/local/
-/run/
-/tmp/

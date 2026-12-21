@@ -1,0 +1,925 @@
+"""Check native Kubernetes resources, official Helm charts and their runtime bindings."""
+
+import base64
+import io
+import json
+import os
+import subprocess
+import tempfile
+import unittest
+from argparse import Namespace
+from pathlib import Path
+from unittest.mock import patch
+
+import yaml
+
+from scripts.k8s import engine, images, manifests, upstream
+from scripts.k3s.build import CONTEXTS, build
+from scripts.k8s.manifests import GROUPS, image_refs, services, workload
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def helm_resources(name, values):
+    content = subprocess.check_output(
+        [
+            upstream.helm(),
+            "template",
+            name,
+            upstream.chart(name),
+            "--namespace",
+            upstream.CHARTS[name],
+            "--skip-tests",
+            "--skip-crds",
+            *upstream.chart_flags(name),
+            "--values",
+            "-",
+        ],
+        input=yaml.safe_dump(values).encode(),
+        env=upstream.helm_env(),
+    )
+    return [obj for obj in yaml.safe_load_all(content) if obj]
+
+
+def credentials_for(name):
+    containers = manifests.template(name)["spec"]["template"]["spec"]["containers"]
+    return {
+        "POC_" + var["valueFrom"]["secretKeyRef"]["key"]: "test-sentinel"
+        for container in containers
+        for var in container.get("env", [])
+        if "secretKeyRef" in var.get("valueFrom", {})
+    }
+
+
+class NativeResources(unittest.TestCase):
+    def test_manifests_have_unique_identities_and_no_generated_objects(self):
+        keys = set()
+        for path in ROOT.glob("*/config/**/*.y*ml"):
+            for doc in yaml.safe_load_all(path.read_bytes()):
+                if not doc or "kind" not in doc:
+                    continue
+                for obj in doc["items"] if doc["kind"] == "List" else [doc]:
+                    self.assertNotIn(obj["kind"], {"Secret", "EndpointSlice"}, path)
+                    if "metadata" not in obj:
+                        continue
+                    meta = obj["metadata"]
+                    key = obj["kind"], meta.get("namespace"), meta["name"]
+                    self.assertNotIn(key, keys, path)
+                    keys.add(key)
+        self.assertEqual(upstream.CRDS, ("gateway-api-crds", "envoy-gateway-crds", "cert-manager-crds", "external-secrets-crds"))
+        self.assertNotIn(("Deployment", "poc-gateway", "envoy"), keys)
+        self.assertNotIn(("Deployment", upstream.EG_NAMESPACE, "rls"), keys)
+        self.assertIn(("APIService", None, "v1beta1.metrics.k8s.io"), keys)
+
+    def test_service_namespaces_and_backend_grants(self):
+        namespaces = {o["metadata"]["name"] for o in manifests.namespaces()}
+        self.assertFalse(namespaces & {"poc", "scim", "scim-ui", "aspire", "mail"})
+        for name in [*GROUPS["all"], "envoy"]:
+            namespace = manifests.namespace_for(name)
+            self.assertIn(namespace, namespaces)
+            expected = {
+                "envoy": "poc-gateway",
+                "envoy-gateway": "envoygateway-system",
+                "custom-extension": "envoygateway-system",
+                "rls": "envoygateway-system",
+                "valkey": "poc-gateway",
+                "postgres": "poc-datastore",
+                "backstage": "portal",
+                "grouper-web": "grouper",
+                "grouper-worker": "grouper",
+                "scim-server-impl-go": "scimsandbox",
+                "scim-server-ui-spring": "scimsandbox",
+                "aspire-dashboard": "observability",
+            }.get(name, name)
+            self.assertEqual(namespace, expected, name)
+
+        ports = {
+            (svc["metadata"]["namespace"], svc["metadata"]["name"]): {p["port"] for p in svc["spec"].get("ports", [])}
+            for svc in services()
+        }
+        self.assertEqual(ports["observability", "aspire"], {8080})
+        self.assertEqual(ports["observability", "otel-collector"], {4317, 4318})
+        headlamp = helm_resources("headlamp", manifests.chart_values("headlamp", {"aliases": []}))
+        service = next(obj for obj in headlamp if obj["kind"] == "Service")
+        ports[service["metadata"]["namespace"], service["metadata"]["name"]] = {p["port"] for p in service["spec"]["ports"]}
+        grants = set()
+        for path in ROOT.glob("*/config/reference-grant.yaml"):
+            for grant in yaml.safe_load_all(path.read_bytes()):
+                self.assertEqual(grant["kind"], "ReferenceGrant")
+                for target in grant["spec"]["to"]:
+                    target_id = (grant["metadata"]["namespace"], target["name"])
+                    if target["kind"] == "Service":
+                        self.assertEqual(target["group"], "")
+                        self.assertIn(target_id, ports)
+                    else:
+                        self.assertEqual(target_id, ("observability", "otlp"))
+                        self.assertEqual((target["group"], target["kind"]), ("gateway.envoyproxy.io", "Backend"))
+                    for source in grant["spec"]["from"]:
+                        grants.add((source["group"], source["kind"], source["namespace"], target_id))
+
+        def backend_refs(item):
+            if isinstance(item, list):
+                for value in item:
+                    yield from backend_refs(value)
+            elif isinstance(item, dict):
+                yield from item.get("backendRefs", [])
+                for value in item.values():
+                    yield from backend_refs(value)
+
+        needed = set()
+        documents = list(yaml.safe_load((ROOT / "portal/config/tool-routes.yaml").read_bytes()).values())
+        for path in manifests.GATEWAY.glob("*/*.yml"):
+            documents.extend(yaml.safe_load_all(path.read_bytes()))
+        for obj in documents:
+            if not isinstance(obj, dict) or "kind" not in obj:
+                continue
+            kind = obj["kind"]
+            ns = obj["metadata"].get("namespace")
+            if kind in {"Gateway", "HTTPRoute", "BackendTrafficPolicy", "ClientTrafficPolicy", "SecurityPolicy"}:
+                self.assertEqual(ns, "poc-gateway", obj["metadata"])
+            for ref in backend_refs(obj):
+                if ref["name"] == "local-idp":
+                    self.assertEqual(ref["kind"], "Backend")
+                    self.assertNotIn("namespace", ref)
+                    continue
+                target_id = (ref["namespace"], ref["name"])
+                if ref.get("kind", "Service") == "Service":
+                    self.assertIn(ref["port"], ports[target_id])
+                else:
+                    self.assertEqual((kind, ref["kind"], ref["port"]), ("EnvoyProxy", "Backend", 4317))
+                needed.add((obj["apiVersion"].split("/")[0], kind, ns, target_id))
+        self.assertEqual(grants, needed)
+
+        policy = yaml.safe_load((ROOT / "httpbun/config/traffic-policy.yaml").read_bytes())
+        self.assertEqual(policy["metadata"]["namespace"], manifests.namespace_for("httpbun"))
+        self.assertEqual(policy["spec"]["targetRefs"], [{"group": "", "kind": "Service", "name": "httpbun"}])
+        self.assertEqual(policy["spec"]["circuitBreaker"]["maxParallelRequests"], 64)
+
+    def test_api_authentication_uses_the_gateway_service_and_public_ca(self):
+        ips = {"gateway": "192.0.2.1", "ad": "192.0.2.2", "toolbox": "192.0.2.3"}
+        scoped = {(manifests.namespace_for(k) if k != "gateway" else "poc-gateway", k): v for k, v in ips.items()}
+        scoped["unrelated", "gateway"] = "192.0.2.99"
+        lab = {"images": {}, "aliases": manifests.host_aliases(scoped)}
+        aliases = {a["ip"]: a["hostnames"] for a in lab["aliases"]}
+        self.assertEqual(aliases[ips["ad"]], ["dc.directory.poc.test"])
+        self.assertEqual(aliases[ips["toolbox"]], ["toolbox.directory.poc.test"])
+        self.assertIn("sso.poc.localhost", aliases[ips["gateway"]])
+        with (
+            patch.object(engine, "STATE", unittest.mock.Mock(read_text=lambda: json.dumps(lab))),
+            patch.object(engine, "output", return_value="public-ca"),
+            patch.object(engine, "run") as run,
+        ):
+            engine.configure_api()
+        self.assertEqual(run.call_args.args[0][-2:], [ips["gateway"], "sso.poc.localhost"])
+        (rule,) = json.loads(run.call_args.kwargs["input"])["jwt"]
+        self.assertEqual(rule["issuer"]["certificateAuthority"], "public-ca\n")
+        self.assertEqual(rule["issuer"]["audiences"], ["kubernetes"])
+        self.assertEqual(rule["claimMappings"]["username"]["prefix"], "idp:")
+
+
+class NodeRuntime(unittest.TestCase):
+    def test_macos_and_linux_helm_binaries_do_not_share_a_cache_entry(self):
+        engine.node_arch.cache_clear()
+        self.addCleanup(engine.node_arch.cache_clear)
+        with (
+            patch.object(upstream.platform, "system", return_value="Darwin"),
+            patch.object(upstream.platform, "machine", return_value="arm64"),
+            patch.object(upstream, "matches", return_value=True),
+            patch.object(subprocess, "check_output", return_value="aarch64\n") as probe,
+            patch.object(engine, "run") as run,
+        ):
+            self.assertEqual(upstream.helm().name, "helm-darwin-arm64")
+            engine.helm("template", "chart", "-f", "-")
+            self.assertEqual(probe.call_args.kwargs["stdin"], subprocess.DEVNULL)
+            self.assertEqual(run.call_args.args[0][-5:], ["/opt/poc/helm-linux-arm64", "template", "chart", "-f", "-"])
+
+    def test_prepare_blocks_a_second_writer_before_applying_manifests(self):
+        with (
+            patch.object(engine, "output", side_effect=["", "deployment.apps/postgres"]) as get,
+            patch.object(engine, "apply") as apply,
+            self.assertRaisesRegex(SystemExit, r"postgres.*\./stop\.sh"),
+        ):
+            engine.prepare("sso")
+        self.assertIn("deployment/postgres", get.call_args.args[0])
+        apply.assert_not_called()
+
+    def test_shutdown_stops_gateway_controller_first_and_preserves_other_dependencies(self):
+        obj = {"spec": {"selector": {"matchLabels": {"app.kubernetes.io/name": "example"}}}}
+        with (
+            patch.object(engine, "output", return_value=json.dumps(obj)),
+            patch.object(engine, "run") as run,
+        ):
+            engine.scale("stop", ["envoy", "rls", "envoy-gateway", "valkey", "postgres", "ad"])
+        commands = [call.args[0][len(engine.KUBECTL) + 2 :] for call in run.call_args_list]
+        self.assertEqual([cmd[0] for cmd in commands], ["scale", "wait"] * 6)
+        self.assertEqual(
+            [cmd[1] for cmd in commands[::2]],
+            [
+                "deployment/envoy-gateway", "deployment/envoy", "deployment/rls", "deployment/valkey",
+                "statefulset/postgres", "statefulset/ad",
+            ],
+        )
+
+    def test_limits_resumes_the_stopped_controller_managed_deployment(self):
+        for replicas in (0, 1):
+            with (
+                patch.object(engine, "output", return_value=json.dumps({"spec": {"replicas": replicas}})),
+                patch.object(engine, "run") as run,
+                patch.object(engine, "config_root", return_value=ROOT),
+                patch.object(engine, "STATE") as state,
+            ):
+                state.read_text.return_value = "{}"
+                engine.deploy(Namespace(names=["rls"], wait=True, timeout=90))
+            commands = [call.args[0][len(engine.KUBECTL) :] for call in run.call_args_list]
+            self.assertTrue(all(cmd[:2] == ["-n", "envoygateway-system"] for cmd in commands))
+            self.assertEqual(
+                [cmd[2] for cmd in commands], ["wait", "scale", "rollout"] if not replicas else ["wait", "rollout"]
+            )
+            if not replicas:
+                self.assertEqual(commands[1][3:], ["deployment/rls", "--replicas=1"])
+
+    def test_bootstrap_volume_changes_trigger_a_rollout_before_exec(self):
+        deployment = manifests.template("grouper-web")
+        with patch.object(engine, "output", return_value="84\n97") as get:
+            engine.bind_runtime_volumes(deployment)
+        query = get.call_args.args[0]
+        self.assertIn("configmap/grouper-catalog", query)
+        self.assertIn("secret/grouper-credentials", query)
+        self.assertNotIn("configmap/grouper-config", query)
+        self.assertIn("custom-columns=VERSION:.metadata.resourceVersion", query)
+        annotations = deployment["spec"]["template"]["metadata"]["annotations"]
+        self.assertEqual(annotations["poc.localhost/runtime-versions"], "84,97")
+
+    def test_crd_readiness_is_scoped_to_the_given_release(self):
+        applied = b"customresourcedefinition.apiextensions.k8s.io/example.test\nvalidatingadmissionpolicy.admissionregistration.k8s.io/check\n"
+        with patch.object(subprocess, "check_output", return_value=applied), patch.object(engine, "run") as run:
+            engine.install_crds("test", b"release")
+        self.assertEqual(run.call_args.args[0][-2:], [applied.splitlines()[0].decode(), "--timeout=90s"])
+        self.assertNotIn("--all", run.call_args.args[0])
+
+    def test_registry_pulls_skip_cached_and_duplicate_references(self):
+        digest = "@sha256:" + "1" * 64
+        repo = "registry.example.org:5000/example"
+        refs = {
+            "one": repo + ":v1" + digest,
+            "two": repo + digest,
+            "cached": "registry.example.org/cached:v2" + digest,
+            "local": "localhost/app:v1",
+        }
+        cached = {"registry.example.org/cached" + digest: "a", "localhost/app:v1": "b"}
+        with patch.object(manifests, "image_refs", return_value=refs), patch.object(engine, "run") as run:
+            images = engine.prepare_images("all", cached)
+        self.assertEqual(images["one"], images["two"])
+        run.assert_called_once_with([*engine.NODE, "crictl", "pull", repo + digest], stdin=subprocess.DEVNULL)
+
+    def test_missing_local_image_fails_before_a_registry_pull(self):
+        with patch.object(engine, "run") as run, self.assertRaisesRegex(SystemExit, "Missing local image"):
+            engine.prepare_images("all", {})
+        run.assert_not_called()
+
+    def builds(self, target, **env):
+        with (
+            patch.dict(os.environ, env, clear=True),
+            patch("scripts.k3s.build.subprocess.run") as run,
+            patch("builtins.print"),
+        ):
+            run.return_value.returncode = 0
+            build("node", target)
+        return [call.args[0] for call in run.call_args_list]
+
+    def test_builds_in_the_runtime_store_and_preserves_cache_by_default(self):
+        calls = self.builds("all")
+        refs = manifests.build_refs("all")
+        self.assertEqual(len(calls), 2 * len(CONTEXTS))
+        for name, compile_cmd, pin in zip(CONTEXTS, calls[::2], calls[1::2], strict=True):
+            self.assertIn("docker-container://node", compile_cmd)
+            self.assertIn(f"type=image,name={refs[name]},unpack=true", compile_cmd)
+            self.assertIn(f"context={CONTEXTS[name]}", compile_cmd)
+            self.assertEqual(pin[-3:], ["label", refs[name], "io.cri-containerd.pinned=pinned"])
+            if name in images.DOCKERFILES:
+                self.assertIn("filename=" + images.DOCKERFILES[name], compile_cmd)
+        self.assertGreater(len(self.builds("backstage")), 2)
+
+    def test_compact_build_prunes_only_after_pinning(self):
+        compile_cmd, pin, prune = self.builds("eg-extension", POC_COMPACT_BUILD="1")
+        self.assertIn("context=eg-extension/image", compile_cmd)
+        self.assertIn("io.cri-containerd.pinned=pinned", pin)
+        self.assertEqual(prune[-2:], ["prune", "--all"])
+        with (
+            patch("scripts.k3s.build.subprocess.run") as run,
+            patch.dict(os.environ, {"POC_COMPACT_BUILD": "1"}, clear=True),
+            patch("builtins.print"),
+        ):
+            run.return_value.returncode = 1
+            with self.assertRaisesRegex(SystemExit, "Build failed"):
+                build("node", "eg-extension")
+            run.assert_called_once()
+
+    def test_check_target_does_not_publish_an_image(self):
+        (check,) = self.builds("backstage:config-check")
+        self.assertIn("target=config-check", check)
+        self.assertNotIn("--output", check)
+
+    def test_exec_passes_credentials_and_multiline_values_separately_from_argv(self):
+        body = b"body without newline"
+        with (
+            patch.object(engine, "run") as run,
+            patch("sys.stdin", io.TextIOWrapper(io.BytesIO(body))),
+            patch.dict(os.environ, {"GROUPER_WS_TOKEN": "test-sentinel"}),
+        ):
+            engine.execute(
+                [
+                    "-T",
+                    "-e",
+                    "GROUPER_WS_TOKEN",
+                    "-e",
+                    "STAFF=a\nb\n",
+                    "toolbox",
+                    "sh",
+                    "-c",
+                    'printf "%s\\n" "$GROUPER_WS_TOKEN" "$STAFF"; cat',
+                ]
+            )
+        command = run.call_args.args[0]
+        self.assertNotIn("test-sentinel", " ".join(command))
+        self.assertNotIn("a\nb", " ".join(command))
+        result = subprocess.check_output(command[command.index("--") + 1 :], input=run.call_args.kwargs["input"])
+        self.assertEqual(result, b"test-sentinel\na\nb\n\n" + body)
+
+    def test_exec_rejects_an_unknown_service(self):
+        with self.assertRaisesRegex(SystemExit, "Usage"):
+            engine.execute(["not-a-service", "true"])
+
+
+class KubernetesLab(unittest.TestCase):
+    def test_stateful_services_keep_a_single_writer_and_a_stable_identity(self):
+        by_name = {s["metadata"]["name"]: s for s in services()}
+        for name in ("ad", "postgres"):
+            obj = manifests.template(name)
+            self.assertEqual(obj["kind"], "StatefulSet")
+            self.assertEqual(obj["spec"]["replicas"], 1)
+            headless = by_name[obj["spec"]["serviceName"]]
+            self.assertEqual(headless["metadata"]["namespace"], obj["metadata"]["namespace"])
+            self.assertEqual(headless["spec"]["clusterIP"], "None")
+            self.assertEqual(headless["spec"]["selector"], by_name[name]["spec"]["selector"])
+            self.assertNotEqual(by_name[name]["spec"].get("clusterIP"), "None")
+        self.assertEqual(self.pod_spec("ad")["hostnameOverride"], "dc")
+
+    def test_recreate_is_limited_to_deployments_that_cannot_overlap(self):
+        exclusive = {"custom-extension", "keycloak", "grouper-worker"}
+        specs = {name: manifests.template(name)["spec"] for name in manifests.WORKLOAD_FILES}
+        self.assertEqual({name for name, spec in specs.items() if "strategy" in spec}, exclusive)
+        for name in exclusive:
+            self.assertEqual(specs[name]["strategy"], {"type": "Recreate"})
+        eg = manifests.values_file("envoy-gateway")
+        k8s = eg["config"]["envoyGateway"]["provider"]["kubernetes"]
+        self.assertTrue(k8s["leaderElection"]["disable"])
+        self.assertEqual(eg["deployment"]["envoyGateway"]["strategy"], {"type": "Recreate"})
+        limits = manifests.values_file("rls")["config"]["envoyGateway"]["provider"]["kubernetes"]
+        self.assertEqual(limits["rateLimitDeployment"]["strategy"], {"type": "Recreate"})
+        svc = {manifests.workload_name(s["metadata"]["name"]): s["spec"] for s in services()}
+        for name in specs.keys() - exclusive - {"ad", "postgres"}:
+            self.assertFalse(svc[name].get("publishNotReadyAddresses"), name)
+        for name in ("backstage", "scim-server-ui-spring", "grouper-web", "scim-server-impl-go", "toolbox"):
+            self.assertIn("readinessProbe", self.pod_spec(name)["containers"][0], name)
+
+    def test_mounts_do_not_need_directories_inside_read_only_volumes(self):
+        # On an empty volume crun cannot create a missing mount point after the parent is read-only.
+        for name in GROUPS["all"]:
+            pod = self.pod_spec(name)
+            for container in pod.get("initContainers", []) + pod["containers"]:
+                mounts = container.get("volumeMounts", [])
+                readonly = {Path(m["mountPath"]) for m in mounts if m.get("readOnly")}
+                for mount in mounts:
+                    path = Path(mount["mountPath"])
+                    self.assertFalse(readonly.intersection(path.parents), (name, path))
+
+    @classmethod
+    def setUpClass(cls):
+        cls.lab = {"target": "all", "images": image_refs("all"), "aliases": []}
+        cls.charts = {}
+        for name in upstream.CHARTS:
+            rendered = helm_resources(name, manifests.chart_values(name, cls.lab))
+            cls.charts[name] = {(o["kind"], o["metadata"]["name"]): o for o in rendered}
+
+    def pod_spec(self, name):
+        if name in upstream.CHARTS:
+            return self.charts[name]["Deployment", name]["spec"]["template"]["spec"]
+        if name == "rls":
+            values = manifests.chart_values("envoy-gateway", self.lab)
+            rls = values["config"]["envoyGateway"]["provider"]["kubernetes"]["rateLimitDeployment"]
+            return rls["patch"]["value"]["spec"]["template"]["spec"]
+        resources = workload(name, self.lab, ROOT, credentials=credentials_for(name))
+        return resources[-1]["spec"]["template"]["spec"]
+
+    def test_grouper_worker_loads_the_directory_only_during_initialization(self):
+        name = "grouper-worker"
+        loader = workload(name, self.lab, ROOT, credentials=credentials_for(name), directory=True)[-1]
+        def mounted_loader(pod):
+            return next(m["subPath"] for m in pod["containers"][0]["volumeMounts"] if "subPath" in m)
+
+        self.assertEqual(mounted_loader(loader["spec"]["template"]["spec"]), "directory-loader.properties")
+        self.assertEqual(mounted_loader(self.pod_spec(name)), "grouper-loader.properties")
+        self.assertNotIn("serviceAccountToken", json.dumps(loader))
+        self.assertIn("serviceAccountToken", json.dumps(self.pod_spec(name)))
+        self.assertNotIn("serviceAccountToken", json.dumps(self.pod_spec("grouper-web")))
+        lab = {**self.lab, "images": {k: v for k, v in self.lab["images"].items() if k != "backstage"}}
+        self.assertNotIn("serviceAccountToken", json.dumps(workload(name, lab, ROOT, credentials=credentials_for(name))))
+
+    def test_controller_uses_registry_image_for_rls(self):
+        refs = images.resolve(manifests.image_refs("limits"))
+        lab = {"images": refs, "target": "limits", "aliases": []}
+        values = manifests.chart_values("envoy-gateway", lab)
+        config = next(o for o in helm_resources("envoy-gateway", values) if o["kind"] == "ConfigMap")
+        provider = yaml.safe_load(config["data"]["envoy-gateway.yaml"])["provider"]["kubernetes"]
+        rls = provider["rateLimitDeployment"]
+        pod = rls["patch"]["value"]["spec"]["template"]["spec"]
+        self.assertEqual(rls["container"]["image"], refs["rls"])
+        self.assertEqual(pod["containers"][0]["image"], refs["rls"])
+        self.assertEqual(pod["containers"][0]["imagePullPolicy"], "IfNotPresent")
+
+    def test_build_covers_every_local_image_once(self):
+        self.assertSetEqual(set(GROUPS["all"]) - manifests.HELM_WORKLOADS, set(manifests.WORKLOAD_FILES))
+        self.assertCountEqual(
+            manifests.WORKLOAD_FILES.values(),
+            [*ROOT.glob("*/config/deployment*.yaml"), *ROOT.glob("*/config/statefulset*.yaml")],
+        )
+        for group in GROUPS:
+            refs = image_refs(group)
+            expected = set()
+            for ref in refs.values():
+                if ref.startswith("localhost/"):
+                    expected.add(ref)
+                else:
+                    self.assertRegex(ref, r"@sha256:[0-9a-f]{64}$")
+            builds = manifests.build_refs(group)
+            self.assertCountEqual(expected, [builds[name] for name in CONTEXTS if name in builds])
+
+    def test_workload_scopes(self):
+        for name in GROUPS["all"]:
+            with self.subTest(name=name):
+                pod = self.pod_spec(name)
+                self.assertEqual(
+                    pod["automountServiceAccountToken"], name in {"envoy-gateway", "custom-extension", "rls", "toolbox"}
+                )
+                volumes = {v["name"]: v for v in pod["volumes"]}
+                self.assertEqual(len(volumes), len(pod["volumes"]))
+                mounted = set()
+                for c in pod.get("initContainers", []) + pod["containers"]:
+                    self.assertTrue(c["securityContext"]["readOnlyRootFilesystem"])
+                    expected = "IfNotPresent" if "@sha256:" in c["image"] else "Never"
+                    self.assertEqual(c["imagePullPolicy"], expected)
+                    for m in c["volumeMounts"]:
+                        mounted.add(m["name"])
+                        v = volumes[m["name"]]
+                        if "emptyDir" in v:
+                            self.assertEqual(v["emptyDir"]["medium"], "Memory")
+                        if "hostPath" in v:
+                            path = v["hostPath"]["path"]
+                            self.assertTrue(path.startswith("/var/lib/poc/"))
+                        if "configMap" in v and name in manifests.WORKLOAD_FILES:
+                            self.assertTrue(m["readOnly"])
+                self.assertEqual(mounted, set(volumes))
+
+    def test_default_storage_class_serves_only_the_requested_claims(self):
+        expected = {
+            ("ad", "ad-config"), ("ad", "ad-data"), ("poc-datastore", "postgres-data"),
+            ("toolbox", "toolbox-home"), ("toolbox", "toolbox-state"), ("poc-gateway", "valkey-data"),
+        }
+        for target, workloads in GROUPS.items():
+            with self.subTest(target=target):
+                claims = list(manifests.claims(target))
+                actual = set()
+                for obj in claims:
+                    self.assertEqual(obj["kind"], "PersistentVolumeClaim")
+                    spec = obj["spec"]
+                    self.assertNotIn("storageClassName", spec)
+                    self.assertNotIn("volumeName", spec)
+                    self.assertEqual(spec["accessModes"], ["ReadWriteOnce"])
+                    self.assertRegex(spec["resources"]["requests"]["storage"], r"^[1-9][0-9]*(Mi|Gi)$")
+                    actual.add((obj["metadata"]["namespace"], obj["metadata"]["name"]))
+                self.assertEqual(len(actual), len(claims))
+                used = {
+                    (manifests.namespace_for(name), volume["persistentVolumeClaim"]["claimName"])
+                    for name in workloads
+                    for volume in self.pod_spec(name)["volumes"]
+                    if "persistentVolumeClaim" in volume
+                }
+                self.assertEqual(used, actual)
+                if target == "all":
+                    self.assertEqual(actual, expected)
+                if target in {"toolbox", "core"}:
+                    self.assertEqual(actual, {item for item in expected if item[0] == "toolbox"})
+        # The Helm release is removed on shutdown. Its data must live outside that release.
+        self.assertNotIn("PersistentVolumeClaim", {kind for kind, _ in self.charts["valkey"]})
+
+    def test_node_paths_only_hold_live_shared_files(self):
+        paths = {}
+        for name in GROUPS["all"]:
+            for volume in self.pod_spec(name)["volumes"]:
+                if "hostPath" in volume:
+                    key = volume["hostPath"]["path"].removeprefix("/var/lib/poc/")
+                    paths.setdefault(key, set()).add(name)
+        self.assertEqual(paths, {
+            "eg-extension-socket": {"toolbox", "envoy-gateway", "custom-extension"},
+            "metrics-data": {"toolbox", "rls", "tests", "mock-metrics"},
+        })
+
+    def test_toolbox_registers_the_same_fqdn_as_its_ssh_service(self):
+        ips = {("toolbox", "toolbox"): "192.0.2.1", ("ad", "ad"): "192.0.2.2", ("poc-gateway", "gateway"): "192.0.2.3"}
+        lab = {**self.lab, "aliases": manifests.host_aliases(ips)}
+        toolbox = workload("toolbox", lab, ROOT, credentials={})[-1]["spec"]["template"]["spec"]
+        self.assertEqual(toolbox["hostnameOverride"], "toolbox.directory.poc.test")
+        self.assertNotIn("hostname", toolbox)
+        self.assertNotIn(toolbox["hostnameOverride"], json.dumps(toolbox["hostAliases"]))
+        self.assertIn("dc.directory.poc.test", json.dumps(toolbox["hostAliases"]))
+
+    def test_gateway_token_and_test_credentials_are_separate(self):
+        controller = self.pod_spec("envoy-gateway")
+        tests = self.pod_spec("tests")
+        self.assertEqual(controller["serviceAccountName"], "envoy-gateway")
+        self.assertTrue(controller["automountServiceAccountToken"])
+        self.assertFalse(tests["automountServiceAccountToken"])
+        self.assertNotIn("client-keys", json.dumps(controller))
+        volumes = {v["name"]: v for v in tests["volumes"]}
+        credentials, ca = volumes["run-secrets"]["projected"]["sources"]
+        self.assertEqual(credentials["secret"]["name"], "client-keys")
+        self.assertEqual(ca["configMap"]["name"], "kube-root-ca.crt")
+        self.assertNotIn("serviceAccountToken", json.dumps(volumes["run-secrets"]))
+        self.assertCountEqual(
+            [target for target in GROUPS if "tests" in GROUPS[target]], ["limits", "gateway-tests", "all"]
+        )
+
+    def test_secrets_are_required_and_trigger_container_replacement(self):
+        name = "postgres"
+        with self.assertRaisesRegex(ValueError, "Missing generated credential"):
+            workload(name, self.lab, ROOT, credentials={})
+        env = credentials_for(name)
+        init, secret, dep = workload(name, self.lab, ROOT, credentials=env)
+        self.assertEqual(set(init["data"]), {"init-toolbox.sql"})
+        self.assertEqual(set(secret["data"]), {"POSTGRES_PASSWORD", "TOOLBOX_DB_PASSWORD"})
+        self.assertEqual(base64.b64decode(secret["data"]["POSTGRES_PASSWORD"]), b"test-sentinel")
+        self.assertNotIn("test-sentinel", json.dumps(dep))
+        env["POC_POSTGRES_PASSWORD"] = "changed"
+        updated = workload(name, self.lab, ROOT, credentials=env)[-1]
+        self.assertNotEqual(dep["spec"]["template"]["metadata"], updated["spec"]["template"]["metadata"])
+
+    def test_only_toolbox_mounts_the_per_service_database_scripts(self):
+        expected = {f"{name}-sql": name for name in ("backstage", "grouper", "keycloak", "scim")}
+        *resources, deployment = workload("toolbox", self.lab, ROOT, credentials={})
+        maps = {o["metadata"]["name"]: o for o in resources if o["metadata"]["name"].endswith("-sql")}
+        self.assertEqual(maps.keys(), expected.keys())
+        pod = deployment["spec"]["template"]["spec"]
+        paths = {m["name"]: m["mountPath"] for m in pod["containers"][0]["volumeMounts"] if m.get("readOnly")}
+        for volume in pod["volumes"]:
+            name = volume.get("configMap", {}).get("name")
+            if name in expected:
+                self.assertEqual(paths[volume["name"]], "/run/configmaps/postgres/" + expected[name])
+                self.assertEqual(maps[name]["metadata"]["namespace"], "toolbox")
+                self.assertIn("init.sql", maps[name]["data"])
+                self.assertTrue(all(key.endswith(".sql") for key in maps[name]["data"]))
+                source = ROOT / expected[name] / "mounts/postgres"
+                mounted = {item["path"]: maps[name]["data"][item["key"]] for item in volume["configMap"]["items"]}
+                self.assertEqual(mounted, {
+                    path.relative_to(source).as_posix(): path.read_text(encoding="utf-8")
+                    for path in source.rglob("*.sql")
+                })
+        for name in sorted(manifests.WORKLOAD_FILES.keys() - {"toolbox"}):
+            for volume in manifests.template(name)["spec"]["template"]["spec"]["volumes"]:
+                self.assertNotIn(volume.get("configMap", {}).get("name"), maps)
+
+    def test_backstage_config_is_projected_and_rolled_out_without_host_mounts(self):
+        name = "backstage"
+        env = credentials_for(name)
+        config, secret, dep = workload(name, self.lab, ROOT, credentials=env)
+        self.assertEqual(config["metadata"], {"namespace": "portal", "name": "backstage-config"})
+        integrations = yaml.safe_load(config["data"]["app-config.integrations.yaml"])
+        self.assertEqual(integrations["apiTest"]["trustedProxy"], "gateway-pods.poc-gateway.svc.cluster.local")
+        self.assertEqual(set(config["data"]), {"app-config.backend.yaml", "app-config.integrations.yaml", "catalog.yaml"})
+        self.assertNotIn("test-sentinel", json.dumps(config))
+        self.assertEqual(secret["metadata"]["namespace"], "portal")
+        pod = dep["spec"]["template"]["spec"]
+        self.assertFalse(any("hostPath" in v for v in pod["volumes"]))
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            src = root / "backstage/mounts"
+            src.mkdir(parents=True)
+            (src / "examples").mkdir()
+            for key in config["data"]:
+                path = src / ("examples/catalog.yaml" if key == "catalog.yaml" else key)
+                path.write_text(key)
+            (src / "unlisted.yaml").write_text("not public")
+            new_config, _, new_dep = workload(name, self.lab, root, credentials=env)
+            self.assertNotIn("unlisted.yaml", new_config["data"])
+            self.assertNotEqual(dep["spec"]["template"]["metadata"], new_dep["spec"]["template"]["metadata"])
+            (src / "examples/catalog.yaml").unlink()
+            (src / "examples/catalog.yaml").symlink_to(src / "unlisted.yaml")
+            with self.assertRaisesRegex(ValueError, "Invalid public config"):
+                workload(name, self.lab, root, credentials=env)
+
+    def test_config_checksum_preserves_pod_annotations(self):
+        obj = manifests.template("toolbox")
+        obj["spec"]["template"]["metadata"]["annotations"] = {"example.org/team": "platform"}
+        with patch.object(manifests, "template", return_value=obj):
+            deployment = workload("toolbox", self.lab, ROOT, credentials={})[-1]
+        annotations = deployment["spec"]["template"]["metadata"]["annotations"]
+        self.assertEqual(annotations["example.org/team"], "platform")
+        self.assertIn("poc.localhost/config", annotations)
+
+    def test_services_select_their_workload(self):
+        pods = {}
+        for name in manifests.WORKLOAD_FILES:
+            obj = manifests.template(name)
+            labels = obj["spec"]["template"]["metadata"]["labels"]
+            self.assertEqual(labels["app.kubernetes.io/part-of"], "infra-poc")
+            self.assertNotIn("app", labels)
+            self.assertNotIn(manifests.MANAGED_BY, labels)
+            self.assertEqual(obj["metadata"]["name"], name)
+            self.assertTrue(obj["spec"]["selector"]["matchLabels"].items() <= labels.items())
+            pods[name] = labels
+        for name, role in (("grouper-web", "ws"), ("grouper-worker", "daemon")):
+            self.assertEqual(pods[name]["app.kubernetes.io/name"], "grouper")
+            self.assertEqual(pods[name]["app.kubernetes.io/component"], role)
+        for svc in services():
+            name, spec = svc["metadata"]["name"], svc["spec"]
+            self.assertNotIn(manifests.MANAGED_BY, svc["metadata"]["labels"])
+            if name == "rls":
+                self.assertEqual(spec["selector"]["app.kubernetes.io/name"], "envoy-ratelimit")
+            expected = "aspire-dashboard" if name == "otel-collector" else manifests.workload_name(name)
+            if expected in pods:
+                self.assertEqual(svc["metadata"]["namespace"], manifests.namespace_for(expected))
+                targets = [key for key, labels in pods.items() if spec["selector"].items() <= labels.items()]
+                self.assertEqual(targets, [expected], name)
+
+    def test_service_port_names(self):
+        ports = {}
+        for svc in services():
+            name = svc["metadata"]["name"]
+            entries = svc["spec"].get("ports", [])
+            self.assertEqual(len(entries), len({p["name"] for p in entries}), name)
+            ports[name] = {(p["port"], p.get("protocol", "TCP")): p["name"] for p in entries}
+            for number in (80, 8080):
+                if (number, "TCP") in ports[name]:
+                    self.assertEqual(ports[name][number, "TCP"], "http", name)
+        self.assertEqual(ports["ad"][53, "UDP"], "dns")
+        self.assertEqual(ports["ad"][53, "TCP"], "dns-tcp")
+        for protocol in ("UDP", "TCP"):
+            self.assertEqual(ports["ad"][88, protocol], "kerberos-" + protocol.lower())
+        for name in ("gateway", "gateway-host"):
+            self.assertEqual(ports[name][443, "TCP"], "https")
+            self.assertEqual(ports[name][443, "UDP"], "quic")
+
+    def test_api_and_network_boundaries(self):
+        refs = {s["metadata"]["name"]: s["spec"] for s in services()}
+        self.assertEqual(refs["gateway-pods"]["clusterIP"], "None")
+        self.assertEqual(refs["gateway-pods"]["selector"], refs["gateway"]["selector"])
+        env = self.pod_spec("keycloak")["containers"][0]["env"]
+        self.assertIn({"name": "KC_PROXY_TRUSTED_ADDRESSES", "value": "gateway-pods.poc-gateway.svc.cluster.local"}, env)
+        self.assertTrue(refs["keycloak"]["publishNotReadyAddresses"])
+        self.assertEqual(
+            [s for s in refs if refs[s].get("type") == "NodePort"], ["gateway-host", "envoy-gateway-admin"]
+        )
+        for service in ("gateway", "gateway-host", "gateway-pods"):
+            self.assertEqual(refs[service]["selector"], {"gateway.networking.k8s.io/gateway-name": "example"})
+        deployed = self.charts["envoy-gateway"]["Deployment", "envoy-gateway"]
+        labels = deployed["spec"]["template"]["metadata"]["labels"]
+        self.assertTrue(refs["envoy-gateway-admin"]["selector"].items() <= labels.items())
+        self.assertFalse(upstream.APP_CHARTS.keys() & set(refs))
+        self.assertEqual(refs["httpbun"]["ports"][0]["name"], "http")
+        self.assertEqual(refs["httpbun"]["selector"], {"app.kubernetes.io/name": "httpbun"})
+        access = [obj for path in ROOT.glob("*/config/**/access.y*ml") for obj in yaml.safe_load_all(path.read_bytes())]
+        (admin,) = [obj for obj in access if obj.get("roleRef", {}).get("name") == "cluster-admin"]
+        self.assertEqual(admin["kind"], "ClusterRoleBinding")
+        self.assertEqual(admin["subjects"], [{"kind": "ServiceAccount", "name": "toolbox", "namespace": "toolbox"}])
+        errors = {o["kind"]: o for o in access if o["metadata"]["name"] == "gateway-errors"}
+        ns = manifests.namespace_for("custom-extension")
+        account = self.pod_spec("custom-extension")["serviceAccountName"]
+        self.assertEqual(errors["ServiceAccount"]["metadata"]["namespace"], ns)
+        self.assertEqual(errors["RoleBinding"]["metadata"]["namespace"], "poc-gateway")
+        self.assertEqual(errors["RoleBinding"]["subjects"], [{"kind": "ServiceAccount", "name": account, "namespace": ns}])
+        viewer = next(o for o in access if o["kind"] == "ClusterRole" and o["metadata"]["name"] == "poc-headlamp-view")
+        for rule in viewer["rules"]:
+            self.assertTrue(set(rule["verbs"]) <= {"get", "list", "watch"})
+            self.assertNotIn("*", rule["apiGroups"])
+            if "" in rule["apiGroups"]:
+                self.assertNotIn("*", rule["resources"])
+                self.assertFalse({r for r in rule["resources"] if "/" in r and r != "pods/log"})
+
+    def test_real_endpoints_and_authenticated_metrics(self):
+        resources = yaml.safe_load((ROOT / "mock-metrics/config/origins.yaml").read_bytes())
+        service, *pods = resources["items"]
+        self.assertEqual(service["spec"]["ports"], [{"name": "http", "port": 80}])
+        self.assertCountEqual([p["metadata"]["name"] for p in pods], ["origin-a", "origin-b"])
+        for pod in pods:
+            self.assertTrue(service["spec"]["selector"].items() <= pod["metadata"]["labels"].items())
+            self.assertEqual(pod["spec"]["containers"][0]["name"], "app")
+            self.assertEqual(pod["spec"]["containers"][0]["image"], self.lab["images"]["httpbun"])
+        self.assertEqual([p["metadata"]["annotations"]["poc.localhost/cpu-budget"] for p in pods], ["500m", "1"])
+        api = yaml.safe_load((ROOT / "mock-metrics/config/api.yaml").read_bytes())
+        self.assertEqual(api["metadata"]["annotations"]["cert-manager.io/inject-ca-from"], "mock-metrics/mock-metrics")
+        self.assertNotIn("caBundle", api["spec"])
+        self.assertNotIn("insecureSkipTLSVerify", api["spec"])
+
+    def test_native_gateway_owns_proxy_and_optional_rate_limit_deployments(self):
+        images = self.lab["images"]
+        self.assertRegex(images["envoy"], r"^docker.io/envoyproxy/envoy:distroless-v.*@sha256:")
+        self.assertRegex(images["envoy-gateway"], r"^docker.io/envoyproxy/gateway:v.*@sha256:")
+        for resource in [self.charts["envoy-gateway"]["Deployment", "envoy-gateway"], *services()]:
+            self.assertNotIn("gateway.envoyproxy.io/owning-gateway-name", resource["metadata"]["labels"])
+        for target in ("core", "limits", "all"):
+            lab = dict(self.lab, target=target, images=image_refs(target))
+            values = manifests.chart_values("envoy-gateway", lab)
+            config = next(o for o in helm_resources("envoy-gateway", values) if o["kind"] == "ConfigMap")
+            settings = yaml.safe_load(config["data"]["envoy-gateway.yaml"])
+            self.assertEqual(settings["provider"]["type"], "Kubernetes")
+            provider = settings["provider"]["kubernetes"]
+            self.assertEqual(provider["deploy"]["type"], "GatewayNamespace")
+            watch = provider["watch"]
+            self.assertEqual(watch["type"], "NamespaceSelector")
+            self.assertNotIn("namespaces", watch)
+            (rule,) = watch["namespaceSelector"]["matchExpressions"]
+            self.assertEqual(rule["key"], "kubernetes.io/metadata.name")
+            self.assertEqual(rule["operator"], "NotIn")
+            self.assertTrue(
+                {"cert-manager", "external-secrets", "kube-node-lease", "kube-public", "kube-system", "default"} <= set(rule["values"])
+            )
+            self.assertFalse(set(rule["values"]) & {"poc-gateway", "observability", "scimsandbox", "mailpit", "portal", upstream.EG_NAMESPACE})
+            self.assertEqual(provider["shutdownManager"]["image"], images["envoy-gateway"])
+            if target == "core":
+                self.assertNotIn("rateLimit", settings)
+                self.assertNotIn("name", provider.get("rateLimitDeployment", {}))
+            else:
+                rls = provider["rateLimitDeployment"]
+                self.assertEqual(rls["name"], "rls")
+                pod = rls["patch"]["value"]["spec"]["template"]["spec"]
+                self.assertEqual(pod["serviceAccountName"], "cpu-reader")
+                self.assertEqual(pod["containers"][0]["image"], images["rls"])
+                self.assertIn({"name": "certs", "secret": {"secretName": "envoy-rate-limit"}}, pod["volumes"])
+        job = self.charts["envoy-gateway"]["Job", "envoy-gateway-certgen"]
+        certgen = job["spec"]["template"]["spec"]["containers"][0]
+        self.assertEqual(certgen["command"], ["envoy-gateway", "certgen"])
+        self.assertIn("--disable-topology-injector", certgen["args"])
+        self.assertEqual(certgen["image"], images["envoy-gateway"])
+
+    def test_controller_and_gateway_use_separate_namespaces(self):
+        ns = "envoygateway-system"
+        self.assertEqual(
+            manifests.by_namespace(["envoy", "rls", "envoy-gateway", "valkey"]),
+            {"poc-gateway": ["envoy", "valkey"], ns: ["rls", "envoy-gateway"]},
+        )
+        chart = self.charts["envoy-gateway"].values()
+        for obj in chart:
+            if not obj["kind"].startswith("Cluster"):
+                self.assertEqual(obj["metadata"].get("namespace", ns), ns)
+        self.assertTrue(
+            any(
+                "tokenreviews" in rule["resources"] and "create" in rule["verbs"]
+                for obj in chart
+                if obj["kind"] == "ClusterRole"
+                for rule in obj["rules"]
+            )
+        )
+        system = ROOT / "gateway/config/infrastructure/system.yml"
+        gateway_class, proxy = (o for o in yaml.safe_load_all(system.read_bytes()) if o)
+        ref = gateway_class["spec"]["parametersRef"]
+        self.assertEqual(ref["namespace"], ns)
+        self.assertEqual(ref["name"], proxy["metadata"]["name"])
+        self.assertEqual(proxy["metadata"]["namespace"], ns)
+        self.assertIs(proxy["spec"]["mergeGateways"], False)
+        deploy = proxy["spec"]["provider"]["kubernetes"]["envoyDeployment"]
+        self.assertEqual(deploy["container"]["securityContext"], {"readOnlyRootFilesystem": True})
+        self.assertNotIn("labels", deploy["pod"])
+        self.assertEqual(
+            deploy["pod"]["securityContext"]["sysctls"], [{"name": "net.ipv4.ip_unprivileged_port_start", "value": "1"}]
+        )
+        _, grant = yaml.safe_load_all((ROOT / "aspire/config/reference-grant.yaml").read_bytes())
+        self.assertIn({"group": "gateway.envoyproxy.io", "kind": "EnvoyProxy", "namespace": ns}, grant["spec"]["from"])
+        self.assertEqual(grant["metadata"]["namespace"], "observability")
+        otlp = yaml.safe_load((ROOT / "aspire/config/otlp.yaml").read_bytes())
+        self.assertEqual(grant["spec"]["to"][0]["name"], otlp["metadata"]["name"])
+        self.assertEqual(otlp["metadata"]["namespace"], grant["metadata"]["namespace"])
+        self.assertEqual(otlp["spec"]["endpoints"][0]["fqdn"], {
+            "hostname": "otel-collector.observability.svc.cluster.local", "port": 4317,
+        })
+        for svc in services():
+            if svc["metadata"]["name"] in {"rls", "envoy-gateway-admin"}:
+                self.assertEqual(svc["metadata"]["namespace"], ns)
+
+    def test_password_generator_is_scoped_and_uses_separate_crds(self):
+        crds = list(yaml.safe_load_all(upstream.generator_crds()))
+        self.assertCountEqual([o["metadata"]["name"] for o in crds], [
+            "externalsecrets.external-secrets.io", "passwords.generators.external-secrets.io",
+            "generatorstates.generators.external-secrets.io",
+        ])
+        name = "external-secrets"
+        chart = self.charts[name]
+        for (kind, _), obj in chart.items():
+            self.assertNotIn(kind, {"ClusterRole", "ClusterRoleBinding", "CustomResourceDefinition"})
+            self.assertEqual(obj["metadata"]["namespace"], name)
+        rules = chart["Role", "external-secrets-controller"]["rules"]
+        self.assertFalse(any("serviceaccounts/token" in r["resources"] for r in rules))
+        pod = self.pod_spec(name)
+        container, = pod["containers"]
+        self.assertIn("--namespace=external-secrets", container["args"])
+        self.assertIn("--enable-secret-store-reconciler=false", container["args"])
+        self.assertRegex(container["image"], r"@sha256:[a-f0-9]{64}$")
+        common, binding, client = yaml.safe_load_all((ROOT / name / "config/generators.yaml").read_bytes())
+        self.assertEqual(binding["spec"]["refreshPolicy"], "CreatedOnce")
+        self.assertEqual(binding["spec"]["dataFrom"][0]["sourceRef"]["generatorRef"]["name"], common["metadata"]["name"])
+        self.assertEqual(client["spec"]["secretKeys"], ["client-secret"])
+        self.assertEqual(len(set(common["spec"]["secretKeys"])), 11)
+
+    def test_valkey_chart_prepares_its_acl_from_the_existing_secret(self):
+        common = next(yaml.safe_load_all((ROOT / "external-secrets/config/generators.yaml").read_bytes()))
+        auth = manifests.values_file("valkey")["auth"]
+        self.assertTrue(auth["enabled"])
+        self.assertEqual(auth["usersExistingSecret"], "valkey-users")
+        self.assertEqual(
+            {f"valkey-{name}" for name in auth["aclUsers"]},
+            {key for key in common["spec"]["secretKeys"] if key.startswith("valkey-")},
+        )
+        for user in auth["aclUsers"].values():
+            self.assertEqual(set(user), {"permissions"})
+        self.assertFalse(any(kind == "Secret" for kind, _ in self.charts["valkey"]))
+        pod = self.pod_spec("valkey")
+        secret, = [v["name"] for v in pod["volumes"] if v.get("secret", {}).get("secretName") == "valkey-users"]
+        self.assertIn(secret, {m["name"] for c in pod["initContainers"] for m in c["volumeMounts"] if m.get("readOnly")})
+        server, = pod["containers"]
+        self.assertNotIn(secret, {m["name"] for m in server["volumeMounts"]})
+        self.assertEqual(
+            [e["valueFrom"]["secretKeyRef"] for e in server["env"] if "secretKeyRef" in e.get("valueFrom", {})],
+            [{"name": "valkey-users", "key": "default"}],
+        )
+
+    def test_cert_manager_chart_keeps_metrics_and_separate_crds(self):
+        chart = self.charts["cert-manager"]
+        self.assertNotIn("CustomResourceDefinition", {kind for kind, _ in chart})
+        for name in ("cert-manager", "cert-manager-webhook", "cert-manager-cainjector"):
+            pod = chart["Deployment", name]["spec"]["template"]
+            self.assertFalse(any(k.startswith("prometheus.io/") for k in (pod["metadata"].get("annotations") or {})))
+            container = pod["spec"]["containers"][0]
+            self.assertIn(9402, [p["containerPort"] for p in container["ports"]])
+            self.assertNotIn("--metrics-listen-address=0", container["args"])
+            self.assertRegex(container["image"], r"@sha256:[a-f0-9]{64}$")
+        hook = chart["Job", "cert-manager-startupapicheck"]
+        self.assertEqual(hook["metadata"]["annotations"]["helm.sh/hook"], "post-install,post-upgrade")
+
+    def test_headlamp_chart_uses_user_identity_and_owns_its_route(self):
+        chart = self.charts["headlamp"]
+        self.assertFalse({"ClusterRoleBinding", "Secret"} & {kind for kind, _ in chart})
+        route = chart["HTTPRoute", "headlamp"]
+        self.assertEqual(route["metadata"]["namespace"], "poc-gateway")
+        (backend,) = route["spec"]["rules"][0]["backendRefs"]
+        service = chart["Service", backend["name"]]
+        self.assertEqual(service["metadata"]["namespace"], backend["namespace"])
+        self.assertEqual(service["spec"]["ports"][0]["port"], backend["port"])
+        pod = self.pod_spec("headlamp")
+        container = pod["containers"][0]
+        self.assertIn("-in-cluster-context-name=main", container["args"])
+        self.assertIn("-oidc-ca-file=/run/configmaps/trust/gateway.pem", container["args"])
+        for flag in ("-unsafe-use-service-account-token", "-proxy-auth", "-oidc-client-secret"):
+            self.assertNotIn(flag, " ".join(container["args"]))
+        projections = [s for v in pod["volumes"] for s in v.get("projected", {}).get("sources", [])]
+        self.assertEqual([s["serviceAccountToken"]["audience"] for s in projections if "serviceAccountToken" in s], ["headlamp"])
+        self.assertIn({"clusterTrustBundle": {"name": "gateway", "path": "gateway.pem"}}, projections)
+
+    def test_official_charts_use_native_selectors_and_manual_metrics(self):
+        for name in upstream.APP_CHARTS:
+            docs = self.charts[name]
+            dep = docs["Deployment", name]
+            self.assertEqual(dep["metadata"]["labels"][manifests.MANAGED_BY], "Helm")
+            image = dep["spec"]["template"]["spec"]["containers"][0]["image"]
+            self.assertEqual(image, self.lab["images"][name])
+            if name in {"envoy-gateway", "valkey"}:
+                self.assertEqual(dep["spec"]["strategy"]["type"], "Recreate")
+            metadata = dep["spec"]["template"]["metadata"]
+            self.assertFalse({"app", manifests.MANAGED_BY} & metadata["labels"].keys())
+            self.assertFalse(any(k.startswith("prometheus.io/") for k in metadata.get("annotations", {})))
+            svc = docs["Service", name]
+            self.assertTrue(svc["spec"]["selector"].items() <= metadata["labels"].items())
+            self.assertFalse(any(kind == "CustomResourceDefinition" for kind, _ in docs))
+        gateway = self.charts["envoy-gateway"]
+        self.assertIn(19001, [p["port"] for p in gateway["Service", "envoy-gateway"]["spec"]["ports"]])
+        settings = yaml.safe_load(gateway["ConfigMap", "envoy-gateway-config"]["data"]["envoy-gateway.yaml"])
+        self.assertFalse(settings.get("telemetry", {}).get("metrics", {}).get("prometheus", {}).get("disable"))
+        rls = settings["provider"]["kubernetes"]["rateLimitDeployment"]
+        annotations = rls["patch"]["value"]["spec"]["template"]["metadata"]["annotations"]
+        self.assertIsNone(annotations["prometheus.io/scrape"])
+        self.assertFalse(manifests.values_file("envoy-gateway")["crds"]["enabled"])
+        self.assertNotIn("deploymentStrategy", manifests.values_file("valkey"))
+        self.assertNotIn("extensionManager", manifests.chart_values("envoy-gateway", None)["config"]["envoyGateway"])
+
+    def test_disallow_paths_outside_config_and_data(self):
+        for path in (
+            "/etc/passwd",
+            "/var/lib/poc/../private",
+            "/var/lib/poc/private",
+            "/var/lib/poc/node/authentication.json",
+            "/var/lib/poc/buildkit",
+            "/var/lib/poc/storage",
+            "/var/lib/poc/eg-extension-socket/other",
+            "/var/lib/poc",
+            "/poc-configs/missing",
+        ):
+            with self.assertRaises(ValueError):
+                manifests.check_host_path(path)

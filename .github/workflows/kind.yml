@@ -1,0 +1,134 @@
+name: Test on kind
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, codex/k3s-fuse-overlayfs]
+    paths-ignore:
+      - "**/*.md"
+      - docs/**
+      - .agents/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos:
+    name: Check the Apple Silicon host
+    runs-on: macos-26
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test startup scripts and render charts with macOS tools
+        shell: /bin/bash -eo pipefail {0}
+        run: |
+          test "$(uname -m)" = arm64
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install PyYAML==6.0.5
+          export PATH="$RUNNER_TEMP/venv/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+          bash test/config-export.sh
+          bash test/start-progress.sh
+          PYTHONPATH=test python3 -m unittest test_k8s test_images
+
+  integration:
+    name: Run kind on ${{ matrix.arch }} with ${{ matrix.runtime }}
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+        runtime: [docker, podman]
+        exclude:
+          - arch: amd64
+            runtime: podman
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+            kind_sha: aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d
+            curl_arch: x86_64
+            curl_sha: baedef270fcafd7aa5cbf45a53848ac50d8ad26478a205bc1eb5c0c79155b7a6
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            kind_sha: 20022bee6cfcd5086cb7234d218e3454e6090022f2a8f55d1fa7fcf42c3867a2
+            curl_arch: aarch64
+            curl_sha: 1ff775b469c890c308c60aa00ce4f1cd418540087ec505ddf3b918515b9c1fe0
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
+    env:
+      STATEFUL_CLAIMS: app.kubernetes.io/name in (ad,postgres)
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install kind and curl with HTTP/3
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          cd "$RUNNER_TEMP/bin"
+          curl -fsSL --retry 3 -o kind https://github.com/kubernetes-sigs/kind/releases/download/v0.33.0/kind-linux-${{ matrix.arch }}
+          echo '${{ matrix.kind_sha }}  kind' | sha256sum -c -
+          chmod +x kind
+          curl -fsSL --retry 3 -o curl.tar.xz https://github.com/stunnel/static-curl/releases/download/8.24.0/curl-linux-${{ matrix.curl_arch }}-musl-8.24.0.tar.xz
+          echo '${{ matrix.curl_sha }}  curl.tar.xz' | sha256sum -c -
+          tar -xJf curl.tar.xz curl
+          ./curl --version
+          echo "$PWD" >> "$GITHUB_PATH"
+          python3 -m venv --without-pip "$RUNNER_TEMP/venv"
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+          echo "KUBECONFIG=$RUNNER_TEMP/unused-kubeconfig" >> "$GITHUB_ENV"
+          df -h /var/lib/docker
+      - name: Expose Podman through the docker command
+        if: matrix.runtime == 'podman'
+        run: |
+          ln -s "$(command -v podman)" "$RUNNER_TEMP/bin/docker"
+          docker --version
+          podman info --format '{{.Host.Security.Rootless}}'
+      - name: Start the portal on a fresh cluster and stop the node
+        run: |
+          python3 -m scripts.k8s.images check
+          ./start.sh backstage 2>&1 | tee "$RUNNER_TEMP/portal.log" | grep --line-buffered -E '^\[|^Ready:|^Startup stopped|^Creating cluster|^ERROR:'
+          grep -Fx '[kind] Using ${{ matrix.runtime }}' "$RUNNER_TEMP/portal.log"
+          local/kind/venv/bin/python3 -c 'import yaml'
+          cp local/kind/ca.pem "$RUNNER_TEMP/ca.pem"
+          ./poc kubectl get pvc -A -l "$STATEFUL_CLAIMS" --no-headers \
+            -o custom-columns=CLAIM:.metadata.name,PV:.spec.volumeName | sort > "$RUNNER_TEMP/volumes"
+          test "$(wc -l < "$RUNNER_TEMP/volumes")" -eq 3
+          test "$(./poc exec -T ad hostname)" = dc
+          node=$(./poc kubectl get node -o jsonpath='{.items[0].metadata.name}')
+          test "$(./poc kubectl get node "$node" -o jsonpath='{.status.nodeInfo.architecture}')" = '${{ matrix.arch }}'
+          ./stop.sh
+          docker inspect -f 'Stopped node: {{.State.Status}} {{.State.ExitCode}}' "$node"
+          test "$(docker inspect -f '{{.State.Status}}' "$node")" = exited
+      - name: Restart with the portal and Gateway test services
+        run: |
+          ./start.sh all 2>&1 | tee "$RUNNER_TEMP/all.log" | grep --line-buffered -E '^\[|^Ready:|^Startup stopped'
+          cmp "$RUNNER_TEMP/ca.pem" local/kind/ca.pem
+          ./poc kubectl get pvc -A -l "$STATEFUL_CLAIMS" --no-headers \
+            -o custom-columns=CLAIM:.metadata.name,PV:.spec.volumeName | sort | cmp "$RUNNER_TEMP/volumes" -
+          ./poc kubectl get nodes
+          ./poc kubectl -n portal rollout status deployment/backstage --timeout=90s
+          test ! -e "$KUBECONFIG"
+      - name: Test Gateway, metrics and login
+        run: |
+          ./poc test 2>&1 | tee "$RUNNER_TEMP/test.log" | grep --line-buffered -E '^HTTP/[23] 200$|^GatewayErrorPolicy:|^Ready:'
+      - name: Show progress and workload status on failure
+        if: failure()
+        run: |
+          df -h /var/lib/docker
+          for log in "$RUNNER_TEMP"/{portal,all,test}.log; do
+            if [[ -f $log ]]; then
+              grep -E '^(Error:|error:|ERROR:|Failed to|[[:alnum:]_.]+Error: |Exception: |[[:alnum:]_.-]+/[[:alnum:].-]+ (condition met|successfully rolled out)|Waiting for deployment|Waiting for statefulset)' "$log" | tail -24 | cut -c1-250 || true
+            fi
+          done
+          ./poc kubectl get pods -A
+          ./poc kubectl get events -A --field-selector type=Warning --sort-by=.lastTimestamp | tail -25
+      - name: Stop the lab
+        if: always()
+        run: ./stop.sh

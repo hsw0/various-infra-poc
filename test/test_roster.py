@@ -51,7 +51,7 @@ class RosterFixture(unittest.TestCase):
 
 class RosterTests(RosterFixture):
     def test_shipped_roster_and_policies_agree(self):
-        catalog = permissions.load(ROOT / "config/permissions.yaml")
+        catalog = permissions.load(ROOT / "portal/config/permissions.yaml")
         people = roster.validate_catalog(catalog, state=self.state, source=ROOT / "ad/mounts")
         self.assertEqual(len(people), 28)
         self.assertEqual(people["alice"]["manager"], "jae.park")

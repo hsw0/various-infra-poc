@@ -1,0 +1,51 @@
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: workload-api
+  namespace: poc-gateway
+spec:
+  parentRefs:
+    - {name: example, sectionName: internal}
+  hostnames:
+    - app.poc.localhost
+  rules:
+    - matches:
+        - method: GET
+          path:
+            type: Exact
+            value: /workload
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplaceFullPath
+              replaceFullPath: /status/204
+      backendRefs: [{name: httpbun, namespace: httpbun, port: 80}]
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: SecurityPolicy
+metadata:
+  name: workload-api
+  namespace: poc-gateway
+spec:
+  targetRefs:
+    - {group: gateway.networking.k8s.io, kind: HTTPRoute, name: workload-api}
+  jwt:
+    providers:
+      - name: keycloak
+        issuer: https://sso.poc.localhost:8443/realms/world
+        audiences: [workload-api]
+        remoteJWKS:
+          uri: https://sso.poc.localhost:8443/realms/world/protocol/openid-connect/certs
+          backendRefs: [{group: gateway.envoyproxy.io, kind: Backend, name: local-idp}]
+  authorization:
+    defaultAction: Deny
+    rules:
+      - name: workload-probe
+        action: Allow
+        principal:
+          jwt:
+            provider: keycloak
+            claims:
+              - name: azp
+                values: [workload-probe]

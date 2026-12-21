@@ -1,5 +1,5 @@
 realm: world
-# LDAP 그룹 매퍼가 쓸 상위 경로를 먼저 만든다. 그룹별 역할은 groups.yaml에 지정한다.
+# LDAP 그룹 매퍼가 AD 그룹을 추가할 수 있도록 상위 그룹 /ldap을 먼저 만든다. 그룹별 역할은 groups.yaml에 지정한다.
 groups:
   - name: ldap
 components:
@@ -17,14 +17,14 @@ components:
         authType: [simple]
 
         editMode: [READ_ONLY]
-        # 로그인할 때마다 AD 그룹 가입·탈퇴를 바로 확인할 수 있도록 캐시를 끈다.
+        # 다음 로그인 때 AD 그룹 가입·탈퇴를 바로 확인할 수 있도록 캐시를 끈다.
         cachePolicy: [NO_CACHE]
         trustEmail: ['true']
         importEnabled: ['true']
         syncRegistrations: ['false']
         usernameLDAPAttribute: [sAMAccountName]
         rdnLDAPAttribute: [cn]
-        # 이미지의 LDAP 공급자가 이 AD 속성도 16바이트 GUID로 조회한다.
+        # 이 이미지의 LDAP 공급자는 mS-DS-ConsistencyGuid도 16바이트 GUID로 읽는다.
         uuidLDAPAttribute: [mS-DS-ConsistencyGuid]
         customUserSearchFilter: ['(mS-DS-ConsistencyGuid=*)']
         userObjectClasses: ['person, organizationalPerson, user']
@@ -47,7 +47,7 @@ components:
               groups.dn: ['OU=Groups,OU=World,DC=directory,DC=poc,DC=test']
               groups.path: [/ldap]
               groups.ldap.filter: ['(mS-DS-ConsistencyGuid=*)']
-              # 이 이미지의 READ_ONLY 매퍼는 그룹을 한 단계로 나열하고 GUID를 그룹 ID로, cn을 표시명으로 쓴다.
+              # 이 이미지의 READ_ONLY 매퍼는 모든 그룹을 /ldap 바로 아래에 둔다. 그룹 ID로는 GUID를, 표시 이름으로는 cn을 쓴다.
               group.name.ldap.attribute: [cn]
               group.object.classes: [group]
               preserve.group.inheritance: ['false']
@@ -55,7 +55,7 @@ components:
               membership.attribute.type: [DN]
               mode: [READ_ONLY]
               user.roles.retrieve.strategy: [LOAD_GROUPS_BY_MEMBER_ATTRIBUTE]
-          # is.binary.attribute를 설정하면 JNDI의 바이너리 조회 목록에도 이 속성이 들어간다.
+          # is.binary.attribute를 true로 설정하면 JNDI도 이 속성을 바이너리로 읽는다.
           - name: mS-DS-ConsistencyGuid
             providerId: user-attribute-ldap-mapper
             config:

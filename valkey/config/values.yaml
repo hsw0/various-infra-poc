@@ -1,0 +1,45 @@
+# Keep the standalone AOF and RDB claim across Helm uninstalls.
+image:
+  tag: 9.2.2-alpine@sha256:ae04a5023e8dcdcf6aee74542ca38e1e55769bad888e7b2fb99c232b6a63b21a
+persistence:
+  enabled: true
+  existingClaim: valkey-data
+auth:
+  enabled: true
+  usersExistingSecret: valkey-users
+  aclUsers:
+    default:
+      permissions: "+ping"
+    rls:
+      permissions: "~poc:rls:* +ping +get +incrby +expire"
+    quota:
+      permissions: "~poc:quota:* +ping +evalsha +eval +get +set +time"
+    fault:
+      permissions: "+client|pause"
+    admin:
+      permissions: "~* &* +@all"
+extraVolumes:
+  - name: tmp
+    emptyDir:
+      medium: Memory
+  - name: run
+    emptyDir:
+      medium: Memory
+extraVolumeMounts:
+  - name: tmp
+    mountPath: /tmp
+  - name: run
+    mountPath: /run
+extraConfig: |
+  log-format json
+  log-timestamp-format iso8601
+
+  maxmemory 32mb
+  maxmemory-policy noeviction
+
+  save 60 1
+  appendonly yes
+  appendfsync everysec
+
+  forkless-infrastructure-enabled yes
+  forkless-policy prefer-forkless

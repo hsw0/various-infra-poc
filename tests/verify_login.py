@@ -8,7 +8,7 @@ import httpx2
 
 from .base_routes import BROWSER_ACCEPT, HTTPBUN_CLUSTER, assert_forwarded, assert_html, assert_problem
 from .verify import GATEWAY_CA, eventually
-from .verify_kcp_oidc import CALLBACK, HEADLAMP_BINDING, ISSUER, OIDC, LoginPage, assert_headlamp_admin, password_login
+from .verify_oidc import CALLBACK, HEADLAMP_BINDING, ISSUER, OIDC, LoginPage, assert_headlamp_view, password_login
 
 APP = "https://app.poc.localhost:8443"
 ASPIRE = "https://aspire.poc.localhost:8443"
@@ -20,9 +20,11 @@ def browser(ctx):
     def local_only(request):
         url = request.url
         hosts = {"app.poc.localhost", "sso.poc.localhost", "aspire.poc.localhost", "headlamp.poc.localhost"}
-        if url.scheme != "https" or url.host not in hosts or url.port != 8443:
+        # Headlamp ends the code flow with a relative redirect on the mapped HTTPS listener.
+        completion = url.host == "headlamp.poc.localhost" and url.path == "/auth" and url.port is None
+        if url.scheme != "https" or url.host not in hosts or (url.port != 8443 and not completion):
             raise AssertionError(f"unexpected OIDC destination: {url.host}:{url.port}")
-        # Inside the gateway namespace, the host's published port maps to 443.
+        # Inside this cluster, the host's published port maps to 443.
         request.url = url.copy_with(port=443)
     return httpx2.Client(base_url=APP, verify=ctx, follow_redirects=True, trust_env=False,
                          event_hooks={"request": [local_only]}, timeout=12)
@@ -58,34 +60,35 @@ def verify_dashboard(ctx):
 
 
 def verify_headlamp(ctx):
-    cluster = HEADLAMP + "/clusters/gateway"
+    cluster = HEADLAMP + "/clusters/main"
     forged = {"proxy-identity-subject": "admin", "proxy-identity-id-token": "forged",
               "X-Forwarded-User": "admin", "X-Forwarded-Id-Token": "forged",
               "Authorization": "Bearer forged"}
-    for user, expected in (("bob", 200), ("alice", 403)):
+    for user in ("alice", "bob"):
         with browser(ctx) as client:
-            page = client.get(HEADLAMP + "/", headers=forged)
+            home = client.get(HEADLAMP + "/", follow_redirects=False)
+            assert home.status_code == 200 and not home.history
+            page = client.get(HEADLAMP + "/oidc?cluster=main", headers=forged)
             assert page.url.host == "sso.poc.localhost" and page.url.path == "/realms/world/protocol/openid-connect/auth"
             assert page.url.params["client_id"] == "kubernetes"
-            assert page.url.params["redirect_uri"] == HEADLAMP + CALLBACK
+            assert page.url.params["redirect_uri"] == HEADLAMP + "/oidc-callback"
+            assert page.url.params["code_challenge_method"] == "S256"
             ui = demo_login(client, page, user)
             assert ui.url.host == "headlamp.poc.localhost" and ui.status_code == 200, ui.status_code
-            assert client.get(cluster + "/me", headers=forged).json()["username"] == user
-            routes = client.get(cluster + "/apis/gateway.networking.k8s.io/v1/namespaces/poc/httproutes",
+            assert ui.url.path == "/auth" and ui.url.params["cluster"] == "main"
+            assert not any(cookie.name.startswith("__Host-Headlamp-") for cookie in client.cookies.jar)
+            routes = client.get(cluster + "/apis/gateway.networking.k8s.io/v1/namespaces/poc-gateway/httproutes",
                                 headers=forged)
-            assert routes.status_code == expected, routes.status_code
-            if expected == 200:
-                assert any(r["metadata"]["name"] == "headlamp" for r in routes.json()["items"])
-            quotas = client.get(cluster + "/api/v1/namespaces/kube-system/resourcequotas")
-            assert quotas.status_code == expected, quotas.status_code
+            assert routes.status_code == 200, routes.status_code
+            assert any(r["metadata"]["name"] == "headlamp" for r in routes.json()["items"])
+            for resource, kind in (("nodes", "NodeList"), ("events", "EventList")):
+                response = client.get(f"{cluster}/api/v1/{resource}?limit=1")
+                assert response.status_code == 200, (user, resource, response.status_code)
+                assert response.json()["kind"] == kind
             binding = client.get(cluster + "/" + HEADLAMP_BINDING)
-            assert binding.status_code == expected, binding.status_code
-            if expected == 200:
-                assert quotas.json()["kind"] == "ResourceQuotaList"
-                assert_headlamp_admin(binding.json())
-            else:
-                assert "keycloak:alice" in quotas.json()["message"]
-    print("Headlamp verified Bob's workspace admin role and denied Alice access to workspace resources", flush=True)
+            assert binding.status_code == 200, binding.status_code
+            assert_headlamp_view(binding.json())
+    print("Headlamp: Alice and Bob can list nodes, events and routes", flush=True)
 
 
 def verify_callback(ctx):
@@ -108,7 +111,7 @@ def login(client, user, path):
     if user in ("alice", "bob", "seojin.yun"):
         response = demo_login(client, page, user)
     else:
-        response = password_login(client, page, user, "/run/secrets/demo-accounts")
+        response = password_login(client, page, user, "/run/secrets/tests/demo-accounts")
     assert any(r.url.path == CALLBACK and "code" in r.url.params for r in response.history)
     assert response.status_code == 200 and response.url.path == path, response.status_code
     session = {c.name.removeprefix(AUTH_PREFIX): c for c in client.cookies.jar if c.name.startswith(AUTH_PREFIX)}
@@ -141,7 +144,7 @@ def verify_shared_bulkhead(ctx, app):
     with httpx2.Client(base_url="https://httpbun.poc.localhost", verify=ctx, trust_env=False) as origin:
         def saturated():
             name = f"cluster.{HTTPBUN_CLUSTER}.upstream_rq_active"
-            stats = origin.get("http://127.0.0.1:19001/stats", params={"filter": f"^{name}$"})
+            stats = origin.get("http://gateway.poc-gateway.svc.cluster.local:19001/stats", params={"filter": f"^{name}$"})
             return stats.text.strip() == f"{name}: 64"
 
         # Stagger TLS handshakes. Only the direct HTTPbun host fills the shared pool.
@@ -169,7 +172,7 @@ def verify_shared_bulkhead(ctx, app):
 def verify_static(client, admin):
     def accepted():
         name = f"cluster.{HTTPBUN_CLUSTER}.ratelimit.ok"
-        stats = admin.get("http://127.0.0.1:19001/stats", params={"filter": name}).text
+        stats = admin.get("http://gateway.poc-gateway.svc.cluster.local:19001/stats", params={"filter": name}).text
         return int(stats.split(":")[-1]) if stats.strip() else 0
 
     before = accepted()
@@ -241,13 +244,13 @@ def verify_login():
     ctx = ssl.create_default_context(cafile=GATEWAY_CA)
     with ExitStack() as stack:
         a = stack.enter_context(browser(ctx))
-        rls_admin = stack.enter_context(httpx2.Client(base_url="http://rls.poc.svc.cluster.local:6070", trust_env=False, timeout=2))
+        rls_admin = stack.enter_context(httpx2.Client(base_url="http://rls.envoygateway-system.svc.cluster.local:6070", trust_env=False, timeout=2))
         def ready():
-            healthy = rls_admin.get("http://127.0.0.1:19001/stats?filter=ratelimit_cluster.membership_healthy").text
+            healthy = rls_admin.get("http://gateway.poc-gateway.svc.cluster.local:19001/stats?filter=ratelimit_cluster.membership_healthy").text
             if "ratelimit_cluster.membership_healthy: 1" not in healthy:
                 return None
             config = rls_admin.get("/rlconfig").text
-            if "poc/example/https.httproute/poc/app-ingest/" in config:
+            if "poc-gateway/example/https.httproute/poc-gateway/app-ingest/" in config:
                 discovery = a.get(ISSUER + "/.well-known/openid-configuration")
                 if discovery.status_code == 200:
                     return discovery.json()

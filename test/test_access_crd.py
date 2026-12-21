@@ -1,4 +1,4 @@
-"""Keep component and policy manifests compatible with kcp pruning and server-side apply."""
+"""Keep component and policy manifests compatible with Kubernetes pruning and server-side apply."""
 from pathlib import Path
 import unittest
 
@@ -6,12 +6,12 @@ import yaml
 
 from bootstrap import permissions
 
-CONFIG = Path(__file__).resolve().parents[1] / "config"
+CONFIG = Path(__file__).resolve().parents[1] / "portal/config"
 
 
 class PortalCRDs(unittest.TestCase):
     def catalog(self, plural, filename):
-        crd = yaml.safe_load((CONFIG / f"kcp/crds/{plural}.yaml").read_bytes())
+        crd = yaml.safe_load((CONFIG / f"crds/{plural}.yaml").read_bytes())
         definition = crd["spec"]
         (version,) = [v for v in definition["versions"] if v["storage"]]
         self.assertEqual(crd["metadata"]["name"], plural + "." + definition["group"])
@@ -27,7 +27,7 @@ class PortalCRDs(unittest.TestCase):
                 entries[name] = obj["spec"]
                 self.assertEqual(obj["apiVersion"], api)
                 self.assertEqual(obj["kind"], definition["names"]["kind"])
-                self.assertEqual(obj["metadata"]["namespace"], "poc")
+                self.assertEqual(obj["metadata"]["namespace"], "portal")
                 self.check_fields(obj["spec"], schema)
         self.assertTrue(entries)
         return entries, schema

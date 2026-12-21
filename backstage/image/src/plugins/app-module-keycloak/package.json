@@ -1,0 +1,20 @@
+{
+  "name": "@portal/plugin-app-module-keycloak",
+  "version": "0.0.0",
+  "private": true,
+  "main": "src/index.tsx",
+  "backstage": {
+    "role": "frontend-plugin-module",
+    "pluginId": "app"
+  },
+  "dependencies": {
+    "@backstage/core-app-api": "^1.20.9",
+    "@backstage/core-components": "^0.18.17",
+    "@backstage/frontend-plugin-api": "^1.1.0",
+    "@backstage/plugin-app-react": "^0.3.1",
+    "@blueprintjs/core": "^6.25.1"
+  },
+  "peerDependencies": {
+    "react": "^18.0.2"
+  }
+}

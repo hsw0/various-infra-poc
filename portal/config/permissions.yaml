@@ -1,0 +1,150 @@
+# 업무 권한 원장입니다. targetRef.name은 같은 네임스페이스의 Component를 가리킵니다.
+# 한 번 정한 권한 id와 좌석 code는 바꾸지 않습니다. 승인자와 운영자는 AD 로그인 ID로 지정합니다.
+# budget은 신청서에 미리 채우는 월 예산(USD)입니다.
+# fulfillment가 groupBudget이면 그룹 가입과 개인별 월 예산을 함께 관리합니다. manual이면 운영자가 좌석 배정을 확정합니다.
+# 사내 앱의 가입·탈퇴를 Slack에 알리려면 해당 application에서 notifySlack을 켭니다.
+apiVersion: portal.syscall.io/v1alpha1
+kind: AccessPolicy
+metadata:
+  name: chatgpt-seats
+  namespace: portal
+spec:
+  targetRef: {group: portal.syscall.io, kind: Component, name: chatgpt}
+  seats:
+    fulfillment: groupBudget
+    request:
+      approvers: [maya.patel, bob]
+    options:
+      - code: Enterprise
+        label: Enterprise
+        description: 회사 워크스페이스에서 문서를 작성하고 분석합니다.
+        budget: 30
+---
+apiVersion: portal.syscall.io/v1alpha1
+kind: AccessPolicy
+metadata:
+  name: figma-seats
+  namespace: portal
+spec:
+  targetRef: {group: portal.syscall.io, kind: Component, name: figma}
+  seats:
+    fulfillment: manual
+    request:
+      approvers: [ella.shin, bob]
+    options:
+      - code: View
+        label: View · 보기
+        description: 디자인을 열람하고 댓글을 남깁니다.
+        budget: 0
+      - code: Collab
+        label: Collab · 협업
+        description: FigJam 보드와 슬라이드를 함께 편집합니다.
+        budget: 5
+      - code: Dev
+        label: Dev · 개발
+        description: Dev Mode에서 간격, 색상, 디자인 사양을 확인합니다.
+        budget: 15
+      - code: Full
+        label: Full · 디자인
+        description: 디자인 파일과 컴포넌트를 직접 편집합니다.
+        budget: 25
+---
+apiVersion: portal.syscall.io/v1alpha1
+kind: AccessPolicy
+metadata:
+  name: figma-permissions
+  namespace: portal
+spec:
+  targetRef: {group: portal.syscall.io, kind: Component, name: figma}
+  permissions:
+    - id: ProductDesign
+      title: 제품 디자인
+      description: 제품팀과 앱 화면, 공통 컴포넌트와 프로토타입을 공유합니다.
+      request:
+        approvers: [ella.shin]
+    - id: Brand
+      title: 브랜드 디자인
+      description: 마케팅팀과 캠페인 시안, 로고와 브랜드 가이드를 공유합니다.
+      request:
+        approvers: [ian.yoo]
+---
+apiVersion: portal.syscall.io/v1alpha1
+kind: AccessPolicy
+metadata:
+  name: aws-permissions
+  namespace: portal
+spec:
+  targetRef: {group: portal.syscall.io, kind: Component, name: aws}
+  permissions:
+    - id: Development
+      title: 개발 환경 관리
+      description: 개발 서버와 데이터베이스를 만들고 설정을 변경합니다.
+      request:
+        approvers: [jae.park]
+    - id: Operations
+      title: 운영 환경 조회
+      description: 장애 원인을 조사할 때 운영 서버와 네트워크 설정을 읽습니다. 변경은 할 수 없습니다.
+      request:
+        approvers: [sofia.chen]
+    - id: Billing
+      title: 비용 분석
+      description: 서비스별 클라우드 사용량과 청구 내역을 확인해 월 예산을 검토합니다.
+      request:
+        approvers: [owen.song]
+---
+apiVersion: portal.syscall.io/v1alpha1
+kind: AccessPolicy
+metadata:
+  name: vpn-signin
+  namespace: portal
+spec:
+  targetRef: {group: portal.syscall.io, kind: Component, name: vpn}
+  application:
+    name: VPN
+    notifySlack: true
+    request:
+      approvers: [bob]
+---
+apiVersion: portal.syscall.io/v1alpha1
+kind: AccessPolicy
+metadata:
+  name: reporting-signin
+  namespace: portal
+spec:
+  targetRef: {group: portal.syscall.io, kind: Component, name: reporting}
+  application:
+    name: Reporting
+    notifySlack: true
+    request:
+      approvers: [bob, maya.patel]
+---
+apiVersion: portal.syscall.io/v1alpha1
+kind: AccessPolicy
+metadata:
+  name: data-research-signin
+  namespace: portal
+spec:
+  targetRef: {group: portal.syscall.io, kind: Component, name: data-research}
+  application:
+    name: DataResearch
+    request:
+      approvers: [jisoo.han]
+      eligible: access:org:department-Data
+---
+apiVersion: portal.syscall.io/v1alpha1
+kind: AccessPolicy
+metadata:
+  name: slack-roster
+  namespace: portal
+spec:
+  targetRef: {group: portal.syscall.io, kind: Component, name: slack}
+  automaticGroup: access:org:Employee
+---
+apiVersion: portal.syscall.io/v1alpha1
+kind: AccessPolicy
+metadata:
+  name: grouper-operators
+  namespace: portal
+spec:
+  targetRef: {group: portal.syscall.io, kind: Component, name: grouper}
+  licenseOperators: [bob, jisoo.han]

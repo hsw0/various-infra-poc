@@ -1,0 +1,96 @@
+# Stable Service IP for hostAliases before Envoy is reconciled.
+apiVersion: v1
+kind: Service
+metadata:
+  name: gateway
+  namespace: poc-gateway
+  annotations:
+    poc.localhost/host-aliases: >-
+      app.poc.localhost httpbun.poc.localhost sso.poc.localhost
+      sso-admin.poc.localhost grouper.poc.localhost backstage.poc.localhost
+      mail.poc.localhost scim.poc.localhost load.poc.localhost
+      aspire.poc.localhost headlamp.poc.localhost
+  labels:
+    app.kubernetes.io/part-of: infra-poc
+spec:
+  publishNotReadyAddresses: true
+  selector:
+    gateway.networking.k8s.io/gateway-name: example
+  ports:
+    - name: http
+      port: 80
+      protocol: TCP
+    - name: https
+      port: 443
+      protocol: TCP
+    - name: quic
+      port: 443
+      protocol: UDP
+    - name: https-internal
+      port: 8443
+      protocol: TCP
+    - name: http-admin
+      port: 19001
+      protocol: TCP
+      targetPort: 19000
+---
+# Loopback only. The native proxy admin port inside the Pod is 19000.
+apiVersion: v1
+kind: Service
+metadata:
+  name: gateway-host
+  namespace: poc-gateway
+  labels:
+    app.kubernetes.io/part-of: infra-poc
+spec:
+  type: NodePort
+  selector:
+    gateway.networking.k8s.io/gateway-name: example
+  ports:
+    - name: https
+      port: 443
+      nodePort: 30443
+      protocol: TCP
+    - name: quic
+      port: 443
+      nodePort: 30443
+      protocol: UDP
+    - name: http-admin
+      port: 19001
+      nodePort: 31001
+      protocol: TCP
+      targetPort: 19000
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: envoy-gateway-admin
+  namespace: envoygateway-system
+  labels:
+    app.kubernetes.io/part-of: infra-poc
+spec:
+  type: NodePort
+  selector:
+    control-plane: envoy-gateway
+    app.kubernetes.io/instance: envoy-gateway
+  ports:
+    - name: http-admin
+      port: 19000
+      nodePort: 31000
+---
+# Keycloak and Backstage trust the actual proxy Pod address.
+apiVersion: v1
+kind: Service
+metadata:
+  name: gateway-pods
+  namespace: poc-gateway
+  labels:
+    app.kubernetes.io/part-of: infra-poc
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    gateway.networking.k8s.io/gateway-name: example
+  ports:
+    - name: https
+      port: 443

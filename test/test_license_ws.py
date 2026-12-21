@@ -9,7 +9,7 @@ from scripts import license_ws
 class MembershipBatchTest(unittest.TestCase):
   @classmethod
   def setUpClass(cls):
-    catalog = permissions.load(Path(__file__).resolve().parents[1] / "config/permissions.yaml")
+    catalog = permissions.load(Path(__file__).resolve().parents[1] / "portal/config/permissions.yaml")
     cls.products = {product["id"]: product for product in catalog["products"] if product.get("seats")}
     cls.products["forecast"] = {"fulfillment": "groupBudget", "group": "app:forecast:users", "seats": {"View": {}}}
 

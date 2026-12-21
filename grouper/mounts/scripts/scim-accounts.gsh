@@ -1,5 +1,4 @@
 import edu.internet2.middleware.grouper.GrouperSession
-import edu.internet2.middleware.grouper.app.loader.GrouperLoaderConfig
 import edu.internet2.middleware.grouper.app.provisioning.ProvisioningObjectChangeAction
 import edu.internet2.middleware.grouper.app.scim2Provisioning.GrouperScim2ApiCommands as Scim
 import edu.internet2.middleware.grouper.app.scim2Provisioning.GrouperScim2User
@@ -7,11 +6,11 @@ import edu.internet2.middleware.grouper.app.scim2Provisioning.ScimSettings
 import edu.internet2.middleware.grouper.util.GrouperUtil
 import edu.internet2.middleware.grouperClient.jdbc.GcDbAccess
 import io.syscall.identity.grouper.AdSubjectSource
+import io.syscall.identity.grouper.ScimDirectory
 
 GrouperSession.startRootSession()
-def read = { name -> GrouperUtil.objectMapper.readValue(new File('/run/secrets/' + name + '.json'), Map) }
-def catalog = read('permissions')
-def status = read('employment')
+def catalog = GrouperUtil.objectMapper.readValue(new File('/run/configmaps/catalog/permissions.json'), Map)
+def status = GrouperUtil.objectMapper.readValue(new File('/run/secrets/employment.json'), Map)
 def inactive = AdSubjectSource.byLogins(status.leave + status.departed).collectEntries { login, subject ->
   [(subject.id): login]
 }
@@ -26,13 +25,6 @@ def people = subjects.collect { id ->
   [subject_id: id, login: inactive[id] ?: members[id]?.login, member_id: members[id]?.member_id]
 }
 
-// This read-only projection is for the bundled SCIM server. Use the existing
-// connector for changes. A login match can reveal a conflict, never authorize a PATCH.
-def accounts = new GcDbAccess().connectionName('portalScim').sql("""select p.subject_id,
-    a.login, a.service, a.workspace, a.user_id, a.member_id, a.active, array_to_json(a.group_names)::text as groups
-  from jsonb_to_recordset(?::jsonb) p(subject_id varchar(126), login varchar(126), member_id varchar(126))
-  join ext.portal_accounts a on a.member_id = p.member_id or lower(a.login) = p.login""").
-  bindVars(GrouperUtil.objectMapper.writeValueAsString(people)).selectList(Map).groupBy { [it.subject_id, it.service] }
 def failures = []
 people.each { person ->
   def login = person.login
@@ -47,52 +39,49 @@ people.each { person ->
   def services = resume ? history*.service : (catalog.directories.values()*.service + history*.service).toSet()
   services.each { service ->
     def previous = history.find { it.service == service }
-    def matches = accounts[[person.subject_id, service]] ?: []
-    def account = matches.find()
     def label = login + " / " + service
-    if (!previous && !account) {
-      println label + " absent"
-      return
-    }
     try {
-      if (matches.size() != 1 || !member || member != account.member_id ||
-          (previous && (previous.member_id != member || previous.user_id != account.user_id))) {
+      def directory = new ScimDirectory(service)
+      def account = directory.account(member, login)
+      if (!previous && !account) {
+        println label + " absent"
+        return
+      }
+      if (!account || !member || (previous && (previous.member_id != member || previous.user_id != account.id()))) {
         throw new IllegalStateException("Check the linked account IDs")
       }
-      if (!previous && !account.active) {
+      if (!previous && !account.active()) {
         println label + " already inactive"
         return
       }
       def configId = service.replace('-', '_')
-      def endpoint = GrouperLoaderConfig.retrieveConfig().propertyValueStringRequired(
-        'grouper.wsBearerToken.' + configId + '.endpoint')
-      if (endpoint != 'https://scim.poc.localhost:8443/ws/' + account.workspace + '/scim/v2') {
-        throw new IllegalStateException("Only the bundled directory supports this reconciliation")
+      if (resume) {
+        def groups = directory.groups(account.id())
+        // The worker can restore automatic Slack membership as soon as AD marks the employee active.
+        if (service == 'slack') groups.remove(catalog.slack.automaticGroup)
+        if (groups) throw new IllegalStateException("Wait for group removals before resuming")
       }
-      def groups = GrouperUtil.objectMapper.readValue(account.groups, List)
-      // The worker can restore automatic Slack membership as soon as AD marks the employee active.
-      if (resume && service == 'slack') groups.remove(catalog.slack.automaticGroup)
-      if (resume && groups) throw new IllegalStateException("Wait for group removals before resuming")
       if (!previous && status.leave.contains(login)) {
         // Store intent first so an interrupted PATCH can be retried with the same IDs.
         query("""insert into ext.portal_paused_accounts(subject_id, login, service, member_id, user_id)
-          values (?, ?, ?, ?, ?)""", person.subject_id, login, service, member, account.user_id).executeSql()
+          values (?, ?, ?, ?, ?)""", person.subject_id, login, service, member, account.id()).executeSql()
       }
-      if (account.active != resume) {
+      if (account.active() != resume) {
         def settings = new ScimSettings(acceptHeader: 'application/scim+json',
           scimContentType: service == 'aws' ? 'application/json' : 'application/scim+json')
-        def user = new GrouperScim2User(id: account.user_id, active: resume)
+        def user = new GrouperScim2User(id: account.id(), active: resume)
         Scim.patchScimUser(configId, user, [active: ProvisioningObjectChangeAction.update], settings)
-        def actual = Scim.retrieveScimUser(configId, 'id', account.user_id, null, settings)
-        if (actual?.id != account.user_id || actual.active != resume ||
-            actual.externalId != member || actual.userName != account.login) {
+        def actual = directory.account(member, login)
+        if (!actual || actual.id() != account.id() || actual.active() != resume || actual.login() != account.login()) {
           throw new IllegalStateException("SCIM status not confirmed")
         }
       }
       if (previous && !status.leave.contains(login)) {
         query('delete from ext.portal_paused_accounts where subject_id = ? and service = ?', person.subject_id, service).executeSql()
       }
-      println label + (resume ? " resumed" : " inactive") + (groups ? ", group removal pending" : "")
+      // A membership API outage must not prevent deactivation.
+      def pending = !resume && directory.groups(account.id())
+      println label + (resume ? " resumed" : " inactive") + (pending ? ", group removal pending" : "")
     } catch (Exception failure) {
       failures << label + ": " + failure.message
     }

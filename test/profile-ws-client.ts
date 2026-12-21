@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const endpoint = 'https://sso.poc.localhost:8443/realms/world/protocol/openid-connect/token';
-const services = 'http://grouper-web:8080/grouper/servicesRest/v7_10_001/';
+const services = 'http://grouper-web.grouper.svc.cluster.local:8080/grouper/servicesRest/v7_10_001/';
 let step = 'authorization code redemption';
 
 async function token(fields: Record<string, string>) {

@@ -2,22 +2,23 @@
 # Compare logical identities and grants before and after an offline restore.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+source scripts/host.sh
 if [[ $# != 1 || ($1 != file && $1 != cluster) ]]; then
   echo "Usage: bash scripts/portal-state.sh file|cluster" >&2
   exit 2
 fi
-read_service() { "${CONTAINER_ENGINE:-docker}" compose exec -T "$@"; }
-query() { read_service postgres psql -XqAt -v ON_ERROR_STOP=1 -U postgres -d "$1"; }
+read_service() { "${CONTAINER_ENGINE:-./scripts/k8s/engine.py}" exec -T "$@"; }
+query() { read_service toolbox poc-runtime psql -qAt -d "$1"; }
 digest() {
   local hash
-  hash=$(sha256sum)
+  hash=$(sha256sum -)
   printf '%s  %s\n' "$1" "${hash%% *}"
 }
 
 if [[ $1 == file ]]; then
-  read_service toolbox sha256sum /run/configmaps/{components,permissions}.yaml | digest file
+  read_service toolbox sha256sum /run/configmaps/portal/{components,permissions}.yaml | digest file
 else
-  read_service toolbox kubectl -n poc get components.portal.syscall.io,accesspolicies.portal.syscall.io -o json |
+  read_service toolbox kubectl -n portal get components.portal.syscall.io,accesspolicies.portal.syscall.io -o json |
     jq -ceS '.items | select(any(.kind == "Component") and any(.kind == "AccessPolicy"))
       | map({kind, name: .metadata.name, spec}) | sort_by(.kind, .name)' |
     digest cluster
@@ -45,5 +46,11 @@ SELECT target_id, group_id, subject_id, seat, cents, managed FROM license.observ
 SELECT subject_id, login, service, member_id, user_id FROM ext.portal_paused_accounts ORDER BY 1,3;
 SQL
 query scim <<'SQL' | digest scim
-SELECT workspace, user_id, member_id, login, active, group_names FROM ext.portal_accounts ORDER BY 1,2;
+-- Offline recovery comparison of the simulator's own storage, including inactive accounts.
+SELECT u.workspace_id, u.id, u.external_id, u.user_name, u.active,
+       array_agg(g.display_name ORDER BY g.display_name) FILTER (WHERE g.id IS NOT NULL)
+FROM scim.scim_users u
+LEFT JOIN scim.scim_group_memberships m ON (m.workspace_id, m.member_value) = (u.workspace_id, u.id)
+LEFT JOIN scim.scim_groups g ON (g.workspace_id, g.id) = (m.workspace_id, m.group_id)
+GROUP BY u.id ORDER BY 1,2;
 SQL

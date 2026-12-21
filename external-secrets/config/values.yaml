@@ -1,0 +1,28 @@
+# The three generator CRDs are installed separately, from this same chart.
+installCRDs: false
+image:
+  tag: v3.0.0@sha256:2400b8eb28f4e58ddfba772facbe46bb8cffd0dae3c8d66a75bfe8744d1c2069
+
+# Only the Toolbox bootstrap script distributes the generated values to applications.
+scopedNamespace: external-secrets
+scopedRBAC: true
+rbac:
+  leaderElection:
+    create: false
+  serviceAccountTokenCreate: false
+  servicebindings:
+    create: false
+  aggregateToView: false
+  aggregateToEdit: false
+  aggregateToAdmin: false
+
+processClusterExternalSecret: false
+processClusterPushSecret: false
+processClusterStore: false
+processSecretStore: false
+processClusterGenerator: false
+processPushSecret: false
+webhook:
+  create: false
+certController:
+  create: false

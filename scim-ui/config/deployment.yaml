@@ -1,0 +1,148 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: scim-server-ui-spring
+  namespace: scimsandbox
+  labels:
+    app.kubernetes.io/name: scim-server-ui-spring
+    app.kubernetes.io/part-of: infra-poc
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: scim-server-ui-spring
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: scim-server-ui-spring
+        app.kubernetes.io/part-of: infra-poc
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+      containers:
+        - name: scim-server-ui-spring
+          image: &scimUi docker.io/edipal/scim-server-ui-spring:0.0.8@sha256:cf7f7e08d055108d3b240e1e70a88804b0c79dc374e461588a8d24ccc0ae4abe
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 3
+            timeoutSeconds: 2
+          volumeMounts:
+            - name: truststore
+              mountPath: /run/configmaps/trust
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+            - name: run
+              mountPath: /run
+          securityContext:
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+            allowPrivilegeEscalation: false
+          env:
+            - name: APP_SCIM_API_BASE_URL
+              value: https://scim.poc.localhost:8443
+            - name: APP_WEBSITE_URL
+              value: https://scim.poc.localhost:8443
+            - name: AUTH0_CLIENT_ID
+              value: scim-ui
+            - name: AUTH0_CLIENT_SECRET
+              value: ''
+            - name: AUTH0_ISSUER_URI
+              value: https://sso.poc.localhost:8443/realms/world
+            - name: AUTH0_REDIRECT_URI
+              value: https://scim.poc.localhost:8443/login/oauth2/code/auth0
+            - name: JAVA_TOOL_OPTIONS
+              value: -Xmx256m -Djavax.net.ssl.trustStore=/run/configmaps/trust/localhost.p12 -Djavax.net.ssl.trustStorePassword=changeit
+            - name: LANG
+              value: C
+            - name: LC_COLLATE
+              value: C
+            - name: LC_CTYPE
+              value: C.UTF8
+            - name: MANAGEMENT_SERVER_ADDRESS
+              value: 127.0.0.1
+            - name: SERVER_PORT
+              value: '8080'
+            - name: SERVER_SERVLET_SESSION_COOKIE_SECURE
+              value: 'true'
+            - name: SPRING_DATASOURCE_HIKARI_CONNECTIONTIMEOUT
+              value: '2000'
+            - name: SPRING_DATASOURCE_HIKARI_IDLETIMEOUT
+              value: '55000'
+            - name: SPRING_DATASOURCE_HIKARI_KEEPALIVETIME
+              value: '0'
+            - name: SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE
+              value: '5'
+            - name: SPRING_DATASOURCE_HIKARI_MINIMUMIDLE
+              value: '0'
+            - name: SPRING_DATASOURCE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: scim-server-ui-spring-env
+                  key: SPRING_DATASOURCE_PASSWORD
+            - name: SPRING_DATASOURCE_URL
+              value: jdbc:postgresql://postgres.poc-datastore.svc.cluster.local:5432/scim?currentSchema=scim&connectTimeout=2
+            - name: SPRING_DATASOURCE_USERNAME
+              value: svc_scim_ui
+            - name: SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_AUTH0_CLIENT_AUTHENTICATION_METHOD
+              value: none
+            - name: TZ
+              value: :/etc/localtime
+      initContainers:
+        - name: import-ca
+          image: *scimUi
+          imagePullPolicy: IfNotPresent
+          command:
+            - /usr/lib/jvm/temurin-25/bin/keytool
+          args:
+            - -importcert
+            - -noprompt
+            - -alias
+            - poc
+            - -storetype
+            - PKCS12
+            - -file
+            - /run/configmaps/trust/gateway.pem
+            - -keystore
+            - /tmp/localhost.p12
+            - -storepass
+            - changeit
+          volumeMounts:
+            - name: trust
+              mountPath: /run/configmaps/trust
+              readOnly: true
+            - name: truststore
+              mountPath: /tmp
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+      volumes:
+        - name: trust
+          projected:
+            sources:
+              - clusterTrustBundle:
+                  name: gateway
+                  path: gateway.pem
+        - name: truststore
+          emptyDir:
+            medium: Memory
+        - name: tmp
+          emptyDir:
+            medium: Memory
+        - name: run
+          emptyDir:
+            medium: Memory
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 30

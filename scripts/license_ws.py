@@ -12,13 +12,13 @@ IDENTIFIERS = {"sid": "objectSid", "guid": "objectGUID", "consistency-guid": "mS
 
 
 def seat_products():
-  # Toolbox and Grouper share this published file. Never grant from a pending policy.
-  catalog = json.loads(Path("/poc-volumes/grouper/permissions.json").read_bytes())
+  # Toolbox publishes this catalog to Grouper. Never grant from a pending policy.
+  catalog = json.loads(Path("/var/lib/poc/kube/permissions.json").read_bytes())
   return {p["id"]: p for p in catalog["products"] if p.get("seats")}
 
 
 def ws(path, operation, **fields):
-  conn = http.client.HTTPConnection("grouper-web", 8080, timeout=30)
+  conn = http.client.HTTPConnection("grouper-web.grouper.svc.cluster.local", 8080, timeout=30)
   try:
     conn.request(
       "POST", f"/grouper/servicesRest/v7_10_001/{path}?grouperOidcConfigId=world",

@@ -67,9 +67,9 @@ async function main() {
       );
       const { consistencyGuid } = adIdentifiers(applicant);
       const query = (sql: string) => execFileSync(
-        process.env.CONTAINER_ENGINE || 'docker',
-        ['compose', 'exec', '-T', 'postgres', 'psql', '-XqAtw', '-U', 'postgres', '-d', 'grouper',
-          '-v', 'ON_ERROR_STOP=1', '-v', 'group=' + tool.group, '-v', 'applicant=' + consistencyGuid],
+        process.env.CONTAINER_ENGINE || './scripts/k8s/engine.py',
+        ['exec', '-T', 'toolbox', 'poc-runtime', 'psql', '-qAt', '-d', 'grouper',
+          '-v', 'group=' + tool.group, '-v', 'applicant=' + consistencyGuid],
         { input: sql, encoding: 'utf8' },
       ).trim();
       // A cached row for the same employee and title may be an earlier, completed request.

@@ -64,12 +64,14 @@ async function main() {
 
     assert.ok(before.available.includes(group) && !before.memberships.includes(group),
       tool.title + ' 신청 자격과 대기 중인 신청을 확인하세요.');
-    const approver = tool.approvers.find(person => person !== applicant);
-    assert.ok(approver, '신청자와 다른 담당자가 필요합니다.');
-    assert.equal(app.approvers.length, tool.approvers.filter(person => person !== applicant).length);
+    const reviewers = tool.approvers.filter(person => tool.approvers.length === 1 || person !== applicant);
+    const approver = reviewers[0];
+    assert.ok(approver, '승인 담당자가 필요합니다.');
+    assert.equal(app.approvers.length, reviewers.length);
     const reason = app.placeholder.replace(/^예\)\s*/, '') + ' ' + Date.now();
     await button(card, tool.title + ' 신청').click();
-    await dialog(user).getByText(app.approvers.join(', '), { exact: true }).waitFor();
+    const reviewerLine = dialog(user).locator('.tool-requester').filter({ hasText: '승인 담당자' });
+    await reviewerLine.getByText(app.approvers.join(', '), { exact: true }).waitFor();
     await narrowLayout(user);
     assert.ok(await button(dialog(user), '신청하기').isDisabled());
     const requestError = await failNextRefresh(user);
@@ -77,10 +79,12 @@ async function main() {
     await requestError.waitFor();
     assert.ok(await button(card, tool.title + ' 신청').isDisabled());
     await user.setViewportSize({ width: 1280, height: 800 });
-    const personal = await refresh(user);
+    const personal = await until(user, data => data.history.some(item =>
+      item.reason === reason && item.state === 'groupManager'), 'request ready for review');
     await requestError.waitFor({ state: 'hidden' });
     const own = personal.history.find(item => item.reason === reason);
-    assert.ok(own && !personal.approvals.some(item => item.id === own.id));
+    assert.ok(own);
+    assert.equal(personal.approvals.some(item => item.id === own.id), approver === applicant);
     assert.deepEqual(own.approvers, app.approvers, '신청 창과 내 신청에 표시된 승인 담당자가 다릅니다.');
     assert.equal(personal.available.includes(group), false);
 
@@ -90,7 +94,6 @@ async function main() {
       'pending review');
     assert.equal(dashboard.login, approver);
     assert.ok(dashboard.managed.includes(group));
-    if (tool.approvers.length === 1) assert.ok(!dashboard.available.includes(group));
     assert.ok(app.approvers.includes(dashboard.employee), tool.title + ' 담당자 표시를 확인하세요.');
     const item = dashboard.approvals.find(entry => entry.id === own.id);
     assert.ok(item);

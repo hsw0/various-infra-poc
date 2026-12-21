@@ -20,8 +20,29 @@ RESET ROLE;
 \i :seats_sql
 \i :notifications_sql
 \i :backstage_sql
--- Refreshing the views on startup must retain the existing reader's grant.
+-- A previous installation stored successful deliveries under Backstage's schema.
+\connect grouper
+CREATE SCHEMA groups AUTHORIZATION svc_backstage;
+GRANT USAGE ON SCHEMA ext TO svc_backstage;
+GRANT SELECT ON ext.portal_workflow_notifications TO svc_backstage;
+SET ROLE svc_backstage;
+CREATE TABLE groups.notification_receipts (
+  id varchar(126), action varchar(32), recipient varchar(126), PRIMARY KEY (id, action, recipient)
+);
+INSERT INTO groups.notification_receipts VALUES ('old', 'approve', 'previous');
+RESET ROLE;
 \i :notifications_sql
+\i :notifications_sql
+DO $$
+BEGIN
+  ASSERT (SELECT count(*) FROM ext.portal_notification_receipts WHERE id = 'old' AND sent_at IS NOT NULL) = 1;
+  ASSERT NOT has_database_privilege('svc_backstage', 'grouper', 'CONNECT');
+  ASSERT NOT has_schema_privilege('svc_backstage', 'ext', 'USAGE');
+  ASSERT NOT has_table_privilege('svc_backstage', 'ext.portal_workflow_notifications', 'SELECT');
+  ASSERT NOT has_table_privilege('svc_backstage', 'ext.portal_notification_receipts', 'SELECT,INSERT');
+END
+$$;
+DELETE FROM ext.portal_notification_receipts WHERE id = 'old';
 
 BEGIN;
 SET LOCAL plpgsql.check_asserts = on;
@@ -117,6 +138,15 @@ END $$;
 
 -- Handover before the first poll. Neither open workflow should notify Sofia.
 SET LOCAL ROLE NONE;
+SAVEPOINT sole_reviewer;
+UPDATE grouper_memberships_lw_v SET subject_id = :'wf_minji' WHERE group_id = 'aws-review' AND subject_source = 'ad';
+DO $$
+BEGIN
+  ASSERT (SELECT array_agg(recipient_login::text) FROM portal_workflow_notifications WHERE id = 'aws')
+    = ARRAY['minji.kim'];
+END $$;
+ROLLBACK TO sole_reviewer;
+RELEASE SAVEPOINT sole_reviewer;
 UPDATE grouper_memberships_lw_v SET subject_id = :'wf_jisoo'
   WHERE group_id = 'aws-review' AND subject_id = :'wf_sofia';
 SET LOCAL ROLE svc_grouper;
@@ -130,18 +160,11 @@ INSERT INTO portal_seat_requests (id, service, applicant, display_name, seat, ce
   VALUES ('cancel','chatgpt',:'wf_minji','김민지','Return',0,'분석 종료','{"seat":"Enterprise","cents":3000}');
 UPDATE portal_seat_requests SET state = 'cancelled', decided_at = now() WHERE id = 'cancel';
 
-SET LOCAL ROLE svc_backstage;
 DO $$
 BEGIN
-  ASSERT NOT has_table_privilege(current_user, 'portal_workflow_notifications', 'INSERT,UPDATE,DELETE');
-  ASSERT NOT has_table_privilege(current_user, 'portal_workflow_forms', 'SELECT');
-  ASSERT NOT has_table_privilege(current_user, 'portal_current_workflow_notifications', 'SELECT');
-  ASSERT NOT has_table_privilege(current_user, 'portal_pending_seat_approvers', 'SELECT');
-  ASSERT NOT has_table_privilege(current_user, 'portal_pending_seat_notifications', 'SELECT');
   ASSERT to_regclass('ext.portal_approval_requests') IS NULL;
   ASSERT NOT has_table_privilege('svc_scim', 'portal_workflow_notifications', 'SELECT');
   ASSERT NOT has_table_privilege('svc_backstage', 'portal_workflow_applications', 'SELECT');
-  ASSERT NOT has_table_privilege(current_user, 'portal_employees', 'SELECT');
   ASSERT (SELECT bool_and(recipient::uuid::text = recipient AND recipient <> recipient_login)
     FROM portal_workflow_notifications);
   ASSERT (SELECT array_agg(id || '/' || action || '/' || recipient_login ORDER BY id, action, recipient)
@@ -150,18 +173,13 @@ BEGIN
       'transfer/request/daniel.cho', 'vpn/request/bob', 'vpn-mobile/request/jisoo.han'];
   ASSERT (SELECT workflow_name FROM portal_workflow_notifications WHERE id = 'vpn') = '재택근무용 원격 접속';
   ASSERT (SELECT workflow_name FROM portal_workflow_notifications WHERE id = 'vpn-mobile') = '출장용 원격 접속';
-  ASSERT NOT has_schema_privilege(current_user, 'grouper', 'USAGE');
-  ASSERT NOT has_table_privilege(current_user, 'portal_seat_products', 'SELECT');
   ASSERT NOT EXISTS (SELECT FROM portal_workflow_notifications WHERE id = 'aws' AND workflow_name IS NOT NULL);
   ASSERT (SELECT bool_and(workflow_name = '회사 AI 도우미') FROM portal_workflow_notifications WHERE id = 'fast');
   ASSERT (SELECT workflow_name FROM portal_workflow_notifications WHERE id = 'transfer') = '디자인 도구';
   ASSERT (SELECT bool_and(group_name = 'app:chatgpt:users') FROM portal_workflow_notifications WHERE id = 'fast');
 END
 $$;
-CREATE TABLE groups.notification_receipts (
-  id varchar(126), action varchar(32), recipient varchar(126), PRIMARY KEY (id, action, recipient)
-);
-INSERT INTO groups.notification_receipts SELECT id, action, recipient FROM portal_workflow_notifications;
+INSERT INTO portal_notification_receipts (id, action, recipient) SELECT id, action, recipient FROM portal_workflow_notifications;
 
 -- Reassign Figma while pending. The former approver already has a receipt.
 SET LOCAL ROLE NONE;
@@ -178,16 +196,16 @@ BEGIN
   ASSERT NOT FOUND;
 END
 $$;
-SET LOCAL ROLE svc_backstage;
+SET LOCAL ROLE svc_grouper;
 DO $$
 BEGIN
   ASSERT (SELECT array_agg(recipient_login) FROM portal_workflow_notifications WHERE id = 'transfer')
     = ARRAY['jisoo.han'];
 END
 $$;
-INSERT INTO groups.notification_receipts
+INSERT INTO portal_notification_receipts (id, action, recipient)
 SELECT e.id, e.action, e.recipient FROM portal_workflow_notifications e
-LEFT JOIN groups.notification_receipts r USING (id, action, recipient) WHERE r.id IS NULL;
+LEFT JOIN portal_notification_receipts r USING (id, action, recipient) WHERE r.id IS NULL;
 
 SET LOCAL ROLE svc_grouper;
 UPDATE portal_seat_requests SET state = 'rejected', reviewer = :'wf_jisoo', decided_at = now() WHERE id = 'transfer';
@@ -227,19 +245,24 @@ INSERT INTO grouper_memberships_lw_v VALUES ('app:approvers:figmaSeats','members
 -- The two forms share reviewers. Only the pending AWS request follows the new reviewer.
 UPDATE grouper_memberships_lw_v SET subject_id = :'wf_maya'
   WHERE group_id = 'aws-review' AND subject_id = :'wf_jisoo';
-SET LOCAL ROLE svc_backstage;
+SET LOCAL ROLE svc_grouper;
 DO $$
 BEGIN
   ASSERT (SELECT count(*) FROM portal_workflow_notifications) = 6;
-  ASSERT (SELECT count(*) FROM groups.notification_receipts) = 7;
+  ASSERT (SELECT count(*) FROM portal_notification_receipts) = 7;
   ASSERT (SELECT array_agg(id || '/' || recipient_login ORDER BY id)
     FROM portal_workflow_notifications WHERE action = 'request') = ARRAY['aws/maya.patel'];
   ASSERT (SELECT array_agg(e.id || '/' || e.action || '/' || e.recipient_login ORDER BY e.id)
-    FROM portal_workflow_notifications e LEFT JOIN groups.notification_receipts r USING (id, action, recipient)
-    WHERE r.id IS NULL) = ARRAY['aws/request/maya.patel', 'transfer/disapprove/minji.kim',
+    FROM portal_pending_notifications e) = ARRAY['aws/request/maya.patel', 'transfer/disapprove/minji.kim',
       'vpn/approve/minji.kim', 'vpn-mobile/disapprove/minji.kim'];
+  INSERT INTO portal_notification_receipts (id, action, recipient, sent_at, retry_after)
+    SELECT id, action, recipient, NULL, now() + interval '1 minute' FROM portal_pending_notifications WHERE id = 'aws';
+  ASSERT (SELECT count(*) FROM portal_pending_notifications) = 3;
+  UPDATE portal_notification_receipts SET retry_after = now() WHERE id = 'aws' AND sent_at IS NULL;
+  ASSERT (SELECT count(*) FROM portal_pending_notifications) = 4;
+  DELETE FROM portal_notification_receipts WHERE id = 'aws' AND sent_at IS NULL;
   -- Historical receipts remain, but only results are eligible for delivery.
-  ASSERT (SELECT count(*) FROM groups.notification_receipts WHERE id = 'transfer' AND action = 'request') = 2;
+  ASSERT (SELECT count(*) FROM portal_notification_receipts WHERE id = 'transfer' AND action = 'request') = 2;
   ASSERT (SELECT array_agg(action || '/' || workflow_name ORDER BY id, action)
     FROM portal_workflow_notifications WHERE group_name = 'access:VPN') =
     ARRAY['approve/재택근무용 원격 접속', 'approve/재택근무용 원격 접속', 'disapprove/출장용 원격 접속'];
@@ -256,7 +279,7 @@ BEGIN
   UPDATE grouper_members SET subject_identifier2 = 'minji.park' WHERE id = 'wf-minji';
   ASSERT (SELECT count(*) FROM portal_workflow_notifications WHERE recipient = applicant_id
     AND recipient_login = 'minji.park') = 4;
-  ASSERT EXISTS (SELECT FROM groups.notification_receipts WHERE id = 'fast' AND recipient = applicant_id);
+  ASSERT EXISTS (SELECT FROM portal_notification_receipts WHERE id = 'fast' AND recipient = applicant_id);
 
   UPDATE grouper_members SET subject_identifier2 = NULL WHERE id = 'wf-minji';
   ASSERT NOT EXISTS (SELECT FROM portal_workflow_notifications WHERE recipient = applicant_id);

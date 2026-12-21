@@ -1,0 +1,53 @@
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata:
+  name: runtime-keys
+  namespace: external-secrets
+spec:
+  # Each entry gets a separate random password. Hex also works in env files and Valkey ACLs.
+  length: 32
+  digits: 8
+  symbols: 0
+  allowRepeat: true
+  encoding: hex
+  secretKeys:
+    - backstage-oidc
+    - backstage-session
+    - grouper-oidc
+    - scim-cursor
+    - smtp-grouper
+    - smtp-keycloak
+    - valkey-admin
+    - valkey-default
+    - valkey-fault
+    - valkey-quota
+    - valkey-rls
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: runtime-keys
+  namespace: external-secrets
+spec:
+  refreshPolicy: CreatedOnce
+  dataFrom:
+    - sourceRef:
+        generatorRef:
+          apiVersion: generators.external-secrets.io/v1alpha1
+          kind: Password
+          name: runtime-keys
+---
+# Each catalog client has its own ExternalSecret with explicit renewal.
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata:
+  name: oidc-client
+  namespace: external-secrets
+spec:
+  length: 32
+  digits: 8
+  symbols: 0
+  allowRepeat: true
+  encoding: hex
+  secretKeys:
+    - client-secret

@@ -1,0 +1,120 @@
+# Optional rate limiting for limits, gateway-tests and all.
+global:
+  images:
+    ratelimit:
+      image: &rlsImage localhost/envoygateway-poc-rls:0.1.0
+config:
+  envoyGateway:
+    rateLimit:
+      backend:
+        type: Redis
+        redis:
+          url: 'valkey.poc-gateway.svc.cluster.local:6379'
+      timeout: 100ms
+      failClosed: true
+    provider:
+      kubernetes:
+        rateLimitDeployment:
+          name: rls
+          replicas: 1
+          # Only one experiment server may bind /metrics/rls.sock.
+          strategy:
+            type: Recreate
+          patch:
+            type: JSONMerge
+            value:
+              spec:
+                template:
+                  metadata:
+                    annotations:
+                      prometheus.io/path: null
+                      prometheus.io/port: null
+                      prometheus.io/scrape: null
+                  spec:
+                    containers:
+                      - name: rls
+                        image: *rlsImage
+                        imagePullPolicy: Never
+                        volumeMounts:
+                          - name: certs
+                            mountPath: /run/secrets/rls
+                            readOnly: true
+                          - name: run-secrets
+                            mountPath: /run/secrets/valkey
+                            readOnly: true
+                          - name: metrics
+                            mountPath: /metrics
+                          - name: tmp
+                            mountPath: /tmp
+                          - name: run
+                            mountPath: /run
+                        securityContext:
+                          runAsNonRoot: true
+                          readOnlyRootFilesystem: true
+                        env:
+                          - name: CACHE_KEY_PREFIX
+                            value: 'poc:rls:'
+                          - name: CONFIG_GRPC_XDS_CLIENT_TLS_CERT
+                            value: /run/secrets/rls/tls.crt
+                          - name: CONFIG_GRPC_XDS_CLIENT_TLS_KEY
+                            value: /run/secrets/rls/tls.key
+                          - name: CONFIG_GRPC_XDS_NODE_ID
+                            value: envoy-ratelimit
+                          - name: CONFIG_GRPC_XDS_SERVER_TLS_CACERT
+                            value: /run/secrets/rls/ca.crt
+                          - name: CONFIG_GRPC_XDS_SERVER_TLS_SAN
+                            value: envoy-gateway
+                          - name: CONFIG_GRPC_XDS_SERVER_URL
+                            value: envoy-gateway.envoygateway-system.svc.cluster.local:18001
+                          - name: CONFIG_GRPC_XDS_SERVER_USE_TLS
+                            value: 'true'
+                          - name: CONFIG_TYPE
+                            value: GRPC_XDS_SOTW
+                          - name: GRPC_CLIENT_TLS_CACERT
+                            value: /run/secrets/rls/ca.crt
+                          - name: GRPC_CLIENT_TLS_SAN
+                            value: '*.envoygateway-system'
+                          - name: GRPC_SERVER_TLS_CERT
+                            value: /run/secrets/rls/tls.crt
+                          - name: GRPC_SERVER_TLS_KEY
+                            value: /run/secrets/rls/tls.key
+                          - name: GRPC_SERVER_USE_TLS
+                            value: 'true'
+                          - name: LOG_LEVEL
+                            value: info
+                          - name: QUOTA_VALKEY_ADDR
+                            value: valkey.poc-gateway.svc.cluster.local:6379
+                          - name: QUOTA_VALKEY_PASSWORD_FILE
+                            value: /run/secrets/valkey/quota
+                          - name: REDIS_AUTH_FILE
+                            value: /run/secrets/valkey/redis-auth
+                          - name: REDIS_SOCKET_TYPE
+                            value: tcp
+                          - name: REDIS_URL
+                            value: valkey.poc-gateway.svc.cluster.local:6379
+                          - name: SHEDDING_CONTROL_SOCKET
+                            value: /metrics/rls.sock
+                          - name: USE_STATSD
+                            value: 'false'
+                    volumes:
+                      - name: certs
+                        secret: {secretName: envoy-rate-limit}
+                      - name: run-secrets
+                        secret: {secretName: rls-valkey}
+                      - name: metrics
+                        hostPath:
+                          path: /var/lib/poc/metrics-data
+                          type: DirectoryOrCreate
+                      - name: tmp
+                        emptyDir:
+                          medium: Memory
+                      - name: run
+                        emptyDir:
+                          medium: Memory
+                    automountServiceAccountToken: true
+                    enableServiceLinks: false
+                    terminationGracePeriodSeconds: 30
+                    securityContext:
+                      supplementalGroups:
+                        - 10001
+                    serviceAccountName: cpu-reader

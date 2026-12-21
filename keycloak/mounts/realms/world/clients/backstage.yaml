@@ -27,7 +27,7 @@ roles:
   client:
     backstage:
       - name: signin
-# 관리 API 문서에서 요청을 보낼 때는 로그인한 관리자가 이미 가진 역할만 사용할 수 있다.
+# 관리 API 문서에서 요청을 보내도 로그인한 관리자에게 부여된 역할만 쓸 수 있다.
 # 역할을 부여할 그룹은 groups.yaml에서 정한다.
 clientScopeMappings:
   realm-management:

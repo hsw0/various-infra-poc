@@ -1,9 +1,0 @@
-apiVersion: extension.envoygateway.syscall.io/v1alpha1
-kind: GatewayErrorPolicy
-metadata:
-  namespace: poc
-  name: gateway-errors
-spec:
-  targetRef: {group: gateway.networking.k8s.io, kind: Gateway, name: example}
-  lua:
-    configMapRef: {name: gateway-errors, key: errors.lua}

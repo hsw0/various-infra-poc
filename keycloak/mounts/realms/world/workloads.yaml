@@ -1,0 +1,53 @@
+realm: world
+clients:
+  # Resource server only. No browser login or client credentials grant.
+  - clientId: workload-api
+    protocol: openid-connect
+    bearerOnly: true
+    standardFlowEnabled: false
+    directAccessGrantsEnabled: false
+    fullScopeAllowed: false
+  - clientId: workload-probe
+    protocol: openid-connect
+    clientAuthenticatorType: federated-jwt
+    publicClient: false
+    serviceAccountsEnabled: true
+    standardFlowEnabled: false
+    directAccessGrantsEnabled: false
+    fullScopeAllowed: false
+    defaultClientScopes: [basic]
+    optionalClientScopes: []
+    attributes:
+      jwt.credential.issuer: kubernetes
+      jwt.credential.sub: system:serviceaccount:tests:workload-probe
+      access.token.lifespan: '120'
+    protocolMappers:
+      - name: workload-api
+        protocol: openid-connect
+        protocolMapper: oidc-audience-mapper
+        config:
+          included.client.audience: workload-api
+          access.token.claim: 'true'
+          id.token.claim: 'false'
+  - clientId: grouper-notifications
+    protocol: openid-connect
+    clientAuthenticatorType: federated-jwt
+    publicClient: false
+    serviceAccountsEnabled: true
+    standardFlowEnabled: false
+    directAccessGrantsEnabled: false
+    fullScopeAllowed: false
+    defaultClientScopes: [basic]
+    optionalClientScopes: []
+    attributes:
+      jwt.credential.issuer: kubernetes
+      jwt.credential.sub: system:serviceaccount:grouper:grouper-worker
+      access.token.lifespan: '120'
+    protocolMappers:
+      - name: backstage-notifications
+        protocol: openid-connect
+        protocolMapper: oidc-audience-mapper
+        config:
+          included.custom.audience: backstage-notifications
+          access.token.claim: 'true'
+          id.token.claim: 'false'

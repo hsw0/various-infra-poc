@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: toolbox
+  namespace: toolbox
+  annotations:
+    poc.localhost/host-aliases: toolbox.directory.poc.test
+  labels:
+    app.kubernetes.io/part-of: infra-poc
+spec:
+  selector:
+    app.kubernetes.io/name: toolbox
+  ports:
+    - name: ssh
+      port: 22
+      protocol: TCP

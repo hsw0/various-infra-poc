@@ -143,7 +143,7 @@ if (actor.sourceId == 'ad') {
       return null
     }
     if (action == 'request') {
-      def reviewers = query('select subject_id from ext.portal_reviewers where group_name = ? and subject_id <> ?',
+      def reviewers = query('select subject_id from ext.portal_reviewers where group_name = ? and (sole or subject_id <> ?)',
         'app:approvers:' + service + 'Seats', actor.id).selectList(String) as Set
       if (!reviewers || !SubjectFinder.findByIds(reviewers, 'ad', false, true)) return null
       def reason = input.path('reason').asText('').strip()

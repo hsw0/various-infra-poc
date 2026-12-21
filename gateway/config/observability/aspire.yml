@@ -1,0 +1,19 @@
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  namespace: poc-gateway
+  name: aspire-ui
+spec:
+  parentRefs: [{name: example, sectionName: https}]
+  hostnames:
+    - aspire.poc.localhost
+  rules:
+    - filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            set:
+              - name: X-Forwarded-Proto
+                value: https
+            remove:
+              - X-Forwarded-Host
+      backendRefs: [{name: aspire, namespace: observability, port: 8080}]
