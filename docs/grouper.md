@@ -26,9 +26,9 @@ Backstage의 **내 서비스 계정**에서는 서비스별로 본인의 로그�
 
 아래는 Alice가 [Grouper에서 김민지의 프로필][minji]을 연 화면입니다. 같은 실습 환경에서 [Backstage의 김민지 프로필](https://backstage.poc.localhost:8443/catalog/default/user/minji.kim)을 열고 서비스별 사용자 ID를 대조해 보세요. [김민지 본인이 확인한 ID](scim.md#반납-뒤에도-계정이-활성으로-보일-때)와도 일치해야 합니다. 설치할 때마다 ID는 달라집니다.
 
-![김민지의 사내 아이디, 이름, 이메일, 부서, 직책, 직무, AD SID와 두 GUID 아래에 AWS·ChatGPT Enterprise·Figma·Slack 사용자 ID가 표시된 Grouper 프로필](images/grouper-profile.png)
+<img src="images/grouper-profile.png" width="760" alt="김민지의 사내 아이디, 이름, 이메일, 부서, 직책, 직무, AD SID와 두 GUID 아래에 Slack 사용자 ID가 표시된 Grouper 프로필">
 
-이 화면을 열었을 때 김민지는 이미 AWS 권한을 모두 반납한 상태였습니다. **사용자 ID가 보여도 해당 서비스를 쓸 수 있는지는 따로 확인해야 합니다.** 아래 표에서 서비스별로 확인할 곳을 찾으세요.
+**사용자 ID가 보여도 해당 서비스를 쓸 수 있는지는 따로 확인해야 합니다.** 아래 표에서 서비스별로 확인할 곳을 찾으세요.
 
 | 서비스 | 첫 계정이 생기는 시점 | 권한을 확인할 곳 |
 | --- | --- | --- |

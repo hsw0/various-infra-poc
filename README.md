@@ -4,7 +4,7 @@
 
 [설치와 로그인](docs/setup.md) · [📷 화면으로 따라 하기](docs/walkthrough.md) · [직원 포털 사용법](docs/portal.md) · [권한과 승인자 관리](docs/workflows.md) · [자동 테스트](docs/testing.md)
 
-![김민지의 업무 도구 화면. 서비스별 좌석과 권한, 자동 등록된 Slack 계정, 사내 앱 신청을 한곳에서 확인할 수 있습니다.](docs/images/employee-portal.png)
+<img src="docs/images/employee-portal.png" width="1420" alt="김민지의 업무 도구 화면. 서비스별 좌석과 권한, 자동 등록된 Slack 계정, 사내 앱 신청을 한곳에서 확인할 수 있습니다.">
 
 ## 경영 지표 열람을 신청하고 승인해 보세요
 

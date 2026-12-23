@@ -15,7 +15,7 @@ SCIM은 사내 사용자와 그룹 정보를 서비스에 동기화하는 표준
 
 ### Slack 직원 프로필 자동 동기화
 
-![김민지의 내 서비스 계정에 자동으로 등록된 Slack 프로필과 사용자 ID 복사 버튼](images/slack-account.png)
+<img src="images/slack-account.png" width="560" alt="김민지의 내 서비스 계정에 자동으로 등록된 Slack 프로필과 사용자 ID 복사 버튼">
 
 실습용 로컬 SCIM 서버는 사용자 ID로 UUID를 반환합니다. 실제 Slack에서는 `U123ABC456` 같은 값을 볼 수 있습니다. 포털의 **Slack 사용자 ID**를 아래 단계에서 확인할 관리 화면의 `id`와 비교하세요. 이 ID는 이메일이나 사내 아이디와 용도가 다릅니다.
 
@@ -58,7 +58,7 @@ VPN, Reporting, DataResearch는 [사내 앱별 AD 그룹](oidc.md#업무-도구�
 
 김민지는 AWS 권한 세 개, Figma 팀 권한과 좌석, ChatGPT Enterprise 좌석을 모두 반납했습니다. 아래 [내 프로필](https://backstage.poc.localhost:8443/settings) 화면에는 반납 후에도 각 서비스의 사용자 ID와 활성 상태가 표시됩니다. 김민지는 재직 중이므로 Slack을 계속 사용합니다.
 
-![김민지의 내 서비스 계정에 ChatGPT Enterprise, Figma, AWS, Slack의 사용자 ID와 활성 상태가 남아 있습니다.](images/backstage-retained.png)
+<img src="images/backstage-retained.png" width="562" alt="김민지의 내 서비스 계정에 ChatGPT Enterprise, Figma, AWS, Slack의 사용자 ID와 활성 상태가 남아 있습니다.">
 
 **활성**은 각 서비스가 마지막으로 알려 준 계정 상태입니다. 예를 들어 AWS 행에서 **IAM Identity Center 사용자 ID**를 복사해 두면 다음에 권한을 받았을 때 같은 계정인지 비교할 수 있습니다. 현재 권한은 **내 업무 권한**에서 확인하세요. **반납 처리 중**이면 동기화가 끝난 뒤 한 번 더 확인합니다.
 
