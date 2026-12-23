@@ -116,14 +116,6 @@ spec:
               value: /run/configmaps/trust/ad-dc.pem,/run/configmaps/trust/gateway.pem
             - name: KC_VAULT_DIR
               value: /run/secrets/vault
-            - name: LANG
-              value: C
-            - name: LC_COLLATE
-              value: C
-            - name: LC_CTYPE
-              value: C.UTF8
-            - name: TZ
-              value: :/etc/localtime
       volumes:
         - name: kubernetes
           projected:

@@ -46,15 +46,6 @@ spec:
           securityContext:
             runAsNonRoot: true
             readOnlyRootFilesystem: true
-          env:
-            - name: LANG
-              value: C
-            - name: LC_COLLATE
-              value: C
-            - name: LC_CTYPE
-              value: C.UTF8
-            - name: TZ
-              value: :/etc/localtime
       volumes:
         - name: run-notifications
           configMap:

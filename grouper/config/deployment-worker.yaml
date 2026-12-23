@@ -102,12 +102,6 @@ spec:
               value: https://grouper.poc.localhost:8443/grouper
             - name: JAVA_TOOL_OPTIONS
               value: -Djavax.net.ssl.trustStore=/tmp/grouper-runtime/cacerts -Duser.home=/tmp
-            - name: LANG
-              value: C
-            - name: LC_COLLATE
-              value: C
-            - name: LC_CTYPE
-              value: C.UTF8
             - name: LDAP_BIND_USER
               value: svc_grouper@directory.poc.test
             - name: LDAP_URL
@@ -125,8 +119,6 @@ spec:
               value: https://sso.poc.localhost:8443/realms/world
             - name: SMTP_PASSWORD_FILE
               value: /run/secrets/grouper-smtp
-            - name: TZ
-              value: :/etc/localtime
       volumes:
         - name: run-secrets
           projected:
