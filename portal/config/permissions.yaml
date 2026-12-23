@@ -2,7 +2,7 @@
 # 한 번 정한 권한 id와 좌석 code는 바꾸지 않습니다. 승인자와 운영자는 AD 로그인 ID로 지정합니다.
 # budget은 신청서에 미리 채우는 월 예산(USD)입니다.
 # fulfillment가 groupBudget이면 그룹 가입과 개인별 월 예산을 함께 관리합니다. manual이면 운영자가 좌석 배정을 확정합니다.
-# 사내 앱의 가입·탈퇴를 Slack에 알리려면 해당 application에서 notifySlack을 켭니다.
+# 사내 앱의 가입·탈퇴 알림은 해당 application의 notifications에 지정합니다.
 apiVersion: portal.syscall.io/v1alpha1
 kind: AccessPolicy
 metadata:
@@ -101,7 +101,8 @@ spec:
   targetRef: {group: portal.syscall.io, kind: Component, name: vpn}
   application:
     name: VPN
-    notifySlack: true
+    notifications:
+      - {event: MembershipChanged, provider: Slack}
     request:
       approvers: [bob]
 ---
@@ -114,7 +115,8 @@ spec:
   targetRef: {group: portal.syscall.io, kind: Component, name: reporting}
   application:
     name: Reporting
-    notifySlack: true
+    notifications:
+      - {event: MembershipChanged, provider: Slack}
     request:
       approvers: [bob, maya.patel]
 ---

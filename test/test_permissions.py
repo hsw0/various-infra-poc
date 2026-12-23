@@ -61,17 +61,25 @@ class Permissions(unittest.TestCase):
     def test_slack_membership_notifications_are_opt_in(self):
         original = ["access:Reporting", "access:VPN"]
         self.assertEqual(self.compile(self.app, self.rule)["slackGroups"], original)
-        self.rule["spec"]["application"]["notifySlack"] = True
+        application = self.rule["spec"]["application"]
+        notification = {"event": "MembershipChanged", "provider": "Slack"}
+        application["notifications"] = [notification]
         changed = self.compile(self.app, self.rule)
         self.assertEqual(changed["slackGroups"], sorted([*original, "access:TestForecast"]))
-        self.assertNotIn("notifySlack", permissions.render(changed)["requests"]["access:TestForecast"])
+        self.assertNotIn("notifications", permissions.render(changed)["requests"]["access:TestForecast"])
         for name in ("vpn", "reporting"):
-            self.spec(name, "application")["application"]["notifySlack"] = False
+            self.spec(name, "application")["application"]["notifications"] = []
         self.assertEqual(self.compile()["slackGroups"], [])
         self.assertEqual(sync_access.slack_filter([]), "false")
         self.assertEqual(sync_access.slack_filter(self.compile(self.app, self.rule)["slackGroups"]),
                          "event.groupName eq 'access:TestForecast'")
-        self.rule["spec"]["application"]["notifySlack"] = "false"
+        application["notifications"] = [notification, notification]
+        with self.assertRaisesRegex(ValueError, "distinct supported"):
+            self.compile(self.app, self.rule)
+        del application["notifications"]
+        application["notifySlack"] = True
+        self.assertEqual(self.compile(self.app, self.rule)["slackGroups"], ["access:TestForecast"])
+        application["notifySlack"] = "false"
         with self.assertRaisesRegex(ValueError, "notifySlack"):
             self.compile(self.app, self.rule)
 
