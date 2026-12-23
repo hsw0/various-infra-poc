@@ -268,9 +268,14 @@ def issue_certificate(file):
     run([*KUBECTL, "-n", meta["namespace"], "wait", "--for=condition=Ready", "certificate/" + meta["name"], "--timeout=90s"])
 
 
-def install(name):
+def install(name, *, standalone=False):
     if name in upstream.CHARTS:
-        apply(manifests.namespaces())
+        # Lab startup already applies all namespace manifests during prepare().
+        if standalone:
+            namespaces = {upstream.CHARTS[name]}
+            if name == "headlamp":
+                namespaces.add(upstream.GATEWAY_NAMESPACE)
+            apply(obj for obj in manifests.namespaces() if obj["metadata"]["name"] in namespaces)
         install_chart(name)
     elif name == "external-secrets-crds":
         install_crds(name, upstream.generator_crds())
@@ -544,7 +549,11 @@ def main(action, *args):
     elif action == "prepare":
         prepare(*args)
     elif action == "install":
-        install(*args)
+        parser = argparse.ArgumentParser()
+        parser.add_argument("name")
+        parser.add_argument("--standalone", action="store_true")
+        options = parser.parse_args(args)
+        install(options.name, standalone=options.standalone)
     elif action == "init-api":
         init_api()
     elif action == "configure-api":

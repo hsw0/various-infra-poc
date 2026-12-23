@@ -17,7 +17,7 @@ start_lab() {
     echo "[node] Start $node"
     start_node
     if [[ $1 == install ]]; then
-        "$CONTAINER_ENGINE" install "$target"
+        "$CONTAINER_ENGINE" install --standalone "$target"
         return
     fi
     POC_CONFIG_ROOT=$(prepare_config)

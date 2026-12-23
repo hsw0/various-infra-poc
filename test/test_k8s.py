@@ -238,6 +238,25 @@ class NodeRuntime(unittest.TestCase):
         self.assertNotIn("--force-conflicts", config_call.args[0])
         self.assertIn("--force-conflicts", workload_call.args[0])
 
+    def test_chart_install_only_prepares_namespaces_when_called_standalone(self):
+        for args, expected in (
+            (("cert-manager",), set()),
+            (("--standalone", "cert-manager"), {"cert-manager"}),
+            (("--standalone", "headlamp"), {"headlamp", "poc-gateway"}),
+        ):
+            with (
+                self.subTest(args=args),
+                patch.object(engine, "apply") as apply,
+                patch.object(engine, "install_chart") as chart,
+            ):
+                engine.main("install", *args)
+                chart.assert_called_once_with(args[-1])
+                if expected:
+                    apply.assert_called_once()
+                    self.assertEqual({obj["metadata"]["name"] for obj in apply.call_args.args[0]}, expected)
+                else:
+                    apply.assert_not_called()
+
     def test_shutdown_stops_gateway_controller_first_and_preserves_other_dependencies(self):
         obj = {"spec": {"selector": {"matchLabels": {"app.kubernetes.io/name": "example"}}}}
         with (
