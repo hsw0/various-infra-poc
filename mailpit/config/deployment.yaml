@@ -21,6 +21,22 @@ spec:
         - name: mailpit
           image: docker.io/axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
           imagePullPolicy: IfNotPresent
+          startupProbe:
+            httpGet: &mailpit-live
+              path: /livez
+              port: 8025
+            periodSeconds: 1
+            failureThreshold: 60
+          livenessProbe:
+            httpGet: *mailpit-live
+            periodSeconds: 10
+            timeoutSeconds: 3
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: 8025
+            periodSeconds: 5
+            timeoutSeconds: 2
           volumeMounts:
             - name: smtp
               mountPath: /run/secrets/smtp

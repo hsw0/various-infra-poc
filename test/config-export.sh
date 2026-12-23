@@ -64,6 +64,31 @@ test ! -e "$fixture/roundtrip/.local"
 test ! -e "$fixture/roundtrip/ad/mounts/private.key"
 test ! -e "$fixture/roundtrip/backstage/mounts/app-config.local.yaml"
 
+keycloak_clients=keycloak/mounts/realms/world/clients
+mkdir "$fixture/client-deploy"
+git -C "$fixture/full" init -q
+printf 'realm: world\nclients: []\n' >"$fixture/full/$keycloak_clients/new-app.yaml"
+git -C "$fixture/full" add -- "$keycloak_clients"
+printf 'private scratch\n' >"$fixture/full/$keycloak_clients/local-only.yaml"
+bash "$fixture/full/scripts/export-config.sh" "$fixture/client-deploy"
+test -f "$fixture/client-deploy/$keycloak_clients/new-app.yaml"
+test ! -e "$fixture/client-deploy/$keycloak_clients/local-only.yaml"
+python3 - "$fixture/client-deploy" <<'PY'
+import sys
+from pathlib import Path
+
+from scripts.k8s import manifests
+
+config = Path(sys.argv[1]).resolve()
+pod = manifests.template("keycloak")["spec"]["template"]["spec"]
+configmap, = manifests.public_configmaps(pod, "keycloak", config)
+volume = next(v["configMap"] for v in pod["volumes"] if v["name"] == "run-configmaps-keycloak")
+path = "realms/world/clients/new-app.yaml"
+assert {"key": "client.new-app.yaml", "path": path} in volume["items"]
+assert configmap["data"]["client.new-app.yaml"] == (config / "keycloak/mounts" / path).read_text()
+assert "client.local-only.yaml" not in configmap["data"]
+PY
+
 (
   cp scripts/{codex-cloud,kind,lab,host}.sh "$fixture/full/scripts/"
   cp poc "$fixture/full/"

@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Allow only the source files consumed by the runtime and the test container.
-# Do not archive directories or expand globs that could include local secrets.
+# Allow only public source files consumed by the runtime and test container.
 files=(
   ad/mounts/{ad.sh,contractors.psv,dc-policy.conf,idmap_init.ldif,service-access.sh,staff.psv}
   backstage/mounts/{app-config.backend.yaml,app-config.integrations.yaml,examples/catalog.yaml}
@@ -24,12 +23,11 @@ files=(
   keycloak/mounts/{krb5.conf,reconcile.sh,realms/master/realm.yaml}
   keycloak/mounts/postgres/init.sql
   keycloak/mounts/realms/world/{api-scopes,application,authentication,federation,groups,identity-providers,profile,realm,workloads}.yaml
-  keycloak/mounts/realms/world/clients/{aspire,backstage,gateway,grouper,kubernetes,scim-ui}.yaml
   mock-idp/mounts/{accounts.html,config.json}
   postgres/mounts/init-toolbox.sql
-  scim/mounts/postgres/{check,init}.sql
-  scim/mounts/postgres/schema/sql/{V1__init_common_schema,V2__alter_request_path_to_text,V3__add_case_insensitive_user_name_unique_index}.sql
-  scim/mounts/postgres/schema/sql/{V4__create_scim_async_events,V5__security_integrity_constraints}.sql
+  scimsandbox/mounts/postgres/{check,init}.sql
+  scimsandbox/mounts/postgres/schema/sql/{V1__init_common_schema,V2__alter_request_path_to_text,V3__add_case_insensitive_user_name_unique_index}.sql
+  scimsandbox/mounts/postgres/schema/sql/{V4__create_scim_async_events,V5__security_integrity_constraints}.sql
   bootstrap/bin/{poc-init,poc-runtime}
   tests/{__init__,base_routes,verify,verify_oidc,verify_workload,verify_login,verify_metrics,verify_reload}.py
 )
@@ -43,6 +41,18 @@ case ${1:-} in
   *) destination=$PWD/$1 ;;
 esac
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+
+clients=keycloak/mounts/realms/world/clients
+if [[ $(git rev-parse --show-toplevel 2>/dev/null || :) == "$(pwd -P)" ]]; then
+  while IFS= read -r -d '' file; do
+    files+=("$file")
+  done < <(git ls-files -z -- ":(glob)$clients/*.yaml")
+else
+  # An exported snapshot only contains client files selected at the source.
+  shopt -s nullglob
+  files+=("$clients/"*.yaml)
+  shopt -u nullglob
+fi
 
 for file in "${files[@]}"; do
   if [[ ! -f $file || -L $file ]]; then

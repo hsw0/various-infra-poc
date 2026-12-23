@@ -2,7 +2,7 @@
 
 [승인함][inbox]의 **검토할 신청**에는 먼저 접수한 신청이 맨 위에 표시됩니다. 이름이 같은 직원이 있으면 사내 아이디와 부서를 대조하세요. 신청한 권한의 범위와 월 예산이 업무에 적절한지 한 건씩 검토한 뒤 승인하거나 반려합니다.
 
-![Bob의 승인함에 도착한 경영 지표 열람 신청. 신청자 Alice의 아이디, 부서, 사유와 반려·승인 버튼이 보입니다.](images/reporting-review.png)
+<img src="images/reporting-review.png" width="840" alt="Bob의 승인함에 도착한 경영 지표 열람 신청. 신청자 Alice의 아이디, 부서, 사유와 반려·승인 버튼이 보입니다.">
 
 [Alice와 Bob의 화면을 비교하며 신청부터 반납까지 따라 하기](walkthrough.md#경영-지표-열람)
 
@@ -37,7 +37,7 @@
 | Figma 좌석 신청·변경·반납 승인 | `app:approvers:figmaSeats` | `ella.shin`, `bob` |
 | Figma 일괄 배정과 서비스별 예산 원장 관리 | `app:license:operators` | `bob`, `jisoo.han` |
 
-신엘라(`ella.shin`)는 Figma 좌석과 제품 디자인 팀 신청을 각각 승인합니다. 한지수(`jisoo.han`)는 Figma 좌석을 일괄 배정할 수 있지만 좌석 신청을 결재할 권한은 없습니다. Bob은 좌석 신청도 승인하고 좌석도 배정합니다. 좌석 운영자 권한만으로는 AWS나 Figma 팀 신청을 결재할 수 없습니다.
+신서연(`ella.shin`)은 Figma 좌석과 제품 디자인 팀 신청을 각각 승인합니다. 한지수(`jisoo.han`)는 Figma 좌석을 일괄 배정할 수 있지만 좌석 신청을 결재할 권한은 없습니다. Bob은 좌석 신청도 승인하고 좌석도 배정합니다. 좌석 운영자 권한만으로는 AWS나 Figma 팀 신청을 결재할 수 없습니다.
 
 **단독 승인자도 신청한 뒤 승인함에서 결재해야 합니다.** Bob이 VPN을 신청하면 **내 신청**과 **승인함** 양쪽에 표시됩니다. 경영 지표 열람은 Bob과 Maya Patel이 함께 담당하므로 Bob의 신청은 Maya Patel의 승인함에만 표시됩니다. 좌석 신청·변경·반납에도 같은 규칙을 적용합니다.
 
@@ -62,7 +62,7 @@
 1. 김민지가 **AWS → 권한 선택 → 운영 환경 조회 → 신청**을 누릅니다. Sofia Chen(`sofia.chen`)이 사유를 확인하고 승인합니다. **사용 중**이 되면 [개인 설정 → 일반 → 내 프로필][profile]을 열고 **내 서비스 계정**에서 IAM Identity Center 사용자 ID를 복사해 둡니다.
 2. 이제 AWS 카드에 **권한 관리**가 표시됩니다. 김민지가 **개발 환경 관리**를 별도로 신청합니다. 박재(`jae.park`)가 승인하면 김민지가 **내 업무 권한**에서 두 항목을 확인합니다.
 3. 원인을 찾으면 **AWS → 권한 관리 → 운영 환경 조회 → 반납 → 권한 반납**을 누릅니다. 개발 권한만 남아야 합니다. 재현 작업이 끝나면 개발 권한도 반납합니다.
-4. 두 권한이 모두 사라져도 **내 서비스 계정**에는 기존 사용자 ID가 남습니다. 김민지가 **비용 분석**을 신청하고 송오웬(`owen.song`)이 승인합니다. 사용자 ID가 처음 복사해 둔 ID와 같은지 확인합니다. **내 업무 권한**의 AWS 항목에는 비용 분석만 있어야 합니다.
+4. 두 권한이 모두 사라져도 **내 서비스 계정**에는 기존 사용자 ID가 남습니다. 김민지가 **비용 분석**을 신청하고 송태현(`owen.song`)이 승인합니다. 사용자 ID가 처음 복사해 둔 ID와 같은지 확인합니다. **내 업무 권한**의 AWS 항목에는 비용 분석만 있어야 합니다.
 
 관리자는 별도 브라우저에서 `admin@example.org`로 [실습용 SCIM 관리 화면](scim.md)에 로그인해 단계마다 그룹 구성을 대조할 수 있습니다. Figma의 팀 권한도 팀별로 신청하고 반납합니다. 팀을 떠나도 [좌석 등급과 월 예산](licenses.md#figma-두-자리를-한-번에-배정하기)은 유지됩니다.
 
@@ -187,11 +187,11 @@ Component와 AccessPolicy는 `portal` 네임스페이스에 있습니다. `Acces
 
 **Slack 계정 자동 등록**은 `slack-roster`의 `spec.automaticGroup`을 따릅니다. 기본값은 `access:org:Employee`입니다. [SCIM 동기화](scim.md)로 직원 프로필을 반영합니다.
 
-**사내 앱 가입·탈퇴 알림**은 앱마다 `spec.application.notifySlack: true`로 켭니다. 기본 설정에서는 VPN과 경영 지표 열람 두 앱의 알림이 켜져 있습니다. [Grouper 이벤트 필터](../grouper/image/src/rootfs/opt/grouper/grouperWebapp/WEB-INF/classes/grouper-portal-jobs.properties)와 [중계기](../relay/image/src/main.go)가 같은 목록을 사용합니다. 담당자가 직접 처리한 가입·탈퇴도 알림 대상입니다.
+**사내 앱 가입·탈퇴 알림**은 `spec.application.notifications`에 `{event: MembershipChanged, provider: Slack}`을 추가해 켭니다. 기본 대상은 VPN과 경영 지표 열람입니다. [Grouper 이벤트 필터](../grouper/image/src/rootfs/opt/grouper/grouperWebapp/WEB-INF/classes/grouper-portal-jobs.properties)와 [중계기](../slack-relay/image/src/main.go)가 같은 목록을 사용합니다. 담당자가 직접 처리한 가입·탈퇴도 알림 대상입니다.
 
 기본 설정에서는 중계기에 로그만 남습니다. Slack을 켜면 채널에 “access:VPN 그룹에 김민지 (minji.kim) 추가”처럼 그룹명과 직원 정보가 전달됩니다. 이름과 사내 아이디를 모두 조회할 수 없으면 **조회할 수 없는 사용자**로 표시합니다.
 
-기본 설정에서 노드는 Pod가 외부로 여는 새 연결을 차단합니다. 실습에서는 외부 Slack 채널로 보내는 기능을 끄고 [로컬 중계기](../relay/config/deployment.yaml)와 테스트 수신기로 메시지 내용을 확인합니다.
+기본 설정에서 노드는 Pod가 외부로 여는 새 연결을 차단합니다. 실습에서는 외부 Slack 채널로 보내는 기능을 끄고 [로컬 중계기](../slack-relay/config/deployment.yaml)와 테스트 수신기로 메시지 내용을 확인합니다.
 
 ## 상태가 바뀌지 않을 때
 

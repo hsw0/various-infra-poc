@@ -127,7 +127,7 @@ paths:
                     placeholder: 예) 앱 개편 작업에 필요한 디자인 사양을 확인합니다.
                     group: app:figma:users
                     fulfillment: manual
-                    approvers: [Bob, 신엘라]
+                    approvers: [Bob, 신서연]
                     canRequest: true
                     seats:
                       View: { label: View · 보기, description: 디자인을 열람하고 댓글을 남깁니다., budget: 0 }
@@ -173,7 +173,7 @@ paths:
                     service: figma
                     title: 제품 디자인
                     description: 제품팀과 앱 화면, 공통 컴포넌트와 프로토타입을 공유합니다.
-                    approvers: [신엘라]
+                    approvers: [신서연]
                   - group: access:aws:Operations
                     service: aws
                     title: 운영 환경 조회
@@ -205,7 +205,7 @@ paths:
                     reason: 제품팀과 데이터 대시보드 시안을 검토합니다.
                     action: initiate
                     state: complete
-                    decidedBy: 신엘라
+                    decidedBy: 신서연
                     applying: false
                     time: 1780278000000
                   - id: 8eb1eafed27b49cb8d885b149a56f166
@@ -235,7 +235,7 @@ paths:
                       cents: 1500
                       reason: 대시보드 구현에 필요한 디자인 사양을 확인합니다.
                       state: pending
-                      approvers: [Bob, 신엘라]
+                      approvers: [Bob, 신서연]
                       old_seat: null
                       old_cents: null
                       time: 1780279200000

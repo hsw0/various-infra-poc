@@ -59,6 +59,9 @@ WORKLOAD_FILES.update(
         "postgres": ROOT / "postgres/config/statefulset.yaml",
         "grouper-web": ROOT / "grouper/config/deployment-web.yaml",
         "grouper-worker": ROOT / "grouper/config/deployment-worker.yaml",
+        "scim-server-impl-go": ROOT / "scimsandbox/config/deployment-server.yaml",
+        "scim-server-ui-spring": ROOT / "scimsandbox/config/deployment-ui.yaml",
+        "relay": ROOT / "slack-relay/config/deployment.yaml",
     }
 )
 VALUES = {
@@ -69,7 +72,7 @@ VALUES = {
     "cert-manager": ROOT / "cert-manager/config/values.yaml",
     "external-secrets": ROOT / "external-secrets/config/values.yaml",
 }
-# Only files listed by both scripts/export-config.sh and the volume's items are published.
+# Publish exported files selected by the volume's items or a client directory below.
 # A ConfigMap supplied independently (e.g. backstage-catalog) has no entry here.
 CONFIG_SOURCES = {
     "ad-roster": "ad/mounts",
@@ -87,7 +90,7 @@ CONFIG_SOURCES = {
     "mock-idp-config": "mock-idp/mounts",
     "portal-config": "portal/config",
     "postgres-init": "postgres/mounts",
-    "scim-sql": "scim/mounts/postgres",
+    "scim-sql": "scimsandbox/mounts/postgres",
     "tests-code": "tests",
     "toolbox-bootstrap": "bootstrap",
     "toolbox-kubeconfig": "toolbox/config",
@@ -225,8 +228,9 @@ def resource(kind, name, *, namespace, **fields):
 
 def services():
     # eg-extension uses a Unix socket, and the Grouper daemon does not serve requests.
+    scim = {"scim-server-impl-go": "service-server.yaml", "scim-server-ui-spring": "service-ui.yaml"}
     paths = {
-        path.with_name("service.yaml")
+        path.with_name(scim.get(name, "service.yaml"))
         for name, path in WORKLOAD_FILES.items()
         if name not in {"custom-extension", "grouper-worker"}
     }
@@ -247,6 +251,15 @@ def public_configmaps(pod, namespace, config):
         if name not in CONFIG_SOURCES:
             continue
         directory = config / CONFIG_SOURCES[name]
+        if name == "keycloak-config":
+            clients = Path("realms/world/clients")
+            # The deployment lists static files. Project client manifests into the
+            # same directory that reconcile.sh already imports.
+            static = [item for item in ref["items"] if Path(item["path"]).parent != clients]
+            ref["items"] = static + [
+                {"key": f"client.{path.name}", "path": path.relative_to(directory).as_posix()}
+                for path in sorted((directory / clients).glob("*.yaml"))
+            ]
         data = {}
         for item in ref["items"]:
             path = directory / item["path"]

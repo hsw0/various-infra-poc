@@ -10,6 +10,7 @@ from .roster import valid_login
 # Keep the built-in service contracts while allowing additional SCIM directories.
 REQUIRED_POLICIES = {"aws": {"permissions"}, "chatgpt": {"seats"}, "figma": {"permissions", "seats"}}
 BUILTIN_SEATS = {"chatgpt": {"Enterprise"}, "figma": {"View", "Collab", "Dev", "Full"}}
+APPLICATION_NOTIFICATIONS = {("MembershipChanged", "Slack")}
 SEAT_CODE = re.compile(r"[A-Za-z][A-Za-z0-9]{0,31}")
 IDENTIFIER = re.compile(r"[A-Za-z][A-Za-z0-9]{0,47}")
 COMPONENT_NAME = re.compile(r"[a-z][a-z0-9-]{0,45}[a-z0-9]")
@@ -263,7 +264,7 @@ def catalog(resources: list[dict]) -> dict:
         elif access:
             fields(access, name, ("application",))
             app = access["application"]
-            fields(app, name, ("name", "request"), ("notifySlack",))
+            fields(app, name, ("name", "request"), ("notifySlack", "notifications"))
             key = app["name"]
             if (not isinstance(key, str) or not IDENTIFIER.fullmatch(key)
                     or key.lower() in reserved | services
@@ -276,7 +277,18 @@ def catalog(resources: list[dict]) -> dict:
                                    form="request" + key, targets=[])
             if not isinstance(app.get("notifySlack", False), bool):
                 raise ValueError(f"{name}: notifySlack must be a boolean")
-            if app.get("notifySlack"):
+            notifications = app.get("notifications", [])
+            if not isinstance(notifications, list) or ("notifications" in app and "notifySlack" in app):
+                raise ValueError(f"{name}: use one application notification field")
+            destinations = set()
+            for row in notifications:
+                fields(row, f"{name}.notifications", ("event", "provider"))
+                text_fields(row, f"{name}.notifications", ("event", "provider"))
+                destination = (row["event"], row["provider"])
+                if destination not in APPLICATION_NOTIFICATIONS or destination in destinations:
+                    raise ValueError(f"{name}: expected distinct supported application notifications")
+                destinations.add(destination)
+            if ("MembershipChanged", "Slack") in destinations or app.get("notifySlack"):
                 slack_groups.append(group)
 
     if len({group.lower() for group in requests}) != len(requests):

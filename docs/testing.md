@@ -24,7 +24,7 @@
 
 1. [새 프로젝트](setup.md#기존-실습-데이터를-보존하고-새-프로젝트로-시작하기)에서 `backstage`를 시작하고 [브라우저](#브라우저)를 준비합니다.
 2. **아무도 신청하기 전에** `python3 -B test/scim-org.py --fresh`를 실행합니다. Slack에만 직원이 등록돼 있고 AWS, ChatGPT Enterprise, Figma에는 사용자가 없어야 합니다.
-3. 이하나와 백노아 계정으로 [좌석 동기화](#grouper에서-좌석-동기화-실행하기)를 먼저 검사합니다. 이어서 `node test/portal-seats.ts minji.kim all --fresh`를 실행해 [포털 신청부터 반납](#브라우저에서-신청과-운영자-화면-확인하기)까지 마칩니다. 이 브라우저 검사에서 `--fresh`는 신청자인 김민지에게 기존 SCIM 계정이 없는지만 확인합니다.
+3. 이하나와 백준서 계정으로 [좌석 동기화](#grouper에서-좌석-동기화-실행하기)를 먼저 검사합니다. 이어서 `node test/portal-seats.ts minji.kim all --fresh`를 실행해 [포털 신청부터 반납](#브라우저에서-신청과-운영자-화면-확인하기)까지 마칩니다. 이 브라우저 검사에서 `--fresh`는 신청자인 김민지에게 기존 SCIM 계정이 없는지만 확인합니다.
 4. [사내 앱 로그인](#로그인한-채로-권한-반납과-만료-확인하기)을 확인합니다. `python3 -B test/scim-org.py`와 [프로필 검사](#브라우저)를 다시 실행하면 반납한 뒤의 계정까지 대조할 수 있습니다.
 
 신청이나 반납이 포함된 검사는 한 번에 하나씩 실행하세요. 다시 검사할 때는 `--fresh`를 뺍니다. 이미 배정된 좌석이나 권한이 있거나 처리 중인 신청이 있다면 해당 검사의 시작 조건을 먼저 확인하세요.
@@ -79,7 +79,7 @@ PC에서 실행할 테스트 명령 앞에 `./poc run`을 붙이세요. 실행�
 uv run --frozen --package bootstrap python -m unittest discover -s test -p 'test_*.py'
 bash test/start-progress.sh
 bash test/config-export.sh
-go test relay/image/src/main.go relay/image/src/main_test.go
+go test slack-relay/image/src/main.go slack-relay/image/src/main_test.go
 (cd loadshed/image && go test ./...)
 ```
 
@@ -144,7 +144,7 @@ export CHROMIUM="$(cd test && node -p "require('playwright').chromium.executable
 
 ### Grouper에서 좌석 동기화 실행하기
 
-`grouper`, `backstage`, `all` 중 하나로 시작한 전용 환경에서 실행하세요. `app:chatgpt:users`와 `app:figma:users`에는 **활성 여부와 관계없이 구성원이 한 명도 없어야** 하며 미반영 좌석과 대기 중인 신청도 없어야 합니다. [매출 예측 예시](scim.md#새-서비스-추가하기)를 추가했다면 `app:test-forecast:users`에도 같은 조건이 적용됩니다. Bob은 좌석 운영자입니다. 검사 중에 이하나(`hana.lee`)와 백노아(`noah.baek`)에게 임시로 좌석을 배정합니다. 반납 후에도 SCIM 계정과 처리 이력은 남을 수 있습니다.
+`grouper`, `backstage`, `all` 중 하나로 시작한 전용 환경에서 실행하세요. `app:chatgpt:users`와 `app:figma:users`에는 **활성 여부와 관계없이 구성원이 한 명도 없어야** 하며 미반영 좌석과 대기 중인 신청도 없어야 합니다. [매출 예측 예시](scim.md#새-서비스-추가하기)를 추가했다면 `app:test-forecast:users`에도 같은 조건이 적용됩니다. Bob은 좌석 운영자입니다. 검사 중에 이하나(`hana.lee`)와 백준서(`noah.baek`)에게 임시로 좌석을 배정합니다. 반납 후에도 SCIM 계정과 처리 이력은 남을 수 있습니다.
 
 ```sh
 ./poc exec grouper-web tee /tmp/license-sync.gsh < test/license-sync.gsh >/dev/null
@@ -159,7 +159,7 @@ export CHROMIUM="$(cd test && node -p "require('playwright').chromium.executable
 Verified Figma manual approval, ChatGPT read-only mode, budget updates, recovery and removal
 ```
 
-원장에 반영한 직후 동기화가 중단된 상황도 재현합니다. 동기화를 다시 실행할 때 백노아의 예산을 중복 배정하지 않고 기존 금액을 유지해야 합니다. 매출 예측까지 설정했다면 같은 직원의 예산을 서비스별로 따로 관리하는지, 마지막 반납도 서비스별로 확인하는지 검사합니다.
+원장에 반영한 직후 동기화가 중단된 상황도 재현합니다. 동기화를 다시 실행할 때 백준서의 예산을 중복 배정하지 않고 기존 금액을 유지해야 합니다. 매출 예측까지 설정했다면 같은 직원의 예산을 서비스별로 따로 관리하는지, 마지막 반납도 서비스별로 확인하는지 검사합니다.
 
 `Run on empty license groups only` 또는 `Existing seats must be preserved`가 나오면 기존 데이터를 확인하세요. 이미 사용 중인 좌석을 삭제해 조건을 맞추지 마세요.
 
@@ -167,7 +167,7 @@ Verified Figma manual approval, ChatGPT read-only mode, budget updates, recovery
 
 [브라우저 준비](#브라우저)를 마칩니다. Grouper의 운영자 화면만 확인하려면 `grouper`가 포함된 환경에서 `node test/licenses.ts`를 실행하세요. Alice는 변경표를 열 수 없고 Bob과 한지수는 조회할 수 있어야 합니다. 잘못된 변경표 번호를 입력해도 실제 배정이 바뀌지 않는지 검사합니다.
 
-[포털 검사](../test/portal-seats.ts)는 배포한 권한 원장에서 서비스별 승인자를 찾습니다. 기본 설정에서는 Maya Patel과 신엘라가 좌석을 승인하고 Bob이 Figma 배정을 확정합니다. AWS와 Figma 팀은 권한별로 결재 담당자가 다릅니다. 검사할 권한을 아직 받지 않았고 대기 중인 신청도 없는 직원을 신청자로 선택하세요.
+[포털 검사](../test/portal-seats.ts)는 배포한 권한 원장에서 서비스별 승인자를 찾습니다. 기본 설정에서는 Maya Patel과 신서연이 좌석을 승인하고 Bob이 Figma 배정을 확정합니다. AWS와 Figma 팀은 권한별로 결재 담당자가 다릅니다. 검사할 권한을 아직 받지 않았고 대기 중인 신청도 없는 직원을 신청자로 선택하세요.
 
 ```sh
 node test/portal-seats.ts minji.kim all --fresh
@@ -282,7 +282,7 @@ done
 
 ### Slack 알림
 
-`go test relay/image/src/main.go relay/image/src/main_test.go`는 모의 Slack API로 전송 오류, 속도 제한과 중복 이벤트 처리를 검증합니다. [Grouper 필터 검사](../test/esb-membership.gsh)는 실제 로더의 필터와 중계기에 배포된 앱 목록을 비교합니다. 아래 명령을 실행해도 이벤트는 전송되지 않습니다.
+`go test slack-relay/image/src/main.go slack-relay/image/src/main_test.go`는 모의 Slack API로 전송 오류, 속도 제한과 중복 이벤트 처리를 검증합니다. [Grouper 필터 검사](../test/esb-membership.gsh)는 실제 로더의 필터와 중계기에 배포된 앱 목록을 비교합니다. 아래 명령을 실행해도 이벤트는 전송되지 않습니다.
 
 ```sh
 gsh=/opt/grouper/grouperWebapp/WEB-INF/bin/gsh.sh

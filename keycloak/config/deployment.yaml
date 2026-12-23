@@ -53,6 +53,20 @@ spec:
           args:
             - start
             - --optimized
+          startupProbe:
+            httpGet:
+              path: /health/started
+              port: 9000
+            initialDelaySeconds: 25
+            periodSeconds: 1
+            timeoutSeconds: 2
+            failureThreshold: 300
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: 9000
+            periodSeconds: 10
+            timeoutSeconds: 3
           # The master realm exists on first boot. Reconciliation creates world afterwards.
           readinessProbe:
             exec:
@@ -102,14 +116,6 @@ spec:
               value: /run/configmaps/trust/ad-dc.pem,/run/configmaps/trust/gateway.pem
             - name: KC_VAULT_DIR
               value: /run/secrets/vault
-            - name: LANG
-              value: C
-            - name: LC_COLLATE
-              value: C
-            - name: LC_CTYPE
-              value: C.UTF8
-            - name: TZ
-              value: :/etc/localtime
       volumes:
         - name: kubernetes
           projected:
@@ -137,18 +143,6 @@ spec:
                 path: realms/world/application.yaml
               - key: authentication.yaml
                 path: realms/world/authentication.yaml
-              - key: aspire.yaml
-                path: realms/world/clients/aspire.yaml
-              - key: backstage.yaml
-                path: realms/world/clients/backstage.yaml
-              - key: gateway.yaml
-                path: realms/world/clients/gateway.yaml
-              - key: grouper.yaml
-                path: realms/world/clients/grouper.yaml
-              - key: kubernetes.yaml
-                path: realms/world/clients/kubernetes.yaml
-              - key: scim-ui.yaml
-                path: realms/world/clients/scim-ui.yaml
               - key: federation.yaml
                 path: realms/world/federation.yaml
               - key: groups.yaml

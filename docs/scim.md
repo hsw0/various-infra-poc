@@ -15,7 +15,7 @@ SCIM은 사내 사용자와 그룹 정보를 서비스에 동기화하는 표준
 
 ### Slack 직원 프로필 자동 동기화
 
-![김민지의 내 서비스 계정에 자동으로 등록된 Slack 프로필과 사용자 ID 복사 버튼](images/slack-account.png)
+<img src="images/slack-account.png" width="560" alt="김민지의 내 서비스 계정에 자동으로 등록된 Slack 프로필과 사용자 ID 복사 버튼">
 
 실습용 로컬 SCIM 서버는 사용자 ID로 UUID를 반환합니다. 실제 Slack에서는 `U123ABC456` 같은 값을 볼 수 있습니다. 포털의 **Slack 사용자 ID**를 아래 단계에서 확인할 관리 화면의 `id`와 비교하세요. 이 ID는 이메일이나 사내 아이디와 용도가 다릅니다.
 
@@ -58,7 +58,7 @@ VPN, Reporting, DataResearch는 [사내 앱별 AD 그룹](oidc.md#업무-도구�
 
 김민지는 AWS 권한 세 개, Figma 팀 권한과 좌석, ChatGPT Enterprise 좌석을 모두 반납했습니다. 아래 [내 프로필](https://backstage.poc.localhost:8443/settings) 화면에는 반납 후에도 각 서비스의 사용자 ID와 활성 상태가 표시됩니다. 김민지는 재직 중이므로 Slack을 계속 사용합니다.
 
-![김민지의 내 서비스 계정에 ChatGPT Enterprise, Figma, AWS, Slack의 사용자 ID와 활성 상태가 남아 있습니다.](images/backstage-retained.png)
+<img src="images/backstage-retained.png" width="562" alt="김민지의 내 서비스 계정에 ChatGPT Enterprise, Figma, AWS, Slack의 사용자 ID와 활성 상태가 남아 있습니다.">
 
 **활성**은 각 서비스가 마지막으로 알려 준 계정 상태입니다. 예를 들어 AWS 행에서 **IAM Identity Center 사용자 ID**를 복사해 두면 다음에 권한을 받았을 때 같은 계정인지 비교할 수 있습니다. 현재 권한은 **내 업무 권한**에서 확인하세요. **반납 처리 중**이면 동기화가 끝난 뒤 한 번 더 확인합니다.
 
@@ -292,13 +292,13 @@ spec:
 ### 연결과 조회
 
 - [Gateway 설정 생성기](../bootstrap/tool_routes.py)가 워크스페이스별 `/ws/<UUID>/scim/v2` 경로를 등록합니다. [Toolbox](../bootstrap/scim.py)는 승인된 디렉터리마다 `scim-<서비스 ID>-token`이라는 ExternalSecret을 만듭니다. [ESO의 Password 생성기](../external-secrets/config/generators.yaml)가 `CreatedOnce` 정책에 따라 서비스마다 다른 토큰을 한 번씩 발급합니다. 디렉터리를 추가해도 기존 토큰은 유지됩니다.
-- Grouper는 `/run/secrets/scim-<서비스 ID>-token`에서 토큰을 읽습니다. [모의 SCIM 서버의 DB 초기화](../scim/mounts/postgres/init.sql)에는 워크스페이스 정보와 토큰의 SHA-256 해시만 전달합니다. 토큰을 교체해도 기존 워크스페이스와 토큰 ID가 유지되며 관리자가 폐기한 토큰은 다시 활성화되지 않습니다.
+- Grouper는 `/run/secrets/scim-<서비스 ID>-token`에서 토큰을 읽습니다. [모의 SCIM 서버의 DB 초기화](../scimsandbox/mounts/postgres/init.sql)에는 워크스페이스 정보와 토큰의 SHA-256 해시만 전달합니다. 토큰을 교체해도 기존 워크스페이스와 토큰 ID가 유지되며 관리자가 폐기한 토큰은 다시 활성화되지 않습니다.
 - [설정 생성기](../bootstrap/sync_access.py)가 [연결 주소와 작업](../grouper/templates/scim-jobs.properties), [공통 SCIM 설정](../grouper/templates/scim-generic.properties)과 [AWS·Slack 예외 설정](../grouper/templates/scim-targets.properties)을 조합합니다. Grouper 7.10.1은 기본 설정에서 사용자 정보 응답의 직책을 읽지 않으므로 `/title`을 직접 매핑합니다.
 - 대상 서비스의 사용자 ID는 `grouper.grouper_sync_member`의 `member_from_id2`에 보관합니다. [ScimAttributes](../grouper/image/src/java/io/syscall/identity/grouper/ScimAttributes.java)는 Grouper 내장 뷰 `grouper.grouper_prov_user_attr_v`에서 직원 한 명의 디렉터리별 계정 정보를 한 번에 읽습니다. 직원 프로필을 열 때마다 외부 서비스를 호출하지 않습니다. [조회 SQL과 표시 항목](grouper-configuration.md#서비스-계정-조회)을 참고하세요.
 - [업무 도구](../grouper/mounts/scripts/portal-workflow.gsh)를 열면 각 서비스의 SCIM API로 계정과 그룹을 조회합니다. AD 로그인 이름이 바뀌어도 Grouper 멤버 ID는 유지됩니다. 활성 계정의 멤버십만 사용 중으로 표시하고, 비활성 계정도 그룹에서 빠져야 반납이 완료됩니다.
 - 한 번에 최대 100개를 요청합니다. AWS는 `nextCursor`를, 나머지는 `startIndex`와 `totalResults`를 사용합니다. 중복 ID, 불완전한 응답, 요청 실패가 있으면 권한 회수 여부를 판단하지 않습니다.
 
-[워크스페이스 등록 검사](../scim/mounts/postgres/check.sql)는 실습 서버를 준비하는 Toolbox가 실행합니다. Grouper에는 SCIM 데이터베이스 접속 권한이 없습니다. 로컬 서버는 [SCIM Deployment](../scim/config/deployment.yaml)에서 `scim-server-impl-go` 0.2.4와 [고정한 DB 스키마](https://github.com/scimsandbox/scim-server-db/tree/79e42dd903a740c633694c0f4f038c89dcbfd34a)를 씁니다.
+[워크스페이스 등록 검사](../scimsandbox/mounts/postgres/check.sql)는 실습 서버를 준비하는 Toolbox가 실행합니다. Grouper에는 SCIM 데이터베이스 접속 권한이 없습니다. 로컬 서버는 [SCIM Deployment](../scimsandbox/config/deployment-server.yaml)에서 `scim-server-impl-go` 0.2.4와 [고정한 DB 스키마](https://github.com/scimsandbox/scim-server-db/tree/79e42dd903a740c633694c0f4f038c89dcbfd34a)를 씁니다.
 
 ## 동기화가 늦거나 결과가 다를 때
 

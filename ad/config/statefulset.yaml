@@ -57,6 +57,22 @@ spec:
               mountPath: /var/cache/samba
             - name: var-log-samba
               mountPath: /var/log/samba
+          startupProbe:
+            exec:
+              command: &ldap-health
+                - /bin/sh
+                - -ec
+                - /usr/bin/ldapsearch -LLL -x -H ldap://127.0.0.1 -s base -b '' defaultNamingContext |
+                  grep -iq '^defaultNamingContext:'
+            initialDelaySeconds: 9
+            periodSeconds: 1
+            timeoutSeconds: 3
+            failureThreshold: 300
+          livenessProbe:
+            exec:
+              command: *ldap-health
+            periodSeconds: 10
+            timeoutSeconds: 3
           readinessProbe:
             exec:
               command:

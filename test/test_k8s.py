@@ -52,6 +52,23 @@ def credentials_for(name):
 
 
 class NativeResources(unittest.TestCase):
+    def test_service_containers_have_three_probes_and_one_second_startup(self):
+        for name in manifests.WORKLOAD_FILES.keys() - {"tests"}:
+            for container in manifests.template(name)["spec"]["template"]["spec"]["containers"]:
+                with self.subTest(workload=name, container=container["name"]):
+                    for key in ("startupProbe", "livenessProbe", "readinessProbe"):
+                        self.assertIn(key, container)
+                    self.assertEqual(container["startupProbe"]["periodSeconds"], 1)
+
+    def test_grouper_http_probes_check_only_required_dependencies(self):
+        for name, readiness_type in (("grouper-web", "db"), ("grouper-worker", "trivial")):
+            with self.subTest(workload=name):
+                container, = manifests.template(name)["spec"]["template"]["spec"]["containers"]
+                self.assertEqual(container["startupProbe"]["httpGet"]["path"], "/grouper/status?diagnosticType=db")
+                self.assertEqual(container["livenessProbe"]["httpGet"]["path"], "/grouper/status?diagnosticType=trivial")
+                self.assertEqual(container["readinessProbe"]["httpGet"]["path"],
+                                 f"/grouper/status?diagnosticType={readiness_type}")
+
     def test_manifests_have_unique_identities_and_no_generated_objects(self):
         keys = set()
         for path in ROOT.glob("*/config/**/*.y*ml"):
@@ -578,7 +595,7 @@ class KubernetesLab(unittest.TestCase):
                 self.assertEqual(maps[name]["metadata"]["namespace"], "toolbox")
                 self.assertIn("init.sql", maps[name]["data"])
                 self.assertTrue(all(key.endswith(".sql") for key in maps[name]["data"]))
-                source = ROOT / expected[name] / "mounts/postgres"
+                source = ROOT / ("scimsandbox" if name == "scim-sql" else expected[name]) / "mounts/postgres"
                 mounted = {item["path"]: maps[name]["data"][item["key"]] for item in volume["configMap"]["items"]}
                 self.assertEqual(mounted, {
                     path.relative_to(source).as_posix(): path.read_text(encoding="utf-8")

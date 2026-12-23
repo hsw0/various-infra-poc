@@ -78,7 +78,8 @@ RUNEOF
 FROM base
 ARG TARGETARCH
 ENV LANG=C LC_CTYPE=C.UTF8 LC_COLLATE=C TZ=:/etc/localtime \
-  JAVA_HOME=/usr/lib/jvm/java-21-openjdk GROUPER_HOME=/opt/grouper/grouperWebapp/WEB-INF
+  JAVA_HOME=/usr/lib/jvm/java-21-openjdk GROUPER_HOME=/opt/grouper/grouperWebapp/WEB-INF \
+  GROUPER_AUTO_DDL_UPTOVERSION=v7.*.*
 RUN --mount=type=secret,id=build_ca,target=/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem \
     --mount=type=cache,id=el10-microdnf-${TARGETARCH},target=/var/cache/dnf,sharing=locked <<'RUNEOF'
 set -eu

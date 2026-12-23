@@ -21,6 +21,23 @@ spec:
         - name: mock-metrics
           image: localhost/envoygateway-poc-mock-metrics:0.1.0
           imagePullPolicy: Never
+          # The metrics API on port 19081 requires the aggregation proxy's client certificate.
+          startupProbe:
+            httpGet: &metrics-live
+              path: /livez
+              port: 19082
+            periodSeconds: 1
+            failureThreshold: 60
+          livenessProbe:
+            httpGet: *metrics-live
+            periodSeconds: 10
+            timeoutSeconds: 3
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: 19082
+            periodSeconds: 5
+            timeoutSeconds: 2
           volumeMounts:
             - name: metrics
               mountPath: /metrics

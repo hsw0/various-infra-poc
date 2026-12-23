@@ -199,6 +199,9 @@ func main() {
     log.Fatal("Set SLACK_BOT_TOKEN and SLACK_CHANNEL_ID together")
   }
   http.Handle("POST /grouper", s)
+  http.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
+    w.WriteHeader(http.StatusOK)
+  })
   server := &http.Server{Addr: ":8080", ReadHeaderTimeout: 5 * time.Second}
   log.Fatal(server.ListenAndServe())
 }

@@ -111,7 +111,7 @@ async function seatsAndHistory(page: Page) {
   const oldest = licenses.history.shift()!;
   data.historyHasMore = true;
   data.history = [{ ...change, group: aws, action: 'initiate', state: 'groupManager', applying: false,
-    reason: '개발 서버', approvers: ['신엘라', '한지수'] }];
+    reason: '개발 서버', approvers: ['신서연', '한지수'] }];
   for (const [path, title, scope] of [
     ['/grouper', '업무 도구', product(page, 'Figma')],
     ['/my-requests', '내 신청', article(page, change.reason)],
@@ -123,7 +123,7 @@ async function seatsAndHistory(page: Page) {
   }
   await article(page, '개발 서버').getByText('승인 대기').waitFor();
   const reviewers = article(page, '개발 서버').locator('.tool-reviewer');
-  await reviewers.getByText('신엘라, 한지수').waitFor();
+  await reviewers.getByText('신서연, 한지수').waitFor();
   data.history[0].approvers = [];
   await refresh(page);
   await reviewers.getByText(/현재 승인할 수 있는 사람이 없습니다/).waitFor();

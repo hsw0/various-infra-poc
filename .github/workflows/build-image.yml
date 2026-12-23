@@ -14,7 +14,7 @@ on:
       - eg-extension/image/**
       - loadshed/image/**
       - mock-metrics/image/**
-      - relay/image/**
+      - slack-relay/image/**
       - keycloak/image/**
       - grouper/image/**
       - backstage/image/**

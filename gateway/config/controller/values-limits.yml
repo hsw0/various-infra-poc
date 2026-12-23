@@ -35,6 +35,20 @@ config:
                       - name: rls
                         image: *rlsImage
                         imagePullPolicy: Never
+                        startupProbe:
+                          httpGet: &rls-ready
+                            path: /healthcheck
+                            port: 8080
+                          periodSeconds: 1
+                          failureThreshold: 300
+                        livenessProbe:
+                          httpGet: *rls-ready
+                          periodSeconds: 10
+                          timeoutSeconds: 3
+                        readinessProbe:
+                          httpGet: *rls-ready
+                          periodSeconds: 5
+                          timeoutSeconds: 2
                         volumeMounts:
                           - name: certs
                             mountPath: /run/secrets/rls

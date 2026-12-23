@@ -120,8 +120,22 @@ spec:
                 application:
                   type: object
                   required: [name, request]
+                  x-kubernetes-validations:
+                    - rule: '!(has(self.notifySlack) && has(self.notifications))'
+                      message: Use only one notification field.
                   properties:
                     name: *identifier
                     notifySlack:
+                      description: Legacy switch for Slack membership notifications.
                       type: boolean
+                    notifications:
+                      type: array
+                      x-kubernetes-list-type: map
+                      x-kubernetes-list-map-keys: [event, provider]
+                      items:
+                        type: object
+                        required: [event, provider]
+                        properties:
+                          event: {type: string, enum: [MembershipChanged]}
+                          provider: {type: string, enum: [Slack]}
                     request: *request

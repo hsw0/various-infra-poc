@@ -21,6 +21,20 @@ spec:
         - name: relay
           image: localhost/envoygateway-poc-relay:0.1.0
           imagePullPolicy: Never
+          startupProbe:
+            httpGet: &relay-health
+              path: /healthz
+              port: 8080
+            periodSeconds: 1
+            failureThreshold: 60
+          livenessProbe:
+            httpGet: *relay-health
+            periodSeconds: 10
+            timeoutSeconds: 3
+          readinessProbe:
+            httpGet: *relay-health
+            periodSeconds: 5
+            timeoutSeconds: 2
           volumeMounts:
             - name: run-notifications
               mountPath: /run/configmaps/notifications
@@ -32,15 +46,6 @@ spec:
           securityContext:
             runAsNonRoot: true
             readOnlyRootFilesystem: true
-          env:
-            - name: LANG
-              value: C
-            - name: LC_COLLATE
-              value: C
-            - name: LC_CTYPE
-              value: C.UTF8
-            - name: TZ
-              value: :/etc/localtime
       volumes:
         - name: run-notifications
           configMap:

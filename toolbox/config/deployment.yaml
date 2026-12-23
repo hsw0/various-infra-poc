@@ -79,6 +79,20 @@ spec:
               mountPath: /var/log
             - name: var-lib-sss
               mountPath: /var/lib/sss
+          startupProbe:
+            exec:
+              command: &ssh-health
+                - /bin/sh
+                - -ec
+                - /usr/bin/ssh-keyscan -T 2 -t ed25519 127.0.0.1 2>/dev/null | grep -q ' ssh-ed25519 '
+            periodSeconds: 1
+            timeoutSeconds: 3
+            failureThreshold: 120
+          livenessProbe:
+            exec:
+              command: *ssh-health
+            periodSeconds: 10
+            timeoutSeconds: 3
           readinessProbe:
             exec:
               command:

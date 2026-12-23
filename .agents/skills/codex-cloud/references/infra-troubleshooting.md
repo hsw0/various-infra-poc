@@ -10,9 +10,19 @@
 
 Codex Cloud 셸과 노드 컨테이너는 서로 다른 `/dev`를 볼 수 있다. `probe.sh`는 현재 셸에서 장치를 확인한다. 이 체크아웃의 노드가 실행 중이면 노드 안의 장치와 `fuse-overlayfs` 상태도 표시한다.
 
-1. 현재 셸에 장치가 없으면 Codex 실행 옵션을 `sandbox_permissions: require_escalated`로 지정해 Codex Cloud 호스트에서 `test -c /dev/fuse`를 실행한다.
-2. 호스트에서 검사가 통과하면 원래 기동 명령도 같은 실행 옵션으로 다시 시도한다. 예를 들어 `./poc up all`은 Docker를 호출하기 전에 현재 셸에서 장치를 확인한다. 노드 안에 장치가 있고 스냅샷 플러그인이 `ok`여도 이 검사를 거친다.
-3. 호스트에서도 장치가 보이지 않으면 셸과 호스트에서 각각 확인한 결과를 알린다. 이미 실행 중인 노드의 `./poc kubectl get nodes`와 같은 조회는 계속 사용할 수 있다. 이 문제로 노드를 내리거나 볼륨을 지우지 않는다.
+1. 현재 셸에 장치가 없으면 아래 인자로 `exec_command`를 호출해 호스트 장치를 확인한다.
+
+   ```json
+   {
+     "cmd": "test -c /dev/fuse && ls -l /dev/fuse",
+     "sandbox_permissions": "require_escalated",
+     "justification": "셸 샌드박스 밖에서 호스트의 FUSE 장치를 확인합니다."
+   }
+   ```
+
+2. 호스트에 장치가 있으면 `POC_PROVIDER=codex-cloud`를 붙인 원래 기동 명령을 같은 실행 옵션으로 재시도한다. 실행기가 Docker를 호출하기 전에 현재 셸의 장치를 검사한다. 이전에 기동한 노드가 있으면 같은 노드와 볼륨을 재사용한다.
+3. 기동 뒤 `POC_PROVIDER=codex-cloud ./poc kubectl get nodes`에서 `Ready`를 확인한다. 필요하면 `probe.sh`에서 노드의 `/dev/fuse`와 `fuse-overlayfs` 상태를 대조한다. rootless Docker의 `CgroupDriver=none`과 kind의 `Delegate=yes` 오류는 각각 기록하고 Cloud용 k3s 경로를 먼저 확인한다.
+4. 호스트에서도 장치가 보이지 않거나 실행 승인이 막히면 실제로 관찰한 오류를 알린다. 실행 중인 노드의 Kubernetes 조회와 상태 검증은 계속할 수 있다. 기존 노드와 데이터 볼륨은 유지한다.
 
 ## 이미지와 설정
 

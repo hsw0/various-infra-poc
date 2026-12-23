@@ -53,14 +53,22 @@ spec:
               mountPath: /run
           args:
             - daemon
+          startupProbe:
+            httpGet:
+              path: /grouper/status?diagnosticType=db
+              port: 8080
+            initialDelaySeconds: 12
+            periodSeconds: 1
+            timeoutSeconds: 5
+            failureThreshold: 300
+          livenessProbe:
+            httpGet: &grouper-status
+              path: /grouper/status?diagnosticType=trivial
+              port: 8080
+            periodSeconds: 10
+            timeoutSeconds: 5
           readinessProbe:
-            exec:
-              command:
-                - curl
-                - -fsS
-                - -o
-                - /dev/null
-                - http://127.0.0.1:8080/grouper/status?diagnosticType=trivial
+            httpGet: *grouper-status
             periodSeconds: 10
             timeoutSeconds: 5
           securityContext:
@@ -69,8 +77,6 @@ spec:
           env:
             - name: AD_DOMAIN
               value: DIRECTORY.POC.TEST
-            - name: GROUPER_AUTO_DDL_UPTOVERSION
-              value: v7.*.*
             - name: GROUPER_DATABASE_CONNECTION_POOL_SIZE
               value: '32'
             - name: GROUPER_DATABASE_PASSWORD
@@ -96,12 +102,6 @@ spec:
               value: https://grouper.poc.localhost:8443/grouper
             - name: JAVA_TOOL_OPTIONS
               value: -Djavax.net.ssl.trustStore=/tmp/grouper-runtime/cacerts -Duser.home=/tmp
-            - name: LANG
-              value: C
-            - name: LC_COLLATE
-              value: C
-            - name: LC_CTYPE
-              value: C.UTF8
             - name: LDAP_BIND_USER
               value: svc_grouper@directory.poc.test
             - name: LDAP_URL
@@ -119,8 +119,6 @@ spec:
               value: https://sso.poc.localhost:8443/realms/world
             - name: SMTP_PASSWORD_FILE
               value: /run/secrets/grouper-smtp
-            - name: TZ
-              value: :/etc/localtime
       volumes:
         - name: run-secrets
           projected:

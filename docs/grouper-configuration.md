@@ -67,7 +67,7 @@
 
 [Backstage 알림](workflows.md#알림)은 `ext.portal_workflow_notifications`에서 결재 대기 중인 신청의 담당자와 결재 결과를 받을 신청자를 찾습니다. [전송 작업](../grouper/mounts/scripts/notifications.gsh)은 수신자를 GUID로 기록하고 전송 직전에 사내 아이디를 조회합니다.
 
-[Slack 채널 알림](workflows.md#slack-채널로-전달하려면)은 `notifySlack`을 켠 앱의 그룹에 실제로 가입하거나 탈퇴했을 때 보냅니다. 기본 대상은 VPN과 Reporting입니다. 어떤 직원의 Slack 계정을 자동으로 생성할지는 별도 정책인 `spec.automaticGroup`에서 정합니다.
+[Slack 채널 알림](workflows.md#slack-채널로-전달하려면)은 `application.notifications`에 `{event: MembershipChanged, provider: Slack}`을 지정한 앱에 보냅니다. 기본 대상은 VPN과 Reporting입니다. 어떤 직원의 Slack 계정을 자동으로 생성할지는 별도 정책인 `spec.automaticGroup`에서 정합니다.
 
 ### 기존 서비스의 정책을 바꾸기 전
 

@@ -27,11 +27,22 @@ spec:
           volumeMounts:
             - name: eg-extension
               mountPath: /eg-extension
-          readinessProbe:
+          startupProbe:
             exec:
-              command:
+              command: &check-socket
                 - /server
                 - -check
+            periodSeconds: 1
+            timeoutSeconds: 2
+            failureThreshold: 60
+          livenessProbe:
+            exec:
+              command: *check-socket
+            periodSeconds: 10
+            timeoutSeconds: 3
+          readinessProbe:
+            exec:
+              command: *check-socket
             periodSeconds: 2
             timeoutSeconds: 2
           securityContext:
