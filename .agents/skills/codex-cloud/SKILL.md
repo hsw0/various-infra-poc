@@ -19,7 +19,7 @@ bash .agents/skills/codex-cloud/scripts/probe.sh
 
 Linux x86-64, UID 1000, rootless Docker와 `/dev/fuse`가 필요하다. 호스트에 kubeconfig나 kubectl을 설치할 필요는 없다. 배포 전에 [Kubernetes 매니페스트와 Helm values](../../../k8s/README.md)를 확인한다. 처음 실행할 때 지정된 버전의 Helm과 공식 차트를 내려받는다.
 
-샌드박스(bwrap)에서는 호스트의 `/dev/fuse`가 가려질 수 있다. 현재 셸에서 장치가 보이지 않으면 [호스트와 노드에서 FUSE를 확인](references/infra-troubleshooting.md#fuse)한다. 호스트에서 장치가 확인되면 해당 기동 명령을 샌드박스 밖에서 다시 실행한다. 기존 노드와 데이터 볼륨은 유지한다.
+**Codex 도구에서 Cloud 기동 명령을 실행할 때**는 먼저 `test -c /dev/fuse`로 현재 셸의 장치를 확인한다. bwrap이 장치를 가렸거나 실행기가 `/dev/fuse` 요구사항을 출력하면, `exec_command`의 `sandbox_permissions: "require_escalated"`로 같은 읽기 전용 검사를 바로 재시도한다. [도구 호출 예시](references/infra-troubleshooting.md#fuse)를 참고한다. 호스트에 장치가 있으면 원래의 `POC_PROVIDER=codex-cloud ./poc up …` 또는 `./start.sh …` 명령에도 같은 실행 옵션을 적용한다. kind의 cgroup 위임 오류는 Cloud용 k3s 기동과 별개다.
 
 노드 이름과 데이터 볼륨은 체크아웃의 절대 경로에 따라 정해진다. 다른 세션이 포트를 사용 중인지 확인한다. 같은 경로에서 다시 실행하면 이름이 `-k3s-data-v5`로 끝나는 볼륨을 재사용한다. 로컬 프로비저너가 이 볼륨 안에 PVC 데이터를 보관한다. 이전 형식의 볼륨은 자동으로 옮기지 않으며 새 CA가 필요하다. 암호와 토큰, 관리자 설정, 전체 빌드 로그는 채팅이나 Git에 올리지 않는다.
 

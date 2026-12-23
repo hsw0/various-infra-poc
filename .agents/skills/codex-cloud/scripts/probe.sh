@@ -29,7 +29,8 @@ done
 if [[ -c /dev/fuse ]]; then
   echo 'Current shell sees /dev/fuse'
 else
-  echo 'Current shell cannot see /dev/fuse. Check test -c /dev/fuse on the Codex Cloud host outside the sandbox.'
+  echo 'Current shell cannot see /dev/fuse. In Codex, retry test -c /dev/fuse with sandbox_permissions=require_escalated.'
+  echo 'If the device is present, use the same execution option for the original POC_PROVIDER=codex-cloud start command.'
 fi
 if [[ -f /sys/fs/cgroup/cgroup.controllers ]]; then
   echo "cgroup v2 controllers: $(cat /sys/fs/cgroup/cgroup.controllers)"
