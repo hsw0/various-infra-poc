@@ -78,13 +78,17 @@ async function returnActive(portal: Page, user: string, selected: string[], tool
 
   // Verify every selection before the first write, including a second visit without a new OIDC flow.
   for (const { client, group } of grants) {
-    assert(before.applications.some(app => app.group === group && app.client === client),
-      client + ' is missing from the employee portal');
+    const app = before.applications.find(item => item.group === group && item.client === client);
+    assert(app, client + ' is missing from the employee portal');
+    const configured = applications().find(item => item.client === client);
+    assert(configured, client + ' is missing from the deployed catalog');
     const title = before.titles[group];
     assert(title, client + ' is missing its portal title');
     const card = product(portal, title);
     const link = card.getByRole('link', { name: /열기$/ });
-    assert.equal(await link.getAttribute('href'), `https://${client}.poc.localhost:8443/`);
+    assert.equal(app.url ?? null, configured.url ?? null);
+    if (configured.url) assert.equal(await link.getAttribute('href'), configured.url);
+    else assert.equal(await link.count(), 0);
     const returnButton = button(card, title + ' 반납');
     await returnButton.waitFor();
     const page = await portal.context().newPage();

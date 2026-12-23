@@ -185,7 +185,7 @@ Component와 AccessPolicy는 `portal` 네임스페이스에 있습니다. `Acces
 
 ### Slack 채널로 전달하려면
 
-**Slack 계정 자동 등록**은 `slack-roster`의 `spec.automaticGroup`을 따릅니다. 기본값은 `access:org:Employee`입니다. [SCIM 동기화](scim.md)로 직원 프로필을 반영합니다.
+**Slack 계정 자동 등록**은 `slack-roster`의 `spec.accountProvisioningGroup`을 따릅니다. 기본값은 `access:org:Employee`입니다. [SCIM 동기화](scim.md)로 직원 프로필을 반영합니다.
 
 **사내 앱 가입·탈퇴 알림**은 `spec.application.notifications`에 `{event: MembershipChanged, provider: Slack}`을 추가해 켭니다. 기본 대상은 VPN과 경영 지표 열람입니다. [Grouper 이벤트 필터](../grouper/image/src/rootfs/opt/grouper/grouperWebapp/WEB-INF/classes/grouper-portal-jobs.properties)와 [중계기](../slack-relay/image/src/main.go)가 같은 목록을 사용합니다. 담당자가 직접 처리한 가입·탈퇴도 알림 대상입니다.
 

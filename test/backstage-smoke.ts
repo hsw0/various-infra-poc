@@ -3,7 +3,7 @@ import type { Page } from 'playwright';
 import { adIdentifiers, profileReferences } from './ad-profile.ts';
 import { origin, login } from './backstage-login.ts';
 import { launchBrowser, reportError } from './browser.ts';
-import { licenseOperators, products, requests, slack } from './permissions.ts';
+import { automaticServices, licenseOperators, products, requests, slack } from './permissions.ts';
 import type { PortalData } from './portal-types.ts';
 import { product, refresh, until } from './portal-ui.ts';
 
@@ -23,7 +23,8 @@ async function verifyCatalog(page: Page, data: PortalData) {
   const expected = [
     ...data.products.map(({ id, name }) => ({ name: id, title: name, type: 'saas' })),
     ...data.applications.map(({ client, group }) => ({ name: client, title: data.titles[group], type: 'website' })),
-    { name: 'slack', title: slack().name, type: 'saas' }, { name: 'grouper', title: 'Grouper', type: 'service' },
+    ...automaticServices().map(({ id, name }) => ({ name: id, title: name, type: 'saas' })),
+    { name: 'grouper', title: 'Grouper', type: 'service' },
   ];
   const names = expected.map(({ name }) => name);
   assert.equal(new Set(names).size, names.length, 'Each tool needs its own catalog component');
@@ -70,7 +71,7 @@ async function verifyCatalog(page: Page, data: PortalData) {
     assert.ok(link, label + ' portal link');
     if (name === 'aws') awsLink = link.url;
     const payload = JSON.stringify(components[index]);
-    assert.ok(!/(?:"access"|access:|app:|approvers?|licenseOperators|automaticGroup|secret|password|token|credential)/i.test(payload),
+    assert.ok(!/(?:"access"|access:|app:|approvers?|licenseOperators|accountProvisioningGroup|automaticGroup|secret|password|token|credential)/i.test(payload),
       label + ' must expose only public metadata');
     assert.ok(!payload.split(/[^\w.-]+/).some(value => internal.has(value)), label + ' contains internal identifiers');
   }
@@ -85,11 +86,13 @@ async function verifyToolSearch(page: Page, data: PortalData) {
   await search.fill('iam identity center');
   await product(page, aws.name).waitFor();
   assert.equal(await page.locator('main.tool-portal').getByRole('region').count(), 1);
-  await search.fill(slack().keywords[0] ?? slack().name);
-  if (data.slack.excluded) {
-    await product(page, 'Slack').waitFor({ state: 'detached' });
+  const configuredSlack = slack();
+  await search.fill(configuredSlack.keywords[0] ?? configuredSlack.name);
+  const automaticSlack = data.automaticServices.find(item => item.id === configuredSlack.id);
+  if (!automaticSlack) {
+    await product(page, configuredSlack.name).waitFor({ state: 'detached' });
   } else {
-    await product(page, 'Slack').getByText(data.slack.name, { exact: true }).waitFor();
+    await product(page, automaticSlack.name).getByText(automaticSlack.description, { exact: true }).waitFor();
   }
   const app = data.applications.find(item => item.client === 'reporting');
   assert.ok(app && Array.isArray(app.keywords) && app.keywords.includes('대시보드'));
@@ -108,9 +111,11 @@ async function verifyToolSearch(page: Page, data: PortalData) {
 
 async function verifyProfile(page: Page, data: PortalData, name: string) {
   await page.goto(origin + '/settings');
+  const slackId = slack().id;
+  const hasAutomaticSlack = data.automaticServices.some(service => service.id === slackId);
   // On a fresh deployment the first full sync can create the group before its users.
-  if (!data.slack.excluded && !data.accounts?.some(account => account.service === 'slack')) {
-    data = await until(page, snapshot => !!snapshot.accounts?.some(account => account.service === 'slack'),
+  if (hasAutomaticSlack && !data.accounts?.some(account => account.service === slackId)) {
+    data = await until(page, snapshot => !!snapshot.accounts?.some(account => account.service === slackId),
       'initial Slack account provisioning', 360_000);
   }
   const { profile, accounts } = data;
@@ -121,10 +126,10 @@ async function verifyProfile(page: Page, data: PortalData, name: string) {
   assert.ok(!('distinguishedName' in profile) && !('employeeID' in profile));
   assert.ok(accounts && accounts.length === new Set(accounts.map(item => item.service)).size);
   assert.ok(accounts.every(item => item.id && !('externalId' in item)));
-  if (!data.slack.excluded) {
-    const slack = accounts.find(item => item.service === 'slack');
-    assert.ok(slack?.active && slack.userName === data.login, 'Expected an active employee Slack account');
-    assert.ok(slack.attributes.some(field => field.value === profile.mail), 'Slack should return the employee email');
+  if (hasAutomaticSlack) {
+    const account = accounts.find(item => item.service === slackId);
+    assert.ok(account?.active && account.userName === data.login, 'Expected an active employee Slack account');
+    assert.ok(account.attributes.some(field => field.value === profile.mail), 'Slack should return the employee email');
   }
   const employee = product(page, '내 인사 정보');
   await employee.getByText(name, { exact: true }).waitFor();

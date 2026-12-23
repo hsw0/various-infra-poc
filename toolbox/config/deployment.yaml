@@ -233,6 +233,8 @@ spec:
             items:
               - key: components.yaml
                 path: components.yaml
+              - key: scim-connections.yaml
+                path: scim-connections.yaml
               - key: permissions.yaml
                 path: permissions.yaml
               - key: tool-routes.yaml

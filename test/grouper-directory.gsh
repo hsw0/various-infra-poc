@@ -2,10 +2,14 @@ import edu.internet2.middleware.grouper.GroupFinder
 import edu.internet2.middleware.grouper.GrouperSession
 import edu.internet2.middleware.grouper.SubjectFinder
 import edu.internet2.middleware.grouper.app.workflow.GrouperWorkflowConfigService
+import edu.internet2.middleware.grouper.attr.finder.AttributeDefFinder
+import edu.internet2.middleware.grouper.attr.finder.AttributeDefNameFinder
+import edu.internet2.middleware.grouper.cfg.GrouperConfig
 import edu.internet2.middleware.grouper.ldap.LdapAttribute
 import edu.internet2.middleware.grouper.ldap.LdapEntry
 import edu.internet2.middleware.grouper.privs.AccessPrivilege
 import edu.internet2.middleware.grouper.privs.PrivilegeHelper
+import edu.internet2.middleware.grouper.service.ServiceRole
 import edu.internet2.middleware.grouper.util.GrouperUtil
 import edu.internet2.middleware.grouperClient.jdbc.GcDbAccess
 import edu.internet2.middleware.subject.SourceUnavailableException
@@ -106,6 +110,14 @@ assert wheel.hasImmediateMember(admins.toSubject())
 assert !wheel.hasImmediateMember(admin)
 assert PrivilegeHelper.isWheelOrRoot(admin) == activeAdmin
 def alice = AdSubjectSource.byLogin("Alice")
+def services = GrouperUtil.objectMapper.readValue(
+  GrouperConfig.retrieveConfig().propertyValueStringRequired("portal.syscall.catalog"), Map).services
+def serviceDef = AttributeDefFinder.findByName("app:services:serviceDef", true)
+def aliceServices = new AttributeDefNameFinder().assignAttributeDefId(serviceDef.id)
+  .assignSubject(alice).assignServiceRole(ServiceRole.user).findAttributeNames()*.extension
+services.each { id, service ->
+  assert aliceServices.contains(id) == service.groups.any { GroupFinder.findByName(session, it, true).hasMember(alice) }
+}
 def source = alice.getSource()
 assert alice.id == loginToId.alice
 assert !source.getSubject("alice", false)

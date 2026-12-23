@@ -276,9 +276,17 @@
   }
 }
 
-.tool-slack {
+.tool-brand-slack {
+  width: 40px;
+  height: 40px;
+  border-radius: 11px;
   background: #f2e8f6;
   color: #651f64;
+}
+
+.tool-brand-slack svg {
+  width: 20px;
+  height: 20px;
 }
 
 .tool-status-line,

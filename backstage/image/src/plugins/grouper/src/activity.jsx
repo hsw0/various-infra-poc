@@ -45,8 +45,8 @@ function Request({ item, data, open, disabled, review, latest }) {
         {product?.fulfillment === 'groupBudget'
           ? '먼저 승인한 ' + product.name + ' 반납이 월 예산에 반영되면 이 신청을 승인할 수 있습니다.'
           : data.licenses.operator
-          ? '좌석 배정에서 먼저 승인한 Figma 반납을 반영한 뒤 다시 승인해 주세요.'
-          : '먼저 승인한 Figma 반납을 좌석 배정 담당자가 반영하면 이 신청을 승인할 수 있습니다.'}
+          ? '좌석 배정에서 먼저 승인한 ' + product.name + ' 반납을 반영한 뒤 다시 승인해 주세요.'
+          : '먼저 승인한 ' + product.name + ' 반납을 좌석 배정 담당자가 반영하면 이 신청을 승인할 수 있습니다.'}
       </Callout>}
       {review && <div className="tool-actions">
         <Button disabled={disabled} onClick={() => decision('reject')}>반려</Button>
@@ -84,15 +84,28 @@ export function PersonalHistory({ data, open, disabled, busy, refreshing, histor
   </section>);
 }
 
+function manualAssignments(data) {
+  const products = data.products.filter(product => product.fulfillment === 'manual');
+  const scopes = data.licenses.assignments ?? (products.length === 1 ? [{
+    service: products[0].id, changes: data.licenses.changes, finalReturn: data.licenses.finalReturn,
+  }] : []);
+  return scopes.filter(scope => scope.changes.length).flatMap(scope => {
+    const product = products.find(item => item.id === scope.service);
+    return product ? [{ scope, product }] : [];
+  });
+}
+
 export function Approvals({ data, open, disabled }) {
   const items = useMemo(() => [...data.licenses.approvals, ...data.approvals].sort((a, b) => a.time - b.time), [data]);
-  const review = data.licenses.changes.filter(row => row.action === 'REVIEW').length;
-  const ready = data.licenses.changes.length - review;
+  const assignments = manualAssignments(data);
+  const rows = assignments.flatMap(({ scope }) => scope.changes);
+  const review = rows.filter(row => row.action === 'REVIEW').length;
+  const ready = rows.length - review;
   return <>
-    {data.licenses.operator && data.licenses.changes.length > 0 &&
+    {data.licenses.operator && rows.length > 0 &&
       <Callout intent="primary" icon="id-number">
         <div className="tool-split">
-          <span>Figma 좌석 · {[
+          <span>{assignments.length === 1 ? assignments[0].product.name + ' 좌석' : '수동 좌석 배정'} · {[
             ready > 0 && '배정 대기 ' + ready + '건',
             review > 0 && '확인 필요 ' + review + '건',
           ].filter(Boolean).join(' · ')}</span>
@@ -109,31 +122,36 @@ export function Approvals({ data, open, disabled }) {
 }
 
 export function Assignments({ data, busy, disabled, submit }) {
+  const assignments = manualAssignments(data);
+  if (!assignments.length) return <NonIdealState icon="tick-circle" title="배정할 좌석이 없습니다"
+    description="수동 배정 서비스의 좌석 신청을 승인하면 이곳에서 배정 전후의 차이를 확인할 수 있습니다." />;
+  return assignments.map(({ scope, product }) =>
+    <Assignment key={scope.service} {...{ scope, product, busy, disabled, submit }} />);
+}
+
+function Assignment({ scope, product, busy, disabled, submit }) {
   const [checked, setChecked] = useState();
   const [plan, setPlan] = useState();
-  const manual = data.products.find(product => product.fulfillment === 'manual');
-  const rows = plan?.changes ?? data.licenses.changes;
+  const rows = plan?.changes ?? scope.changes;
   const actionable = rows.filter(entry => entry.action !== 'REVIEW');
   const delta = actionable.reduce((total, entry) => total + (entry.cents || 0) - (entry.old_cents || 0), 0);
-  const last = !plan && data.licenses.finalReturn;
-  const expected = lastReturn(data.licenses);
+  const last = !plan && scope.finalReturn;
+  const expected = lastReturn(scope);
   const confirmation = JSON.stringify(expected);
   const confirmed = !!expected && checked === confirmation;
   useEffect(() => { if (!confirmed) setChecked(undefined); }, [confirmed]);
-  if (!manual || !rows.length) return <NonIdealState icon="tick-circle" title="배정할 좌석이 없습니다"
-    description="Figma 신청을 승인하면 이곳에서 배정 전후의 차이를 확인할 수 있습니다." />;
   const preview = async () => {
-    const result = await submit('preview', { group: manual.group, confirmEmpty: confirmed, ...(confirmed && expected) });
+    const result = await submit('preview', { group: product.group, confirmEmpty: confirmed, ...(confirmed && expected) });
     if (result?.changes?.length) setPlan(result);
     setChecked(undefined);
   };
   const apply = async () => {
-    await submit('apply', { group: manual.group, id: plan.id, digest: plan.digest }, actionable.length);
+    await submit('apply', { group: product.group, id: plan.id, digest: plan.digest }, actionable.length);
     setPlan(undefined);
   };
-  return <section className="tool-section">
+  return <section className="tool-section" aria-label={product.name + ' 좌석 배정'}>
     <div className="tool-split">
-      <H2>Figma · {plan ? '배정 전 최종 확인' : '승인된 변경 내역'}</H2>
+      <H2>{product.name} · {plan ? '배정 전 최종 확인' : '승인된 변경 내역'}</H2>
       <span>월 예산 변동 <strong>{delta > 0 && '+'}{budget(delta)}</strong></span>
     </div>
     <Card className="tool-list">
@@ -150,7 +168,7 @@ export function Assignments({ data, busy, disabled, submit }) {
     </Callout>}
     {last && <Checkbox checked={confirmed} disabled={disabled}
       onChange={e => setChecked(e.target.checked ? confirmation : undefined)}>
-      마지막 좌석 반납 후 Figma를 사용하는 직원이 없음을 확인했습니다. 10분 안에 배정을 마쳐 주세요.
+      마지막 좌석 반납 후 {product.name} 서비스를 사용하는 직원이 없음을 확인했습니다. 10분 안에 배정을 마쳐 주세요.
     </Checkbox>}
     {plan && <Callout intent="primary">
       아래 버튼을 누르면 위 목록의 {actionable.length}건만 반영합니다. 확인 중 좌석이 바뀐 직원은 다시 검토합니다.

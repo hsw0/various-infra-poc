@@ -6,8 +6,20 @@ from pathlib import Path
 import re
 import sys
 
-from .kube import generated_password
+from . import kube
 from .permissions import COMPONENT_NAME
+
+
+def bearer_token(directory):
+    service = directory["service"]
+    ref = directory.get("secretRef")
+    if ref is None:
+        token = kube.generated_password(f"scim-{service}-token", "scim-token", "token", policy="CreatedOnce")
+    else:
+        token = kube.generated(ref["name"]).get(ref["key"], b"")
+    if not re.fullmatch(rb"[A-Za-z0-9._~+/-]+=*", token):
+        raise ValueError(f"{service}: missing or invalid SCIM bearer credential")
+    return token
 
 
 def prepare(state: Path, destination: Path):
@@ -18,14 +30,13 @@ def prepare(state: Path, destination: Path):
         if not COMPONENT_NAME.fullmatch(service):
             raise ValueError("Invalid SCIM service name")
         name = f"scim-{service}-token"
-        token = generated_password(name, "scim-token", "token", policy="CreatedOnce")
-        if not re.fullmatch(rb"[a-f0-9]{48}", token):
-            raise ValueError(f"Invalid token from {name}")
+        token = bearer_token(directory)
         (destination / name).write_bytes(token)
-        rows.append({
-            "service": service, "workspace_id": directory["workspace"], "label": directory["directory"],
-            "token_hash": hashlib.sha256(token).hexdigest(),
-        })
+        if directory.get("usesSandbox", True):
+            rows.append({
+                "service": service, "workspace_id": directory["workspace"], "label": directory["directory"],
+                "token_hash": hashlib.sha256(token).hexdigest(),
+            })
 
     # Publish all hashes together, including when a catalog is promoted on a running database.
     target = state / "credentials/scim-directories.json"

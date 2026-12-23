@@ -96,7 +96,7 @@ async function main() {
           await run(page, '마지막 예산 해제 확인 · ' + id, 'not-a-code', /해당 서비스의 반납 확인 코드를 입력하세요/);
           await run(page, '초과 반납 1건 확정 · ' + id, '', /R-로 시작하는 개별 반납 코드를 입력하세요/);
           const budget = plans.find(({ title }) => title === name + ' 월 예산');
-          if (budget) await run(page, '승인', budget.id, /Figma 변경표 번호를 입력하세요/);
+          if (budget) await run(page, '승인', budget.id, /수동 배정 변경표 번호를 입력하세요/);
         }
       }
       await page.close();

@@ -41,7 +41,7 @@ def requestTable = ' from ext.portal_seat_requests r where '
 def reviewable = 'id in (select id from ext.portal_pending_seat_approvers where approver = ?)'
 def fields = """old_seat, old_cents,
   new_seat as seat, new_cents as cents, action"""
-def changeFields = "select subject_id, login, revision, " + fields
+def changeFields = "select target_id as service, subject_id, login, revision, " + fields
 def displayLogin = " left join ext.portal_ad_subjects using (subject_id)"
 // Batch the directory lookup across requests, decisions and seat assignments.
 def describePeople = { approvals, changes, history = [] ->
@@ -69,7 +69,7 @@ def describePeople = { approvals, changes, history = [] ->
   changes.each { row ->
     row.subjectId = row.remove('subject_id')
     def revision = row.remove('revision')
-    if (row.action == 'REMOVE') row.confirmationCode = SeatLedger.confirmationCode('figma', row.subjectId, revision)
+    if (row.action == 'REMOVE') row.confirmationCode = SeatLedger.confirmationCode(row.service, row.subjectId, revision)
     def person = people[row.subjectId]
     row.login = person ? AdSubjectSource.login(person) : (row.login ?: '')
     row.name = person?.name ?: '계정 조회 불가'
@@ -93,13 +93,22 @@ if (actor.sourceId == 'ad') {
       def approvals = query(requests + """, (select c.return_batch_full
         from ext.portal_pending_seat_checks c where c.id = r.id) as return_batch_full""" +
         requestTable + reviewable + ' order by requested_at', actor.id).selectList(Map)
-      def changes = operator ? query(changeFields + " from license.comparison" + displayLogin +
-        " where target_id = 'figma' and action is not null order by login, subject_id").selectList(Map) : []
+      def manual = operator ? query("select service from ext.portal_seat_products where fulfillment = 'manual' order by service")
+        .selectList(String) : []
+      def changes = manual ? query(changeFields + " from license.comparison" + displayLogin +
+        " where target_id in (select service from ext.portal_seat_products where fulfillment = 'manual')" +
+        " and action is not null order by target_id, login, subject_id").selectList(Map) : []
       describePeople(approvals, changes, history)
-      def finalReturn = operator && query("""select (count(*) filter (where managed) = 1
-        and count(membership_id) = 0) from license.comparison where target_id = 'figma'""").select(Boolean)
+      def finalReturns = manual ? query("""select target_id from license.comparison group by target_id
+        having count(*) filter (where managed) = 1 and count(membership_id) = 0""").selectList(String) as Set : [] as Set
+      def changesByService = changes.groupBy { it.service }
+      def assignments = manual.collect { service ->
+        [service: service, changes: changesByService[service] ?: [], finalReturn: finalReturns.contains(service)]
+      }
+      // Older Backstage versions can display a single manual service during a rollout.
+      def legacy = assignments.size() == 1 ? assignments.first() : [changes: [], finalReturn: false]
       result = [status: 200, operator: operator, seats: seats, history: history,
-        approvals: approvals, changes: changes, finalReturn: finalReturn]
+        approvals: approvals, assignments: assignments, changes: legacy.changes, finalReturn: legacy.finalReturn]
       return null
     }
 
@@ -107,9 +116,9 @@ if (actor.sourceId == 'ad') {
       groupName).selectList(Map).find()
     if (!product) return null
     def service = product.service
-    // The operator reviews a fixed Figma snapshot. Never accept a client-supplied list of employees.
+    // The operator reviews the server's snapshot for this manual service.
     if (action in ['preview', 'apply']) {
-      if (!operator || service != 'figma' || product.fulfillment != 'manual') return null
+      if (!operator || product.fulfillment != 'manual') return null
       try {
         if (action == 'preview') {
           def last = input.path('confirmEmpty')
@@ -122,7 +131,7 @@ if (actor.sourceId == 'ad') {
             result = [status: 400]
             return null
           }
-          def batch = GrouperDataSource.ledger().previewFigma(actor.id,
+          def batch = GrouperDataSource.ledger().previewManual(service, actor.id,
             confirm ? subjectId : null, confirm ? expectedSeat.asText() : null, confirm ? expectedCents.asInt() : null,
             confirm ? code : null)
           def changes = query(changeFields + " from license.worklist" + displayLogin +
@@ -132,12 +141,12 @@ if (actor.sourceId == 'ad') {
           result = [status: 200, id: batch.toString(), digest: digest, changes: changes]
         } else if (id ==~ /[1-9][0-9]{0,17}/) {
           def batch = id.toLong()
-          def count = GrouperDataSource.ledger().approveAndApply(batch, input.path('digest').asText(), actor.id)
+          def count = GrouperDataSource.ledger().approveAndApply(service, batch, input.path('digest').asText(), actor.id)
           result = [status: 200, applied: count]
         }
       } catch (IllegalStateException blocked) {
         if (blocked.cause instanceof java.sql.SQLException) throw blocked
-        org.apache.commons.logging.LogFactory.getLog('portalLicenses').warn('Figma plan could not be processed', blocked)
+        org.apache.commons.logging.LogFactory.getLog('portalLicenses').warn('Manual plan could not be processed for ' + service, blocked)
         result = [status: 409]
       }
       return null

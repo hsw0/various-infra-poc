@@ -69,6 +69,8 @@ interface ProductInfo {
   name: string;
   keywords: string[];
   description: string;
+  icon?: string;
+  url?: string | null;
   placeholder: string;
 }
 
@@ -87,8 +89,10 @@ export type PortalProduct = ProductInfo & (
 export interface PortalApplication {
   group: string;
   name: string;
+  title?: string;
   client: string;
   icon: string;
+  url?: string | null;
   keywords: string[];
   placeholder: string;
   description: string;
@@ -104,6 +108,9 @@ export interface PortalData {
   directory: Record<'division' | 'department' | 'team', string[]>;
   managed: string[];
   memberships: string[];
+  myServices: {
+    id: string; name: string; description: string; icon?: string; url?: string | null; member: boolean; admin: boolean;
+  }[] | null;
   available: string[];
   canReview: boolean;
   titles: Record<string, string>;
@@ -128,12 +135,18 @@ export interface PortalData {
     active?: boolean;
     attributes: { label: string; value: string }[];
   }[] | null;
-  slack: { excluded: true } | { name: string; description: string; keywords: string[]; excluded?: false };
+  slack: { excluded: true } | {
+    name: string; description: string; icon?: string; url?: string | null; keywords: string[]; excluded?: false;
+  };
+  automaticServices: {
+    id: string; name: string; description: string; icon?: string; url?: string | null; keywords: string[];
+  }[];
   licenses: {
     operator: boolean;
     seats: (Comparison & { service: string })[];
     history: SeatRequest[];
     approvals: SeatRequest[];
+    assignments?: { service: string; changes: SeatChange[]; finalReturn: boolean }[];
     changes: SeatChange[];
     finalReturn: boolean;
   };

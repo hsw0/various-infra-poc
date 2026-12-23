@@ -21,6 +21,7 @@ export default createFrontendPlugin({
   routes: { root },
   extensions: [
     page('/grouper', '업무 도구', 'applications'),
+    page('/my-services', '내 서비스', 'application', 'services'),
     page('/my-requests', '내 신청', 'history', 'requests'),
     page('/approvals', '승인함', 'inbox', 'approvals'),
     page('/seat-assignments', '좌석 배정', 'id-number', 'assignments'),

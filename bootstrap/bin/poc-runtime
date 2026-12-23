@@ -66,7 +66,7 @@ case "$1" in
         file=/var/lib/poc/kube/permissions.json
         if [[ -s /var/lib/poc/kube/candidate/permissions.json ]]; then file=/var/lib/poc/kube/candidate/permissions.json; fi
         export SCIM_PROPOSAL
-        SCIM_PROPOSAL=$(jq -ec '[.directories[] | {service, workspace_id: .workspace, label: .directory}]' "$file")
+        SCIM_PROPOSAL=$(jq -ec '[.directories[] | select(.usesSandbox != false) | {service, workspace_id: .workspace, label: .directory}]' "$file")
         ;;
       '-f scim/init.sql')
         export SCIM_DIRECTORIES SCIM_DB_PASSWORD SCIM_UI_DB_PASSWORD

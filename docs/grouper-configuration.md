@@ -22,9 +22,13 @@
 | `OTHER_JOB_portalNotifications` | 15초마다 | Backstage를 함께 띄우면 [승인 요청과 결재 결과](backstage-configuration.md#저장-위치와-반영-시점)가 수신자에게 전달됩니다. |
 | `OTHER_JOB_directoryGroups` | 매분 10·40초 | 사내 앱의 회원 명단과 AD의 `Portal-*` 그룹 구성원이 일치합니다. |
 | `provisioner_incremental_<대상>`, `provisioner_full_<대상>` | 변경분 15초마다, 전체 5분마다 | 가입·탈퇴와 프로필 변경이 대상 서비스에 반영됩니다. 서비스마다 작업을 시작하는 시각이 초 단위로 다릅니다. |
-| `OTHER_JOB_membershipBudgetFull`, `OTHER_JOB_figmaPlan` | 한국 시각 08시·20시 | 서비스별 예산 대조 결과와 Figma 좌석 변경표를 봅니다. |
+| `OTHER_JOB_membershipBudgetFull`, `OTHER_JOB_manualSeatPlans` | 한국 시각 08시·20시 | 서비스별 예산 대조 결과와 수동 좌석 서비스별 변경표를 봅니다. |
 
 각 작업은 위 일정에 따라 시작합니다. 예를 들어 10시 00분 15초에 워크플로가 직원을 그룹에 추가하면 10시 00분 40초에 AD 반영 작업이 시작됩니다. 처음에는 SCIM 계정을 만들고 그룹에 가입하기까지 동기화가 두 차례 필요할 수 있습니다. 이름이나 부서만 바뀌었다면 전체 동기화 결과를 확인하세요.
+
+SCIM 실행 시각은 [ScimConnection](../portal/config/scim-connections.yaml)의 `spec.syncSchedule`에서 지정합니다. 전체 동기화(`full`)와 변경분 동기화(`incremental`) 모두 `interval`과 `offset`을 ISO 8601 기간으로 받습니다. 예를 들어 `PT5M`과 `PT37S`는 5분마다 37초에, `P1D`와 `PT8H7S`는 Grouper 시간대의 매일 08시 00분 07초에 실행합니다. 일정을 생략하면 부트스트랩이 전체 5분과 변경분 15초를 기준으로 실행 시각을 배정합니다.
+
+전체 주기는 한 시간을 나누는 분 단위 또는 하루를 나누는 시간 단위로 지정합니다. 변경분 주기는 한 분을 나누는 초 단위로 지정합니다. 전체 작업은 워크플로 커밋을 기다리도록 매 15초 구간에서 4~11초 사이에 시작하며 같은 연결의 변경분 작업과 같은 초에 시작하지 않습니다. CronJob은 분 단위 일정을 사용하고 KEDA의 Cron 스케일러는 시작과 종료 사이의 복제본 수를 제어합니다. 여기서는 초 단위 반복 일정을 받아 Grouper에서 실행할 식으로 변환합니다. [Kubernetes CronJob](https://kubernetes.io/docs/concepts/workloads/controllers/cron-jobs/) · [KEDA Cron 스케일러](https://keda.sh/docs/2.20/scalers/cron/)
 
 화면을 열 수 없을 때는 저장소 루트에서 아래 명령으로 워커 상태와 최근 작업을 확인합니다. `[identity]` 단계에서 멈췄다면 [식별자 작업의 범위와 한도](ad-identity.md)를 먼저 확인하세요.
 
@@ -42,12 +46,17 @@
 
 ## 설정이 적용되는 순서
 
-**권한 정책을 바꿨다면 `./start.sh backstage`를 실행합니다.** [components.yaml](../portal/config/components.yaml)에는 앱 소개와 SCIM 연결 정보를 적고 [permissions.yaml](../portal/config/permissions.yaml)에는 신청 자격과 승인자를 지정합니다. `AccessPolicy.spec.targetRef`는 같은 네임스페이스의 `Component`를 가리킵니다. [새 서비스 추가](scim.md#새-서비스-추가하기) 예시를 참고하세요.
+**권한 정책을 바꿨다면 `./start.sh backstage`를 실행합니다.** 앱 소개는 [components.yaml](../portal/config/components.yaml)에, 신청 자격과 승인자는 [permissions.yaml](../portal/config/permissions.yaml)에, SCIM 연결은 [scim-connections.yaml](../portal/config/scim-connections.yaml)에 지정합니다. `AccessPolicy`와 `ScimConnection`의 `spec.targetRef`는 같은 네임스페이스의 `Component`를 가리킵니다. [새 서비스 추가](scim.md#새-서비스-추가하기) 예시를 참고하세요.
 
 1. [Toolbox](../bootstrap/policies.sh)가 클러스터에 두 파일을 적용합니다. [설정 생성기](../bootstrap/sync_access.py)가 `portal` 네임스페이스에서 리소스를 다시 읽고 정책과 직원 명단을 대조합니다. `PORTAL_CATALOG_SOURCE=cluster ./start.sh backstage`를 실행하면 파일을 적용하는 단계는 건너뛰고 이미 등록된 Component와 AccessPolicy를 모두 읽습니다.
 2. [시작 스크립트](../start.sh)는 AD 계정을 준비한 뒤 예약된 식별자 작업이 성공할 때까지 기다립니다. 처음 시작할 때는 워커가 [디렉터리 전용 설정](../grouper/mounts/connections/directory-loader.properties)으로 먼저 실행됩니다. `./start.sh sso`만 실행했다면 워커가 동작해도 포털의 신청과 전송 작업은 아직 등록되지 않습니다.
-3. `[seed]` 단계에서 [조직 가져오기](../grouper/mounts/scripts/bootstrap.gsh)가 직원·관리자 그룹을 확인합니다. [신청서 등록](../grouper/mounts/scripts/seed.gsh) 단계에서는 새 설정이 현재 설정과 다를 때 `/run/configmaps/catalog/permissions.candidate.json`을 검사합니다. 검사를 통과하면 신청서와 승인자 그룹, `portal.syscall.catalog`를 한 트랜잭션에서 갱신합니다. 포털은 Grouper가 저장한 목록과 현재 승인자 그룹을 읽습니다.
+3. `[seed]` 단계에서 [조직 가져오기](../grouper/mounts/scripts/bootstrap.gsh)가 직원·관리자 그룹을 확인합니다. [신청서 등록](../grouper/mounts/scripts/seed.gsh) 단계에서는 새 설정이 현재 설정과 다를 때 `/run/configmaps/catalog/permissions.candidate.json`을 검사합니다. 검사를 통과하면 신청서와 승인자 그룹, 서비스 속성, `portal.syscall.catalog`를 한 트랜잭션에서 갱신합니다. 포털은 Grouper가 저장한 목록과 현재 승인자 그룹을 읽습니다.
+
 4. `[publish]` 단계에서는 검사를 통과한 설정을 Gateway와 Keycloak, Backstage 카탈로그와 SCIM 디렉터리에 반영합니다. [일반 워커 설정](../grouper/mounts/connections/grouper-loader.properties)에서 `/run/configmaps/catalog/provisioning.properties`를 읽어 서비스별 동기화 작업을 실행합니다. `core`나 `sso`만 다시 시작하면 이전에 적용한 정책이 유지됩니다.
+
+Grouper 기본 UI의 **My services**에는 `app:services:folders:<Component 이름>`의 `service` 타입 속성이 등록된 서비스가 표시됩니다. 각 폴더의 `members` 그룹에 기존 앱 권한·팀 권한·좌석·자동 가입 그룹을 중첩해 Grouper가 그룹 멤버십으로 서비스를 찾을 수 있게 합니다. [Grouper의 서비스 폴더 구성](https://docs.grouper.internet2.edu/wiki/spaces/Grouper/pages/28545262/Organizing%2Bservices%2Bin%2BGrouper)
+
+Backstage의 **내 서비스**와 **업무 도구**에 표시할 이름, 설명, 아이콘과 실행 주소는 [Component](../portal/config/components.yaml)의 `spec.title`, `description`, `icon`, `url`에 정의합니다. `url`이 설정된 서비스에만 열기 링크를 제공합니다. Grouper의 포털 API는 이 메타데이터를 현재 서비스 역할과 함께 반환합니다.
 
 **파일을 바꿨는데 값이 그대로라면** 해당 파일의 `*.config.hierarchy`를 확인하세요. 같은 키가 여러 곳에 있으면 목록에서 더 오른쪽에 있는 설정이 우선합니다. [배포본 기본값][config], [이미지에 포함된 설정](../grouper/image/src/rootfs/opt/grouper/grouperWebapp/WEB-INF/classes/), [환경별 접속값](../grouper/mounts/connections/) 다음에 `database:grouper`가 있으면 **Configuration UI**에 저장한 값이 앞의 설정값을 덮어씁니다. [Hibernate 설정](../grouper/image/src/rootfs/opt/grouper/grouperWebapp/WEB-INF/classes/grouper.hibernate.properties)은 DB 연결 전에 읽습니다. 파일별 반영 방법은 [이미지와 확장 관리](../grouper/README.md#변경할-파일-찾기)를 참고하세요.
 
@@ -67,7 +76,7 @@
 
 [Backstage 알림](workflows.md#알림)은 `ext.portal_workflow_notifications`에서 결재 대기 중인 신청의 담당자와 결재 결과를 받을 신청자를 찾습니다. [전송 작업](../grouper/mounts/scripts/notifications.gsh)은 수신자를 GUID로 기록하고 전송 직전에 사내 아이디를 조회합니다.
 
-[Slack 채널 알림](workflows.md#slack-채널로-전달하려면)은 `application.notifications`에 `{event: MembershipChanged, provider: Slack}`을 지정한 앱에 보냅니다. 기본 대상은 VPN과 Reporting입니다. 어떤 직원의 Slack 계정을 자동으로 생성할지는 별도 정책인 `spec.automaticGroup`에서 정합니다.
+[Slack 채널 알림](workflows.md#slack-채널로-전달하려면)은 `application.notifications`에 `{event: MembershipChanged, provider: Slack}`을 지정한 앱에 보냅니다. 기본 대상은 VPN과 Reporting입니다. SCIM 서비스의 계정을 자동으로 생성할 직원은 해당 `AccessPolicy`의 `spec.accountProvisioningGroup`으로 지정합니다. 클러스터에 직접 관리하는 기존 정책은 `PORTAL_CATALOG_SOURCE=cluster`로 기동하기 전에 이 필드로 옮기세요.
 
 ### 기존 서비스의 정책을 바꾸기 전
 
@@ -129,7 +138,7 @@ Grouper에 `access:Reporting`을 처음 등록할 때는 AD 그룹 `Portal-Repor
 
 워커가 다시 시작되면 `[accounts]` 단계에서 [서비스 계정](../grouper/mounts/scripts/scim-accounts.gsh)을 처리합니다. `group removal pending`이 보이면 계정은 비활성 상태여도 그룹 권한은 아직 남아 있습니다. [SCIM 조회](scim.md#휴직과-퇴사-처리-확인)에서 비활성 계정에 남은 그룹이 없는지 확인한 뒤 복직을 적용합니다.
 
-복직자는 `Employee`에 다시 가입돼 있어야 합니다. 서비스 계정은 휴직 처리로 중지한 경우에만 다시 활성화합니다. Grouper DB의 [`ext.portal_paused_accounts`](../grouper/mounts/postgres/employment.sql)에 기록된 멤버 ID와 서비스 사용자 ID가 모두 일치해야 합니다. 복직할 때 계정에 남아 있어도 되는 그룹은 Slack의 `spec.automaticGroup`(기본값 `access:org:Employee`)뿐입니다. 다른 그룹이 남아 있으면 [계정별 복구 절차](scim.md#복직하거나-적용이-중단됐을-때)에 따라 권한 회수를 확인한 뒤 같은 명단으로 다시 실행합니다.
+복직자는 `Employee`에 다시 가입돼 있어야 합니다. 서비스 계정은 휴직 처리로 중지한 경우에만 다시 활성화합니다. Grouper DB의 [`ext.portal_paused_accounts`](../grouper/mounts/postgres/employment.sql)에 기록된 멤버 ID와 서비스 사용자 ID가 모두 일치해야 합니다. 복직 시 계정에 남아 있어도 되는 그룹은 해당 서비스의 `spec.accountProvisioningGroup`입니다. 다른 그룹이 남아 있으면 [계정별 복구 절차](scim.md#복직하거나-적용이-중단됐을-때)에 따라 권한 회수를 확인한 뒤 같은 명단으로 다시 실행합니다.
 
 ## 서비스 계정 조회
 
@@ -142,7 +151,7 @@ AD 사용자의 `subjectId`는 소문자 UUID로 표기한 Consistency GUID입�
 | 서비스의 `id` | `target_user_id`에 저장합니다. Grouper 웹과 [Web Services](grouper.md#웹-서비스에서-같은-사람-찾기)의 `serviceAccounts`에는 서비스 이름과 이 ID가 함께 나옵니다. Backstage의 [동료 프로필](portal.md#동료의-소속과-계정-찾기)에서도 이 ID를 복사할 수 있습니다. |
 | `externalId` | Grouper가 내부에서 발급한 멤버 UUID(`member_id`)입니다. 계정 연결을 확인할 때 사용합니다. |
 | `userName`, `active` | Backstage의 본인 프로필에 서비스 로그인 이름과 계정 활성 상태를 표시합니다. 활성 상태를 받지 못하면 미확인으로 둡니다. |
-| 추가 속성 | [Component](../portal/config/components.yaml)의 `spec.scim.attributes`에 `{name: email, path: /emails/0/value, label: 이메일}`처럼 적습니다. `path`를 생략하면 최상위 속성을 읽습니다. Backstage에서는 본인의 **내 서비스 계정**에만 표시합니다. |
+| 추가 속성 | [ScimConnection](../portal/config/scim-connections.yaml)의 `spec.attributes`에 `{name: email, path: /emails/0/value, label: 이메일}`처럼 적습니다. `path`를 생략하면 최상위 속성을 읽습니다. Backstage에서는 본인의 **내 서비스 계정**에만 표시합니다. |
 
 서비스를 추가해도 Grouper의 `subject2.attributes.order.nonexpanded.ad`는 그대로 둡니다. [생성기](../bootstrap/sync_access.py)가 서비스별 속성을 [`nativeAttributesEntities`][native]로 변환하고 포털은 게시한 항목 중 값이 있는 것만 표시합니다. `Inconsistent SCIM link`가 보이면 해당 디렉터리의 ID가 비어 있는지, 같은 사람에게 서로 다른 ID가 있는지, 서비스가 반환한 `externalId`가 멤버 UUID와 일치하는지 확인하세요. 포털은 이 오류가 발생한 서비스만 숨깁니다.
 

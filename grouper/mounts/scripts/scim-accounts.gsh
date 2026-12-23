@@ -10,6 +10,9 @@ import io.syscall.identity.grouper.ScimDirectory
 
 GrouperSession.startRootSession()
 def catalog = GrouperUtil.objectMapper.readValue(new File('/run/configmaps/catalog/permissions.json'), Map)
+def automaticGroups = (catalog.automaticServices ?: (catalog.slack ?
+  [[id: 'slack', accountProvisioningGroup: catalog.slack.automaticGroup]] : [])).
+  collectEntries { service -> [(service.id): service.accountProvisioningGroup] }
 def status = GrouperUtil.objectMapper.readValue(new File('/run/secrets/employment.json'), Map)
 def inactive = AdSubjectSource.byLogins(status.leave + status.departed).collectEntries { login, subject ->
   [(subject.id): login]
@@ -57,8 +60,8 @@ people.each { person ->
       def configId = service.replace('-', '_')
       if (resume) {
         def groups = directory.groups(account.id())
-        // The worker can restore automatic Slack membership as soon as AD marks the employee active.
-        if (service == 'slack') groups.remove(catalog.slack.automaticGroup)
+        // The worker can restore organizational membership as soon as AD marks the employee active.
+        if (automaticGroups.containsKey(service)) groups.remove(automaticGroups[service])
         if (groups) throw new IllegalStateException("Wait for group removals before resuming")
       }
       if (!previous && status.leave.contains(login)) {

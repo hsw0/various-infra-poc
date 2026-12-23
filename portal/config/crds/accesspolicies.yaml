@@ -27,7 +27,7 @@ spec:
                 - required: [permissions]
                 - required: [seats]
                 - required: [application]
-                - required: [automaticGroup]
+                - required: [accountProvisioningGroup]
                 - required: [licenseOperators]
               properties:
                 targetRef:
@@ -39,12 +39,13 @@ spec:
                     name:
                       type: string
                       pattern: '^[a-z][a-z0-9-]{0,45}[a-z0-9]$'
-                automaticGroup:
+                accountProvisioningGroup:
                   type: string
                   minLength: 1
                   maxLength: 500
                   # Go's \w is ASCII-only. HR organization names may contain Korean letters.
                   pattern: '^access:org:(Employee|(division|department|team)-[\p{L}\p{N}_.-]{1,48})$'
+                  description: AD organization group whose members receive a SCIM account.
                 licenseOperators: &logins
                   type: array
                   minItems: 1

@@ -51,6 +51,7 @@ export const SidebarContent = NavContentBlueprint.make({
           <SidebarDivider />
           <SidebarGroup label="메뉴" icon={<Icon icon="menu" size={24} />}>
             {nav.take('page:grouper')}
+            {nav.take('page:grouper/services')}
             {nav.take('page:grouper/requests')}
             {reviewer && approvals}
             {operator && assignments}

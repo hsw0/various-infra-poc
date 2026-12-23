@@ -40,6 +40,33 @@ class SharedKeys(unittest.TestCase):
                 "token_hash": hashlib.sha256(token).hexdigest(),
             }])
 
+    def test_scim_uses_the_referenced_secret_and_keeps_remote_credentials_out_of_sandbox(self):
+        sources = {"scim-sandbox-slack": {"user-oauth-token": b"sandbox-example"},
+                   "scim-forecast": {"api-token": b"opaque+/="}}
+        with (TemporaryDirectory() as root, patch.object(kube, "apply") as apply,
+              patch.object(kube, "generated", side_effect=sources.__getitem__),
+              patch.object(kube.subprocess, "run")):
+            state, files = Path(root) / "state", Path(root) / "tmp"
+            (state / "kube").mkdir(parents=True)
+            (state / "credentials").mkdir()
+            files.mkdir()
+            slack = {"service": "slack", "workspace": "slack-id", "directory": "Slack",
+                     "secretRef": {"name": "scim-sandbox-slack", "key": "user-oauth-token"}}
+            forecast = {"service": "forecast", "workspace": "forecast-id", "directory": "Forecast",
+                        "usesSandbox": False, "secretRef": {"name": "scim-forecast", "key": "api-token"}}
+            path = state / "kube/permissions.json"
+            path.write_text(json.dumps({"directories": {"Slack": slack, "Forecast": forecast}}))
+            scim.prepare(state, files)
+            apply.assert_not_called()
+            self.assertEqual((files / "scim-slack-token").read_bytes(), b"sandbox-example")
+            self.assertEqual((files / "scim-forecast-token").read_bytes(), b"opaque+/=")
+            rows = json.loads((state / "credentials/scim-directories.json").read_text())
+            self.assertEqual([row["service"] for row in rows], ["slack"])
+            forecast["secretRef"]["key"] = "missing"
+            path.write_text(json.dumps({"directories": {"Forecast": forecast}}))
+            with self.assertRaisesRegex(ValueError, "forecast: missing or invalid SCIM bearer credential"):
+                scim.prepare(state, files)
+
     def test_valkey_chart_gets_only_its_users_and_rls_only_its_two_passwords(self):
         users = {name: name.encode() for name in ("default", "rls", "quota", "admin", "fault")}
         keys = {f"valkey-{name}": password for name, password in users.items()}

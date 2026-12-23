@@ -57,7 +57,7 @@ def full = {
 def figmaPlan = {
   def latestId = "select coalesce(max(id), 0) from license.change_plan where target_id = 'figma'"
   def before = new GcDbAccess().sql(latestId).select(Long)
-  GrouperLoader.runOnceByJobNameLocallyAndAssertSuccess("OTHER_JOB_figmaPlan")
+  GrouperLoader.runOnceByJobNameLocallyAndAssertSuccess("OTHER_JOB_manualSeatPlans")
   def after = new GcDbAccess().sql(latestId).select(Long)
   assert after > before : "The Figma job did not publish a new plan"
   after

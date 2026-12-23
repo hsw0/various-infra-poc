@@ -22,6 +22,8 @@ const removal: SeatChange = {
 const data: PortalData = {
   subjectId: 'd6ad621d-b996-49bf-8d6f-7394cd90133e', login: 'bob', employee: 'Bob',
   profile: {}, directory: { division: [], department: [], team: ['데이터 플랫폼'] }, managed: [vpn], memberships: [], available: [],
+  myServices: [],
+  automaticServices: [],
   canReview: true, titles: { [aws]: 'AWS · 개발 환경 관리', [chatgpt]: 'ChatGPT Enterprise', [vpn]: '원격 접속' },
   products: [
     { id: 'chatgpt', group: chatgpt, fulfillment: 'groupBudget', name: 'ChatGPT Enterprise', keywords: [],

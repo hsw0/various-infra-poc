@@ -77,6 +77,10 @@ paths:
                   - access:org:department-Data
                   - access:org:division-Technology
                   - access:org:team-Analytics
+                myServices:
+                  - { id: figma, name: Figma, description: '좌석을 선택하고, 함께 작업할 팀에 참여하세요.', icon: figma, member: true, admin: false }
+                  - { id: slack, name: Slack, description: 입사 시 자동으로 등록됩니다. 이름과 소속이 바뀌면 프로필도 함께 바뀝니다., icon: slack, member: true, admin: false }
+                  - { id: test-forecast, name: 매출 예측, description: 월 매출을 예측합니다., icon: application, member: true, admin: false }
                 appAccess: []
                 provisioned: ['access:figma:ProductDesign', 'app:test-forecast:users']
                 retainedGroups: ['access:figma:ProductDesign', 'app:test-forecast:users', 'access:aws:Operations']
@@ -117,11 +121,19 @@ paths:
                 slack:
                   name: Slack
                   description: 입사 시 자동으로 등록됩니다. 이름과 소속이 바뀌면 프로필도 함께 바뀝니다.
+                  icon: slack
                   keywords: [슬랙, 메신저, 소통, 자동 등록, 프로필]
+                automaticServices:
+                  - id: slack
+                    name: Slack
+                    description: 입사 시 자동으로 등록됩니다. 이름과 소속이 바뀌면 프로필도 함께 바뀝니다.
+                    icon: slack
+                    keywords: [슬랙, 메신저, 소통, 자동 등록, 프로필]
                 canReview: false
                 products:
                   - id: figma
                     name: Figma
+                    icon: figma
                     keywords: [피그마, 디자인, 뷰어, 협업, 개발자, 팀 권한]
                     description: 좌석을 선택하고, 함께 작업할 팀에 참여하세요.
                     placeholder: 예) 앱 개편 작업에 필요한 디자인 사양을 확인합니다.
@@ -139,6 +151,7 @@ paths:
                       Full: { label: Full · 디자인, description: 디자인 파일과 컴포넌트를 직접 편집합니다., budget: 25 }
                   - id: test-forecast
                     name: 매출 예측
+                    icon: application
                     keywords: []
                     description: 월 매출을 예측합니다.
                     placeholder: 어떤 업무에 필요한지 알려 주세요.
@@ -151,14 +164,17 @@ paths:
                       Planner2: { label: 매출 예측, description: 예상 실적을 작성합니다., budget: 35 }
                   - id: aws
                     name: AWS
+                    icon: aws
                     keywords: [아마존, 클라우드, 권한, IAM Identity Center]
                     description: 업무에 필요한 클라우드 권한을 선택하세요.
                     placeholder: 예) 결제 장애의 원인을 찾기 위해 운영 설정을 확인합니다.
                 applications:
                   - group: access:VPN
                     name: VPN
+                    title: 사내망 원격 접속
                     client: vpn
                     icon: globe-network
+                    url: https://vpn.poc.localhost:8443/
                     keywords: [VPN, 재택, 원격 근무]
                     placeholder: 예) 주 2회 재택근무 중 사내 파일 서버에 접속합니다.
                     description: 재택근무나 출장 중 사내 시스템에 접속합니다.
@@ -361,7 +377,7 @@ paths:
         groupBudget과 manual 모두 좌석은 서비스별로 한 번에 한 건만 신청할 수 있습니다. 앞선 신청이 승인 대기 중이면 같은 서비스에 새로 신청할 수 없습니다.
         그룹 이름은 조회 결과에 있는 값을 그대로 쓰세요. test-forecast 예시는 해당 서비스가 게시된 경우에만 사용할 수 있습니다.
         budget은 신청서에 처음 표시할 월 예산입니다. 단위는 미국 달러입니다. 신청할 금액을 센트로 바꿔 cents에 넣습니다.
-        예를 들어 월 15달러는 1500으로 보냅니다. 좌석 반납은 항상 0입니다. View 등급의 0달러 제한은 Figma에만 적용합니다.
+        예를 들어 월 15달러는 1500으로 보냅니다. 좌석 반납과 수동 배정의 View 등급은 항상 0입니다.
 
         좌석 신청에는 expectedSeat와 expectedCents가 모두 필요합니다. 신규 신청이면 두 필드에 각각 null을 보냅니다.
         변경·반납이면 GET /api/groups의 licenses.seats에서 해당 서비스의 seat와 cents를 그대로 복사합니다.
@@ -376,9 +392,7 @@ paths:
             schema:
               oneOf:
                 - { $ref: '#/components/schemas/AccessRequest' }
-                - { $ref: '#/components/schemas/BudgetRequest' }
-                - { $ref: '#/components/schemas/FigmaRequest' }
-                - { $ref: '#/components/schemas/ViewRequest' }
+                - { $ref: '#/components/schemas/SeatRequest' }
                 - { $ref: '#/components/schemas/SeatReturn' }
             examples:
               aws:
@@ -630,13 +644,13 @@ paths:
   /api/groups/preview:
     post:
       tags: [좌석 배정]
-      operationId: previewFigmaAssignments
-      summary: 승인된 Figma 좌석의 배정 내역 검토
+      operationId: previewSeatAssignments
+      summary: 승인된 수동 좌석의 배정 내역 검토
       description: |
-        일괄 배정 담당자(licenses.operator가 true)만 실행할 수 있습니다. 검토 대상은 담당자가 수동으로 배정하는 Figma 좌석(manual)입니다.
-        새 검토 내역을 만들면 이전 Figma 검토 내역은 만료됩니다. groupBudget 서비스는 이 경로로 처리할 수 없습니다.
+        일괄 배정 담당자(licenses.operator가 true)가 manual 서비스의 좌석을 검토합니다.
+        새 검토 내역을 만들면 같은 서비스의 이전 검토 내역이 만료됩니다.
         최종 확정 전에 changes에서 직원별 좌석과 월 예산을 확인합니다. REVIEW는 자동 처리하지 않습니다.
-        licenses.finalReturn이 true이면 licenses.changes에서 REMOVE 행의 직원과 좌석, 예산을 확인합니다.
+        licenses.assignments에서 해당 서비스의 finalReturn이 true이면 그 서비스의 changes에서 REMOVE 행을 확인합니다.
         마지막 반납에 동의하면 confirmEmpty를 true로 하고 해당 행의 confirmationCode를 그대로 보냅니다.
         해당 행의 subjectId는 expectedSubjectId에, old_seat는 expectedSeat에, old_cents는 expectedCents에 복사합니다.
         confirmEmpty가 true인데 필수 값이 빠지면 400을 반환합니다. 마지막 반납을 확인하지 않았거나 원장이 바뀌었다면 409를 반환합니다. 같은 직원에게 같은 조건으로 다시 배정해도 코드가 바뀝니다.
@@ -649,7 +663,7 @@ paths:
               type: object
               required: [group]
               properties:
-                group: { $ref: '#/components/schemas/FigmaGroup' }
+                group: { $ref: '#/components/schemas/SeatGroup' }
               oneOf:
                 - title: 일반 검토
                   properties:
@@ -660,7 +674,7 @@ paths:
                     confirmEmpty: { type: boolean, enum: [true] }
                     confirmationCode: { $ref: '#/components/schemas/ReturnConfirmationCode' }
                     expectedSubjectId: { type: string, format: uuid }
-                    expectedSeat: { type: string, enum: [View, Collab, Dev, Full] }
+                    expectedSeat: { $ref: '#/components/schemas/SeatCode' }
                     expectedCents: { $ref: '#/components/schemas/Cents' }
             examples:
               review:
@@ -687,7 +701,7 @@ paths:
                   ok: { $ref: '#/components/schemas/OK' }
                   id: { $ref: '#/components/schemas/PlanId' }
                   digest: { $ref: '#/components/schemas/Digest' }
-                  changes: { $ref: '#/components/schemas/FigmaChanges' }
+                  changes: { $ref: '#/components/schemas/ManualSeatChanges' }
               example:
                 ok: true
                 id: '42'
@@ -702,8 +716,8 @@ paths:
   /api/groups/apply:
     post:
       tags: [좌석 배정]
-      operationId: applyFigmaAssignments
-      summary: 검토한 Figma 좌석 배정 확정
+      operationId: applySeatAssignments
+      summary: 검토한 수동 좌석 배정 확정
       description: |
         가장 최근에 검토한 배정 내역의 id와 digest를 그대로 보냅니다. 검토 내역은 최대 12시간 동안 유효합니다.
         마지막 좌석 반납 확인은 해당 좌석에만 10분 동안 유효합니다. 시간이 지나면 다시 검토하고 확인하세요.
@@ -716,7 +730,7 @@ paths:
               type: object
               required: [group, id, digest]
               properties:
-                group: { $ref: '#/components/schemas/FigmaGroup' }
+                group: { $ref: '#/components/schemas/SeatGroup' }
                 id: { $ref: '#/components/schemas/PlanId' }
                 digest: { $ref: '#/components/schemas/Digest' }
             example:
@@ -876,6 +890,11 @@ components:
           minimum: 0
           maximum: 21474836
           description: 신청서에 미리 채우는 월 예산입니다. 단위는 미국 달러입니다. 신청할 때는 금액을 센트로 환산해 cents에 넣습니다.
+    ServiceUrl:
+      type: string
+      format: uri
+      nullable: true
+      description: 실제 접근이 확인된 사용자에게 표시할 HTTPS 주소입니다.
     Product:
       type: object
       description: 서비스는 좌석, 개별 권한 또는 두 가지를 함께 제공할 수 있습니다. 개별 권한과 승인자는 permissions에서 확인합니다.
@@ -885,6 +904,8 @@ components:
         name: { type: string, description: 서비스 이름입니다. }
         keywords: { $ref: '#/components/schemas/Keywords' }
         description: { type: string, description: 서비스 소개입니다. }
+        icon: { type: string, pattern: '^[a-z0-9-]+$' }
+        url: { $ref: '#/components/schemas/ServiceUrl' }
         placeholder: { $ref: '#/components/schemas/Placeholder' }
         group: { $ref: '#/components/schemas/SeatGroup' }
         fulfillment:
@@ -904,32 +925,14 @@ components:
         - title: SCIM 그룹과 사내 예산
           required: [fulfillment, group, approvers, canRequest, seats]
           properties:
-            id: { not: { enum: [figma] } }
             fulfillment: { type: string, enum: [groupBudget] }
             group: { $ref: '#/components/schemas/BudgetGroup' }
-        - title: Figma 수동 배정
+        - title: 수동 배정
           required: [fulfillment, group, approvers, canRequest, seats]
           properties:
-            id: { type: string, enum: [figma] }
             fulfillment: { type: string, enum: [manual] }
-            group: { $ref: '#/components/schemas/FigmaGroup' }
-            seats:
-              type: object
-              required: [View, Collab, Dev, Full]
-              additionalProperties: false
-              properties:
-                View:
-                  allOf:
-                    - { $ref: '#/components/schemas/SeatOption' }
-                    - properties:
-                        budget: { type: integer, enum: [0] }
-                Collab: { $ref: '#/components/schemas/SeatOption' }
-                Dev: { $ref: '#/components/schemas/SeatOption' }
-                Full: { $ref: '#/components/schemas/SeatOption' }
+            group: { $ref: '#/components/schemas/SeatGroup' }
         - title: 권한만 신청하는 서비스
-          properties:
-            id:
-              not: { enum: [chatgpt, figma] }
           not:
             anyOf:
               - required: [fulfillment]
@@ -942,9 +945,11 @@ components:
       required: [group, name, client, icon, keywords, placeholder, description, approvers]
       properties:
         group: { $ref: '#/components/schemas/AppGroup' }
-        name: { type: string, description: 앱 이름입니다. 화면에 표시할 권한 이름은 titles에서 group으로 찾습니다. }
+        name: { type: string, description: 업무 도구에 표시하는 앱의 별칭입니다. }
+        title: { type: string, description: Component에 설정된 서비스 표시 이름입니다. }
         client: { type: string, description: 로그인에 쓰는 앱의 클라이언트 ID입니다. }
         icon: { type: string, pattern: '^[a-z0-9-]+$', description: 포털에 표시할 아이콘 이름입니다. }
+        url: { $ref: '#/components/schemas/ServiceUrl' }
         keywords: { $ref: '#/components/schemas/Keywords' }
         placeholder: { $ref: '#/components/schemas/Placeholder' }
         description: { type: string, description: 앱의 용도입니다. }
@@ -963,13 +968,9 @@ components:
       pattern: '^app:[a-z][a-z0-9-]{0,45}[a-z0-9]:users$'
       description: 서비스별 좌석 신청 그룹입니다. products에 게시된 group을 그대로 사용합니다.
     BudgetGroup:
-      description: groupBudget 서비스의 좌석 그룹입니다. Figma 좌석은 SCIM 그룹에 포함되지 않습니다.
+      description: groupBudget 서비스의 좌석 그룹입니다.
       allOf:
         - { $ref: '#/components/schemas/SeatGroup' }
-        - not: { $ref: '#/components/schemas/FigmaGroup' }
-    FigmaGroup:
-      type: string
-      enum: ['app:figma:users']
     SeatCode:
       type: string
       pattern: '^[A-Za-z][A-Za-z0-9]{0,31}$'
@@ -1029,43 +1030,17 @@ components:
             expectedSeat: { type: string, nullable: true, enum: [null] }
             expectedCents: { type: integer, nullable: true, enum: [null] }
         - { $ref: '#/components/schemas/ApprovedSeat' }
-    BudgetRequest:
+    SeatRequest:
       type: object
-      description: groupBudget 서비스의 좌석이나 사내 월 예산을 신청합니다. 기본 ChatGPT 정책은 Enterprise만 허용합니다. 실제 공급자 한도와 과금에는 영향을 주지 않습니다.
+      description: 서비스에 설정된 좌석이나 사내 월 예산을 신청합니다.
       allOf:
         - { $ref: '#/components/schemas/SeatBaseline' }
       required: [group, reason, seat, cents]
       properties:
-        group: { $ref: '#/components/schemas/BudgetGroup' }
+        group: { $ref: '#/components/schemas/SeatGroup' }
         reason: { $ref: '#/components/schemas/Reason' }
         seat: { $ref: '#/components/schemas/SeatCode' }
         cents: { $ref: '#/components/schemas/Cents' }
-      oneOf:
-        - properties:
-            group: { type: string, enum: ['app:chatgpt:users'] }
-            seat: { type: string, enum: [Enterprise] }
-        - properties:
-            group: { not: { enum: ['app:chatgpt:users'] } }
-    FigmaRequest:
-      type: object
-      allOf:
-        - { $ref: '#/components/schemas/SeatBaseline' }
-      required: [group, reason, seat, cents]
-      properties:
-        group: { $ref: '#/components/schemas/FigmaGroup' }
-        reason: { $ref: '#/components/schemas/Reason' }
-        seat: { type: string, enum: [Collab, Dev, Full] }
-        cents: { $ref: '#/components/schemas/Cents' }
-    ViewRequest:
-      type: object
-      allOf:
-        - { $ref: '#/components/schemas/SeatBaseline' }
-      required: [group, reason, seat, cents]
-      properties:
-        group: { $ref: '#/components/schemas/FigmaGroup' }
-        reason: { $ref: '#/components/schemas/Reason' }
-        seat: { type: string, enum: [View] }
-        cents: { type: integer, enum: [0] }
     SeatReturn:
       type: object
       allOf:
@@ -1167,7 +1142,7 @@ components:
     Portal:
       type: object
       required: [
-        subjectId, login, employee, profile, directory, managed, memberships, accounts, slack, canReview,
+        subjectId, login, employee, profile, directory, managed, memberships, myServices, accounts, slack, canReview,
         titles, products, applications, permissions, history, available, approvals, licenses,
       ]
       properties:
@@ -1184,6 +1159,21 @@ components:
           type: array
           description: 현재 소속된 조직과 부여받은 일반 권한을 Grouper 그룹 경로로 표시합니다. 소속 표시 이름은 directory에서, 승인된 좌석은 licenses.seats에서 확인합니다.
           items: { type: string }
+        myServices:
+          type: array
+          nullable: true
+          description: Grouper 서비스 그룹에 속하거나 그룹을 관리하는 본인의 서비스입니다. null은 조회 실패를 뜻합니다.
+          items:
+            type: object
+            required: [id, name, description, member, admin]
+            properties:
+              id: { $ref: '#/components/schemas/ServiceId' }
+              name: { type: string }
+              description: { type: string }
+              icon: { type: string, pattern: '^[a-z0-9-]+$' }
+              url: { $ref: '#/components/schemas/ServiceUrl' }
+              member: { type: boolean, description: 서비스 그룹의 직접 또는 간접 멤버 여부입니다. }
+              admin: { type: boolean, description: 서비스 그룹 또는 연결된 권한 그룹에 ADMIN이나 UPDATE를 갖는지 표시합니다. }
         appAccess:
           type: array
           nullable: true
@@ -1210,7 +1200,8 @@ components:
           description: 본인에게 발급된 서비스 계정입니다. 계정이 없으면 빈 배열, 조회에 실패하면 null입니다.
           items: { $ref: '#/components/schemas/ServiceAccount' }
         slack:
-          description: 업무 도구 화면에 표시할 Slack 정보입니다. 사용자 ID와 활성 상태는 accounts에서 확인합니다.
+          deprecated: true
+          description: 이전 Backstage 버전이 읽는 Slack 정보입니다.
           oneOf:
             - type: object
               title: 자동 등록 대상
@@ -1219,6 +1210,8 @@ components:
               properties:
                 name: { type: string }
                 description: { type: string }
+                icon: { type: string, pattern: '^[a-z0-9-]+$' }
+                url: { $ref: '#/components/schemas/ServiceUrl' }
                 keywords: { $ref: '#/components/schemas/Keywords' }
             - type: object
               title: 자동 등록 대상에서 제외
@@ -1226,6 +1219,19 @@ components:
               required: [excluded]
               properties:
                 excluded: { type: boolean, enum: [true] }
+        automaticServices:
+          type: array
+          description: 사용자의 조직 그룹으로 자동 배정되는 서비스입니다. 계정 활성 상태는 accounts에서 확인합니다.
+          items:
+            type: object
+            required: [id, name, description, keywords]
+            properties:
+              id: { $ref: '#/components/schemas/ServiceId' }
+              name: { type: string }
+              description: { type: string }
+              keywords: { $ref: '#/components/schemas/Keywords' }
+              icon: { type: string, pattern: '^[a-z0-9-]+$' }
+              url: { $ref: '#/components/schemas/ServiceUrl' }
         canReview:
           type: boolean
           description: 본인이 권한이나 좌석 신청을 승인하는 담당자인지 나타냅니다. Figma 일괄 배정 권한은 licenses.operator에서 따로 확인합니다.
@@ -1373,8 +1379,18 @@ components:
                   - not: { required: [returnBatchFull] }
                     properties:
                       seat: { $ref: '#/components/schemas/SeatCode' }
-        changes: { $ref: '#/components/schemas/FigmaChanges' }
-        finalReturn: { type: boolean, description: true이면 담당자가 마지막 Figma 좌석의 반납을 확인해야 합니다. }
+        assignments:
+          type: array
+          description: 운영자가 검토할 수동 좌석 서비스별 변경 내역입니다.
+          items:
+            type: object
+            required: [service, changes, finalReturn]
+            properties:
+              service: { $ref: '#/components/schemas/ServiceId' }
+              changes: { $ref: '#/components/schemas/ManualSeatChanges' }
+              finalReturn: { type: boolean }
+        changes: { $ref: '#/components/schemas/ManualSeatChanges' }
+        finalReturn: { type: boolean, description: 수동 배정 서비스가 하나일 때 마지막 좌석 반납을 확인해야 하는지 표시합니다. }
     SeatEntry:
       type: object
       required: [id, group, applicant, applicantLogin, seat, cents, reason, state, time]
@@ -1406,9 +1422,9 @@ components:
         old_cents: { type: integer, nullable: true, description: 현재 월 예산(센트) }
         seat: { type: string, nullable: true, description: Grouper의 목표 좌석 }
         cents: { type: integer, nullable: true, description: 목표 월 예산(센트) }
-    FigmaChanges:
+    ManualSeatChanges:
       type: array
-      description: 일괄 배정 담당자에게 보이는 Figma 좌석 변경 내역입니다. REVIEW는 담당자 확인이 필요합니다.
+      description: 일괄 배정 담당자에게 보이는 서비스의 좌석 변경 내역입니다. REVIEW는 담당자 확인이 필요합니다.
       items:
         allOf:
           - { $ref: '#/components/schemas/SeatComparison' }

@@ -1,0 +1,95 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: scimconnections.portal.syscall.io
+spec:
+  group: portal.syscall.io
+  scope: Namespaced
+  names:
+    kind: ScimConnection
+    plural: scimconnections
+    singular: scimconnection
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      additionalPrinterColumns:
+        - {name: Base URL, type: string, jsonPath: .spec.baseUrl}
+        - {name: Provisioner, type: string, jsonPath: .spec.provisioner}
+      schema:
+        openAPIV3Schema:
+          type: object
+          required: [spec]
+          properties:
+            metadata:
+              type: object
+              properties:
+                name: {type: string, pattern: '^[a-z][a-z0-9-]{0,45}[a-z0-9]$'}
+            spec:
+              type: object
+              required: [targetRef, baseUrl, authentication, provisioner]
+              properties:
+                targetRef:
+                  description: Component in the same namespace whose accounts and groups are provisioned.
+                  type: object
+                  required: [group, kind, name]
+                  properties:
+                    group: {type: string, enum: [portal.syscall.io]}
+                    kind: {type: string, enum: [Component]}
+                    name: {type: string, pattern: '^[a-z][a-z0-9-]{0,45}[a-z0-9]$'}
+                baseUrl:
+                  description: HTTPS base URL provided by the SCIM server.
+                  type: string
+                  maxLength: 500
+                  pattern: '^https://[^\s?#]+$'
+                authentication:
+                  type: object
+                  required: [type, secretRef]
+                  properties:
+                    type: {type: string, enum: [BearerToken]}
+                    secretRef:
+                      description: Secret in the external-secrets namespace. BearerToken reads its token key.
+                      type: object
+                      required: [name]
+                      properties:
+                        name: {type: string, pattern: '^scim-[a-z0-9][a-z0-9-]{0,56}[a-z0-9]$'}
+                provisioner:
+                  description: Grouper provisioning configuration ID.
+                  type: string
+                  pattern: &identifier '^[A-Za-z][A-Za-z0-9]{0,47}$'
+                profile:
+                  description: Selects SCIM protocol behavior independently of the provisioner ID.
+                  type: string
+                  enum: [standard, awsIdentityCenter, slack]
+                directory:
+                  type: string
+                  minLength: 1
+                  maxLength: 255
+                  pattern: &plainText '^ *[^ <>\x00-\x1f\x7f][^<>\x00-\x1f\x7f]*$'
+                syncSchedule:
+                  type: object
+                  required: [full, incremental]
+                  properties:
+                    full: &schedule
+                      type: object
+                      required: [interval, offset]
+                      properties:
+                        interval: &duration
+                          type: string
+                          minLength: 3
+                          pattern: '^P([0-9]{1,2}D)?(T([0-9]{1,2}H)?([0-9]{1,2}M)?([0-9]{1,4}S)?)?$'
+                        offset: *duration
+                    incremental: *schedule
+                attributes:
+                  type: array
+                  x-kubernetes-list-type: map
+                  x-kubernetes-list-map-keys: [name]
+                  items:
+                    type: object
+                    required: [name, label]
+                    properties:
+                      name: {type: string, pattern: *identifier}
+                      label: {type: string, minLength: 1, maxLength: 500, pattern: *plainText}
+                      path:
+                        type: string
+                        pattern: '^(/[A-Za-z0-9_.:-]+)+$'
