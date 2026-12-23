@@ -13,10 +13,10 @@
       "source": "ff554230e222089c580725d919cc1a2a8ef6ddd6c44f6604381475d7908d795c"
     },
     "grouper-worker": {
-      "digest": "sha256:46a39d98fd9271d3043171f40bca27abc21840afb94e0ac66264b88b460bf0fa",
+      "digest": "sha256:32f17ab50aefa13c234700d67bb65fe87f3035cbf23d09f5615a3b284dd6c63e",
       "package": "ghcr.io/hsw0/various-infra-poc/grouper",
-      "revision": "19277e45c206378d76a4166048c3e2ead0fbc4ab",
-      "source": "abe68c714d9e3239cce5d5f64dd44f1e1c08a75b7d3b5036358e2fdfad19334d"
+      "revision": "ccb6a3b6bd9d0879e6606174e33745b45211a7a4",
+      "source": "7e821121d6f85605fafb7be8606f0059692a9652ae5116815468a6f5d10d10b4"
     },
     "keycloak": {
       "digest": "sha256:8a35acf8c0fc46be57ddfd4702b32ad77624b8b1858bde29af6f912838288f17",
@@ -53,5 +53,5 @@
     "linux/amd64",
     "linux/arm64"
   ],
-  "revision": "3d91e43deffeac5ed61131d939454ae22dae0a1b"
+  "revision": "ccb6a3b6bd9d0879e6606174e33745b45211a7a4"
 }

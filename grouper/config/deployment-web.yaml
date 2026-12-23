@@ -76,8 +76,6 @@ spec:
           env:
             - name: AD_DOMAIN
               value: DIRECTORY.POC.TEST
-            - name: GROUPER_AUTO_DDL_UPTOVERSION
-              value: v7.*.*
             - name: GROUPER_DATABASE_CONNECTION_POOL_SIZE
               value: '32'
             - name: GROUPER_DATABASE_PASSWORD
