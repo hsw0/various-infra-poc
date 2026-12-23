@@ -130,7 +130,9 @@ def prepare(target):
     if "mock-metrics" in refs:
         access.append(ROOT / "mock-metrics/config/access.yaml")
     if "otel-collector" in refs:
-        access.append(ROOT / "otel-collector/config/access.yaml")
+        access.extend([ROOT / "otel-collector/config/access.yaml", ROOT / "otel-collector/config/network-policy.yaml"])
+    if "vaultwarden" in refs:
+        access.append(ROOT / "vaultwarden/config/network-policy.yaml")
     apply_bytes(b"\n---\n".join(path.read_bytes() for path in access))
     selector = "app.kubernetes.io/part-of=infra-poc"
     ips = {
@@ -289,6 +291,7 @@ def install(name, *, standalone=False):
 
 
 def deploy_rabbitmq():
+    apply_bytes((ROOT / "rabbitmq/config/network-policy.yaml").read_bytes())
     for name in ("rabbitmq-cluster-operator", "rabbitmq-topology-operator"):
         source = upstream.fetch(name, upstream.ASSETS / (name + ".yaml"))
         apply_bytes(source.read_bytes())
@@ -299,11 +302,16 @@ def deploy_rabbitmq():
     ])
     run([*operators, "wait", "--for=condition=Ready", "certificate/messaging-topology-serving-cert", "--timeout=90s"])
     run([*KUBECTL, "wait", "--for=condition=Established", "crd/rabbitmqclusters.rabbitmq.com", "--timeout=90s"])
-    apply_bytes((ROOT / "rabbitmq/config/cluster.yaml").read_bytes())
+    cluster = yaml.safe_load((ROOT / "rabbitmq/config/cluster.yaml").read_bytes())
+    pod = cluster["spec"]["override"]["statefulSet"]["spec"]["template"]["spec"]
+    lab = json.loads(STATE.read_bytes())
+    pod["hostAliases"] = [alias for alias in lab["aliases"] if "sso.poc.localhost" in alias["hostnames"]]
+    apply([cluster])
     run([
         *KUBECTL, "-n", "rabbitmq", "wait", "--for=condition=AllReplicasReady",
         "rabbitmqcluster/rabbitmq", "--timeout=240s",
     ])
+    apply_bytes((ROOT / "rabbitmq/config/route.yaml").read_bytes())
 
 
 def deploy_knative():
@@ -428,6 +436,9 @@ def bind_runtime_volumes(workload):
     # Pin just the resource versions. File-backed public ConfigMaps already have a checksum.
     template = workload["spec"]["template"]
     refs = set()
+    for container in template["spec"]["containers"]:
+        refs.update("secret/" + source["secretRef"]["name"]
+                    for source in container.get("envFrom", []) if "secretRef" in source)
     for volume in template["spec"]["volumes"]:
         for source in volume.get("projected", {}).get("sources", [volume]):
             if "secret" in source:

@@ -1,0 +1,25 @@
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: rabbitmq-management
+  namespace: poc-gateway
+spec:
+  parentRefs:
+    - name: example
+      sectionName: https
+  hostnames: [rabbitmq.poc.localhost]
+  rules:
+    - matches:
+        - headers:
+            - name: Authorization
+              type: RegularExpression
+              value: '(?i)^Basic[[:space:]]+'
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            remove: [Authorization]
+      backendRefs: &management
+        - name: rabbitmq
+          namespace: rabbitmq
+          port: 15672
+    - backendRefs: *management

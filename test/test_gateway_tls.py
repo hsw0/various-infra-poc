@@ -80,16 +80,16 @@ class GatewayTLS(unittest.TestCase):
             lab = {"images": manifests.image_refs(target), "aliases": []}
             deployment = manifests.workload("toolbox", lab, ROOT, credentials={})[-1]
             volumes = deployment["spec"]["template"]["spec"]["volumes"]
-            trust = next(v for v in volumes if v["name"] == "trust")
+            trust = next(v for v in volumes if v["name"] == "ca-trust")
             anchors = [s["clusterTrustBundle"] for s in trust["projected"]["sources"]]
             self.assertEqual({a["name"] for a in anchors if not a.get("optional")}, required)
 
     def test_projected_trust_has_only_the_certificates_each_app_needs(self):
         directory_apps = {"keycloak", "grouper-web", "grouper-worker"}
-        for name in {"backstage", "aspire-dashboard", "tests", "toolbox", "scim-server-ui-spring", "ad"} | directory_apps:
+        for name in {"backstage", "aspire-dashboard", "tests", "toolbox", "scim-server-ui-spring", "ad", "vaultwarden"} | directory_apps:
             spec = manifests.template(name)["spec"]["template"]["spec"]
             volumes = {v["name"]: v for v in spec["volumes"]}
-            sources = volumes["trust"]["projected"]["sources"]
+            sources = volumes["ca-trust"]["projected"]["sources"]
             expected = {"ad-dc"} if name == "ad" else {"gateway"}
             if name in directory_apps or name == "toolbox":
                 expected.add("ad-dc")
@@ -108,7 +108,7 @@ class GatewayTLS(unittest.TestCase):
                 mounts = {m["name"]: m for m in container["volumeMounts"]}
                 self.assertTrue(mounts["truststore"]["readOnly"])
                 container = init
-            mount = next(m for m in container["volumeMounts"] if m["name"] == "trust")
+            mount = next(m for m in container["volumeMounts"] if m["name"] == "ca-trust")
             self.assertTrue(mount["readOnly"])
             self.assertEqual(mount["mountPath"], "/run/configmaps/trust")
             self.assertNotIn("subPath", mount)

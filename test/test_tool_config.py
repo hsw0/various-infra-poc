@@ -62,7 +62,7 @@ class ToolConfig(unittest.TestCase):
     self.assertCountEqual(grants, ["access:" + name for name in self.apps])
     self.assertCountEqual(roles, grants.values())
     self.assertCountEqual(clients, [app["client"] for app in self.apps.values()])
-    self.assertEqual(len(self.policies), len(self.apps))
+    self.assertEqual(len(self.policies), len(self.apps) - 2)
     for name, spec in self.apps.items():
       with self.subTest(application=name):
         app = spec["client"]
@@ -75,6 +75,10 @@ class ToolConfig(unittest.TestCase):
         self.assertEqual(client["baseUrl"], f"https://{app}.poc.localhost:8443/")
         home = urlsplit(client["baseUrl"])
         route = "tool-" + app
+        if app in {"rabbitmq", "vaultwarden"}:
+          self.assertNotIn(route, self.policies)
+          self.assertNotIn(route, self.routes)
+          continue
         self.assertEqual(self.routes[route]["hostnames"], [home.hostname])
         policy = self.policies[route]
         self.assertEqual(policy["targetRefs"], [route_ref(route)])
@@ -164,7 +168,8 @@ class ToolConfig(unittest.TestCase):
         self.assertIn(f'request:get("{claim["header"]}")', self.lua)
 
   def test_signed_out_page_does_not_restart_login(self):
-    landings = ["signed-out-" + app["client"] for app in self.apps.values()]
+    landings = ["signed-out-" + app["client"] for app in self.apps.values()
+                if app["client"] not in {"rabbitmq", "vaultwarden"}]
     self.assertCountEqual(self.routes, [*self.policies, *landings])
     for name in landings:
       self.assert_local_route(name, "/signed-out")

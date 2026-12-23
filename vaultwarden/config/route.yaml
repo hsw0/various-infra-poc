@@ -14,3 +14,9 @@ spec:
         - name: vaultwarden
           namespace: vaultwarden
           port: 80
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            set:
+              - name: X-Real-IP
+                value: "%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%"

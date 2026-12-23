@@ -15,7 +15,7 @@ flowchart LR
     S -->|"CloudEvent"| K["Knative Serving · grouper-event-display"]
 ```
 
-Grouper는 `app:` 아래 그룹에서 AD 사용자의 유효 멤버십이 추가되거나 삭제되면 `grouper-memberships` exchange에 발행합니다. 발행 계정에는 해당 exchange의 쓰기 권한을 부여합니다. `RabbitmqSource`가 메시지를 CloudEvent로 전달하면 처리 서비스가 이벤트를 로그에 기록합니다. 재전달을 처리하는 소비자는 Grouper 본문의 `sequenceNumber`로 중복 여부를 판단할 수 있습니다.
+Grouper는 사내 로그인 앱의 접근 그룹과 `app:` 아래 그룹에서 AD 사용자의 유효 멤버십이 추가되거나 삭제되면 `grouper-memberships` exchange에 발행합니다. 발행 계정에는 해당 exchange의 쓰기 권한을 부여합니다. `RabbitmqSource`가 메시지를 CloudEvent로 전달하면 처리 서비스가 이벤트를 로그에 기록합니다. 재전달을 처리하는 소비자는 Grouper 본문의 `sequenceNumber`로 중복 여부를 판단할 수 있습니다.
 
 ```sh
 ./poc kubectl -n rabbitmq get rabbitmqsource,ksvc

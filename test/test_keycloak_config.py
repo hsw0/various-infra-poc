@@ -188,13 +188,25 @@ class KeycloakConfig(unittest.TestCase):
         self.assertEqual((client["clientId"], client["name"]), (app, name))
         origin = f"https://{app}.poc.localhost:8443"
         self.assertEqual(client["baseUrl"], origin + "/")
-        self.assertEqual(client["redirectUris"], [origin + "/.proxy/oauth2/callback"])
-        self.assertEqual(client["attributes"]["access.token.lifespan"], "60")
-        self.assertEqual(client["attributes"]["post.logout.redirect.uris"], origin + "/signed-out")
-        self.assertEqual(client["webOrigins"], [])
-        self.assertIs(client["publicClient"], False)
-        self.assertEqual(client["secret"], "${vault." + app + "-oidc}")
         self.assertIs(client["standardFlowEnabled"], True)
+        self.assertEqual(client["attributes"]["pkce.code.challenge.method"], "S256")
+        if app == "rabbitmq":
+          self.assertEqual(client["redirectUris"], [origin + "/js/oidc-oauth/login-callback.html"])
+          self.assertEqual(client["webOrigins"], [origin])
+          self.assertIs(client["publicClient"], True)
+          self.assertNotIn("secret", client)
+          self.assertIn("rabbitmq", [m["config"].get("included.client.audience") for m in client["protocolMappers"]])
+        else:
+          self.assertIs(client["publicClient"], False)
+          self.assertEqual(client["secret"], "${vault." + app + "-oidc}")
+          if app == "vaultwarden":
+            self.assertEqual(client["redirectUris"], [origin + "/identity/connect/oidc-signin"])
+            self.assertEqual(client["attributes"]["access.token.lifespan"], "600")
+          else:
+            self.assertEqual(client["redirectUris"], [origin + "/.proxy/oauth2/callback"])
+            self.assertEqual(client["attributes"]["access.token.lifespan"], "60")
+            self.assertEqual(client["attributes"]["post.logout.redirect.uris"], origin + "/signed-out")
+            self.assertEqual(client["webOrigins"], [])
 
   def test_new_application_needs_no_individual_realm_file(self):
     generated = tool_clients.render({"StaffWiki": {"client": "staff-wiki"}}, MOUNTS)

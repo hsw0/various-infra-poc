@@ -127,6 +127,14 @@ jobs:
             --resolve vaultwarden.poc.localhost:8443:127.0.0.1 -fsS \
             https://vaultwarden.poc.localhost:8443/api/config |
             jq -e '.environment.vault == "https://vaultwarden.poc.localhost:8443"'
+      - name: Sign in to Vaultwarden and RabbitMQ with Keycloak
+        run: |
+          curl --noproxy '*' --cacert local/kind/ca.pem \
+            --resolve rabbitmq.poc.localhost:8443:127.0.0.1 -fsS \
+            https://rabbitmq.poc.localhost:8443/js/oidc-oauth/bootstrap.js |
+            jq -Rre 'capture("set_oauth_settings\\((?<settings>\\{.*\\})\\);").settings | fromjson |
+              .oauth_enabled == true and .oauth_client_id == "rabbitmq"'
+          ./poc exec -T toolbox /poc/.venv/bin/python - --native-apps < tests/verify_oidc.py
       - name: Deliver a Grouper membership change through RabbitMQ
         run: |
           group="app:ci-event-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
@@ -150,10 +158,15 @@ jobs:
           df -h /var/lib/docker
           for log in "$RUNNER_TEMP"/{portal,all,test}.log; do
             if [[ -f $log ]]; then
-              grep -E '^(Error:|error:|ERROR:|Failed to|[[:alnum:]_.]+Error: |Exception: |[[:alnum:]_.-]+/[[:alnum:].-]+ (condition met|successfully rolled out)|Waiting for deployment|Waiting for statefulset)' "$log" | tail -24 | cut -c1-250 || true
+              grep -E '^(Error[ :]|error:|ERROR:|Failed to|The .+ is invalid:|command terminated with exit code|[[:alnum:]_.]+Error: |Exception: |[[:alnum:]_.-]+/[[:alnum:].-]+ (condition met|successfully rolled out)|Waiting for deployment|Waiting for statefulset)' "$log" | tail -24 | cut -c1-250 || true
             fi
           done
           ./poc kubectl get pods -A
+          for service in keycloak grouper-web; do
+            echo "Memory events for $service"
+            ./poc exec -T "$service" cat /sys/fs/cgroup/memory.events 2>/dev/null || true
+          done
+          ./poc kubectl describe nodes | awk '/^Allocated resources:/ {show=1} /^Events:/ {show=0} show'
           ./poc kubectl get events -A --field-selector type=Warning --sort-by=.lastTimestamp | tail -25
       - name: Stop the lab
         if: always()

@@ -142,7 +142,7 @@ spec:
             - -storepass
             - changeit
           volumeMounts:
-            - name: trust
+            - name: ca-trust
               mountPath: /run/configmaps/trust
               readOnly: true
             - name: truststore
@@ -153,7 +153,7 @@ spec:
             capabilities:
               drop: [ALL]
       volumes:
-        - name: trust
+        - name: ca-trust
           projected:
             sources:
               - clusterTrustBundle:

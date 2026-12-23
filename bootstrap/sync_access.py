@@ -103,7 +103,7 @@ def provisioning(directories: dict, root: Path) -> str:
     return "\n".join(result)
 
 
-def slack_filter(groups):
+def membership_filter(groups):
     # Application IDs passed the catalog's alphanumeric identifier check.
     return " or ".join(f"event.groupName eq '{group}'" for group in groups) or "false"
 
@@ -111,15 +111,20 @@ def slack_filter(groups):
 def render(data: dict) -> dict[str, str]:
     apps = data["applications"]
     clients = tool_clients.render(apps, KEYCLOAK)
-    tools = tool_routes.render(apps, data["directories"], CONFIG)
+    gateway_apps = {name: app for name, app in apps.items() if app["client"] not in tool_clients.NATIVE_CLIENTS}
+    tools = tool_routes.render(gateway_apps, data["directories"], CONFIG)
     scim = provisioning(data["directories"], GROUPER)
     groups = data["slackGroups"]
+    applications = sorted(name for name, request in data["requests"].items() if "client" in request)
     return {
         "applications.yaml": yaml.safe_dump(clients),
         "tools.yaml": yaml.safe_dump_all(tools, allow_unicode=True),
         "components.yaml": yaml.safe_dump_all(permissions.backstage(data), allow_unicode=True),
         "notifications.json": json.dumps(groups),
-        "provisioning.properties": scim + f"\nportal.slack.groups = {slack_filter(groups)}\n",
+        "provisioning.properties": (
+            scim + f"\nportal.slack.groups = {membership_filter(groups)}\n"
+            f"portal.rabbitmq.groups = {membership_filter(applications)}\n"
+        ),
         "permissions.json": json.dumps(permissions.render(data), ensure_ascii=False),
     }
 
@@ -153,7 +158,7 @@ def sync():
     if active is not None and os.environ.get("POC_GROUPER") != "true":
         # A core or SSO restart cannot check pending requests or unreturned grants.
         roster.validate_catalog(active)
-        for client in clients:
+        for client in clients - {"rabbitmq"}:
             oidc_secret(client)
         print("Keeping deployed access policies until the next Grouper startup")
         return
@@ -169,7 +174,7 @@ def sync():
     if active is None or (STATE / "tools.yaml").read_text(encoding="utf-8") != files["tools.yaml"]:
         subprocess.run(["kubectl", "apply", "--server-side", "--dry-run=server", "--validate=strict", "-f", "-"],
                        input=files["tools.yaml"].encode(), stdout=subprocess.DEVNULL, check=True)
-    for client in clients | {app["client"] for app in data["applications"].values()}:
+    for client in (clients | {app["client"] for app in data["applications"].values()}) - {"rabbitmq"}:
         oidc_secret(client)
     if active is None:
         # An initial installation has no existing grants or routes to preserve.

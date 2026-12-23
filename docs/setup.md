@@ -47,6 +47,8 @@ kind version
 | `admin@example.org` | AD 관리자 | Grouper, [SCIM 관리 화면](https://scim.poc.localhost:8443/), [world 관리 콘솔](https://sso-admin.poc.localhost:8443/admin/world/console/)에 로그인합니다. |
 | `poc-admin` | Keycloak 관리자 | [master 관리 콘솔](https://sso-admin.poc.localhost:8443/)에서 realm을 관리합니다. |
 
+`admin@example.org`에는 실습 서비스의 기본 접근 권한과 라이선스 운영 권한이 있습니다. 사용자별 유료 좌석은 서비스의 좌석 배정 절차로 관리합니다.
+
 `.local/`에는 실습용 암호가 있습니다. 폴더 전체나 터미널 출력을 공유하지 마세요. 일반적인 신청과 승인에는 관리자 암호가 필요 없습니다.
 
 ## 서비스 묶음
@@ -66,8 +68,8 @@ kind version
 | `./start.sh dashboards` | `sso`와 Headlamp, OpenTelemetry Collector, Aspire |
 | `./start.sh limits` | `core`와 Valkey, 요청 제한 서비스(RLS), 모의 메트릭 서버, 부하 실험용 `tests` Pod |
 | `./start.sh gateway-tests` | [게이트웨이 테스트](gateway.md)에 필요한 `dashboards`와 `limits`를 함께 실행합니다. |
-| `./start.sh vaultwarden` | `core`와 PostgreSQL, [Vaultwarden](../vaultwarden/README.md) |
-| `./start.sh rabbitmq` | `core`와 [RabbitMQ](../rabbitmq/README.md) |
+| `./start.sh vaultwarden` | `grouper`와 [Vaultwarden](../vaultwarden/README.md) |
+| `./start.sh rabbitmq` | `grouper`와 [RabbitMQ](../rabbitmq/README.md) |
 | `./start.sh knative` | `grouper`와 RabbitMQ, [Knative Serving·Eventing](../knative/README.md), OpenTelemetry Collector와 Aspire |
 | `./start.sh all` | 위 서비스를 모두 시작합니다. [통합 테스트](testing.md)는 별도로 실행합니다. |
 

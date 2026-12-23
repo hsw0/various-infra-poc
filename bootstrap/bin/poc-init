@@ -75,13 +75,16 @@ unset smtp
 publish tests secret generic client-keys --from-file="$root/demo-accounts" --from-file="$state/kube/jwt.pem"
 
 # Copy only the active catalog's Gateway clients into Keycloak's file vault.
-application_clients=$(jq -r '.requests[] | .client // empty' "$state/kube/permissions.json")
+application_clients=$(jq -r '.requests[] | .client // empty | select(. != "rabbitmq")' "$state/kube/permissions.json")
 for client in client $application_clients; do
   prefix=$client
   if [[ $client == client ]]; then prefix=local; fi
   dest=$files/keycloak/world_$client-oidc
   kubectl -n poc-gateway get "secret/$prefix-oidc-client" -o 'jsonpath={.data.client-secret}' | base64 -d >"$dest"
   test -s "$dest"
+  if [[ $client == vaultwarden ]]; then
+    publish vaultwarden secret generic vaultwarden-oidc --from-file=SSO_CLIENT_SECRET="$dest"
+  fi
 done
 install -m 0600 "$root/keycloak-ldap" "$files/keycloak/world_keycloak-ldap"
 install -m 0600 "$files/grouper-oidc" "$files/keycloak/world_grouper-oidc"

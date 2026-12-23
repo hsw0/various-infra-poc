@@ -133,11 +133,13 @@ policy.each { name, request ->
   }
 }
 def people = assignments.values().flatten().toSet()
-def subjects = AdSubjectSource.byLogins(people)
+def subjects = AdSubjectSource.byLogins(people + ["admin"])
 // bootstrap.gsh has just reloaded the AD group that grants sign-in to both staff applications.
 def employees = GroupFinder.findByName(session, "access:org:Employee", true)
 def unavailable = people.findAll { !employees.hasImmediateMember(subjects[it]) }
 if (unavailable) throw new IllegalArgumentException("Reviewers must belong to Employee: " + unavailable)
+def admin = subjects["admin"]
+if (admin && !employees.hasImmediateMember(admin)) admin = null
 def automaticEntries = { snapshot ->
   snapshot.automaticServices ?: (snapshot.slack ? [snapshot.slack +
     [id: 'slack', accountProvisioningGroup: snapshot.slack.automaticGroup]] : [])
@@ -157,6 +159,8 @@ policy.each { name, request ->
     services[request.client] = [groups: [name]]
   }
 }
+def administrators = "app:services:administrators"
+services.values().each { it.groups << administrators }
 
 // Disabling a form stops new requests, but the workflow daemon still finishes existing ones.
 // Keep the old return path until both Grouper and the downstream directory have caught up.
@@ -404,10 +408,16 @@ GrouperTransaction.callbackGrouperTransaction { tx ->
   }
   assignments.each { name, logins ->
     def group = name == operators.name ? operators : saveGroup(name)
-    group.replaceMembers(logins.collect { subjects[it] })
+    def members = logins.collect { subjects[it] }
+    if (name == operators.name && admin) members = (members + admin).unique()
+    group.replaceMembers(members)
     reviewerGroups[name] = group
   }
   policy.each(configure)
+  if (admin) {
+    policy.keySet().each { name -> GroupFinder.findByName(session, name, true).addMember(admin, false) }
+  }
+  saveGroup(administrators).replaceMembers(admin ? [admin] : [])
   seatProducts.each(licenseGroup)
   // Existing entitlement paths are also used by AD, SCIM and workflow history.
   // Include them in service folders through nested membership.

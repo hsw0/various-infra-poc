@@ -4,7 +4,9 @@ import hashlib
 import secrets
 import ssl
 import subprocess
+import sys
 import time
+import uuid
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -48,6 +50,10 @@ class LoginPage(HTMLParser):
 def password_login(browser, page, user, accounts, *, follow_redirects=True):
     email = user + "@example.org"
     password = dict(line.split() for line in Path(accounts).read_text().splitlines())[email]
+    return submit_password(browser, page, email, password, follow_redirects=follow_redirects)
+
+
+def submit_password(browser, page, email, password, *, follow_redirects=False):
     form = LoginPage(page)
     step = browser.post(form.action, data={**form.fields, "username": email})
     form = LoginPage(step)
@@ -55,30 +61,45 @@ def password_login(browser, page, user, accounts, *, follow_redirects=True):
                         follow_redirects=follow_redirects)
 
 
-def login(user, client, redirect):
-    ctx = ssl.create_default_context(cafile="/run/configmaps/trust/gateway.pem")
+def authorization_params(client, redirect, scope):
     state = secrets.token_urlsafe()
     verifier = secrets.token_urlsafe(48)
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
+    return {
+        "client_id": client, "response_type": "code", "scope": scope,
+        "redirect_uri": redirect, "state": state, "code_challenge": challenge, "code_challenge_method": "S256",
+    }, verifier
+
+
+def gateway_browser(*hosts):
+    ctx = ssl.create_default_context(cafile="/run/configmaps/trust/gateway.pem")
 
     def local_only(request):
-        assert request.url.scheme == "https" and request.url.host == "sso.poc.localhost"
+        assert request.url.scheme == "https" and request.url.host in hosts
         assert request.url.port == 8443
         request.url = request.url.copy_with(port=443)
 
-    with httpx2.Client(verify=ctx, trust_env=False, event_hooks={"request": [local_only]}, timeout=12) as browser:
-        page = browser.get(OIDC + "/auth", params={
-            "client_id": client, "response_type": "code", "scope": "openid profile",
-            "redirect_uri": redirect, "state": state, "code_challenge": challenge, "code_challenge_method": "S256",
-        })
+    return httpx2.Client(verify=ctx, trust_env=False, event_hooks={"request": [local_only]}, timeout=12)
+
+
+def authorization_code(result, redirect, state):
+    assert result.status_code in (302, 303, 307), result.status_code
+    location = result.headers["location"]
+    assert location.startswith(redirect + "?")
+    query = parse_qs(urlsplit(location).query)
+    assert query["state"] == [state]
+    assert "error" not in query, query.get("error")
+    return query["code"][0]
+
+
+def login(user, client, redirect):
+    params, verifier = authorization_params(client, redirect, "openid profile")
+    with gateway_browser("sso.poc.localhost") as browser:
+        page = browser.get(OIDC + "/auth", params=params)
         result = password_login(browser, page, user, "/var/lib/poc/credentials/demo-accounts", follow_redirects=False)
-        assert result.status_code in (302, 303), result.status_code
-        location = result.headers["location"]
-        assert location.startswith(redirect + "?")
-        query = parse_qs(urlsplit(location).query)
-        assert query["state"] == [state]
         form = {
-            "grant_type": "authorization_code", "code": query["code"][0], "code_verifier": verifier,
+            "grant_type": "authorization_code", "code": authorization_code(result, redirect, params["state"]),
+            "code_verifier": verifier,
             "redirect_uri": redirect, "client_id": client,
         }
         if client == "shedding-client":
@@ -89,6 +110,56 @@ def login(user, client, redirect):
         response = browser.post(OIDC + "/token", data=form)
         assert response.status_code == 200, response.status_code
         return response.json()["id_token"]
+
+
+def verify_native_apps():
+    admin, password = Path("/var/lib/poc/credentials/samba-admin").read_text().split()
+    email = admin + "@example.org"
+    vault = "https://vaultwarden.poc.localhost:8443"
+    rabbit = "https://rabbitmq.poc.localhost:8443"
+    with gateway_browser("sso.poc.localhost", "vaultwarden.poc.localhost", "rabbitmq.poc.localhost") as browser:
+        version = browser.get(vault + "/version.json")
+        assert version.status_code == 200, version.status_code
+        redirect = vault + "/sso-connector.html"
+        # The browser-to-vault scopes are separate from the scopes requested from Keycloak.
+        params, verifier = authorization_params("web", redirect, "api offline_access")
+        start = browser.get(vault + "/identity/connect/authorize", params=params)
+        assert start.status_code in (302, 303, 307), start.status_code
+        page = browser.get(start.headers["location"])
+        result = submit_password(browser, page, email, password)
+        assert result.status_code in (302, 303), result.status_code
+        assert result.headers["location"].startswith(vault + "/identity/connect/oidc-signin?")
+        callback = browser.get(result.headers["location"])
+        code = authorization_code(callback, redirect, params["state"])
+        token = browser.post(vault + "/identity/connect/token", data={
+            "grant_type": "authorization_code", "client_id": "web", "code": code, "code_verifier": verifier,
+            "scope": params["scope"], "deviceIdentifier": str(uuid.uuid4()), "deviceName": "CI", "deviceType": "10",
+        }, headers={"Bitwarden-Client-Version": version.json()["version"]})
+        assert token.status_code == 200, token.status_code
+        assert token.json().get("refresh_token"), "Vaultwarden did not return a refresh token"
+        print("Vaultwarden accepted the Keycloak login and returned a vault session")
+
+        browser.cookies.clear()
+        redirect = rabbit + "/js/oidc-oauth/login-callback.html"
+        params, verifier = authorization_params("rabbitmq", redirect, "openid profile")
+        page = browser.get(OIDC + "/auth", params=params)
+        result = submit_password(browser, page, email, password)
+        code = authorization_code(result, redirect, params["state"])
+        token = browser.post(OIDC + "/token", data={
+            "grant_type": "authorization_code", "client_id": "rabbitmq", "code": code,
+            "code_verifier": verifier, "redirect_uri": redirect,
+        })
+        assert token.status_code == 200, token.status_code
+        auth = {"Authorization": "Bearer " + token.json()["access_token"]}
+        profile = browser.get(OIDC + "/userinfo", headers=auth)
+        assert profile.status_code == 200, profile.status_code
+        identity = browser.get(rabbit + "/api/whoami", headers=auth)
+        assert identity.status_code == 200, identity.status_code
+        assert identity.json()["name"] == profile.json()["preferred_username"]
+        assert "monitoring" in identity.json()["tags"]
+        overview = browser.get(rabbit + "/api/overview", headers=auth)
+        assert overview.status_code == 200, overview.status_code
+        print("RabbitMQ accepted the Keycloak token and granted management monitoring")
 
 
 def check(token, resource, expected, retry=False, *, body=None):
@@ -146,4 +217,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    if sys.argv[1:] == ["--native-apps"]:
+        verify_native_apps()
+    else:
+        main()

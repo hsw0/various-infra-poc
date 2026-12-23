@@ -1,0 +1,14 @@
+apiVersion: gateway.networking.k8s.io/v1
+kind: ReferenceGrant
+metadata:
+  name: poc-gateway
+  namespace: rabbitmq
+spec:
+  from:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      namespace: poc-gateway
+  to:
+    - group: ""
+      kind: Service
+      name: rabbitmq

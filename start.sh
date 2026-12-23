@@ -87,8 +87,8 @@ for group in "$@"; do
     *) echo "Usage: $0 [toolbox | core ad limits sso dashboards gateway-tests grouper backstage vaultwarden rabbitmq knative all]" >&2; exit 2 ;;
   esac
 done
-if $knative; then rabbitmq=true; grouper=true; fi
-if $backstage; then grouper=true; fi
+if $knative; then rabbitmq=true; fi
+if $backstage || $vaultwarden || $rabbitmq; then grouper=true; fi
 if $grouper || $dashboards; then sso=true; fi
 if $sso; then ad=true; fi
 
@@ -116,21 +116,6 @@ if $dashboards || $knative; then
   progress telemetry 'Start OpenTelemetry Collector and Aspire'
   deploy --wait aspire otel-collector
 fi
-if $rabbitmq; then
-  progress rabbitmq 'Start RabbitMQ'
-  lab deploy-rabbitmq
-fi
-if $knative; then
-  progress knative 'Start Knative Serving and Eventing'
-  lab deploy-knative
-fi
-
-if $vaultwarden; then
-  progress vaultwarden 'Start Vaultwarden'
-  toolbox psql -f vaultwarden/init.sql
-  deploy --wait vaultwarden
-fi
-
 if $limits; then
   progress limits 'Start rate limiting and load shedding'
 
@@ -158,6 +143,14 @@ if $sso; then
   deploy --wait keycloak mock-idp
   lab exec -T keycloak bash /run/configmaps/keycloak/reconcile.sh
   toolbox verify-issuers
+fi
+if $rabbitmq; then
+  progress rabbitmq 'Start RabbitMQ'
+  lab deploy-rabbitmq
+fi
+if $knative; then
+  progress knative 'Start Knative Serving and Eventing'
+  lab deploy-knative
 fi
 if $dashboards; then
   progress dashboards 'Start Headlamp'
@@ -211,6 +204,11 @@ if $grouper; then
     toolbox verify-issuers
   fi
   reconcile_employment
+fi
+if $vaultwarden; then
+  progress vaultwarden 'Start Vaultwarden'
+  toolbox psql -f vaultwarden/init.sql
+  deploy --wait vaultwarden
 fi
 if $backstage; then
   progress backstage 'Start Backstage'

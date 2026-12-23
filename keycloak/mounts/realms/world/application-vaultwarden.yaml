@@ -1,0 +1,13 @@
+clientId: '$client'
+name: '$name'
+baseUrl: https://vaultwarden.poc.localhost:8443/
+alwaysDisplayInConsole: true
+publicClient: false
+secret: '$${vault.vaultwarden-oidc}'
+standardFlowEnabled: true
+fullScopeAllowed: false
+redirectUris:
+  - https://vaultwarden.poc.localhost:8443/identity/connect/oidc-signin
+attributes:
+  access.token.lifespan: '600'
+  pkce.code.challenge.method: S256

@@ -118,6 +118,8 @@ class NativeResources(unittest.TestCase):
         self.assertEqual(ports["observability", "aspire"], {8080})
         self.assertEqual(ports["observability", "otel-collector"], {4317, 4318})
         self.assertEqual(ports["observability", "aspire-otlp"], {4317})
+        # RabbitMQ Cluster Operator creates the Service for the RabbitmqCluster.
+        ports["rabbitmq", "rabbitmq"] = {5672, 15672}
         headlamp = helm_resources("headlamp", manifests.chart_values("headlamp", {"aliases": []}))
         service = next(obj for obj in headlamp if obj["kind"] == "Service")
         ports[service["metadata"]["namespace"], service["metadata"]["name"]] = {p["port"] for p in service["spec"]["ports"]}

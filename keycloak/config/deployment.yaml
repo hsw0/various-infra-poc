@@ -35,7 +35,7 @@ spec:
             - name: catalog
               mountPath: /run/configmaps/catalog
               readOnly: true
-            - name: trust
+            - name: ca-trust
               mountPath: /run/configmaps/trust
               readOnly: true
             - name: run-secrets-vault
@@ -173,7 +173,7 @@ spec:
         - name: catalog
           configMap:
             name: keycloak-catalog
-        - name: trust
+        - name: ca-trust
           projected:
             sources:
               - clusterTrustBundle:

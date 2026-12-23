@@ -31,11 +31,11 @@ volumeMounts:
   - name: kubernetes
     mountPath: /run/secrets/kubernetes.io/serviceaccount
     readOnly: true
-  - name: trust
+  - name: ca-trust
     mountPath: /run/configmaps/trust
     readOnly: true
 volumes:
-  - name: trust
+  - name: ca-trust
     projected:
       sources:
         - clusterTrustBundle:

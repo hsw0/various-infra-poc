@@ -32,7 +32,7 @@ spec:
             - name: keycloak
               mountPath: /run/secrets/keycloak
               readOnly: true
-            - name: trust
+            - name: ca-trust
               mountPath: /run/configmaps/trust
               readOnly: true
             - name: metrics
@@ -90,7 +90,7 @@ spec:
                   items:
                     - key: ca.crt
                       path: api.crt
-        - name: trust
+        - name: ca-trust
           projected:
             sources:
               - clusterTrustBundle:

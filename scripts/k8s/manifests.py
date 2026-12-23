@@ -38,8 +38,8 @@ SERVICE_GROUPS = {
     "gateway-tests": CORE + SSO + DASHBOARDS + LIMITS + ["tests"],
     "grouper": CORE + SSO + PORTAL,
     "backstage": CORE + SSO + PORTAL + ["backstage"],
-    "vaultwarden": CORE + ["postgres", "vaultwarden"],
-    "rabbitmq": CORE,
+    "vaultwarden": CORE + SSO + PORTAL + ["vaultwarden"],
+    "rabbitmq": CORE + SSO + PORTAL,
     "knative": CORE + SSO + PORTAL + OBSERVABILITY,
     "all": CORE + SSO + DASHBOARDS + LIMITS + PORTAL + ["backstage", "tests", "vaultwarden"],
 }
@@ -302,7 +302,7 @@ def workload(name, lab, config, *, credentials, directory=False):
         if name == "grouper-worker" and volume["name"] == "run-secrets" and (directory or "backstage" not in lab["images"]):
             sources = volume["projected"]["sources"]
             sources[:] = [source for source in sources if "serviceAccountToken" not in source]
-        if name == "toolbox" and volume["name"] == "trust":
+        if name == "toolbox" and volume["name"] == "ca-trust":
             # A standalone toolbox may already be running when the first CA is published.
             # Recreate it with required projections before running bootstrap.
             providers = {"gateway": "envoy-gateway", "ad-dc": "ad"}

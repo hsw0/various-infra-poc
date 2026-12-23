@@ -36,7 +36,7 @@ spec:
             periodSeconds: 5
             timeoutSeconds: 2
           volumeMounts:
-            - name: trust
+            - name: ca-trust
               mountPath: /run/configmaps/trust
               readOnly: true
             - name: tmp
@@ -76,7 +76,7 @@ spec:
             - name: SSL_CERT_FILE
               value: /run/configmaps/trust/gateway.pem
       volumes:
-        - name: trust
+        - name: ca-trust
           projected:
             sources:
               - clusterTrustBundle:

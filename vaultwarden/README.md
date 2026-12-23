@@ -11,6 +11,8 @@ curl --noproxy '*' --cacert local/kind/ca.pem \
   -fsS https://vaultwarden.poc.localhost:8443/alive
 ```
 
-[실습 CA를 등록한 브라우저](../docs/setup.md#로컬-계정과-tls)에서 [Vaultwarden 웹 금고](https://vaultwarden.poc.localhost:8443/)를 엽니다. Vaultwarden에서 테스트용 이메일과 마스터 암호로 계정을 만들고 임의의 로그인 항목을 저장합니다. 이 실습에서는 가입을 허용하며 기존 직원 포털의 계정과 별도로 관리합니다. 실제 비밀값을 저장하거나 실습 포트를 외부에 공개하지 마세요.
+[실습 CA를 등록한 브라우저](../docs/setup.md#로컬-계정과-tls)에서 [Vaultwarden 웹 금고](https://vaultwarden.poc.localhost:8443/)의 SSO로 로그인합니다. `admin@example.org`에는 금고 접근 권한이 부여되어 있습니다. 직원은 `./start.sh all` 실행 후 [업무 도구](https://backstage.poc.localhost:8443/grouper)에서 **Vaultwarden 웹 금고**를 신청합니다. 관리자가 승인하면 같은 직원 계정으로 로그인할 수 있습니다.
+
+처음 로그인할 때 실습용 마스터 암호를 정하고 임의의 로그인 항목을 저장합니다. 마스터 암호로 금고의 잠금을 해제합니다. 실제 비밀값을 저장하거나 실습 포트를 외부에 공개하지 마세요.
 
 `./stop.sh vaultwarden`으로 금고만 중지하고 `./start.sh vaultwarden`으로 다시 시작한 뒤 같은 계정으로 로그인하면 저장한 항목이 남아 있습니다. 클러스터를 삭제하면 PostgreSQL과 파일 PVC의 데이터도 사라집니다.
