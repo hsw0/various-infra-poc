@@ -37,6 +37,11 @@ SQL
 }
 reconcile_employment() {
   local paused
+  if [[ -n $messaging_pid ]]; then
+    wait_for_startup "$messaging_pid"
+    messaging_pid=
+  fi
+  progress worker 'Start Grouper provisioning and check the SCIM UI'
   paused=$(toolbox psql -f grouper/employment.sql -qAt)
   if [[ $inactive == true ]]; then
     progress employment 'Close pending requests and return employee access'
@@ -61,8 +66,60 @@ progress() {
   printf '\n[%s] %s\n' "$1" "$2" >&2
 }
 report_exit() {
-  status=$?
-  if ((status)); then printf "Startup stopped at [%s] (exit %s)\n" "$task" "$status" >&2; fi
+  local status=$1
+  if ((status)) && [[ -n $task ]]; then
+    printf 'Startup stopped at [%s] (exit %s)\n' "$task" "$status" >&2
+  fi
+}
+background_startup() (
+  trap 'report_exit "$?"' EXIT
+  progress "$1" "$2"
+  shift 2
+  "$@"
+)
+wait_for_startup() {
+  local pid result status=0
+  task=  # Each child reports its own stage on failure.
+  for pid in "$@"; do
+    result=0
+    wait "$pid" || result=$?
+    if ((status == 0)); then status=$result; fi
+  done
+  return "$status"
+}
+prepare_directory() {
+  local portal_groups
+  lab exec -T toolbox /poc/.venv/bin/python -m bootstrap.directory
+  portal_groups=$(toolbox application-groups)
+  lab exec -T -e "PORTAL_GROUPS=$portal_groups" ad sh -eu < "${POC_CONFIG_ROOT:-.}/ad/mounts/service-access.sh"
+  if ! $sso; then return; fi
+
+  # No keytab is written to the node filesystem or passed on a command line.
+  progress database 'Prepare application roles and databases from Toolbox'
+  lab exec -T ad cat /run/secrets/keytabs/keycloak.keytab |
+    lab exec -T toolbox kubectl -n keycloak create secret generic keycloak-keytab \
+      --from-file=keycloak.keytab=/dev/stdin --dry-run=client -o json |
+    lab exec -T toolbox kubectl apply --server-side -f -
+  toolbox psql -f grouper/init.sql
+  toolbox psql -f keycloak/init.sql
+  progress identity 'Wait for the scheduled AD identity check'
+  wait_for_directory
+}
+start_messaging() {
+  lab deploy-rabbitmq
+  if $knative; then
+    progress knative 'Start Knative Serving and Eventing'
+    lab deploy-knative
+  fi
+}
+start_vaultwarden() {
+  toolbox psql -f vaultwarden/init.sql
+  deploy --wait vaultwarden
+}
+start_backstage() {
+  toolbox psql -f backstage/init.sql
+  deploy backstage
+  toolbox wait-backstage
 }
 
 # Start only the dependencies of the selected demo.
@@ -92,7 +149,10 @@ if $backstage || $vaultwarden || $rabbitmq; then grouper=true; fi
 if $grouper || $dashboards; then sso=true; fi
 if $sso; then ad=true; fi
 
-trap report_exit EXIT
+# Hold the checkout lock until any independent work finishes after a failure.
+trap 'report_exit "$?"; wait' EXIT
+directory_pid= messaging_pid=
+startup_pids=()
 progress init 'Prepare Toolbox and the Kubernetes API'
 POC_LIMITS="$limits" POC_GROUPER="$grouper" POC_VAULTWARDEN="$vaultwarden" source ./init-local.sh
 runtime_env=$(toolbox env)
@@ -109,52 +169,37 @@ if $sso || $vaultwarden; then services+=(postgres); fi
 if $sso; then services+=(mailpit); fi
 if $limits; then services+=(tests); fi
 deploy --wait --timeout 240 "${services[@]}"
+if $ad; then
+  background_startup ad 'Provision directory users and groups from Toolbox' prepare_directory &
+  directory_pid=$!
+fi
+if $dashboards || $knative; then
+  background_startup telemetry 'Start OpenTelemetry Collector and Aspire' deploy --wait aspire otel-collector &
+  startup_pids+=("$!")
+fi
 if $limits; then lab install valkey; fi
 lab install envoy-gateway
 
-if $dashboards || $knative; then
-  progress telemetry 'Start OpenTelemetry Collector and Aspire'
-  deploy --wait aspire otel-collector
-fi
 if $limits; then
-  progress limits 'Start rate limiting and load shedding'
-
-  deploy --wait mock-metrics rls
+  background_startup limits 'Start rate limiting and load shedding' deploy --wait mock-metrics rls &
+  startup_pids+=("$!")
 fi
-if $ad; then
-  progress ad 'Provision directory users and groups from Toolbox'
-  lab exec -T toolbox /poc/.venv/bin/python -m bootstrap.directory
-  portal_groups=$(toolbox application-groups)
-  lab exec -T -e "PORTAL_GROUPS=$portal_groups" ad sh -eu < "${POC_CONFIG_ROOT:-.}/ad/mounts/service-access.sh"
+if $rabbitmq; then
+  background_startup rabbitmq 'Start RabbitMQ' start_messaging &
+  messaging_pid=$!
+fi
+if [[ -n $directory_pid ]]; then
+  wait_for_startup "$directory_pid"
 fi
 if $sso; then
-  # No keytab is written to the node filesystem or passed on a command line.
-  lab exec -T ad cat /run/secrets/keytabs/keycloak.keytab |
-    lab exec -T toolbox kubectl -n keycloak create secret generic keycloak-keytab \
-      --from-file=keycloak.keytab=/dev/stdin --dry-run=client -o json |
-    lab exec -T toolbox kubectl apply --server-side -f -
-  progress database 'Prepare application roles and databases from Toolbox'
-  toolbox psql -f grouper/init.sql
-  toolbox psql -f keycloak/init.sql
-  progress identity 'Wait for the scheduled AD identity check'
-
-  wait_for_directory
   progress sso 'Start Keycloak and its demo login provider'
   deploy --wait keycloak mock-idp
   lab exec -T keycloak bash /run/configmaps/keycloak/reconcile.sh
   toolbox verify-issuers
 fi
-if $rabbitmq; then
-  progress rabbitmq 'Start RabbitMQ'
-  lab deploy-rabbitmq
-fi
-if $knative; then
-  progress knative 'Start Knative Serving and Eventing'
-  lab deploy-knative
-fi
 if $dashboards; then
-  progress dashboards 'Start Headlamp'
-  lab install headlamp
+  background_startup dashboards 'Start Headlamp' lab install headlamp &
+  startup_pids+=("$!")
 fi
 if $grouper; then
   progress grouper 'Start Grouper, SCIM and relay'
@@ -206,14 +251,14 @@ if $grouper; then
   reconcile_employment
 fi
 if $vaultwarden; then
-  progress vaultwarden 'Start Vaultwarden'
-  toolbox psql -f vaultwarden/init.sql
-  deploy --wait vaultwarden
+  background_startup vaultwarden 'Start Vaultwarden' start_vaultwarden &
+  startup_pids+=("$!")
 fi
 if $backstage; then
-  progress backstage 'Start Backstage'
-  toolbox psql -f backstage/init.sql
-  deploy backstage
-  toolbox wait-backstage
+  background_startup backstage 'Start Backstage' start_backstage &
+  startup_pids+=("$!")
+fi
+if [[ -n ${startup_pids[0]:-} ]]; then
+  wait_for_startup "${startup_pids[@]}"
 fi
 printf '\nReady: %s\n' "${*:-core}" >&2

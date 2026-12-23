@@ -73,6 +73,8 @@ kind version
 | `./start.sh knative` | `grouper`와 RabbitMQ, [Knative Serving·Eventing](../knative/README.md), OpenTelemetry Collector와 Aspire |
 | `./start.sh all` | 위 서비스를 모두 시작합니다. [통합 테스트](testing.md)는 별도로 실행합니다. |
 
+같은 명령 안에서 Envoy Gateway 설정과 AD 초기화를 병렬로 진행합니다. `all`에서는 RabbitMQ·Knative를 준비하는 동안 Keycloak과 Grouper 웹을 시작하고, 카탈로그 적용 뒤 Vaultwarden과 Backstage를 함께 시작합니다. 선택한 서비스가 모두 준비되면 `Ready`가 표시됩니다.
+
 ### 종료와 재시작
 
 - `./stop.sh`는 실습 앱의 Deployment와 StatefulSet, Envoy Gateway·Headlamp·Valkey 릴리스를 제거한 뒤 kind 노드를 중지합니다. 노드 컨테이너와 CA, PVC는 유지합니다. `./start.sh backstage`로 다시 시작하면 DB와 로그인 서비스가 준비된 뒤 Grouper와 Backstage가 올라옵니다.
@@ -99,7 +101,7 @@ kind version
 | `[ad]` · `[database]` | AD와 PostgreSQL Pod의 로그, 인증서와 DB 초기화 결과를 확인합니다. |
 | `[identity]` | [예약된 AD 식별자 작업](ad-identity.md#실행-결과와-조치)과 `./poc kubectl -n grouper logs deploy/grouper-worker --tail=60`을 확인합니다. |
 | `[sso]` | `./poc exec toolbox poc-runtime verify-issuers`로 두 호스트의 발급자 주소를 점검합니다. |
-| `[grouper]` · `[seed]` | Grouper 로그와 시작 스크립트의 오류를 함께 확인합니다. [권한 정책](workflows.md) 검증이 실패하면 기존 카탈로그가 유지됩니다. |
+| `[grouper]` · `[seed]` · `[worker]` | Grouper 로그와 시작 스크립트의 오류를 함께 확인합니다. [권한 정책](workflows.md) 검증이 실패하면 기존 카탈로그가 유지됩니다. |
 
 ### Backstage가 열리지 않을 때
 
