@@ -84,8 +84,14 @@ catalog.directories.each { target, directory ->
       (address.host == "scim.poc.localhost" && url != "https://scim.poc.localhost:8443/ws/" + workspace + "/scim/v2")) {
     throw new IllegalArgumentException("Check the SCIM endpoint for " + service)
   }
-  if (pending && paused.contains(service) && url != GrouperLoaderConfig.retrieveConfig().propertyValueStringRequired(endpoint)) {
-    throw new IllegalStateException("Keep the SCIM workspace for paused accounts on " + service)
+  def previousTarget = oldConnectors[service]
+  if (pending && previousTarget && url != GrouperLoaderConfig.retrieveConfig().propertyValueStringRequired(endpoint)) {
+    if (paused.contains(service)) {
+      throw new IllegalStateException("Keep the SCIM workspace for paused accounts on " + service)
+    }
+    if (previousTarget == target) {
+      throw new IllegalStateException("Use a new SCIM provisioner ID for the new endpoint on " + service)
+    }
   }
 }
 def products = catalog.products.collectEntries { product -> [(product.id): product] }

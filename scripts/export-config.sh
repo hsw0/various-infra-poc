@@ -8,7 +8,7 @@ files=(
   backstage/mounts/postgres/init.sql
   bootstrap/{__main__.py,directory.py,kube.py,policies.sh,permissions.py,roster.py,scim.py,sync_access.py,tool_clients.py,tool_routes.py}
   toolbox/config/kubeconfig.yaml
-  portal/config/{components,permissions,tool-routes}.yaml
+  portal/config/{components,permissions,scim-connections,tool-routes}.yaml
   gateway/config/routes/{app,example-gateway,example-httpbun,example-naver,grouper}.yml
   gateway/config/identity/{keycloak,oidc-local,workload}.yml
   gateway/config/limits/{kubernetes-fixed-quota,orca,rls-patch,routes,shared-ip}.yml

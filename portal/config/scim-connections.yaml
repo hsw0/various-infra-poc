@@ -1,0 +1,82 @@
+apiVersion: portal.syscall.io/v1alpha1
+kind: ScimConnection
+metadata:
+  namespace: portal
+  name: chatgpt
+spec:
+  targetRef: {group: portal.syscall.io, kind: Component, name: chatgpt}
+  baseUrl: https://scim.poc.localhost:8443/ws/164c630f-4f2a-45e3-914f-e2b77be139a5/scim/v2
+  authentication:
+    type: BearerToken
+    secretRef: {name: scim-sandbox-chatgpt-token}
+  provisioner: chatgptDirectory
+  syncSchedule:
+    full: {interval: PT5M, offset: PT37S}
+    incremental: {interval: PT15S, offset: PT5S}
+  attributes:
+    - {name: displayName, label: 표시 이름}
+    - {name: email, path: /emails/0/value, label: 이메일}
+---
+apiVersion: portal.syscall.io/v1alpha1
+kind: ScimConnection
+metadata:
+  namespace: portal
+  name: figma
+spec:
+  targetRef: {group: portal.syscall.io, kind: Component, name: figma}
+  baseUrl: https://scim.poc.localhost:8443/ws/ef2c2c4f-1668-47ac-85a5-b5643fc951bc/scim/v2
+  authentication:
+    type: BearerToken
+    secretRef: {name: scim-sandbox-figma-token}
+  provisioner: figmaDirectory
+  syncSchedule:
+    full: {interval: PT5M, offset: PT20S}
+    incremental: {interval: PT15S, offset: PT12S}
+  attributes:
+    - {name: displayName, label: 표시 이름}
+    - {name: email, path: /emails/0/value, label: 이메일}
+---
+apiVersion: portal.syscall.io/v1alpha1
+kind: ScimConnection
+metadata:
+  namespace: portal
+  name: aws
+spec:
+  targetRef: {group: portal.syscall.io, kind: Component, name: aws}
+  baseUrl: https://scim.poc.localhost:8443/ws/c3c2b806-418b-4e41-8643-02427334327c/scim/v2
+  authentication:
+    type: BearerToken
+    secretRef: {name: scim-sandbox-aws-token}
+  provisioner: awsIamIdC
+  profile: awsIdentityCenter
+  directory: IAM Identity Center
+  syncSchedule:
+    full: {interval: PT5M, offset: PT6S}
+    incremental: {interval: PT15S, offset: PT10S}
+  attributes:
+    - {name: displayName, label: 표시 이름}
+    - {name: email, path: /emails/0/value, label: 이메일}
+---
+apiVersion: portal.syscall.io/v1alpha1
+kind: ScimConnection
+metadata:
+  namespace: portal
+  name: slack
+spec:
+  targetRef: {group: portal.syscall.io, kind: Component, name: slack}
+  baseUrl: https://scim.poc.localhost:8443/ws/bd1c0add-d379-4390-97ce-7efb2ba359d2/scim/v2
+  authentication:
+    type: BearerToken
+    secretRef: {name: scim-sandbox-slack-token}
+  provisioner: slackDirectory
+  profile: slack
+  syncSchedule:
+    full: {interval: PT5M, offset: PT40S}
+    incremental: {interval: PT15S, offset: PT0S}
+  attributes:
+    - {name: displayName, label: 표시 이름}
+    - {name: email, path: /emails/0/value, label: 이메일}
+    - {name: title, label: 직책}
+    - name: department
+      path: /urn:ietf:params:scim:schemas:extension:enterprise:2.0:User/department
+      label: 부서

@@ -21,13 +21,6 @@ spec:
   icon: chatgpt
   keywords: [챗지피티, AI, 인공지능]
   placeholder: 예) 매주 고객 인터뷰를 요약해 제품팀에 공유합니다.
-  scim:
-    provisioner: chatgptDirectory
-    syncSchedule: {fullSecond: 37, incrementalOffset: 5}
-    workspace: 164c630f-4f2a-45e3-914f-e2b77be139a5
-    attributes:
-      - {name: displayName, label: 표시 이름}
-      - {name: email, path: /emails/0/value, label: 이메일}
 ---
 apiVersion: portal.syscall.io/v1alpha1
 kind: Component
@@ -45,13 +38,6 @@ spec:
   icon: figma
   keywords: [피그마, 디자인, 뷰어, 협업, 개발자, 팀 권한]
   placeholder: 예) 앱 개편 작업에 필요한 디자인 사양을 확인합니다.
-  scim:
-    provisioner: figmaDirectory
-    syncSchedule: {fullSecond: 20, incrementalOffset: 12}
-    workspace: ef2c2c4f-1668-47ac-85a5-b5643fc951bc
-    attributes:
-      - {name: displayName, label: 표시 이름}
-      - {name: email, path: /emails/0/value, label: 이메일}
 ---
 apiVersion: portal.syscall.io/v1alpha1
 kind: Component
@@ -69,14 +55,6 @@ spec:
   icon: aws
   keywords: [아마존, 클라우드, 권한, IAM Identity Center]
   placeholder: 예) 결제 장애의 원인을 찾기 위해 운영 설정을 확인합니다.
-  scim:
-    provisioner: awsIamIdC
-    syncSchedule: {fullSecond: 6, incrementalOffset: 10}
-    workspace: c3c2b806-418b-4e41-8643-02427334327c
-    directory: IAM Identity Center
-    attributes:
-      - {name: displayName, label: 표시 이름}
-      - {name: email, path: /emails/0/value, label: 이메일}
 ---
 apiVersion: portal.syscall.io/v1alpha1
 kind: Component
@@ -147,17 +125,6 @@ spec:
   description: 입사 시 자동으로 등록됩니다. 이름과 소속이 바뀌면 프로필도 함께 바뀝니다.
   icon: slack
   keywords: [슬랙, 메신저, 소통, 자동 등록, 프로필]
-  scim:
-    provisioner: slackDirectory
-    syncSchedule: {fullSecond: 40, incrementalOffset: 0}
-    workspace: bd1c0add-d379-4390-97ce-7efb2ba359d2
-    attributes:
-      - {name: displayName, label: 표시 이름}
-      - {name: email, path: /emails/0/value, label: 이메일}
-      - {name: title, label: 직책}
-      - name: department
-        path: /urn:ietf:params:scim:schemas:extension:enterprise:2.0:User/department
-        label: 부서
 ---
 apiVersion: portal.syscall.io/v1alpha1
 kind: Component

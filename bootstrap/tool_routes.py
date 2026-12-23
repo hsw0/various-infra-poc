@@ -17,7 +17,7 @@ def render(applications: dict, directories: dict, root: Path) -> list[dict]:
     templates = yaml.safe_load((root / "tool-routes.yaml").read_bytes())
     scim = templates["scim"]
     api, deny = scim["spec"]["rules"]
-    workspaces = sorted(directory["workspace"] for directory in directories.values())
+    workspaces = sorted(directory["workspace"] for directory in directories.values() if directory.get("usesSandbox", True))
     # Gateway API v1.7.1 permits 64 matches per rule and 128 per HTTPRoute.
     # Always reserve one match for /ws, even if no workspace is registered.
     if len(workspaces) > 127:

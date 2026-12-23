@@ -24,7 +24,7 @@ SCIM은 사내 사용자와 그룹 정보를 서비스에 동기화하는 표준
 3. **Groups**에서 `access:org:Employee`의 구성원을 확인합니다. 기본 명단으로 처음 설치하면 직원 23명이 동기화됩니다. 계약직과 시스템용 계정은 제외합니다.
 4. 직책이나 부서를 바꿨다면 [다음 전체 동기화](#동기화가-늦거나-결과가-다를-때)가 끝난 뒤 같은 사용자 ID에 새 프로필이 표시되는지 확인합니다. [직책 변경 검사](../test/slack-profile.py)는 실습 계정의 AD 직책을 바꾸고 결과를 확인한 뒤 원래 값으로 되돌립니다.
 
-Slack에 동기화할 직원은 [AD 직원 그룹](domain.md)과 [자동 등록 정책](../portal/config/permissions.yaml)에 따라 정합니다. 사내 앱 가입을 Slack 채널에 알리는 `notifySlack`은 [별도의 알림 설정](workflows.md)입니다.
+Slack에 동기화할 직원은 [AD 직원 그룹](domain.md)과 [자동 등록 정책](../portal/config/permissions.yaml)에 따라 정합니다. 사내 앱 가입을 Slack 채널에 알리려면 [앱의 알림 설정](workflows.md#slack-채널로-전달하려면)을 지정합니다.
 
 ### AWS 권한을 두 개 받았다가 반납하기
 
@@ -96,18 +96,38 @@ spec:
   owner: employees
   title: 매출 예측
   description: 월 매출을 예측합니다.
-  scim:
-    provisioner: forecastDirectory
-    attributes:
-      - {name: displayName, label: 표시 이름}
-      - {name: email, path: /emails/0/value, label: 이메일}
 ```
 
-| `spec.scim` 항목 | 정하는 기준 |
+연결은 [portal/config/scim-connections.yaml](../portal/config/scim-connections.yaml)에 추가합니다. 실습용 토큰을 자동 발급하려면 [SCIM Sandbox의 ExternalSecret 목록](../scimsandbox/config/external-secrets.yaml)에 `scim-sandbox-forecast-token`을 추가하세요. 이미 받은 값은 참조할 Secret의 `token` 키에 넣습니다.
+
+```yaml
+---
+apiVersion: portal.syscall.io/v1alpha1
+kind: ScimConnection
+metadata:
+  namespace: portal
+  name: forecast
+spec:
+  targetRef: {group: portal.syscall.io, kind: Component, name: test-forecast}
+  baseUrl: https://scim.poc.localhost:8443/ws/047b7480-a321-5ead-8472-f2d61c024491/scim/v2
+  authentication:
+    type: BearerToken
+    secretRef: {name: scim-sandbox-forecast-token}
+  provisioner: forecastDirectory
+  attributes:
+    - {name: displayName, label: 표시 이름}
+    - {name: email, path: /emails/0/value, label: 이메일}
+```
+
+| `ScimConnection.spec` 항목 | 정하는 기준 |
 | --- | --- |
-| `provisioner` | 필수 항목인 연결 ID입니다. 영문자로 시작하고 영문자와 숫자만 사용해 48자 이내로 정합니다. 다른 연결 ID나 `membershipBudget`과 중복되는지는 대소문자를 구분하지 않고 검사합니다. 기본 네 서비스의 연결 ID는 유지합니다. |
-| `directory` | 포털에 표시하고 워크스페이스를 처음 만들 때 쓰는 이름입니다. 생략하면 `spec.title`을 사용합니다. 다른 디렉터리와 구분되는 이름을 씁니다. |
-| `workspace` | 소문자 UUID입니다. 생략하면 `metadata.name`을 기준으로 매번 같은 UUID를 생성합니다. 기본 네 서비스의 UUID는 파일에 명시돼 있습니다. |
+| `targetRef` | `AccessPolicy`와 같은 형식으로 같은 네임스페이스의 `Component`를 가리킵니다. 서비스마다 연결 하나를 지정합니다. [Gateway API의 Policy Attachment](https://gateway-api.sigs.k8s.io/geps/gep-713/) |
+| `baseUrl` | 서버가 제공한 SCIM 기본 URL입니다. Sandbox에서는 URL의 `/ws/<UUID>/scim/v2`에 사용할 워크스페이스 UUID를 적습니다. |
+| `authentication` | `type: BearerToken`과 `secretRef.name`을 지정합니다. `external-secrets` 네임스페이스의 해당 Secret에서 `token` 키를 읽습니다. |
+| `provisioner` | Grouper에 등록할 연결 ID입니다. 영문자로 시작하고 영문자와 숫자만 사용해 48자 이내로 정합니다. 대소문자를 제외하고 다른 연결 ID와 `membershipBudget`과 구분합니다. |
+| `directory` | 포털에 표시하고 워크스페이스를 처음 만들 때 쓰는 이름입니다. 생략하면 Component의 `spec.title`을 사용합니다. |
+| `profile` | 서버의 SCIM 호환 동작을 선택합니다. 기본값은 `standard`이며, AWS IAM Identity Center는 `awsIdentityCenter`, Slack은 `slack`을 사용합니다. 프로비저너 ID와 별개로 지정합니다. |
+| `syncSchedule` | 전체 동기화와 변경분 동기화의 주기와 오프셋입니다. [ISO 8601 일정 설정](grouper-configuration.md#작업-주기) |
 | `attributes` | 포털에서 사용자 ID와 함께 표시할 항목을 지정합니다. 생략할 수 있습니다. 수집하는 값과 경로는 [서비스 계정 조회](grouper-configuration.md#서비스-계정-조회)를 참고하세요. |
 
 ### 2. 좌석과 개별 권한 등록
@@ -260,7 +280,7 @@ spec:
 
 ### 한 서비스씩 전환하기
 
-1. **한 서비스의 시험용 디렉터리에서 시작합니다.** 공급자가 발급한 접속 주소와 토큰을 서비스별로 관리하고 [실습용 주소와 작업을 만드는 코드](../bootstrap/sync_access.py)를 교체합니다. 실습 서버는 모두 `userName`에 AD 로그인 ID를 받습니다. 공급자가 요구하는 사용자 이름 형식과 지원하는 속성을 확인한 뒤 [속성 매핑](../grouper/templates/scim-provisioner.properties)을 조정합니다.
+1. **한 서비스의 시험용 디렉터리에서 시작합니다.** 공급자가 발급한 주소와 새 자격 증명 Secret을 [ScimConnection](../portal/config/scim-connections.yaml)에 지정합니다. 기존 연결을 다른 서버로 옮기려면 기존 계정을 먼저 정리하고 새 프로비저너 ID를 지정합니다. Grouper는 이전 대상의 사용자 ID와 그룹 ID를 기존 프로비저너에 연결해 보관합니다. 공급자가 요구하는 사용자 이름 형식과 지원하는 속성을 확인한 뒤 [속성 매핑](../grouper/templates/scim-provisioner.properties)을 조정합니다.
 2. **기존 계정과 새 계정을 구분합니다.** 사용자를 만들기 전에 해당 직원의 기존 계정을 찾고 공급자와 디렉터리별로 대상 `id`를 기록합니다. `externalId`가 없거나 기존 기록과 다르면 자동 연결을 보류합니다.
 3. **지원하는 필터를 확인합니다.** 아래 요청을 비활성 계정과 두 페이지 이상의 결과로도 시험합니다. `externalId`를 돌려주지 않거나 지원하지 않는 필터를 무시하는 공급자라면 먼저 해당 서비스에 맞는 조회 방법을 마련하세요.
 4. **직원 한 명을 대상으로 전체 절차를 시험합니다.** 사용자 ID와 그룹 목록은 처음 가입할 때, 권한 두 개 중 하나를 반납할 때, 마지막 권한을 돌려줄 때 각각 대조합니다. 휴직과 복직도 같은 ID로 시험합니다. 서비스 관리 화면에서 로그인 가능 여부와 유료 좌석 회수 결과까지 확인한 뒤 적용 대상을 늘립니다.
@@ -275,7 +295,7 @@ spec:
 
 ### 어떤 프로필을 주고받나요?
 
-[공통 매핑](../grouper/templates/scim-provisioner.properties)에 따라 동기화 대상 직원의 AD 속성을 아래 표와 같이 서비스로 보냅니다. [서비스별 표시 설정](../portal/config/components.yaml)의 `spec.scim.attributes`에는 서비스 응답에서 추가로 수집해 포털에 표시할 항목을 지정합니다.
+[공통 매핑](../grouper/templates/scim-provisioner.properties)에 따라 동기화 대상 직원의 AD 속성을 아래 표와 같이 서비스로 보냅니다. [ScimConnection](../portal/config/scim-connections.yaml)의 `spec.attributes`에는 서비스 응답에서 추가로 수집해 포털에 표시할 항목을 지정합니다.
 
 | AD | SCIM 사용자 속성 | 내 서비스 계정에 표시 |
 | --- | --- | --- |
@@ -291,8 +311,20 @@ spec:
 
 ### 연결과 조회
 
-- [Gateway 설정 생성기](../bootstrap/tool_routes.py)가 워크스페이스별 `/ws/<UUID>/scim/v2` 경로를 등록합니다. [Toolbox](../bootstrap/scim.py)는 승인된 디렉터리마다 `scim-<서비스 ID>-token`이라는 ExternalSecret을 만듭니다. [ESO의 Password 생성기](../external-secrets/config/generators.yaml)가 `CreatedOnce` 정책에 따라 서비스마다 다른 토큰을 한 번씩 발급합니다. 디렉터리를 추가해도 기존 토큰은 유지됩니다.
+- [Gateway 설정 생성기](../bootstrap/tool_routes.py)가 워크스페이스별 `/ws/<UUID>/scim/v2` 경로를 등록합니다. 실제 서비스에 연결할 때는 관리 화면에서 받은 SCIM URL과 아래 표의 자격 증명을 사용합니다. 실습에서는 URL을 SCIM Sandbox의 워크스페이스 주소로 바꾸고 별도로 발급한 실습 자격 증명을 같은 `Authorization: Bearer` 헤더로 전달합니다.
 - Grouper는 `/run/secrets/scim-<서비스 ID>-token`에서 토큰을 읽습니다. [모의 SCIM 서버의 DB 초기화](../scimsandbox/mounts/postgres/init.sql)에는 워크스페이스 정보와 토큰의 SHA-256 해시만 전달합니다. 토큰을 교체해도 기존 워크스페이스와 토큰 ID가 유지되며 관리자가 폐기한 토큰은 다시 활성화되지 않습니다.
+
+| 연결 | 실제 관리 설정에서 복사할 값 |
+| --- | --- |
+| Slack | [관리자 권한으로 설치한 Slack 앱의 `admin` 범위 사용자 OAuth 토큰][slack-scim] |
+| Figma | [조직의 SCIM 설정에서 생성한 API 토큰][figma-entra] |
+| ChatGPT Enterprise | [워크스페이스의 Directory Sync 설정][chatgpt-scim]에서 해당 테넌트용으로 제공하는 SCIM 자격 증명 |
+| AWS IAM Identity Center | [자동 프로비저닝 설정에서 생성한 SCIM 액세스 토큰][aws-provisioning] |
+
+[ScimConnection](../portal/config/scim-connections.yaml)의 `baseUrl`과 `authentication`은 Microsoft Entra의 **Tenant URL**·**Secret Token**, Okta의 **SCIM connector base URL**·**HTTP Header** 입력에 대응합니다. 인증 타입이 Secret에서 읽을 키를 정합니다. 설치 관리자는 공급사가 발급한 토큰을 그대로 저장하고, 기본 실습용 Secret은 [SCIM Sandbox의 ExternalSecret 목록](../scimsandbox/config/external-secrets.yaml)에서 발급합니다. [Microsoft Entra SCIM 설정][entra-client] · [Okta SCIM 설정][okta-client]
+
+기존 Component의 인라인 `spec.scim` 설정은 계속 읽습니다. 연결을 별도 리소스로 옮길 때는 Component에서 인라인 설정을 지우고 그 서비스를 가리키는 ScimConnection을 하나 둡니다.
+
 - [설정 생성기](../bootstrap/sync_access.py)가 [연결 주소와 작업](../grouper/templates/scim-jobs.properties), [공통 SCIM 설정](../grouper/templates/scim-generic.properties)과 [AWS·Slack 예외 설정](../grouper/templates/scim-targets.properties)을 조합합니다. Grouper 7.10.1은 기본 설정에서 사용자 정보 응답의 직책을 읽지 않으므로 `/title`을 직접 매핑합니다.
 - 대상 서비스의 사용자 ID는 `grouper.grouper_sync_member`의 `member_from_id2`에 보관합니다. [ScimAttributes](../grouper/image/src/java/io/syscall/identity/grouper/ScimAttributes.java)는 Grouper 내장 뷰 `grouper.grouper_prov_user_attr_v`에서 직원 한 명의 디렉터리별 계정 정보를 한 번에 읽습니다. 직원 프로필을 열 때마다 외부 서비스를 호출하지 않습니다. [조회 SQL과 표시 항목](grouper-configuration.md#서비스-계정-조회)을 참고하세요.
 - [업무 도구](../grouper/mounts/scripts/portal-workflow.gsh)를 열면 각 서비스의 SCIM API로 계정과 그룹을 조회합니다. AD 로그인 이름이 바뀌어도 Grouper 멤버 ID는 유지됩니다. 활성 계정의 멤버십만 사용 중으로 표시하고, 비활성 계정도 그룹에서 빠져야 반납이 완료됩니다.
@@ -302,7 +334,7 @@ spec:
 
 ## 동기화가 늦거나 결과가 다를 때
 
-[Grouper 예약 작업](grouper-configuration.md#작업-주기)에서 `spec.scim.provisioner`에 적은 연결 ID를 검색하세요. **변경분 동기화는 15초마다, 전체 동기화는 5분마다** 시작합니다. 여러 단계가 이어지거나 전체 동기화와 승인이 겹치면 다음 주기에 변경 사항이 반영될 수 있습니다. [좌석·예산 작업](licenses.md#예약-작업과-쓰기-전환)은 따로 실행됩니다.
+[Grouper 예약 작업](grouper-configuration.md#작업-주기)에서 ScimConnection의 `spec.provisioner`에 적은 연결 ID를 검색하세요. **변경분 동기화는 15초마다, 전체 동기화는 5분마다** 시작합니다. 여러 단계가 이어지거나 전체 동기화와 승인이 겹치면 다음 주기에 변경 사항이 반영될 수 있습니다. [좌석·예산 작업](licenses.md#예약-작업과-쓰기-전환)은 따로 실행됩니다.
 
 서비스별로 [전체 동기화 시작 시각](../bootstrap/sync_access.py)을 다르게 설정합니다. 예를 들어 10시 5분에는 6초에 AWS, 20초에 Figma, 37초에 ChatGPT, 40초에 Slack 동기화를 시작합니다.
 
@@ -335,13 +367,18 @@ done
 ```
 
 [slack-post]: https://docs.slack.dev/reference/scim-api/#post-users-2
+[slack-scim]: https://docs.slack.dev/reference/scim-api/
+[entra-client]: https://learn.microsoft.com/en-us/entra/identity/app-provisioning/use-scim-to-provision-users-and-groups
+[okta-client]: https://help.okta.com/en-us/content/topics/apps/apps_app_integration_wizard_scim.htm
 [slack-get]: https://docs.slack.dev/reference/scim-api/#get-users-id-2
 [slack-ids]: https://docs.slack.dev/enterprise/developing-for-enterprise-orgs/#user_ids
 [aws-create]: https://docs.aws.amazon.com/singlesignon/latest/developerguide/createuser.html
 [aws-get]: https://docs.aws.amazon.com/singlesignon/latest/developerguide/getuser.html
 [aws-groups]: https://docs.aws.amazon.com/singlesignon/latest/developerguide/listgroups.html
+[aws-provisioning]: https://docs.aws.amazon.com/singlesignon/latest/userguide/provision-automatically.html
 [figma-post]: https://developers.figma.com/docs/rest-api/scim-endpoints/#post-users-endpoint
 [figma-schema]: https://developers.figma.com/docs/rest-api/scim-supported-schemas/#core-user-schema
+[figma-entra]: https://learn.microsoft.com/en-us/entra/identity/saas-apps/figma-provisioning-tutorial
 [chatgpt-scim]: https://help.openai.com/en/articles/10011769-scim-provisioning-and-management
 [chatgpt-seats]: https://help.openai.com/en/articles/8266401-managing-members-workspace-roles-and-seats-in-chatgpt-enterprise-and-edu
 [workos-user]: https://workos.com/docs/reference/directory-sync/directory-user

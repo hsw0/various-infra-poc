@@ -17,7 +17,7 @@
 | 사용자 검색·포털 작업·OIDC 공통값·화면 문구 | [WEB-INF/classes](image/src/rootfs/opt/grouper/grouperWebapp/WEB-INF/classes/) | 이 디렉터리의 파일은 이미지에 포함됩니다. 이미지를 새로 빌드한 뒤 웹과 워커를 모두 이 이미지로 기동합니다. |
 | 프로젝트 Java 코드, 배포본 수정 | [src/java](image/src/java/io/syscall/identity/grouper/), [src/patches](image/src/patches/) | 아래 절차에 따라 이미지를 빌드하고 클래스 출처를 검사합니다. |
 
-**서비스 계정을 프로필에 추가할 때**는 `Component.spec.scim.attributes`에 서비스가 반환하는 필드를 적으세요. [프로필 조회](../docs/grouper-configuration.md#서비스-계정-조회)에서는 서비스별 계정 정보를 같은 `serviceAccounts` 항목에 담으므로 서비스마다 Java 클래스나 UI 속성을 추가할 필요가 없습니다.
+**서비스 계정을 프로필에 추가할 때**는 `ScimConnection.spec.attributes`에 서비스가 반환하는 필드를 적으세요. [프로필 조회](../docs/grouper-configuration.md#서비스-계정-조회)에서는 서비스별 계정 정보를 같은 `serviceAccounts` 항목에 담으므로 서비스마다 Java 클래스나 UI 속성을 추가할 필요가 없습니다.
 
 런타임에 마운트할 파일을 추가하면 [설정 내보내기 목록](../scripts/export-config.sh)도 갱신합니다.
 

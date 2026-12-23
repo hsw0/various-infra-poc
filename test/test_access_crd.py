@@ -35,6 +35,9 @@ class PortalCRDs(unittest.TestCase):
     def test_catalog_fields_and_policy_targets(self):
         components, component = self.catalog("components", "components.yaml")
         policies, policy = self.catalog("accesspolicies", "permissions.yaml")
+        connections, connection = self.catalog("scimconnections", "scim-connections.yaml")
+        self.assertLessEqual({spec["targetRef"]["name"] for spec in connections.values()}, set(components))
+        self.assertCountEqual(connection["required"], ["targetRef", "baseUrl", "authentication", "provisioner"])
         self.assertNotIn("access", component["properties"])
         keywords = component["properties"]["keywords"]
         self.assertEqual(keywords["type"], "array")

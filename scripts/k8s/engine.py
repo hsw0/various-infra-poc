@@ -294,9 +294,12 @@ def uninstall_charts():
 
 def init_api():
     apply_bytes((ROOT / "external-secrets/config/generators.yaml").read_bytes())
+    scim_credentials = yaml.safe_load((ROOT / "scimsandbox/config/external-secrets.yaml").read_bytes())["items"]
+    apply(scim_credentials)
     run([
         *KUBECTL, "-n", "external-secrets", "wait", "--for=condition=Ready",
-        "externalsecret/runtime-keys", "externalsecret/smtp", "--timeout=90s",
+        "externalsecret/runtime-keys", "externalsecret/smtp",
+        *(f"externalsecret/{item['metadata']['name']}" for item in scim_credentials), "--timeout=90s",
     ])
     issue_certificate("gateway/config/infrastructure/certificate.yml")
     images = json.loads(STATE.read_bytes())["images"]
@@ -308,6 +311,7 @@ def init_api():
     crds = [
         ROOT / "portal/config/crds/accesspolicies.yaml",
         ROOT / "portal/config/crds/components.yaml",
+        ROOT / "portal/config/crds/scimconnections.yaml",
         ROOT / "gateway/config/crds/gatewayerrorpolicy.yml",
     ]
     install_crds("poc-crds", b"\n---\n".join(path.read_bytes() for path in crds))

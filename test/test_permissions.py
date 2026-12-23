@@ -39,7 +39,7 @@ def scim_properties(directories):
 class Permissions(unittest.TestCase):
     def setUp(self):
         data = permissions.load(CONFIG / "permissions.yaml")
-        self.systems, self.policies = data["systems"], data["policies"]
+        self.systems, self.policies, self.connections = data["systems"], data["policies"], data["connections"]
         self.app, self.rule = application()
 
     def spec(self, target, field):
@@ -47,7 +47,7 @@ class Permissions(unittest.TestCase):
                     if p["spec"]["targetRef"]["name"] == target and field in p["spec"])
 
     def compile(self, *extra):
-        return permissions.catalog([*self.systems.values(), *self.policies.values(), *extra])
+        return permissions.catalog([*self.systems.values(), *self.policies.values(), *self.connections.values(), *extra])
 
     def test_catalog_only_component_adds_no_access(self):
         before = self.compile()
@@ -184,7 +184,7 @@ class Permissions(unittest.TestCase):
                 self.assertNotEqual(second % 15, offset)
 
     def test_scim_profile_fields_follow_each_component(self):
-        del self.systems["figma"]["spec"]["scim"]["attributes"]
+        del self.connections["figma"]["spec"]["attributes"]
         directories = permissions.render(self.compile())["directories"]
         self.assertEqual(directories["figmaDirectory"]["attributes"], [])
         department = "/urn:ietf:params:scim:schemas:extension:enterprise:2.0:User/department"
@@ -326,14 +326,16 @@ class Permissions(unittest.TestCase):
             others = [p for p in self.policies.values()
                       if p["spec"]["targetRef"]["name"] != target or field not in p["spec"]]
             with self.subTest(target=target, field=field), self.assertRaises(ValueError):
-                permissions.catalog([*self.systems.values(), *others])
+                permissions.catalog([*self.systems.values(), *self.connections.values(), *others])
 
-    def test_reject_missing_or_swapped_scim_connectors(self):
-        figma, slack = (self.systems[name]["spec"] for name in ("figma", "slack"))
-        figma["scim"], slack["scim"] = slack["scim"], figma["scim"]
-        with self.assertRaisesRegex(ValueError, "expected vendor provisioner"):
+    def test_scim_provider_profile_is_independent_of_connector_id(self):
+        figma, slack = (self.connections[name]["spec"] for name in ("figma", "slack"))
+        with patch.dict(figma, provisioner=slack["provisioner"]), self.assertRaisesRegex(ValueError, "duplicate provisioner"):
             self.compile()
-        del figma["scim"]
+        with patch.dict(slack, provisioner="renamedConnector"):
+            props = scim_properties(self.compile()["directories"])
+        self.assertEqual(props["provisioner.renamedConnector.targetEntityAttribute.3.update"], "false")
+        del self.connections["figma"]
         with self.assertRaises(ValueError):
             self.compile()
 
@@ -348,6 +350,38 @@ class Permissions(unittest.TestCase):
                 schedule, fullSecond=full, incrementalOffset=incremental
             ), self.assertRaisesRegex(ValueError, "syncSchedule"):
                 self.compile(self.app)
+
+    def test_scim_connection_ref_selects_the_endpoint_and_bearer_secret(self):
+        component = self.app["spec"]
+        component.update(type="saas")
+        connection = dict(
+            apiVersion=API, kind="ScimConnection", metadata=dict(name="forecast-connection", namespace="portal"),
+            spec=dict(targetRef={"group": "portal.syscall.io", "kind": "Component", "name": "test-forecast"},
+                      baseUrl="https://scim.example.org/v2/",
+                      provisioner="forecastDirectory",
+                      authentication={"type": "BearerToken", "secretRef": {"name": "scim-forecast"}},
+                      syncSchedule={"full": {"interval": "P1D", "offset": "PT1H2M8S"},
+                                    "incremental": {"interval": "PT20S", "offset": "PT3S"}}),
+        )
+        data = self.compile(self.app, connection)
+        directory = data["directories"]["forecastDirectory"]
+        self.assertEqual(directory["secretRef"], {"name": "scim-forecast", "key": "token"})
+        self.assertFalse(directory["usesSandbox"])
+        props = scim_properties(data["directories"])
+        self.assertEqual(props["grouper.wsBearerToken.test_forecast.endpoint"], "https://scim.example.org/v2")
+        self.assertEqual(props["otherJob.provisioner_full_forecastDirectory.quartzCron"], "8 2 1 * * ?")
+        self.assertEqual(props["changeLog.consumer.provisioner_incremental_forecastDirectory.quartzCron"], "3/20 * * * * ?")
+        routes = sync_access.tool_routes.render({}, {"forecastDirectory": directory}, CONFIG)
+        self.assertEqual(len(routes[0]["spec"]["rules"]), 1)
+        with self.assertRaisesRegex(ValueError, "existing Component"):
+            self.compile(connection)
+        duplicate = dict(connection, metadata=dict(name="another-connection", namespace="portal"))
+        with self.assertRaisesRegex(ValueError, "already has a SCIM connection"):
+            self.compile(self.app, connection, duplicate)
+        for url in ("http://scim.example.org/v2", "https://a@scim.example.org/v2",
+                    "https://scim.example.org/v2?token=example", "https://scim.poc.localhost:8443/v2"):
+            with self.subTest(url=url), patch.dict(connection["spec"], baseUrl=url), self.assertRaisesRegex(ValueError, "baseUrl"):
+                self.compile(self.app, connection)
 
     def test_new_service_can_use_manual_seats(self):
         name = self.app["metadata"]["name"]
@@ -420,15 +454,13 @@ class Permissions(unittest.TestCase):
         seats = self.spec("figma", "seats")["seats"]
         view = next(row for row in seats["options"] if row["code"] == "View")
         enterprise = self.spec("chatgpt", "seats")["seats"]["options"][0]
-        figma = self.systems["figma"]["spec"]
-        scim = figma["scim"]
+        scim = self.connections["figma"]["spec"]
         attribute = dict(name="displayName", label="표시 이름")
         scim["attributes"] = [attribute]
         for obj, field, invalid in (
-            (figma, "scim", [{}, None]),
+            (scim, "targetRef", [{}, None]),
             (scim, "provisioner", ["awsIamIdC", "membershipBudget", "bad-id", None]),
-            (scim, "workspace", ["", None, 42, "not-a-uuid", scim["workspace"].upper(),
-                                 scim["workspace"].replace("-", "")]),
+            (scim, "baseUrl", ["", None, 42, "not-a-url", "https://scim.poc.localhost:8443/ws/invalid/scim/v2"]),
             (scim, "directory", [" ", "<html>", "가" * 256]),
             (scim, "attributes", [{}, [{"name": "title"}], [attribute, dict(attribute, name="DISPLAYNAME")],
                                   [dict(name="active", label="계정 활성", path="/displayName")]]),
@@ -476,25 +508,28 @@ class Permissions(unittest.TestCase):
                         sync_access.read_components("file")
             self.assertFalse(commands.mock_calls)
 
-    def test_file_reads_back_both_kinds_in_order_and_cluster_uses_all(self):
+    def test_file_reads_back_catalog_kinds_in_order_and_cluster_uses_all(self):
         self.systems["aws"]["spec"]["title"] = "서버에서 반환한 명칭"
         self.spec("grouper", "licenseOperators")["licenseOperators"] = ["hana.lee"]
-        server = [self.rule, *reversed(self.policies.values()), self.app, *reversed(self.systems.values())]
+        server = [self.rule, *reversed(self.policies.values()), self.app, *reversed(self.systems.values()),
+                  *reversed(self.connections.values())]
         self.enterContext(patch.object(sync_access.roster, "validate_catalog"))
         with patch.object(sync_access, "CONFIG", CONFIG), patch.object(sync_access, "subprocess") as commands:
             commands.check_output.return_value = json.dumps({"items": server})
             applied = sync_access.read_components("file")
             self.assertEqual(list(applied["systems"]), list(self.systems))
             self.assertEqual(list(applied["policies"]), list(self.policies))
+            self.assertEqual(list(applied["connections"]), list(self.connections))
             self.assertEqual(applied["systems"]["aws"]["spec"]["title"], self.systems["aws"]["spec"]["title"])
             self.assertEqual(applied["licenseOperators"], ["hana.lee"])
             self.assertIn("TestForecast", sync_access.read_components("cluster")["applications"])
             commands.run.assert_called_once()
-            for name in ("components.yaml", "permissions.yaml"):
+            for name in ("components.yaml", "permissions.yaml", "scim-connections.yaml"):
                 self.assertIn(CONFIG / name, commands.run.call_args.args[0])
             self.assertEqual(commands.check_output.call_count, 2)
             for call in commands.check_output.call_args_list:
-                for resource in ("components.portal.syscall.io", "accesspolicies.portal.syscall.io"):
+                for resource in ("components.portal.syscall.io", "accesspolicies.portal.syscall.io",
+                                 "scimconnections.portal.syscall.io"):
                     self.assertIn(resource, " ".join(call.args[0]))
 
 
@@ -510,6 +545,7 @@ class PublishedAccess(unittest.TestCase):
         self.enterContext(patch.object(sync_access.roster, "validate_catalog", validate))
         self.env = self.enterContext(patch.dict(sync_access.os.environ, POC_GROUPER="true"))
         self.secrets = self.enterContext(patch.object(sync_access, "oidc_secret"))
+        self.scim_token = self.enterContext(patch.object(sync_access.scim, "bearer_token"))
         self.validate_routes = self.enterContext(patch.object(sync_access.subprocess, "run"))
         self.read = self.enterContext(patch.object(sync_access, "read_components"))
         self.catalog = permissions.load(CONFIG / "permissions.yaml")
@@ -524,6 +560,7 @@ class PublishedAccess(unittest.TestCase):
         # Preserve the existing Grouper form and AD group, but give it a different client and host.
         resources = [item for name, item in self.catalog["systems"].items() if name != "vpn"]
         resources += [item for item in self.catalog["policies"].values() if item["spec"]["targetRef"]["name"] != "vpn"]
+        resources.extend(self.catalog["connections"].values())
         component, rule = application("office-vpn")
         rule["spec"]["application"]["name"] = "VPN"
         self.read.return_value = permissions.catalog([*resources, component, rule])
@@ -536,6 +573,13 @@ class PublishedAccess(unittest.TestCase):
         with self.assertRaises(sync_access.subprocess.CalledProcessError):
             sync_access.sync()
         self.assertIn(b"office-vpn", self.validate_routes.call_args.kwargs["input"])
+        self.assertFalse(self.candidate.exists())
+        self.assertEqual(self.files(self.kube), self.deployed)
+
+    def test_missing_scim_secret_never_replaces_the_deployed_catalog(self):
+        self.scim_token.side_effect = ValueError("missing SCIM bearer credential")
+        with self.assertRaisesRegex(ValueError, "missing SCIM bearer credential"):
+            sync_access.sync()
         self.assertFalse(self.candidate.exists())
         self.assertEqual(self.files(self.kube), self.deployed)
 

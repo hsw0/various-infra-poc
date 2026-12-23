@@ -8,7 +8,7 @@ import subprocess
 
 import yaml
 
-from . import permissions, roster, tool_clients, tool_routes
+from . import permissions, roster, scim, tool_clients, tool_routes
 from .kube import oidc_secret
 
 CONFIG = Path("/run/configmaps/portal")
@@ -26,17 +26,18 @@ def read_components(source: str):
         expected = permissions.load(manifest)
         roster.validate_catalog(expected)
         subprocess.run(["kubectl", "apply", "--server-side", "--validate=strict",
-                        "-f", CONFIG / "components.yaml", "-f", manifest], check=True)
+                        "-f", CONFIG / "components.yaml", "-f", CONFIG / "scim-connections.yaml", "-f", manifest], check=True)
     elif source != "cluster":
         raise ValueError("PORTAL_CATALOG_SOURCE must be file or cluster")
     response = subprocess.check_output([
-        "kubectl", "-n", "portal", "get", "components.portal.syscall.io,accesspolicies.portal.syscall.io", "-o", "json",
+        "kubectl", "-n", "portal", "get",
+        "components.portal.syscall.io,accesspolicies.portal.syscall.io,scimconnections.portal.syscall.io", "-o", "json",
     ])
     resources = json.loads(response)["items"]
     if source == "file":
         # Never import an unrelated object from the namespace or silently omit a requested component.
         indexed = {(obj["kind"], obj["metadata"]["name"]): obj for obj in resources}
-        resources = [indexed[(kind, name)] for kind, group in (("Component", "systems"), ("AccessPolicy", "policies"))
+        resources = [indexed[(kind, name)] for kind, group in permissions.CATALOG_KINDS.items()
                      for name in expected[group]]
     return permissions.catalog(resources)
 
@@ -48,18 +49,17 @@ def publish(path, text):
 
 
 def provisioning(directories: dict, root: Path) -> str:
-    targets = (root / "scim-targets.properties").read_text()
+    targets = (root / "scim-targets.properties").read_text().splitlines(keepends=True)
     template = (root / "scim-provisioner.properties").read_text()
     jobs = (root / "scim-jobs.properties").read_text()
     generic = (root / "scim-generic.properties").read_text()
     # Workflows grant memberships at 0/15 seconds. A full sync starting before
     # commit can miss the grant and cause the incremental job to skip its event.
     interval = permissions.SCIM_INCREMENTAL_INTERVAL
-    schedule = {target: (config["fullSecond"], config["incrementalOffset"])
-                for target, entry in directories.items() if (config := entry.get("syncSchedule"))}
+    schedule = {target: entry["syncSchedule"] for target, entry in directories.items() if "syncSchedule" in entry}
     # Place full syncs between workflow runs. Spread them across the minute
     # before reusing a slot, keeping the remaining offsets for incremental work.
-    occupied = {second % interval for slots in schedule.values() for second in slots}
+    occupied = {offset % interval for tasks in schedule.values() for _, offset in tasks.values()}
     full_offsets = set(permissions.SCIM_FULL_SYNC_OFFSETS) - occupied or set(permissions.SCIM_FULL_SYNC_OFFSETS)
     full_slots = [second for second in range(60) if second % interval in full_offsets]
     incremental_slots = sorted(set(range(1, interval)) - occupied - full_offsets)
@@ -67,16 +67,34 @@ def provisioning(directories: dict, root: Path) -> str:
         full = full_slots[i % len(full_slots)]
         steps = [step for step in incremental_slots if step != full % interval] or [
             step for step in range(1, interval) if step != full % interval]
-        schedule[target] = (full, steps[i % len(steps)])
-    result = [targets]
+        schedule[target] = {"full": (permissions.SCIM_FULL_INTERVAL, full),
+                            "incremental": (interval, steps[i % len(steps)])}
+    result = []
     for target, directory in directories.items():
         prefix = f"provisioner.{target}."
         service = directory["service"]
-        full, incremental = schedule[target]
-        result.append(jobs.format(target=target, service=service, workspace=directory["workspace"],
-                                  config=service.replace("-", "_"), full=full, incremental=incremental))
-        defaults = "" if prefix + "scimType =" in targets else generic
-        result.append(re.sub(r"^(?=[a-zA-Z])", prefix, defaults + template, flags=re.M))
+        full_interval, full_offset = schedule[target]["full"]
+        incremental_interval, incremental_offset = schedule[target]["incremental"]
+        hour, within_hour = divmod(full_offset, 3600)
+        minute, second = divmod(within_hour, 60)
+        full_minutes, full_hours = str(minute), "*"
+        if full_interval < 3600:
+            full_minutes = f"{minute}/{full_interval // 60}"
+        elif full_interval > 3600:
+            full_hours = str(hour) if full_interval == 86400 else f"{hour}/{full_interval // 3600}"
+        incremental_seconds = (str(incremental_offset) if incremental_interval == 60
+                               else f"{incremental_offset}/{incremental_interval}")
+        url = directory.get("url") or permissions.sandbox_scim_url(directory["workspace"])
+        result.append(jobs.format(target=target, service=service, url=url,
+                                  config=service.replace("-", "_"), full=f"{second} {full_minutes} {full_hours}",
+                                  incremental=incremental_seconds))
+        profile = directory.get("profile", "standard")
+        profile_prefix = profile + "."
+        overrides = "".join(line.removeprefix(profile_prefix) for line in targets if line.startswith(profile_prefix))
+        if profile == "awsIdentityCenter":
+            result.append(f"grouper.wsBearerToken.{service.replace('-', '_')}.scimAwsIdentityCenter = true\n")
+        defaults = "" if profile == "awsIdentityCenter" else generic
+        result.append(re.sub(r"^(?=[a-zA-Z])", prefix, defaults + template + overrides, flags=re.M))
         # Grouper stores id separately. The portal needs active even with no optional profile fields.
         attrs = [{"name": "userName"}, {"name": "externalId"}, {"name": "active", "type": "boolean"}]
         for field in directory["attributes"]:
@@ -143,6 +161,9 @@ def sync():
     data = read_components(os.environ.get("PORTAL_CATALOG_SOURCE", "file"))
     # The server may include reviewers managed outside the local manifests.
     roster.validate_catalog(data)
+    for directory in data["directories"].values():
+        if "secretRef" in directory:
+            scim.bearer_token(directory)
     files = render(data)
     # Reject invalid routes before they can become the active catalog on disk.
     if active is None or (STATE / "tools.yaml").read_text(encoding="utf-8") != files["tools.yaml"]:
