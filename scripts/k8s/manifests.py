@@ -38,6 +38,7 @@ SERVICE_GROUPS = {
     "grouper": CORE + SSO + PORTAL,
     "backstage": CORE + SSO + PORTAL + ["backstage"],
     "vaultwarden": CORE + ["postgres", "vaultwarden"],
+    "rabbitmq": CORE,
     "all": CORE + SSO + DASHBOARDS + LIMITS + PORTAL + ["backstage", "tests", "vaultwarden"],
 }
 GROUPS = {

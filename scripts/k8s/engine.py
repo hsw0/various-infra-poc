@@ -286,6 +286,24 @@ def install(name, *, standalone=False):
         sys.exit(f"Unknown component: {name}")
 
 
+def deploy_rabbitmq():
+    for name in ("rabbitmq-cluster-operator", "rabbitmq-topology-operator"):
+        source = upstream.fetch(name, upstream.ASSETS / (name + ".yaml"))
+        apply_bytes(source.read_bytes())
+    operators = [*KUBECTL, "-n", "rabbitmq-system"]
+    run([
+        *operators, "rollout", "status", "deployment/rabbitmq-cluster-operator",
+        "deployment/messaging-topology-operator", "--timeout=180s",
+    ])
+    run([*operators, "wait", "--for=condition=Ready", "certificate/messaging-topology-serving-cert", "--timeout=90s"])
+    run([*KUBECTL, "wait", "--for=condition=Established", "crd/rabbitmqclusters.rabbitmq.com", "--timeout=90s"])
+    apply_bytes((ROOT / "rabbitmq/config/cluster.yaml").read_bytes())
+    run([
+        *KUBECTL, "-n", "rabbitmq", "wait", "--for=condition=AllReplicasReady",
+        "rabbitmqcluster/rabbitmq", "--timeout=240s",
+    ])
+
+
 def uninstall_charts():
     # Keep the cluster controllers, CRDs and issuer available across lab restarts.
     for name in upstream.APP_CHARTS:
@@ -556,6 +574,8 @@ def main(action, *args):
         parser.add_argument("--standalone", action="store_true")
         options = parser.parse_args(args)
         install(options.name, standalone=options.standalone)
+    elif action == "deploy-rabbitmq":
+        deploy_rabbitmq()
     elif action == "init-api":
         init_api()
     elif action == "configure-api":

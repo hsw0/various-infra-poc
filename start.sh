@@ -66,7 +66,7 @@ report_exit() {
 }
 
 # Start only the dependencies of the selected demo.
-ad=false sso=false limits=false dashboards=false grouper=false backstage=false vaultwarden=false
+ad=false sso=false limits=false dashboards=false grouper=false backstage=false vaultwarden=false rabbitmq=false
 if [[ $# == 1 && $1 == toolbox ]]; then
   exec "$CONTAINER_ENGINE" deploy --wait --timeout 240 toolbox
 fi
@@ -81,8 +81,9 @@ for group in "$@"; do
     grouper) grouper=true ;;
     backstage) backstage=true ;;
     vaultwarden) vaultwarden=true ;;
-    all) dashboards=true limits=true backstage=true vaultwarden=true ;;
-    *) echo "Usage: $0 [toolbox | core ad limits sso dashboards gateway-tests grouper backstage vaultwarden all]" >&2; exit 2 ;;
+    rabbitmq) rabbitmq=true ;;
+    all) dashboards=true limits=true backstage=true vaultwarden=true rabbitmq=true ;;
+    *) echo "Usage: $0 [toolbox | core ad limits sso dashboards gateway-tests grouper backstage vaultwarden rabbitmq all]" >&2; exit 2 ;;
   esac
 done
 if $backstage; then grouper=true; fi
@@ -108,6 +109,11 @@ if $limits; then services+=(tests); fi
 deploy --wait --timeout 240 "${services[@]}"
 if $limits; then lab install valkey; fi
 lab install envoy-gateway
+
+if $rabbitmq; then
+  progress rabbitmq 'Start RabbitMQ'
+  lab deploy-rabbitmq
+fi
 
 if $vaultwarden; then
   progress vaultwarden 'Start Vaultwarden'
