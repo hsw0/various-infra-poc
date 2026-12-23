@@ -1,4 +1,5 @@
 import edu.internet2.middleware.grouper.GroupFinder
+import edu.internet2.middleware.grouper.StemFinder
 import edu.internet2.middleware.grouper.StemSave
 import edu.internet2.middleware.grouper.GroupSave
 import edu.internet2.middleware.grouper.GrouperSession
@@ -132,6 +133,17 @@ def employees = GroupFinder.findByName(session, "access:org:Employee", true)
 def unavailable = people.findAll { !employees.hasImmediateMember(subjects[it]) }
 if (unavailable) throw new IllegalArgumentException("Reviewers must belong to Employee: " + unavailable)
 def automatic = GroupFinder.findByName(session, catalog.slack.automaticGroup, true)
+def services = [slack: [groups: [automatic.name]]]
+products.each { id, product ->
+  services[id] = [groups: product.seats ? [product.group] : []]
+}
+policy.each { name, request ->
+  if (request.service) {
+    services[request.service].groups << name
+  } else {
+    services[request.client] = [groups: [name]]
+  }
+}
 
 // Disabling a form stops new requests, but the workflow daemon still finishes existing ones.
 // Keep the old return path until both Grouper and the downstream directory have caught up.
@@ -352,8 +364,9 @@ new GcDbAccess().sql("""select distinct config_file_name, config_key from groupe
 // The live approvers come from group membership. Do not copy login IDs into the catalog.
 def published = [slack: catalog.slack, directories: catalog.directories,
   products: catalog.products.collect { it.findAll { key, value -> key != 'approvers' } },
-  requests: policy.collectEntries { name, request -> [(name): request.findAll { key, value -> key != 'approvers' }] }]
-// The catalog, reviewer handovers and the matching workflows commit together.
+  requests: policy.collectEntries { name, request -> [(name): request.findAll { key, value -> key != 'approvers' }] },
+  services: services]
+// The catalog, service assignments, reviewer handovers and matching workflows commit together.
 GrouperTransaction.callbackGrouperTransaction { tx ->
   def oldAutomatic = previous.slack?.automaticGroup
   if (oldAutomatic && oldAutomatic != automatic.name) {
@@ -377,6 +390,25 @@ GrouperTransaction.callbackGrouperTransaction { tx ->
   }
   policy.each(configure)
   seatProducts.each(licenseGroup)
+  // Existing entitlement paths are also used by AD, SCIM and workflow history.
+  // Include them in service folders through nested membership.
+  def serviceDef = new AttributeDefSave(session).assignName("app:services:serviceDef").
+    assignCreateParentStemsIfNotExist(true).assignAttributeDefType(AttributeDefType.service).
+    assignValueType(AttributeDefValueType.marker).assignToStem(true).save()
+  ((previous.services ?: [:]).keySet() - services.keySet()).each { id ->
+    def stem = StemFinder.findByName(session, "app:services:folders:" + id, false)
+    stem?.attributeDelegate?.removeAttributeByName("app:services:tags:" + id)
+    GroupFinder.findByName(session, "app:services:folders:" + id + ":members", false)?.replaceMembers([])
+  }
+  services.each { id, service ->
+    def path = "app:services:folders:" + id
+    def members = saveGroup(path + ":members")
+    members.replaceMembers(service.groups.collect { GroupFinder.findByName(session, it, true).toSubject() })
+    members.grantPriv(members.toSubject(), AccessPrivilege.READ, false)
+    def tag = new AttributeDefNameSave(session, serviceDef).assignName("app:services:tags:" + id).
+      assignCreateParentStemsIfNotExist(true).save()
+    StemFinder.findByName(session, path, true).attributeDelegate.assignAttribute(tag)
+  }
   registerForm("licenseDesk", "서비스 라이선스 변경표", deskInputs, operators)
   new GrouperDbConfig().configFileName("grouper.properties").propertyName(catalogKey).
     value(GrouperUtil.objectMapper.writeValueAsString(published)).store()

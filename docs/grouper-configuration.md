@@ -46,8 +46,11 @@
 
 1. [Toolbox](../bootstrap/policies.sh)가 클러스터에 두 파일을 적용합니다. [설정 생성기](../bootstrap/sync_access.py)가 `portal` 네임스페이스에서 리소스를 다시 읽고 정책과 직원 명단을 대조합니다. `PORTAL_CATALOG_SOURCE=cluster ./start.sh backstage`를 실행하면 파일을 적용하는 단계는 건너뛰고 이미 등록된 Component와 AccessPolicy를 모두 읽습니다.
 2. [시작 스크립트](../start.sh)는 AD 계정을 준비한 뒤 예약된 식별자 작업이 성공할 때까지 기다립니다. 처음 시작할 때는 워커가 [디렉터리 전용 설정](../grouper/mounts/connections/directory-loader.properties)으로 먼저 실행됩니다. `./start.sh sso`만 실행했다면 워커가 동작해도 포털의 신청과 전송 작업은 아직 등록되지 않습니다.
-3. `[seed]` 단계에서 [조직 가져오기](../grouper/mounts/scripts/bootstrap.gsh)가 직원·관리자 그룹을 확인합니다. [신청서 등록](../grouper/mounts/scripts/seed.gsh) 단계에서는 새 설정이 현재 설정과 다를 때 `/run/configmaps/catalog/permissions.candidate.json`을 검사합니다. 검사를 통과하면 신청서와 승인자 그룹, `portal.syscall.catalog`를 한 트랜잭션에서 갱신합니다. 포털은 Grouper가 저장한 목록과 현재 승인자 그룹을 읽습니다.
+3. `[seed]` 단계에서 [조직 가져오기](../grouper/mounts/scripts/bootstrap.gsh)가 직원·관리자 그룹을 확인합니다. [신청서 등록](../grouper/mounts/scripts/seed.gsh) 단계에서는 새 설정이 현재 설정과 다를 때 `/run/configmaps/catalog/permissions.candidate.json`을 검사합니다. 검사를 통과하면 신청서와 승인자 그룹, 서비스 속성, `portal.syscall.catalog`를 한 트랜잭션에서 갱신합니다. 포털은 Grouper가 저장한 목록과 현재 승인자 그룹을 읽습니다.
+
 4. `[publish]` 단계에서는 검사를 통과한 설정을 Gateway와 Keycloak, Backstage 카탈로그와 SCIM 디렉터리에 반영합니다. [일반 워커 설정](../grouper/mounts/connections/grouper-loader.properties)에서 `/run/configmaps/catalog/provisioning.properties`를 읽어 서비스별 동기화 작업을 실행합니다. `core`나 `sso`만 다시 시작하면 이전에 적용한 정책이 유지됩니다.
+
+Grouper 기본 UI의 **My services**에는 `app:services:folders:<Component 이름>`의 `service` 타입 속성이 등록된 서비스가 표시됩니다. 각 폴더의 `members` 그룹에 기존 앱 권한·팀 권한·좌석·자동 가입 그룹을 중첩해 Grouper가 그룹 멤버십으로 서비스를 찾을 수 있게 합니다. [Grouper의 서비스 폴더 구성](https://docs.grouper.internet2.edu/wiki/spaces/Grouper/pages/28545262/Organizing%2Bservices%2Bin%2BGrouper)
 
 **파일을 바꿨는데 값이 그대로라면** 해당 파일의 `*.config.hierarchy`를 확인하세요. 같은 키가 여러 곳에 있으면 목록에서 더 오른쪽에 있는 설정이 우선합니다. [배포본 기본값][config], [이미지에 포함된 설정](../grouper/image/src/rootfs/opt/grouper/grouperWebapp/WEB-INF/classes/), [환경별 접속값](../grouper/mounts/connections/) 다음에 `database:grouper`가 있으면 **Configuration UI**에 저장한 값이 앞의 설정값을 덮어씁니다. [Hibernate 설정](../grouper/image/src/rootfs/opt/grouper/grouperWebapp/WEB-INF/classes/grouper.hibernate.properties)은 DB 연결 전에 읽습니다. 파일별 반영 방법은 [이미지와 확장 관리](../grouper/README.md#변경할-파일-찾기)를 참고하세요.
 
