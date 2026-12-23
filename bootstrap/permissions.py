@@ -13,7 +13,10 @@ REQUIRED_POLICIES = {
     "aws": {"permissions"}, "chatgpt": {"seats"}, "figma": {"permissions", "seats"}, "slack": {"accountProvisioningGroup"},
 }
 BUILTIN_SEATS = {"chatgpt": {"Enterprise"}, "figma": {"View", "Collab", "Dev", "Full"}}
+SCIM_VENDOR_BINDINGS = {"aws": "awsIamIdC", "slack": "slackDirectory"}
 APPLICATION_NOTIFICATIONS = {("MembershipChanged", "Slack")}
+SCIM_INCREMENTAL_INTERVAL = 15
+SCIM_FULL_SYNC_OFFSETS = range(4, 12)
 SEAT_CODE = re.compile(r"[A-Za-z][A-Za-z0-9]{0,31}")
 IDENTIFIER = re.compile(r"[A-Za-z][A-Za-z0-9]{0,47}")
 COMPONENT_NAME = re.compile(r"[a-z][a-z0-9-]{0,45}[a-z0-9]")
@@ -104,10 +107,13 @@ def scim_directories(systems):
                 raise ValueError(f"{name}: missing SCIM directory")
             continue
         config = spec["scim"]
-        fields(config, name, ("provisioner",), ("workspace", "directory", "attributes"))
+        fields(config, name, ("provisioner",), ("workspace", "directory", "attributes", "syncSchedule"))
         target = config["provisioner"]
         if not isinstance(target, str) or not IDENTIFIER.fullmatch(target) or target.lower() in provisioners:
             raise ValueError(f"{name}: invalid, reserved or duplicate provisioner")
+        vendor = SCIM_VENDOR_BINDINGS.get(name)
+        if vendor and target != vendor:
+            raise ValueError(f"{name}: expected vendor provisioner {vendor}")
         provisioners.add(target.lower())
         workspace = config.get("workspace", str(uuid.uuid5(uuid.NAMESPACE_URL, "https://scim.poc.localhost/" + name)))
         if not isinstance(workspace, str) or not WORKSPACE.fullmatch(workspace) or workspace in workspaces:
@@ -137,6 +143,16 @@ def scim_directories(systems):
             seen.add(key.lower())
         directories[target] = dict(service=name, workspace=workspace, name=spec["title"],
                                    directory=directory, attributes=attrs)
+        if "syncSchedule" in config:
+            schedule = config["syncSchedule"]
+            fields(schedule, f"{name}.scim.syncSchedule", ("fullSecond", "incrementalOffset"))
+            full, incremental = schedule["fullSecond"], schedule["incrementalOffset"]
+            if (type(full) is not int or not 0 <= full < 60
+                    or full % SCIM_INCREMENTAL_INTERVAL not in SCIM_FULL_SYNC_OFFSETS
+                    or type(incremental) is not int or incremental not in range(SCIM_INCREMENTAL_INTERVAL)
+                    or full % SCIM_INCREMENTAL_INTERVAL == incremental):
+                raise ValueError(f"{name}.scim.syncSchedule: expected separate full and incremental sync slots")
+            directories[target]["syncSchedule"] = schedule
     return directories
 
 

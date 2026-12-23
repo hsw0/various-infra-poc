@@ -87,6 +87,12 @@ spec:
                       minLength: 1
                       maxLength: 255
                       pattern: *plainText
+                    syncSchedule:
+                      type: object
+                      required: [fullSecond, incrementalOffset]
+                      properties:
+                        fullSecond: {type: integer, minimum: 0, maximum: 59}
+                        incrementalOffset: {type: integer, minimum: 0, maximum: 14}
                     attributes:
                       type: array
                       x-kubernetes-list-type: map

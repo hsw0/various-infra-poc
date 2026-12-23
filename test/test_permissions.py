@@ -331,11 +331,23 @@ class Permissions(unittest.TestCase):
     def test_reject_missing_or_swapped_scim_connectors(self):
         figma, slack = (self.systems[name]["spec"] for name in ("figma", "slack"))
         figma["scim"], slack["scim"] = slack["scim"], figma["scim"]
-        with self.assertRaises(ValueError):
-            sync_access.provisioning(permissions.scim_directories(self.systems), TEMPLATES)
+        with self.assertRaisesRegex(ValueError, "expected vendor provisioner"):
+            self.compile()
         del figma["scim"]
         with self.assertRaises(ValueError):
             self.compile()
+
+    def test_custom_scim_schedule_follows_configuration(self):
+        schedule = {"fullSecond": 34, "incrementalOffset": 2}
+        self.app["spec"].update(type="saas", scim={"provisioner": "forecastDirectory", "syncSchedule": schedule})
+        props = scim_properties(self.compile(self.app)["directories"])
+        self.assertEqual(props["otherJob.provisioner_full_forecastDirectory.quartzCron"], "34 0/5 * * * ?")
+        self.assertEqual(props["changeLog.consumer.provisioner_incremental_forecastDirectory.quartzCron"], "2/15 * * * * ?")
+        for full, incremental in ((0, 2), (15, 2), (34, 4), (34, 15), (34, True), (64, 2)):
+            with self.subTest(full=full, incremental=incremental), patch.dict(
+                schedule, fullSecond=full, incrementalOffset=incremental
+            ), self.assertRaisesRegex(ValueError, "syncSchedule"):
+                self.compile(self.app)
 
     def test_backstage_publishes_only_public_fields(self):
         self.app["metadata"]["annotations"].update({

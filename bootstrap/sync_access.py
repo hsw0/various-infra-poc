@@ -54,28 +54,25 @@ def provisioning(directories: dict, root: Path) -> str:
     generic = (root / "scim-generic.properties").read_text()
     # Workflows grant memberships at 0/15 seconds. A full sync starting before
     # commit can miss the grant and cause the incremental job to skip its event.
-    schedule = {
-        "awsIamIdC": ("aws", 6, 10),
-        "chatgptDirectory": ("chatgpt", 37, 5),
-        "figmaDirectory": ("figma", 20, 12),
-        "slackDirectory": ("slack", 40, 0),
-    }
-    for target, (service, _, _) in schedule.items():
-        if directories.get(target, {}).get("service") != service:
-            raise ValueError(f"{service}: expected SCIM connector {target}")
+    interval = permissions.SCIM_INCREMENTAL_INTERVAL
+    schedule = {target: (config["fullSecond"], config["incrementalOffset"])
+                for target, entry in directories.items() if (config := entry.get("syncSchedule"))}
     # Place full syncs between workflow runs. Spread them across the minute
     # before reusing a slot, keeping the remaining offsets for incremental work.
-    occupied = {second % 15 for _, full, step in schedule.values() for second in (full, step)}
-    full_offsets = set(range(4, 12)) - occupied
-    full_slots = [second for second in range(60) if second % 15 in full_offsets]
-    incremental_slots = sorted(set(range(1, 15)) - occupied - full_offsets)
+    occupied = {second % interval for slots in schedule.values() for second in slots}
+    full_offsets = set(permissions.SCIM_FULL_SYNC_OFFSETS) - occupied or set(permissions.SCIM_FULL_SYNC_OFFSETS)
+    full_slots = [second for second in range(60) if second % interval in full_offsets]
+    incremental_slots = sorted(set(range(1, interval)) - occupied - full_offsets)
     for i, target in enumerate(sorted(directories.keys() - schedule.keys())):
-        schedule[target] = (directories[target]["service"], full_slots[i % len(full_slots)],
-                            incremental_slots[i % len(incremental_slots)])
+        full = full_slots[i % len(full_slots)]
+        steps = [step for step in incremental_slots if step != full % interval] or [
+            step for step in range(1, interval) if step != full % interval]
+        schedule[target] = (full, steps[i % len(steps)])
     result = [targets]
     for target, directory in directories.items():
         prefix = f"provisioner.{target}."
-        service, full, incremental = schedule[target]
+        service = directory["service"]
+        full, incremental = schedule[target]
         result.append(jobs.format(target=target, service=service, workspace=directory["workspace"],
                                   config=service.replace("-", "_"), full=full, incremental=incremental))
         defaults = "" if prefix + "scimType =" in targets else generic
