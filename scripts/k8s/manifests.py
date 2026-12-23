@@ -123,7 +123,8 @@ def by_namespace(names):
 
 
 def namespaces():
-    yield from yaml.safe_load_all((ROOT / "k8s/config/namespaces.yaml").read_bytes())
+    for path in sorted(ROOT.glob("*/config/000-namespace.yaml")):
+        yield from yaml.safe_load_all(path.read_bytes())
 
 
 def claims(target):
