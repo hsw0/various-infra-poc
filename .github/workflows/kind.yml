@@ -121,6 +121,12 @@ jobs:
           ./poc kubectl get nodes
           ./poc kubectl -n portal rollout status deployment/backstage --timeout=90s
           test ! -e "$KUBECONFIG"
+      - name: Check Vaultwarden through the HTTPS Gateway
+        run: |
+          curl --noproxy '*' --cacert local/kind/ca.pem \
+            --resolve vaultwarden.poc.localhost:8443:127.0.0.1 -fsS \
+            https://vaultwarden.poc.localhost:8443/api/config |
+            jq -e '.environment.vault == "https://vaultwarden.poc.localhost:8443"'
       - name: Test Gateway, metrics and login
         run: |
           ./poc test 2>&1 | tee "$RUNNER_TEMP/test.log" | grep --line-buffered -E '^HTTP/[23] 200$|^GatewayErrorPolicy:|^Ready:'

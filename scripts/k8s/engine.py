@@ -326,6 +326,8 @@ def init_api():
     install_crds("poc-crds", b"\n---\n".join(path.read_bytes() for path in crds))
     grants = sorted(ROOT.glob("*/config/reference-grant.yaml"))
     apply_bytes(b"\n---\n".join(path.read_bytes() for path in grants))
+    if "vaultwarden" in images:
+        apply_bytes((ROOT / "vaultwarden/config/route.yaml").read_bytes())
     apply_bytes((ROOT / "aspire/config/otlp.yaml").read_bytes())
     apply_bytes((ROOT / "httpbun/config/traffic-policy.yaml").read_bytes())
     apply_bytes((ROOT / "gateway/config/infrastructure/system.yml").read_bytes())

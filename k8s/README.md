@@ -100,6 +100,7 @@ Toolbox가 만든 설정과 비밀값은 각각 ConfigMap과 Secret으로 배포
 | [Keycloak](../keycloak/mounts/postgres/) | `keycloak-sql` |
 | [SCIM과 UI](../scimsandbox/mounts/postgres/) | `scim-sql` |
 | [Backstage](../backstage/mounts/postgres/) | `backstage-sql` |
+| [Vaultwarden](../vaultwarden/mounts/postgres/) | `vaultwarden-sql` |
 
 ## 영속 데이터
 
@@ -113,6 +114,7 @@ Toolbox가 만든 설정과 비밀값은 각각 ConfigMap과 Secret으로 배포
 | `poc-gateway` | `valkey-data` | 256 MiB | `/data` |
 | `toolbox` | `toolbox-home` | 1 GiB | `/home` |
 | `toolbox` | `toolbox-state` | 128 MiB | `/var/lib/poc` |
+| `vaultwarden` | `vaultwarden-data` | 1 GiB | `/data` |
 
 Samba는 POSIX ACL을 지원하는 스토리지가 필요합니다. PostgreSQL은 파일시스템 루트에 `lost+found`가 있어도 초기화할 수 있도록 `pgdata/`를 사용합니다. [Valkey](../valkey/config/values.yaml)는 `existingClaim`으로 이미 만든 PVC를 마운트합니다. Helm 릴리스를 제거해도 이 PVC는 유지됩니다.
 

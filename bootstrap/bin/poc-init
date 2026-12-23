@@ -50,6 +50,11 @@ if [ ! -d "$root" ]; then
   generate_credentials
   mv "$stage" "$root"
 fi
+if [[ ${POC_VAULTWARDEN:-false} == true && ! -f $root/vaultwarden.env ]]; then
+  vaultwarden_db=$(openssl rand -hex 32)
+  printf 'VAULTWARDEN_DB_PASSWORD=%s\n' "$vaultwarden_db" >"$root/.vaultwarden.env.tmp"
+  mv "$root/.vaultwarden.env.tmp" "$root/vaultwarden.env"
+fi
 (cd /poc && /poc/.venv/bin/python -m bootstrap.roster)
 # Only the bootstrap process sees all the shared keys. Stage individual files on tmpfs.
 files=$(mktemp -d /tmp/poc-init.XXXXXXXX)

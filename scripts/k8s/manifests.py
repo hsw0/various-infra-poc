@@ -37,7 +37,8 @@ SERVICE_GROUPS = {
     "gateway-tests": CORE + SSO + DASHBOARDS + LIMITS + ["tests"],
     "grouper": CORE + SSO + PORTAL,
     "backstage": CORE + SSO + PORTAL + ["backstage"],
-    "all": CORE + SSO + DASHBOARDS + LIMITS + PORTAL + ["backstage", "tests"],
+    "vaultwarden": CORE + ["postgres", "vaultwarden"],
+    "all": CORE + SSO + DASHBOARDS + LIMITS + PORTAL + ["backstage", "tests", "vaultwarden"],
 }
 GROUPS = {
     target: [workload_name(service) for service in services]
@@ -94,6 +95,7 @@ CONFIG_SOURCES = {
     "tests-code": "tests",
     "toolbox-bootstrap": "bootstrap",
     "toolbox-kubeconfig": "toolbox/config",
+    "vaultwarden-sql": "vaultwarden/mounts/postgres",
 }
 
 

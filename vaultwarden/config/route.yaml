@@ -1,0 +1,16 @@
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: vaultwarden
+  namespace: poc-gateway
+spec:
+  parentRefs:
+    - name: example
+      sectionName: https
+  hostnames:
+    - vaultwarden.poc.localhost
+  rules:
+    - backendRefs:
+        - name: vaultwarden
+          namespace: vaultwarden
+          port: 80

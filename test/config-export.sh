@@ -26,7 +26,7 @@ assert policies == exported, policies ^ exported
 assert not (config / "portal/config/crds").exists()
 assert not (config / "k8s").exists()
 assert {p.name for p in (config / "postgres/mounts").iterdir()} == {"init-toolbox.sql"}
-for app in ("backstage", "grouper", "keycloak", "scimsandbox"):
+for app in ("backstage", "grouper", "keycloak", "scimsandbox", "vaultwarden"):
     sql = config / app / "mounts/postgres"
     assert (sql / "init.sql").is_file()
     assert all(p.suffix == ".sql" for p in sql.rglob("*") if p.is_file())

@@ -64,12 +64,13 @@ kind version
 | `./start.sh dashboards` | `sso`와 Headlamp, Aspire |
 | `./start.sh limits` | `core`와 Valkey, 요청 제한 서비스(RLS), 모의 메트릭 서버, 부하 실험용 `tests` Pod |
 | `./start.sh gateway-tests` | [게이트웨이 테스트](gateway.md)에 필요한 `dashboards`와 `limits`를 함께 실행합니다. |
+| `./start.sh vaultwarden` | `core`와 PostgreSQL, [Vaultwarden](../vaultwarden/README.md) |
 | `./start.sh all` | 위 서비스를 모두 시작합니다. [통합 테스트](testing.md)는 별도로 실행합니다. |
 
 ### 종료와 재시작
 
 - `./stop.sh`는 실습 앱의 Deployment와 StatefulSet, Envoy Gateway·Headlamp·Valkey 릴리스를 제거한 뒤 kind 노드를 중지합니다. 노드 컨테이너와 CA, PVC는 유지합니다. `./start.sh backstage`로 다시 시작하면 DB와 로그인 서비스가 준비된 뒤 Grouper와 Backstage가 올라옵니다.
-- `./stop.sh dashboards`는 대시보드만 중지합니다. `./stop.sh limits`는 요청 제한 서비스를 중지하고 메트릭 API와 실험용 Pod를 정리합니다. `./stop.sh extras`는 기본 서비스만 남깁니다.
+- `./stop.sh dashboards`는 대시보드만 중지합니다. `./stop.sh limits`는 요청 제한 서비스를 중지하고 메트릭 API와 실험용 Pod를 정리합니다. `./stop.sh vaultwarden`은 금고를 중지합니다. `./stop.sh extras`는 기본 서비스만 남깁니다.
 - **`kind delete cluster`로 클러스터를 삭제하거나 중지된 노드 컨테이너를 정리하면 데이터가 사라집니다.** `docker system prune`을 실행할 때도 주의하세요.
 
 ### 업데이트 전 백업

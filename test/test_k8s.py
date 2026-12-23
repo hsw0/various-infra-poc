@@ -145,7 +145,7 @@ class NativeResources(unittest.TestCase):
 
         needed = set()
         documents = list(yaml.safe_load((ROOT / "portal/config/tool-routes.yaml").read_bytes()).values())
-        for path in manifests.GATEWAY.glob("*/*.yml"):
+        for path in [*manifests.GATEWAY.glob("*/*.yml"), *ROOT.glob("*/config/route.yaml")]:
             documents.extend(yaml.safe_load_all(path.read_bytes()))
         for obj in documents:
             if not isinstance(obj, dict) or "kind" not in obj:
@@ -420,7 +420,7 @@ class KubernetesLab(unittest.TestCase):
         self.assertEqual(self.pod_spec("ad")["hostnameOverride"], "dc")
 
     def test_recreate_is_limited_to_deployments_that_cannot_overlap(self):
-        exclusive = {"custom-extension", "keycloak", "grouper-worker"}
+        exclusive = {"custom-extension", "keycloak", "grouper-worker", "vaultwarden"}
         specs = {name: manifests.template(name)["spec"] for name in manifests.WORKLOAD_FILES}
         self.assertEqual({name for name, spec in specs.items() if "strategy" in spec}, exclusive)
         for name in exclusive:
@@ -539,6 +539,7 @@ class KubernetesLab(unittest.TestCase):
         expected = {
             ("ad", "ad-config"), ("ad", "ad-data"), ("poc-datastore", "postgres-data"),
             ("toolbox", "toolbox-home"), ("toolbox", "toolbox-state"), ("poc-gateway", "valkey-data"),
+            ("vaultwarden", "vaultwarden-data"),
         }
         for target, workloads in GROUPS.items():
             with self.subTest(target=target):
@@ -619,7 +620,7 @@ class KubernetesLab(unittest.TestCase):
         self.assertNotEqual(dep["spec"]["template"]["metadata"], updated["spec"]["template"]["metadata"])
 
     def test_only_toolbox_mounts_the_per_service_database_scripts(self):
-        expected = {f"{name}-sql": name for name in ("backstage", "grouper", "keycloak", "scim")}
+        expected = {f"{name}-sql": name for name in ("backstage", "grouper", "keycloak", "scim", "vaultwarden")}
         *resources, deployment = workload("toolbox", self.lab, ROOT, credentials={})
         maps = {o["metadata"]["name"]: o for o in resources if o["metadata"]["name"].endswith("-sql")}
         self.assertEqual(maps.keys(), expected.keys())

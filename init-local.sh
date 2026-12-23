@@ -25,7 +25,7 @@ engine=${CONTAINER_ENGINE:?Use ./start.sh to prepare the Kubernetes node}
   toolbox /usr/bin/setpriv --bounding-set=-all,+chown,+setgid,+setuid \
   /poc/.venv/bin/python -m bootstrap
 "$engine" configure-api
-"$engine" exec -T toolbox poc-init
+"$engine" exec -T -e "POC_VAULTWARDEN=${POC_VAULTWARDEN:-false}" toolbox poc-init
 
 stage=$(mktemp -d .local/.accounts.XXXXXXXX)
 trap 'rm -rf "$stage"' EXIT

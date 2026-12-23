@@ -62,6 +62,10 @@ case "$1" in
         export BACKSTAGE_DB
         BACKSTAGE_DB=$(db_password backstage-db BACKSTAGE_DB)
         ;;
+      '-f vaultwarden/init.sql')
+        export VAULTWARDEN_DB_PASSWORD
+        VAULTWARDEN_DB_PASSWORD=$(db_password vaultwarden VAULTWARDEN_DB_PASSWORD)
+        ;;
       '-f scim/check.sql')
         file=/var/lib/poc/kube/permissions.json
         if [[ -s /var/lib/poc/kube/candidate/permissions.json ]]; then file=/var/lib/poc/kube/candidate/permissions.json; fi

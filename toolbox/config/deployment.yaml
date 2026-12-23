@@ -53,6 +53,9 @@ spec:
             - name: scim-sql
               mountPath: /run/configmaps/postgres/scim
               readOnly: true
+            - name: vaultwarden-sql
+              mountPath: /run/configmaps/postgres/vaultwarden
+              readOnly: true
             - name: portal
               mountPath: /run/configmaps/portal
               readOnly: true
@@ -153,6 +156,12 @@ spec:
             items:
               - key: application.yaml
                 path: realms/world/application.yaml
+        - name: vaultwarden-sql
+          configMap:
+            name: vaultwarden-sql
+            items:
+              - key: init.sql
+                path: init.sql
         - name: backstage-sql
           configMap:
             name: backstage-sql

@@ -7,18 +7,23 @@ if [[ -z ${CONTAINER_ENGINE:-} ]]; then exec ./poc stop "$@"; fi
 engine=$CONTAINER_ENGINE
 dashboards=(headlamp aspire)
 grouper=(backstage grouper-worker grouper-web scim-ui scim relay)
-sso=("${dashboards[@]}" "${grouper[@]}" keycloak mock-idp mailpit postgres)
+sso=("${dashboards[@]}" "${grouper[@]}" keycloak mock-idp mailpit)
 limits=(tests rls mock-metrics valkey)
 case "$*" in
   limits) services=("${limits[@]}") ;;
   dashboards) services=("${dashboards[@]}") ;;
   backstage) services=(backstage) ;;
   grouper) services=("${grouper[@]}") ;;
+  vaultwarden) services=(vaultwarden) ;;
   sso) services=("${sso[@]}") ;;
   ad) services=("${sso[@]}" ad) ;;
-  extras) services=("${sso[@]}" ad "${limits[@]}") ;;
-  *) echo "Usage: $0 [limits|dashboards|backstage|grouper|sso|ad|extras|all]" >&2; exit 2 ;;
+  extras) services=("${sso[@]}" ad vaultwarden postgres "${limits[@]}") ;;
+  *) echo "Usage: $0 [limits|dashboards|backstage|grouper|sso|ad|vaultwarden|extras|all]" >&2; exit 2 ;;
 esac
+if [[ $* == sso || $* == ad ]]; then
+  replicas=$("$engine" kubectl -n vaultwarden get deployment/vaultwarden --ignore-not-found -o 'jsonpath={.spec.replicas}')
+  if [[ -z $replicas || $replicas == 0 ]]; then services+=(postgres); fi
+fi
 if [[ " ${services[*]} " == *" mock-metrics "* ]]; then
   "$engine" kubectl delete apiservice -l app.kubernetes.io/part-of=infra-poc --ignore-not-found
   "$engine" kubectl -n mock-metrics delete pods -l app.kubernetes.io/name=shedding-origin --ignore-not-found --timeout=120s

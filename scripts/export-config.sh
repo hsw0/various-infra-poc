@@ -29,6 +29,7 @@ files=(
   scimsandbox/mounts/postgres/schema/sql/{V1__init_common_schema,V2__alter_request_path_to_text,V3__add_case_insensitive_user_name_unique_index}.sql
   scimsandbox/mounts/postgres/schema/sql/{V4__create_scim_async_events,V5__security_integrity_constraints}.sql
   bootstrap/bin/{poc-init,poc-runtime}
+  vaultwarden/mounts/postgres/init.sql
   tests/{__init__,base_routes,verify,verify_oidc,verify_workload,verify_login,verify_metrics,verify_reload}.py
 )
 

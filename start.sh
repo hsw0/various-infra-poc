@@ -66,7 +66,7 @@ report_exit() {
 }
 
 # Start only the dependencies of the selected demo.
-ad=false sso=false limits=false dashboards=false grouper=false backstage=false
+ad=false sso=false limits=false dashboards=false grouper=false backstage=false vaultwarden=false
 if [[ $# == 1 && $1 == toolbox ]]; then
   exec "$CONTAINER_ENGINE" deploy --wait --timeout 240 toolbox
 fi
@@ -80,8 +80,9 @@ for group in "$@"; do
     gateway-tests) dashboards=true limits=true ;;
     grouper) grouper=true ;;
     backstage) backstage=true ;;
-    all) dashboards=true limits=true backstage=true ;;
-    *) echo "Usage: $0 [toolbox | core ad limits sso dashboards gateway-tests grouper backstage all]" >&2; exit 2 ;;
+    vaultwarden) vaultwarden=true ;;
+    all) dashboards=true limits=true backstage=true vaultwarden=true ;;
+    *) echo "Usage: $0 [toolbox | core ad limits sso dashboards gateway-tests grouper backstage vaultwarden all]" >&2; exit 2 ;;
   esac
 done
 if $backstage; then grouper=true; fi
@@ -90,7 +91,7 @@ if $sso; then ad=true; fi
 
 trap report_exit EXIT
 progress init 'Prepare Toolbox and the Kubernetes API'
-POC_LIMITS="$limits" POC_GROUPER="$grouper" source ./init-local.sh
+POC_LIMITS="$limits" POC_GROUPER="$grouper" POC_VAULTWARDEN="$vaultwarden" source ./init-local.sh
 runtime_env=$(toolbox env)
 while IFS='=' read -r key value; do
   export "POC_$key=$value"
@@ -101,11 +102,18 @@ progress core 'Start Envoy Gateway, eg-extension and HTTPbun'
 
 services=(eg-extension httpbun)
 if $ad; then services+=(ad); fi
-if $sso; then services+=(postgres mailpit); fi
+if $sso || $vaultwarden; then services+=(postgres); fi
+if $sso; then services+=(mailpit); fi
 if $limits; then services+=(tests); fi
 deploy --wait --timeout 240 "${services[@]}"
 if $limits; then lab install valkey; fi
 lab install envoy-gateway
+
+if $vaultwarden; then
+  progress vaultwarden 'Start Vaultwarden'
+  toolbox psql -f vaultwarden/init.sql
+  deploy --wait vaultwarden
+fi
 
 if $limits; then
   progress limits 'Start rate limiting and load shedding'
