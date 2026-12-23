@@ -12,6 +12,7 @@ export interface PermissionRequest {
   name?: string;
   client?: string;
   icon?: string;
+  url?: string | null;
   directoryGroup?: string;
   eligible?: string;
 }
@@ -19,7 +20,7 @@ export interface PermissionRequest {
 interface Catalog {
   directories: Record<string, { service: string; directory: string; workspace: string }>;
   licenseOperators: string[];
-  slack: { name: string; keywords: string[]; automaticGroup: string };
+  automaticServices: { id: string; name: string; keywords: string[]; accountProvisioningGroup: string }[];
   requests: Record<string, PermissionRequest>;
   products: PortalProduct[];
 }
@@ -71,7 +72,12 @@ function catalog(): Catalog {
 
 export const requests = () => catalog().requests;
 export const directories = () => Object.values(catalog().directories);
-export const slack = () => catalog().slack;
+export const automaticServices = () => catalog().automaticServices;
+export function slack() {
+  const item = automaticServices().find(service => service.id === 'slack');
+  assert.ok(item, 'Missing the configured Slack test service');
+  return item;
+}
 export const products = () => catalog().products;
 export const licenseOperators = () => catalog().licenseOperators;
 

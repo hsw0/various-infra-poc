@@ -209,7 +209,7 @@ spec:
 
 휴직자의 그룹 권한 회수가 끝나면 명단에서 해당 직원의 상태를 `active`로 바꾸고 `./start.sh backstage`를 실행합니다. `[accounts]`에서 `resumed`를 찾아 서비스 사용자 ID가 휴직 전과 같은지 확인하세요. [일시 중지 기록](../grouper/mounts/postgres/employment.sql)이 있는 계정만 다시 활성화합니다. 퇴사를 처리할 때는 복직 기록을 남기지 않습니다. Slack 직원 그룹은 자동으로 동기화됩니다. 반납했던 권한과 좌석은 필요한 것만 다시 신청합니다.
 
-- **계정이 아직 그룹에 속해 있어 복직 처리가 멈추면** 해당 계정의 소속 그룹과 `grouper-worker` 로그를 확인합니다. 복직 시 Slack의 자동 가입 그룹(기본값 `access:org:Employee`)만 예외로 허용합니다. 나머지 그룹 회수가 끝나면 같은 명단으로 `./start.sh backstage`를 다시 실행합니다.
+- **계정이 아직 그룹에 속해 있어 복직 처리가 멈추면** 해당 계정의 소속 그룹과 `grouper-worker` 로그를 확인합니다. 복직 시 해당 서비스의 `spec.accountProvisioningGroup`에 지정된 그룹은 계정에 남아 있을 수 있습니다. 나머지 그룹 회수가 끝나면 같은 명단으로 `./start.sh backstage`를 다시 실행합니다.
 - **`Check the linked account IDs`가 나오면** 한 서비스에 같은 이름의 계정이 여럿 있는지, 저장한 ID가 실제 계정과 일치하는지 확인합니다. 위 조회 결과에서 서비스별 `user_id`와 `member_id`를 찾아 아래 휴직 기록과 대조하세요. 기록에는 휴직 당시 로그인 이름이 남습니다. 계정 연결을 확인한 뒤 같은 명령을 다시 실행합니다.
 
 ```sh

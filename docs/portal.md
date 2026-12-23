@@ -5,6 +5,7 @@
 | 지금 하려는 일 | 열어 볼 메뉴 |
 | --- | --- |
 | 새 도구 신청, 더 이상 쓰지 않는 권한 반납 | [업무 도구][tools] |
+| 내가 속하거나 관리하는 그룹을 서비스별로 확인 | [내 서비스][services] |
 | 승인 담당자와 처리 결과 확인, 대기 중인 좌석 신청 취소 | [내 신청][mine] |
 | 내 소속과 업무 권한 확인, AD 식별자와 Slack 사용자 ID 복사 | [개인 설정 → 일반 → 내 프로필][profile] |
 | 동료의 소속과 계정 확인 | [서비스 목록][catalog]에서 [동료의 프로필 열기](#동료의-소속과-계정-찾기) |
@@ -16,6 +17,12 @@
 **로그아웃**하려면 사이드바 아래에서 내 이름을 누르고 **로그아웃**을 선택하세요. 포털의 다른 탭에서도 로그아웃됩니다. 다른 업무 도구에 로그인한 상태라면 포털에서 **다시 로그인**을 눌렀을 때 암호를 묻지 않을 수 있습니다. 공용 컴퓨터에서는 다른 업무 도구의 로그인 상태도 확인하세요.
 
 [📷 신청·승인·반납을 화면으로 따라 하기](walkthrough.md) · [업무별 신청 화면 모음](walkthrough.md#상황별-화면-모음)
+
+## 내 서비스 찾기
+
+Backstage 사이드바의 [내 서비스][services]에는 본인이 **그룹 멤버**이거나 **그룹 관리자**인 서비스가 표시됩니다. 입사하면 Slack이 나타나고, 경영 지표 열람 권한이 Grouper에 부여되면 경영 지표 열람도 나타납니다. 신청할 자격만 있거나 신청이 검토 중이면 업무 도구와 내 신청에서 진행 상황을 확인하세요.
+
+**업무 도구에서 보기**를 누르면 해당 서비스의 신청·반납 버튼과 접근 또는 좌석 배정 상태를 확인할 수 있습니다. 두 화면은 [Component 설정](../portal/config/components.yaml)의 이름·설명·아이콘·주소를 공유합니다. **열기**는 주소가 있고 실제 접근 또는 배정이 확인된 서비스에 표시됩니다.
 
 ## 첫 출근이라면
 
@@ -147,6 +154,7 @@ Figma에서는 **무엇을 할지**와 **어느 팀과 일할지**를 따로 선
 실습 담당자와 처리 순서는 [권한별 승인 절차](workflows.md)와 [두 직원의 Figma 좌석 일괄 배정](licenses.md#figma-두-자리를-한-번에-배정하기)을 참고하세요.
 
 [tools]: https://backstage.poc.localhost:8443/grouper
+[services]: https://backstage.poc.localhost:8443/my-services
 [mine]: https://backstage.poc.localhost:8443/my-requests
 [profile]: https://backstage.poc.localhost:8443/settings
 [catalog]: https://backstage.poc.localhost:8443/catalog

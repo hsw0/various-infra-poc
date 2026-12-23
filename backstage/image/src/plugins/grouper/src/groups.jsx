@@ -3,7 +3,7 @@ import { RouterLink, configApiRef, useApi } from '@backstage/frontend-plugin-api
 import { Button, Callout, Classes, H1, Icon, NonIdealState, Spinner, Tag } from '@blueprintjs/core';
 import { useTheme } from '@material-ui/core/styles';
 import { usePortal, usePortalRefresh } from './client';
-import { ToolCatalog } from './catalog';
+import { MyServices, ToolCatalog } from './catalog';
 import { RequestDialog } from './requests';
 import { Approvals, Assignments, PersonalHistory } from './activity';
 import { stillAvailable } from './services.mjs';
@@ -11,6 +11,7 @@ import './groups.css';
 
 const pages = {
   tools: ['업무 도구', '필요한 서비스와 업무 권한을 신청하세요.', ToolCatalog],
+  services: ['내 서비스', '내가 속하거나 관리하는 Grouper 그룹을 서비스별로 확인하세요.', MyServices],
   requests: ['내 신청', '신청한 내용과 승인 결과를 확인하세요.', PersonalHistory],
   approvals: ['승인함', '업무에 필요한 권한과 예산인지 확인한 후 결정하세요.', Approvals],
   assignments: ['좌석 배정', '승인된 Figma 좌석을 한 번에 배정하거나 반납합니다.', Assignments],
@@ -118,7 +119,9 @@ export function Groups({ page }) {
           {error && !dialog && <Callout intent="warning" role="alert">{error}</Callout>}
           {failure && !dialog && <Callout intent="danger" role="alert">{failure}</Callout>}
         </div>
-        {!data && !error && <div className="tool-loading" role="status"><Spinner size={28} />신청 정보를 불러오고 있습니다.</div>}
+        {!data && !error && <div className="tool-loading" role="status"><Spinner size={28} />
+          {page === 'services' ? '내 서비스를 불러오고 있습니다.' : '신청 정보를 불러오고 있습니다.'}
+        </div>}
         {denied && <NonIdealState icon="lock" title="담당자 전용 메뉴입니다" description="본인의 신청과 권한은 내 신청에서 확인하세요." />}
         {data && !denied && <Content key={page} {...{ data, open, disabled, busy, submit, refreshing, historyLimit, loadMore }} />}
         {dialog && <RequestDialog key={dialog.type + dialog.group}

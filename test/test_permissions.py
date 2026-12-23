@@ -87,13 +87,15 @@ class Permissions(unittest.TestCase):
         before = self.compile()
         reviewers = ["hana.lee"]
         self.spec("grouper", "licenseOperators")["licenseOperators"] = reviewers
-        self.spec("slack", "automaticGroup")["automaticGroup"] = "access:org:department-Data"
+        self.spec("slack", "accountProvisioningGroup")["accountProvisioningGroup"] = "access:org:department-Data"
         seats = self.spec("chatgpt", "seats")["seats"]
         seats["request"]["approvers"] = reviewers
         seats["options"][0]["budget"] = 21474836
         display = self.systems["chatgpt"]["spec"]
         display["keywords"] = ["research", "시장 조사"]
         display["placeholder"] = "조사할 주제를 알려 주세요."
+        display["url"] = "https://chat.example.org/workspace"
+        self.app["spec"]["url"] = "https://forecast.example.org/view?region=apac"
         extra = dict(id="TestCosts", title="원가 조회", description="월별 원가를 확인합니다.",
                      request=dict(approvers=reviewers, eligible="access:org:department-Data"))
         after = self.compile(self.rule, self.app, policy("test-costs", "aws", permissions=[extra]))
@@ -104,16 +106,40 @@ class Permissions(unittest.TestCase):
         app = out["requests"]["access:TestForecast"]
         self.assertEqual((app["directoryGroup"], app["client"], app["icon"], app["targets"]),
                          ("Portal-TestForecast", "test-forecast", "chart", []))
+        self.assertEqual(app["url"], self.app["spec"]["url"])
         grant = out["requests"]["access:aws:TestCosts"]
         self.assertEqual((grant["form"], grant["targets"], grant["eligible"]),
                          ("awsTestCosts", ["awsIamIdC"], extra["request"]["eligible"]))
         product = next(item for item in out["products"] if item["id"] == "chatgpt")
         self.assertEqual(product["keywords"], ["research", "시장 조사"])
         self.assertEqual(product["placeholder"], "조사할 주제를 알려 주세요.")
+        self.assertEqual(product["url"], display["url"])
         self.assertEqual(product["seats"]["Enterprise"]["budget"], 21474836)
         for value in (grant["approvers"], product["approvers"], out["licenseOperators"]):
             self.assertEqual(value, reviewers)
-        self.assertEqual(out["slack"]["automaticGroup"], "access:org:department-Data")
+        accounts = {item["id"]: item for item in out["automaticServices"]}
+        self.assertEqual(accounts["slack"]["accountProvisioningGroup"], "access:org:department-Data")
+
+    def test_account_provisioning_follows_a_policy_for_any_scim_component(self):
+        name = self.app["metadata"]["name"]
+        group = "access:org:department-Data"
+        rule = policy(name, name, accountProvisioningGroup=group)
+        with self.assertRaisesRegex(ValueError, "requires a distinct SCIM directory"):
+            self.compile(self.app, rule)
+        self.app["spec"].update(type="saas", scim={"provisioner": "forecastDirectory"})
+        self.app["spec"]["url"] = "https://forecast.example.org/"
+        result = permissions.render(self.compile(self.app, rule))
+        accounts = {item["id"]: item for item in result["automaticServices"]}
+        self.assertEqual(accounts[name]["accountProvisioningGroup"], group)
+        self.assertEqual(accounts[name]["url"], self.app["spec"]["url"])
+        self.assertEqual(result["directories"]["forecastDirectory"]["service"], name)
+
+    def test_component_launch_url_must_be_absolute_https(self):
+        for url in ("/report", "http://example.org/", "https:///report", "https://user@example.org/",
+                    "https://example.org:70000/", "https://exa mple.org/", "https://example.org\\bad"):
+            with self.subTest(url=url), self.assertRaisesRegex(ValueError, r"test-forecast\.url"):
+                self.app["spec"]["url"] = url
+                self.compile(self.app, self.rule)
 
     def test_builtin_scim_workspaces_and_jobs_keep_their_identity(self):
         directories = self.compile()["directories"]
@@ -296,7 +322,7 @@ class Permissions(unittest.TestCase):
 
     def test_builtin_products_keep_their_required_policies(self):
         for target, field in (("chatgpt", "seats"), ("figma", "seats"), ("figma", "permissions"),
-                              ("aws", "permissions"), ("slack", "automaticGroup")):
+                              ("aws", "permissions"), ("slack", "accountProvisioningGroup")):
             others = [p for p in self.policies.values()
                       if p["spec"]["targetRef"]["name"] != target or field not in p["spec"]]
             with self.subTest(target=target, field=field), self.assertRaises(ValueError):
@@ -403,7 +429,7 @@ class Permissions(unittest.TestCase):
             (permission["request"], "approvers", [[], "bob"]),
             (permission["request"], "eligible", ["access:org:Employee", "app:license:operators",
                                                   "access:org:team-" + "a" * 49]),
-            (self.spec("slack", "automaticGroup"), "automaticGroup", ["access:org:Grouper-Admin"]),
+            (self.spec("slack", "accountProvisioningGroup"), "accountProvisioningGroup", ["access:org:Grouper-Admin"]),
             (self.spec("grouper", "licenseOperators"), "licenseOperators", [[], ["not valid"]]),
             (self.spec("chatgpt", "seats")["seats"], "fulfillment", ["manual"]),
             (seats, "fulfillment", ["groupBudget"]),

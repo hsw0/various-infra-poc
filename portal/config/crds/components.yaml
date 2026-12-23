@@ -55,6 +55,11 @@ spec:
                   type: string
                   maxLength: 500
                   pattern: '^[a-z0-9-]+$'
+                url:
+                  type: string
+                  maxLength: 500
+                  pattern: '^https://[^/\s]+\S*$'
+                  description: HTTPS link shown in the staff portal when the user has access.
                 type: *text
                 lifecycle: *text
                 owner:

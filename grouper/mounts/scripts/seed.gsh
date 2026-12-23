@@ -132,8 +132,15 @@ def subjects = AdSubjectSource.byLogins(people)
 def employees = GroupFinder.findByName(session, "access:org:Employee", true)
 def unavailable = people.findAll { !employees.hasImmediateMember(subjects[it]) }
 if (unavailable) throw new IllegalArgumentException("Reviewers must belong to Employee: " + unavailable)
-def automatic = GroupFinder.findByName(session, catalog.slack.automaticGroup, true)
-def services = [slack: [groups: [automatic.name]]]
+def automaticEntries = { snapshot ->
+  snapshot.automaticServices ?: (snapshot.slack ? [snapshot.slack +
+    [id: 'slack', accountProvisioningGroup: snapshot.slack.automaticGroup]] : [])
+}
+def automaticServices = automaticEntries(catalog)
+def automaticGroups = automaticServices.collectEntries { service ->
+  [(service.id): GroupFinder.findByName(session, service.accountProvisioningGroup, true)]
+}
+def services = automaticGroups.collectEntries { id, group -> [(id): [groups: [group.name]]] }
 products.each { id, product ->
   services[id] = [groups: product.seats ? [product.group] : []]
 }
@@ -362,18 +369,20 @@ new GcDbAccess().sql("""select distinct config_file_name, config_key from groupe
 
 // The portal reads Grouper's last successfully seeded catalog, never the deployment file.
 // The live approvers come from group membership. Do not copy login IDs into the catalog.
-def published = [slack: catalog.slack, directories: catalog.directories,
+def published = [automaticServices: automaticServices, directories: catalog.directories,
   products: catalog.products.collect { it.findAll { key, value -> key != 'approvers' } },
   requests: policy.collectEntries { name, request -> [(name): request.findAll { key, value -> key != 'approvers' }] },
   services: services]
 // The catalog, service assignments, reviewer handovers and matching workflows commit together.
 GrouperTransaction.callbackGrouperTransaction { tx ->
-  def oldAutomatic = previous.slack?.automaticGroup
-  if (oldAutomatic && oldAutomatic != automatic.name) {
-    def oldGroup = GroupFinder.findByName(session, oldAutomatic, false)
-    if (oldGroup) GrouperProvisioningService.deleteAttributeAssign(oldGroup, connectors.slack)
+  automaticEntries(previous).each { service ->
+    def connector = oldConnectors[service.id]
+    if (connector && (automaticGroups[service.id]?.name != service.accountProvisioningGroup || connector != connectors[service.id])) {
+      def oldGroup = GroupFinder.findByName(session, service.accountProvisioningGroup, false)
+      if (oldGroup) GrouperProvisioningService.deleteAttributeAssign(oldGroup, connector)
+    }
   }
-  provision(automatic, [connectors.slack])
+  automaticGroups.each { id, group -> provision(group, [connectors[id]]) }
   changes.each(retire)
   seatChanges.each { change ->
     change.obsolete.each { GrouperProvisioningService.deleteAttributeAssign(change.group, it) }

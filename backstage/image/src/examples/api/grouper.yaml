@@ -77,6 +77,10 @@ paths:
                   - access:org:department-Data
                   - access:org:division-Technology
                   - access:org:team-Analytics
+                myServices:
+                  - { id: figma, name: Figma, description: '좌석을 선택하고, 함께 작업할 팀에 참여하세요.', icon: figma, member: true, admin: false }
+                  - { id: slack, name: Slack, description: 입사 시 자동으로 등록됩니다. 이름과 소속이 바뀌면 프로필도 함께 바뀝니다., icon: slack, member: true, admin: false }
+                  - { id: test-forecast, name: 매출 예측, description: 월 매출을 예측합니다., icon: application, member: true, admin: false }
                 appAccess: []
                 provisioned: ['access:figma:ProductDesign', 'app:test-forecast:users']
                 retainedGroups: ['access:figma:ProductDesign', 'app:test-forecast:users', 'access:aws:Operations']
@@ -117,11 +121,19 @@ paths:
                 slack:
                   name: Slack
                   description: 입사 시 자동으로 등록됩니다. 이름과 소속이 바뀌면 프로필도 함께 바뀝니다.
+                  icon: slack
                   keywords: [슬랙, 메신저, 소통, 자동 등록, 프로필]
+                automaticServices:
+                  - id: slack
+                    name: Slack
+                    description: 입사 시 자동으로 등록됩니다. 이름과 소속이 바뀌면 프로필도 함께 바뀝니다.
+                    icon: slack
+                    keywords: [슬랙, 메신저, 소통, 자동 등록, 프로필]
                 canReview: false
                 products:
                   - id: figma
                     name: Figma
+                    icon: figma
                     keywords: [피그마, 디자인, 뷰어, 협업, 개발자, 팀 권한]
                     description: 좌석을 선택하고, 함께 작업할 팀에 참여하세요.
                     placeholder: 예) 앱 개편 작업에 필요한 디자인 사양을 확인합니다.
@@ -139,6 +151,7 @@ paths:
                       Full: { label: Full · 디자인, description: 디자인 파일과 컴포넌트를 직접 편집합니다., budget: 25 }
                   - id: test-forecast
                     name: 매출 예측
+                    icon: application
                     keywords: []
                     description: 월 매출을 예측합니다.
                     placeholder: 어떤 업무에 필요한지 알려 주세요.
@@ -151,14 +164,17 @@ paths:
                       Planner2: { label: 매출 예측, description: 예상 실적을 작성합니다., budget: 35 }
                   - id: aws
                     name: AWS
+                    icon: aws
                     keywords: [아마존, 클라우드, 권한, IAM Identity Center]
                     description: 업무에 필요한 클라우드 권한을 선택하세요.
                     placeholder: 예) 결제 장애의 원인을 찾기 위해 운영 설정을 확인합니다.
                 applications:
                   - group: access:VPN
                     name: VPN
+                    title: 사내망 원격 접속
                     client: vpn
                     icon: globe-network
+                    url: https://vpn.poc.localhost:8443/
                     keywords: [VPN, 재택, 원격 근무]
                     placeholder: 예) 주 2회 재택근무 중 사내 파일 서버에 접속합니다.
                     description: 재택근무나 출장 중 사내 시스템에 접속합니다.
@@ -876,6 +892,11 @@ components:
           minimum: 0
           maximum: 21474836
           description: 신청서에 미리 채우는 월 예산입니다. 단위는 미국 달러입니다. 신청할 때는 금액을 센트로 환산해 cents에 넣습니다.
+    ServiceUrl:
+      type: string
+      format: uri
+      nullable: true
+      description: 실제 접근이 확인된 사용자에게 표시할 HTTPS 주소입니다.
     Product:
       type: object
       description: 서비스는 좌석, 개별 권한 또는 두 가지를 함께 제공할 수 있습니다. 개별 권한과 승인자는 permissions에서 확인합니다.
@@ -885,6 +906,8 @@ components:
         name: { type: string, description: 서비스 이름입니다. }
         keywords: { $ref: '#/components/schemas/Keywords' }
         description: { type: string, description: 서비스 소개입니다. }
+        icon: { type: string, pattern: '^[a-z0-9-]+$' }
+        url: { $ref: '#/components/schemas/ServiceUrl' }
         placeholder: { $ref: '#/components/schemas/Placeholder' }
         group: { $ref: '#/components/schemas/SeatGroup' }
         fulfillment:
@@ -942,9 +965,11 @@ components:
       required: [group, name, client, icon, keywords, placeholder, description, approvers]
       properties:
         group: { $ref: '#/components/schemas/AppGroup' }
-        name: { type: string, description: 앱 이름입니다. 화면에 표시할 권한 이름은 titles에서 group으로 찾습니다. }
+        name: { type: string, description: 업무 도구에 표시하는 앱의 별칭입니다. }
+        title: { type: string, description: Component에 설정된 서비스 표시 이름입니다. }
         client: { type: string, description: 로그인에 쓰는 앱의 클라이언트 ID입니다. }
         icon: { type: string, pattern: '^[a-z0-9-]+$', description: 포털에 표시할 아이콘 이름입니다. }
+        url: { $ref: '#/components/schemas/ServiceUrl' }
         keywords: { $ref: '#/components/schemas/Keywords' }
         placeholder: { $ref: '#/components/schemas/Placeholder' }
         description: { type: string, description: 앱의 용도입니다. }
@@ -1167,7 +1192,7 @@ components:
     Portal:
       type: object
       required: [
-        subjectId, login, employee, profile, directory, managed, memberships, accounts, slack, canReview,
+        subjectId, login, employee, profile, directory, managed, memberships, myServices, accounts, slack, canReview,
         titles, products, applications, permissions, history, available, approvals, licenses,
       ]
       properties:
@@ -1184,6 +1209,21 @@ components:
           type: array
           description: 현재 소속된 조직과 부여받은 일반 권한을 Grouper 그룹 경로로 표시합니다. 소속 표시 이름은 directory에서, 승인된 좌석은 licenses.seats에서 확인합니다.
           items: { type: string }
+        myServices:
+          type: array
+          nullable: true
+          description: Grouper 서비스 그룹에 속하거나 그룹을 관리하는 본인의 서비스입니다. null은 조회 실패를 뜻합니다.
+          items:
+            type: object
+            required: [id, name, description, member, admin]
+            properties:
+              id: { $ref: '#/components/schemas/ServiceId' }
+              name: { type: string }
+              description: { type: string }
+              icon: { type: string, pattern: '^[a-z0-9-]+$' }
+              url: { $ref: '#/components/schemas/ServiceUrl' }
+              member: { type: boolean, description: 서비스 그룹의 직접 또는 간접 멤버 여부입니다. }
+              admin: { type: boolean, description: 서비스 그룹 또는 연결된 권한 그룹에 ADMIN이나 UPDATE를 갖는지 표시합니다. }
         appAccess:
           type: array
           nullable: true
@@ -1210,7 +1250,8 @@ components:
           description: 본인에게 발급된 서비스 계정입니다. 계정이 없으면 빈 배열, 조회에 실패하면 null입니다.
           items: { $ref: '#/components/schemas/ServiceAccount' }
         slack:
-          description: 업무 도구 화면에 표시할 Slack 정보입니다. 사용자 ID와 활성 상태는 accounts에서 확인합니다.
+          deprecated: true
+          description: 이전 Backstage 버전이 읽는 Slack 정보입니다.
           oneOf:
             - type: object
               title: 자동 등록 대상
@@ -1219,6 +1260,8 @@ components:
               properties:
                 name: { type: string }
                 description: { type: string }
+                icon: { type: string, pattern: '^[a-z0-9-]+$' }
+                url: { $ref: '#/components/schemas/ServiceUrl' }
                 keywords: { $ref: '#/components/schemas/Keywords' }
             - type: object
               title: 자동 등록 대상에서 제외
@@ -1226,6 +1269,19 @@ components:
               required: [excluded]
               properties:
                 excluded: { type: boolean, enum: [true] }
+        automaticServices:
+          type: array
+          description: 사용자의 조직 그룹으로 자동 배정되는 서비스입니다. 계정 활성 상태는 accounts에서 확인합니다.
+          items:
+            type: object
+            required: [id, name, description, keywords]
+            properties:
+              id: { $ref: '#/components/schemas/ServiceId' }
+              name: { type: string }
+              description: { type: string }
+              keywords: { $ref: '#/components/schemas/Keywords' }
+              icon: { type: string, pattern: '^[a-z0-9-]+$' }
+              url: { $ref: '#/components/schemas/ServiceUrl' }
         canReview:
           type: boolean
           description: 본인이 권한이나 좌석 신청을 승인하는 담당자인지 나타냅니다. Figma 일괄 배정 권한은 licenses.operator에서 따로 확인합니다.

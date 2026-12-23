@@ -45,9 +45,13 @@ async function main() {
     const user = await login(browser, applicant);
     const before = await refresh(user);
     assert.equal(before.login, applicant);
+    assert.ok(before.myServices, 'Grouper service roles must be available');
     const app = before.applications.find(item => item.group === group);
     assert.ok(app && app.client === client && app.name === tool.name && app.icon === tool.icon &&
       app.description === tool.description, tool.title + ' 포털 설정을 확인하세요.');
+    const url = tool.url ?? null;
+    assert.equal(app.title, tool.title);
+    assert.equal(app.url ?? null, url);
     assert.equal(before.titles[group], tool.title);
     const card = product(user, tool.title);
     await card.waitFor();
@@ -55,8 +59,10 @@ async function main() {
       assert.ok(before.memberships.includes(group), tool.title + ' 권한이 없습니다.');
       await button(card, tool.title + ' 반납').click();
       await submit(user, '권한 반납', 'return');
-      await until(user, access => !access.memberships.includes(group) &&
+      const returned = await until(user, access => !access.memberships.includes(group) &&
         access.appAccess?.includes(group) === false, 'directory membership removal');
+      assert.ok(returned.myServices);
+      assert.equal(returned.myServices.some(service => service.id === client && service.member), false);
       await button(card, tool.title + ' 신청').waitFor();
       console.log('Verified return and removal from AD for', tool.title);
       return;
@@ -64,6 +70,7 @@ async function main() {
 
     assert.ok(before.available.includes(group) && !before.memberships.includes(group),
       tool.title + ' 신청 자격과 대기 중인 신청을 확인하세요.');
+    assert.equal(before.myServices.some(service => service.id === client && service.member), false);
     const reviewers = tool.approvers.filter(person => tool.approvers.length === 1 || person !== applicant);
     const approver = reviewers[0];
     assert.ok(approver, '승인 담당자가 필요합니다.');
@@ -87,6 +94,8 @@ async function main() {
     assert.equal(personal.approvals.some(item => item.id === own.id), approver === applicant);
     assert.deepEqual(own.approvers, app.approvers, '신청 창과 내 신청에 표시된 승인 담당자가 다릅니다.');
     assert.equal(personal.available.includes(group), false);
+    assert.ok(personal.myServices);
+    assert.equal(personal.myServices.some(service => service.id === client && service.member), false);
 
     const reviewer = await login(browser, approver);
     await open(reviewer, '/approvals', '승인함');
@@ -122,15 +131,32 @@ async function main() {
     if (decisionReason) await result.getByText(decisionReason).waitFor();
     const after = await until(user, data => data.memberships.includes(group) === approved &&
       data.appAccess?.includes(group) === approved, 'approved state in AD');
+    assert.ok(after.myServices);
+    assert.equal(after.myServices.some(service => service.id === client && service.member), approved);
     const processed = after.history.find(entry => entry.id === item.id);
     assert.equal(processed?.decisionReason, decisionReason);
     await checkReviewer(result, processed, dashboard.employee, approved ? 'approve' : 'reject');
-    await open(user, '/grouper', '업무 도구');
     if (approved) {
-      const link = card.getByRole('link', { name: /열기$/ });
-      await link.waitFor();
-      assert.equal(await link.getAttribute('href'), 'https://' + client + '.poc.localhost:8443/');
+      const entry = after.myServices.find(service => service.id === client);
+      assert.ok(entry);
+      assert.deepEqual([entry.name, entry.description, entry.icon, entry.url],
+        [app.title, app.description, app.icon, app.url]);
+      await open(user, '/my-services', '내 서비스');
+      const service = product(user, tool.title);
+      await service.getByText('그룹 멤버', { exact: true }).waitFor();
+      await service.getByText(app.description, { exact: true }).waitFor();
+      const serviceIcon = await service.locator('.tool-icon').innerHTML();
+      const serviceLink = service.getByRole('link', { name: tool.title + ' 열기' });
+      if (url) assert.equal(await serviceLink.getAttribute('href'), url);
+      else assert.equal(await serviceLink.count(), 0);
+      await service.getByRole('link', { name: '업무 도구에서 보기' }).click();
+      await card.getByText(app.description, { exact: true }).waitFor();
+      assert.equal(await card.locator('.tool-icon').innerHTML(), serviceIcon);
+      const toolLink = card.getByRole('link', { name: tool.title + ' 열기' });
+      if (url) assert.equal(await toolLink.getAttribute('href'), url);
+      else assert.equal(await toolLink.count(), 0);
     } else {
+      await open(user, '/grouper', '업무 도구');
       assert.equal(await card.getByRole('link', { name: /열기$/ }).count(), 0);
     }
     console.log('Verified Backstage mobile request, refresh recovery, notifications, history and AD', decision, group);

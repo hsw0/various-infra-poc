@@ -5,7 +5,7 @@ import { recentHistory } from '../backstage/image/src/plugins/grouper-backend/sr
 import {
   access, applicantName, budget, cents, employeeGroups, expectedSeat, history, lastReturn, matchesProduct, pending,
   permissionTitle, permissionsFor, refreshStats, requestState, seatBudget, seatControls, seatDetails, seatLabel,
-  seatProduct, stillAvailable, titleFor,
+  seatProduct, serviceAccess, stillAvailable, titleFor,
 } from '../backstage/image/src/plugins/grouper/src/services.mjs';
 
 // Each scenario needs only the fields read by the service under test.
@@ -71,6 +71,30 @@ test('ChatGPT access follows WorkOS independently of the internal budget ledger'
   assert.equal(access(portal({ provisioned: [chatgpt] }), chatgpt).label, '반납 처리 중');
   assert.equal(access(portal({ provisioned: null }), chatgpt).label, '반영 상태 확인 불가');
   assert.equal(access(portal(), chatgpt).label, '신청 가능');
+});
+
+test('service links follow actual access across applications, seats and automatic accounts', () => {
+  const applications = [{ client: 'vpn', group: vpn }];
+  const products = [ai, design, { id: 'aws', name: 'AWS' }];
+  const automaticServices = [{ id: 'team-wiki' }, { id: 'staff-chat' }];
+  const seat = { service: 'chatgpt', seat: 'Enterprise' } as const;
+  const waiting = {
+    ...portal({ products, memberships: [vpn], seats: [seat],
+      accounts: [{ service: 'team-wiki', active: false }, { service: 'aws', active: true }] }),
+    applications, automaticServices,
+  };
+  const active = {
+    ...portal({ products, memberships: [vpn, prod], seats: [seat], appAccess: [vpn],
+      provisioned: [chatgpt, prod], accounts: [{ service: 'team-wiki', active: true }, { service: 'unassigned', active: true }] }),
+    applications, automaticServices,
+  };
+  for (const id of ['vpn', 'chatgpt', 'aws', 'team-wiki']) {
+    assert.equal(serviceAccess(waiting, id), false, id);
+    assert.equal(serviceAccess(active, id), true, id);
+  }
+  assert.equal(serviceAccess(active, 'staff-chat'), false);
+  assert.equal(serviceAccess(active, 'unassigned'), false);
+  assert.equal(serviceAccess({ ...active, accounts: null }, 'team-wiki'), false);
 });
 
 const forecast = { id: 'test-forecast', group: 'app:test-forecast:users', name: '매출 예측', fulfillment: 'groupBudget',

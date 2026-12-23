@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { AnchorButton, Button, ButtonGroup, Card, H2, H3, Icon, InputGroup, NonIdealState, Tag } from '@blueprintjs/core';
 import { RouterLink } from '@backstage/frontend-plugin-api';
-import { access, matchesProduct, permissionsFor, permissionTitle, seatControls, seatDetails, titleFor } from './services.mjs';
+import { access, matchesProduct, permissionsFor, permissionTitle, seatControls, seatDetails, serviceAccess, titleFor } from './services.mjs';
 
 const logos = {
   chatgpt: <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" strokeWidth="2.5">
@@ -24,12 +24,18 @@ const logos = {
   slack: <Icon icon="chat" size={20} />,
 };
 
-export function Brand({ id }) {
-  if (!Object.hasOwn(logos, id)) {
-    return <span className="tool-icon" aria-hidden="true"><Icon icon="application" size={20} /></span>;
+export function Brand({ id, icon }) {
+  const key = icon || (Object.hasOwn(logos, id) ? id : 'application');
+  if (!Object.hasOwn(logos, key)) {
+    return <span className="tool-icon" aria-hidden="true"><Icon icon={key} size={20} /></span>;
   }
-  const style = id === 'slack' ? 'tool-icon tool-slack' : 'tool-brand tool-brand-' + id;
-  return <span className={style} aria-hidden="true">{logos[id]}</span>;
+  return <span className={'tool-brand tool-brand-' + key} aria-hidden="true">{logos[key]}</span>;
+}
+
+function ServiceLink({ data, id, name, url }) {
+  if (!url || !serviceAccess(data, id)) return null;
+  return <AnchorButton role="link" href={url} aria-label={name + ' 열기'}
+    target="_blank" rel="noopener noreferrer" endIcon="share">열기</AnchorButton>;
 }
 
 export function State({ state }) {
@@ -49,16 +55,49 @@ export function AccountState({ active, inCatalog = false }) {
   return <Tag round minimal intent="warning">활성 여부 미확인</Tag>;
 }
 
-function SlackAccount({ profile, accounts }) {
-  const account = accounts?.find(item => item.service === 'slack');
-  return <div className="tool-row" role="region" aria-label="Slack">
-    <Brand id="slack" />
+export function MyServices({ data }) {
+  if (data.myServices == null) {
+    return <NonIdealState icon="warning-sign" title="내 서비스를 확인할 수 없습니다"
+      description="잠시 후 새로 고침해 주세요." />;
+  }
+  if (!data.myServices.length) {
+    return <NonIdealState icon="applications" title="관련 서비스가 없습니다"
+      action={<RouterLink href="/grouper" className="tool-link">업무 도구 보기</RouterLink>} />;
+  }
+  const services = [...data.myServices].sort((a, b) => a.name.localeCompare(b.name, 'ko'));
+  return <Card className="tool-list">
+    {services.map(service => (
+      <div key={service.id} className="tool-row" role="region" aria-label={service.name}>
+        <Brand id={service.id} icon={service.icon} />
+        <div className="tool-grow">
+          <strong>{service.name}</strong>
+          <p>{service.description}</p>
+        </div>
+        <div className="tool-actions">
+          {service.member && <Tag minimal round>그룹 멤버</Tag>}
+          {service.admin && <Tag minimal round intent="primary">그룹 관리자</Tag>}
+          <ServiceLink data={data} id={service.id} name={service.name} url={service.url} />
+          <RouterLink href={'/grouper?system=' + encodeURIComponent(service.id)} className="tool-profile-link">
+            업무 도구에서 보기 <Icon icon="chevron-right" size={14} />
+          </RouterLink>
+        </div>
+      </div>
+    ))}
+  </Card>;
+}
+
+function AutomaticAccount({ data, service }) {
+  const { id, name, description, icon, url } = service;
+  const account = data.accounts?.find(item => item.service === id);
+  return <div className="tool-row" role="region" aria-label={name}>
+    <Brand id={id} icon={icon} />
     <div className="tool-grow">
-      <strong>{profile?.name || 'Slack'}</strong>
-      <p>{profile?.description || '프로필을 확인할 수 없습니다.'}</p>
+      <strong>{name}</strong>
+      <p>{description}</p>
     </div>
     {account ? <AccountState active={account.active} inCatalog /> :
-      accounts == null ? <Tag round minimal intent="warning">조회 실패</Tag> : <Tag round minimal>계정 없음</Tag>}
+      data.accounts == null ? <Tag round minimal intent="warning">조회 실패</Tag> : <Tag round minimal>계정 없음</Tag>}
+    <ServiceLink data={data} id={id} name={name} url={url} />
     <RouterLink href="/settings" className="tool-profile-link">
       내 프로필 <Icon icon="chevron-right" size={14} />
     </RouterLink>
@@ -101,9 +140,10 @@ function ProductCard({ data, product, open, disabled }) {
   const choose = () => open({ type: 'permissions', product });
   return (
     <Card className="tool-product" role="region" aria-label={product.name}>
-      <Brand id={product.id} />
+      <Brand id={product.id} icon={product.icon} />
       <div className="tool-split tool-product-heading">
         <H3>{product.name}</H3>
+        <ServiceLink data={data} id={product.id} name={product.name} url={product.url} />
         {product.seats && permissions.length > 0 &&
           <Button variant="minimal" intent="primary" icon="people" endIcon="chevron-right"
             aria-label={permissionTitle(product)} disabled={disabled} onClick={choose}>
@@ -141,12 +181,12 @@ export function ToolCatalog({ data, open, disabled }) {
   const filter = (...terms) => terms.some(term => term?.toLowerCase().includes(query));
   const tools = data.products.filter(item => matches(item.id) &&
     (!query || matchesProduct(item, permissionsFor(data, item), query)));
-  const slack = matches('slack') && !data.slack?.excluded &&
-    filter('Slack', data.slack?.name, data.slack?.description, ...(data.slack?.keywords ?? []));
+  const automatic = (data.automaticServices ?? []).filter(item => matches(item.id) &&
+    filter(item.name, item.description, ...item.keywords));
   const other = data.applications.filter(item => matches(item.client) &&
-    filter(titleFor(data, item.group), item.name, item.description, item.placeholder, ...item.keywords, ...item.approvers));
+    filter(item.title ?? titleFor(data, item.group), item.name, item.description, item.placeholder, ...item.keywords, ...item.approvers));
   const single = selected && selected !== 'grouper';
-  const count = tools.length + other.length + (slack ? 1 : 0);
+  const count = tools.length + other.length + automatic.length;
   return <>
     <div className="tool-section-heading">
       <H2 aria-live="polite">{query ? '검색 결과 ' + count + '개' : single ? '선택한 업무 도구' : '서비스와 계정'}</H2>
@@ -158,18 +198,18 @@ export function ToolCatalog({ data, open, disabled }) {
     {tools.length > 0 && <div className="tool-grid">
       {tools.map(product => <ProductCard key={product.id} {...{ product, data, open, disabled }} />)}
     </div>}
-    {slack && <Card className="tool-list tool-automatic">
-      <SlackAccount profile={data.slack} accounts={data.accounts} />
+    {automatic.length > 0 && <Card className="tool-list tool-automatic">
+      {automatic.map(service => <AutomaticAccount key={service.id} data={data} service={service} />)}
     </Card>}
     {!!other.length && <>
-      {(!!tools.length || slack) && <div className="tool-section-heading"><H2>사내 업무 권한</H2></div>}
+      {(tools.length > 0 || automatic.length > 0) && <div className="tool-section-heading"><H2>사내 업무 권한</H2></div>}
       <Card className="tool-list">
         {other.map(item => {
           const state = access(data, item.group);
-          const title = titleFor(data, item.group);
+          const title = item.title ?? titleFor(data, item.group);
           return (
             <div key={item.group} className="tool-row" role="region" aria-label={title}>
-              <div className="tool-icon"><Icon icon={item.icon} size={19} /></div>
+              <Brand id={item.client} icon={item.icon} />
               <div className="tool-grow">
                 <strong>{title}</strong><span className="tool-alias">{item.name}</span>
                 <p>{item.description}</p>
@@ -182,16 +222,14 @@ export function ToolCatalog({ data, open, disabled }) {
                 {state.canReturn &&
                   <Button variant="minimal" aria-label={title + ' 반납'} disabled={disabled}
                     onClick={() => open({ type: 'return', group: item.group })}>반납</Button>}
-                {state.active && <AnchorButton role="link" href={'https://' + item.client + '.poc.localhost:8443/'}
-                  aria-label={item.name + ' 열기'} target="_blank" rel="noopener noreferrer"
-                  endIcon="share">열기</AnchorButton>}
+                <ServiceLink data={data} id={item.client} name={title} url={item.url} />
               </div>
             </div>
           );
         })}
       </Card>
     </>}
-    {!tools.length && !other.length && !slack && <NonIdealState icon="search" title="검색 결과가 없습니다"
+    {!count && <NonIdealState icon="search" title="검색 결과가 없습니다"
       description="도구 이름이나 하려는 일을 짧게 입력해 보세요."
       action={<Button onClick={() => { setSearch(''); clearSelection(); }}>검색 초기화</Button>} />}
   </>;

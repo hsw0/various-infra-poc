@@ -8,6 +8,8 @@ import edu.internet2.middleware.grouper.app.workflow.GrouperWorkflowConfig
 import edu.internet2.middleware.grouper.app.workflow.GrouperWorkflowConfigService
 import edu.internet2.middleware.grouper.app.workflow.GrouperWorkflowInstanceService
 import edu.internet2.middleware.grouper.app.workflow.GrouperWorkflowSettings
+import edu.internet2.middleware.grouper.attr.finder.AttributeDefFinder
+import edu.internet2.middleware.grouper.attr.finder.AttributeDefNameFinder
 import edu.internet2.middleware.grouper.cfg.GrouperConfig
 import edu.internet2.middleware.grouper.hibernate.AuditControl
 import edu.internet2.middleware.grouper.hibernate.GrouperTransactionType
@@ -15,6 +17,7 @@ import edu.internet2.middleware.grouper.hibernate.HibernateSession
 import edu.internet2.middleware.grouper.ldap.LdapSearchScope
 import edu.internet2.middleware.grouper.ldap.LdapSessionUtils
 import edu.internet2.middleware.grouper.privs.AccessPrivilege
+import edu.internet2.middleware.grouper.service.ServiceRole
 import edu.internet2.middleware.grouper.util.GrouperUtil
 import edu.internet2.middleware.grouperClient.jdbc.GcDbAccess
 import edu.internet2.middleware.subject.SubjectNotFoundException
@@ -61,6 +64,27 @@ def pendingDecision = { group, form ->
 }
 def note = { instance -> instance.grouperWorkflowInstanceParamValue0?.paramValue ?: '' }
 def log = org.apache.commons.logging.LogFactory.getLog('portalWorkflow')
+def servicesFor = { root, displays ->
+  if (!catalog.services) return null
+  def definition = AttributeDefFinder.findByName('app:services:serviceDef', true)
+  def roles = ServiceRole.values().collectEntries { role ->
+    def tags = new AttributeDefNameFinder().assignAttributeDefId(definition.id).
+      assignSubject(actor).assignServiceRole(role).findAttributeNames()
+    [(role.name()): tags*.extension as Set]
+  }
+  // The original entitlement groups may be outside the tagged folders. Preserve
+  // their existing delegated administration without granting any new privileges.
+  def groups = catalog.services.values().collectMany { it.groups }.unique().collectEntries { name ->
+    [(name): GroupFinder.findByName(root, name, true)]
+  }
+  def admin = root.accessResolver.getPrivileges(groups.values(), actor, AccessPrivilege.UPDATE_PRIVILEGES)
+  catalog.services.collectMany { id, service ->
+    def member = roles.user.contains(id)
+    def manages = roles.admin.contains(id) || service.groups.any { admin[groups[it]] }
+    def display = displays[id]
+    display && (member || manages) ? [display + [id: id, member: member, admin: manages]] : []
+  }
+}
 def directoryAccess = {
   // A reused DN is not evidence of access. Match the AD keys on both sides.
   def dn = actor.getAttributeValue('distinguishedName')
@@ -174,6 +198,21 @@ if (actor.sourceId == 'ad') {
     def managed = forms.findAll { name, formId -> own.contains('app:approvers:' + formId) }.keySet()
     if (action == 'list') {
       def organization = organizationFor(groups)
+      def displayFields = ['name', 'description', 'icon', 'url']
+      def automatic = catalog.automaticServices ?: (catalog.slack ? [catalog.slack +
+        [id: 'slack', accountProvisioningGroup: catalog.slack.automaticGroup]] : [])
+      def displays = automatic.collectEntries { service -> [(service.id): service.subMap(displayFields)] }
+      catalog.products.each { product -> displays[product.id] = product.subMap(displayFields) }
+      policy.values().findAll { it.client }.each { request ->
+        displays[request.client] = [name: request.title, description: request.description, icon: request.icon,
+          url: request.url]
+      }
+      def myServices = null
+      try {
+        myServices = servicesFor(root, displays)
+      } catch (Exception unavailable) {
+        log.warn('Grouper services unavailable (' + unavailable.class.simpleName + ')')
+      }
       def history = []
       def available = []
       def approvals = []
@@ -213,8 +252,11 @@ if (actor.sourceId == 'ad') {
         log.warn('SCIM directory read unavailable')
       }
       def appAccess = null
-      def slack = own.contains(catalog.slack.automaticGroup) ?
-        catalog.slack.subMap(['name', 'description', 'keywords']) : [excluded: true]
+      def automaticServices = automatic.findAll { own.contains(it.accountProvisioningGroup) }.collect { service ->
+        displays[service.id] + [id: service.id, keywords: service.keywords]
+      }
+      // Older Backstage images still read the single-service field during rollout.
+      def slack = automaticServices.find { it.id == 'slack' }?.findAll { key, value -> key != 'id' } ?: [excluded: true]
       try {
         appAccess = directoryAccess()
       } catch (Exception unavailable) {
@@ -294,7 +336,9 @@ if (actor.sourceId == 'ad') {
             if (request.service) {
               permissions << info + [service: request.service, title: request.title]
             } else {
-              applications << info + request.subMap(['client', 'name', 'icon', 'keywords', 'placeholder'])
+              def display = displays[request.client]
+              applications << info + request.subMap(['client', 'name', 'keywords', 'placeholder']) +
+                display.subMap(['description', 'icon', 'url']) + [title: display.name]
             }
           }
           def rows = byGroup[name] ?: []
@@ -325,7 +369,7 @@ if (actor.sourceId == 'ad') {
         }
       }
       result = profileFor(actor, organization, true) + [status: 200, subjectId: actor.id,
-        managed: managed.sort(), appAccess: appAccess, slack: slack,
+        managed: managed.sort(), appAccess: appAccess, automaticServices: automaticServices, slack: slack, myServices: myServices,
         memberships: (own.findAll { forms.containsKey(it) } + organization*.name).sort(),
         canReview: canReview, provisioned: provisioned, retainedGroups: retainedGroups, titles: titles, permissions: permissions,
         products: products, applications: applications,

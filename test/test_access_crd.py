@@ -57,7 +57,7 @@ class PortalCRDs(unittest.TestCase):
         self.assertEqual(attributes["x-kubernetes-list-type"], "map")
         self.assertEqual(attributes["x-kubernetes-list-map-keys"], ["name"])
         self.assertCountEqual(attributes["items"]["required"], ["name", "label"])
-        variants = {"permissions", "seats", "application", "automaticGroup", "licenseOperators"}
+        variants = {"permissions", "seats", "application", "accountProvisioningGroup", "licenseOperators"}
         self.assertCountEqual(policy["oneOf"], [{"required": [key]} for key in variants])
         for name, spec in policies.items():
             with self.subTest(policy=name):
@@ -112,7 +112,7 @@ class PortalCRDs(unittest.TestCase):
         _, policy = self.catalog("accesspolicies", "permissions.yaml")
         fields = policy["properties"]
         request = fields["application"]["properties"]["request"]["properties"]
-        for key in (fields["automaticGroup"], request["eligible"]):
+        for key in (fields["accountProvisioningGroup"], request["eligible"]):
             self.assertIn(r"\p{L}\p{N}", key["pattern"])
             self.check_fields("access:org:team-데이터_2", key)
         rules = {"approvers": ["minji.kim"], "eligible": "access:org:team-데이터_2"}

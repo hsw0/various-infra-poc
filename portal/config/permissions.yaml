@@ -140,7 +140,7 @@ metadata:
   namespace: portal
 spec:
   targetRef: {group: portal.syscall.io, kind: Component, name: slack}
-  automaticGroup: access:org:Employee
+  accountProvisioningGroup: access:org:Employee
 ---
 apiVersion: portal.syscall.io/v1alpha1
 kind: AccessPolicy

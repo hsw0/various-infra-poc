@@ -76,7 +76,7 @@ async function main() {
       }
       const employeeDirectory = directories().find(d => d.service === 'slack');
       assert.ok(employeeDirectory);
-      await groups(employeeDirectory.workspace, [slack().automaticGroup]);
+      await groups(employeeDirectory.workspace, [slack().accountProvisioningGroup]);
       const search = page.locator('#userSearch');
       if (!(await search.isVisible())) await page.locator('[data-card-id=usersCard]').click();
       await search.fill('minji.kim');

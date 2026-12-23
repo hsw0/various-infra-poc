@@ -136,6 +136,16 @@ export function access(data, group) {
   return result(eligible ? '신청 가능' : '신청 불가', 'none', false, true);
 }
 
+export function serviceAccess(data, id) {
+  const application = data.applications.find(app => app.client === id);
+  if (application) return access(data, application.group).active;
+  const product = data.products.find(item => item.id === id);
+  if (product) return Boolean((product.seats && access(data, product.group).active) ||
+    permissionsFor(data, product).some(permission => access(data, permission.group).active));
+  return Boolean(data.automaticServices?.some(service => service.id === id) &&
+    data.accounts?.some(account => account.service === id && account.active === true));
+}
+
 // The response can be lost after a successful write. Check the refreshed list before offering a retry.
 export function stillAvailable(data, { type, group, item, record }) {
   if (type === 'permissions') return true;

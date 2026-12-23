@@ -1,4 +1,5 @@
 # Backstage에 표시할 앱 정보입니다. owner에는 앱을 유지보수하는 팀을 적습니다.
+# icon에는 아이콘 키를, url에는 권한이 반영된 사용자에게 제공할 HTTPS 주소를 적습니다.
 # AccessPolicy의 targetRef.name은 앱의 metadata.name을 가리킵니다. 사내 앱에서는 이 값을 OIDC 클라이언트 ID로도 씁니다.
 # SCIM 속성 중 id, userName, externalId, active는 별도로 지정하지 않아도 수집합니다.
 # scim.attributes에는 추가로 표시할 항목을 적습니다. 중첩 속성은 JSON Pointer로 지정합니다.
@@ -17,6 +18,7 @@ spec:
   title: ChatGPT Enterprise
   owner: employees
   description: 회사 자료를 요약하고 보고서 초안을 작성하세요.
+  icon: chatgpt
   keywords: [챗지피티, AI, 인공지능]
   placeholder: 예) 매주 고객 인터뷰를 요약해 제품팀에 공유합니다.
   scim:
@@ -39,6 +41,7 @@ spec:
   title: Figma
   owner: employees
   description: 좌석을 선택하고, 함께 작업할 팀에 참여하세요.
+  icon: figma
   keywords: [피그마, 디자인, 뷰어, 협업, 개발자, 팀 권한]
   placeholder: 예) 앱 개편 작업에 필요한 디자인 사양을 확인합니다.
   scim:
@@ -61,6 +64,7 @@ spec:
   title: AWS
   owner: employees
   description: 업무에 필요한 클라우드 권한을 선택하세요.
+  icon: aws
   keywords: [아마존, 클라우드, 권한, IAM Identity Center]
   placeholder: 예) 결제 장애의 원인을 찾기 위해 운영 설정을 확인합니다.
   scim:
@@ -85,6 +89,7 @@ spec:
   owner: employees
   description: 재택근무나 출장 중 사내 시스템에 접속합니다.
   icon: globe-network
+  url: https://vpn.poc.localhost:8443/
   keywords: [VPN, 재택, 원격 근무]
   placeholder: 예) 주 2회 재택근무 중 사내 파일 서버에 접속합니다.
 ---
@@ -102,6 +107,7 @@ spec:
   owner: employees
   description: 매출과 제품 이용 지표를 확인합니다.
   icon: chart
+  url: https://reporting.poc.localhost:8443/
   keywords: [대시보드, 리포트, 실적]
   placeholder: 예) 월간 사업 보고서에 지역별 매출을 집계합니다.
 ---
@@ -119,6 +125,7 @@ spec:
   owner: employees
   description: 데이터 부서에서 연구 자료를 함께 사용합니다.
   icon: database
+  url: https://data-research.poc.localhost:8443/
   keywords: [데이터 분석, 리서치]
   placeholder: 예) 최근 3개월간 고객의 재방문율을 분석합니다.
 ---
@@ -135,6 +142,7 @@ spec:
   title: Slack
   owner: employees
   description: 입사 시 자동으로 등록됩니다. 이름과 소속이 바뀌면 프로필도 함께 바뀝니다.
+  icon: slack
   keywords: [슬랙, 메신저, 소통, 자동 등록, 프로필]
   scim:
     provisioner: slackDirectory

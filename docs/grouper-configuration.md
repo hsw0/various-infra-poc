@@ -52,6 +52,8 @@
 
 Grouper 기본 UI의 **My services**에는 `app:services:folders:<Component 이름>`의 `service` 타입 속성이 등록된 서비스가 표시됩니다. 각 폴더의 `members` 그룹에 기존 앱 권한·팀 권한·좌석·자동 가입 그룹을 중첩해 Grouper가 그룹 멤버십으로 서비스를 찾을 수 있게 합니다. [Grouper의 서비스 폴더 구성](https://docs.grouper.internet2.edu/wiki/spaces/Grouper/pages/28545262/Organizing%2Bservices%2Bin%2BGrouper)
 
+Backstage의 **내 서비스**와 **업무 도구**에 표시할 이름, 설명, 아이콘과 실행 주소는 [Component](../portal/config/components.yaml)의 `spec.title`, `description`, `icon`, `url`에 정의합니다. `url`이 설정된 서비스에만 열기 링크를 제공합니다. Grouper의 포털 API는 이 메타데이터를 현재 서비스 역할과 함께 반환합니다.
+
 **파일을 바꿨는데 값이 그대로라면** 해당 파일의 `*.config.hierarchy`를 확인하세요. 같은 키가 여러 곳에 있으면 목록에서 더 오른쪽에 있는 설정이 우선합니다. [배포본 기본값][config], [이미지에 포함된 설정](../grouper/image/src/rootfs/opt/grouper/grouperWebapp/WEB-INF/classes/), [환경별 접속값](../grouper/mounts/connections/) 다음에 `database:grouper`가 있으면 **Configuration UI**에 저장한 값이 앞의 설정값을 덮어씁니다. [Hibernate 설정](../grouper/image/src/rootfs/opt/grouper/grouperWebapp/WEB-INF/classes/grouper.hibernate.properties)은 DB 연결 전에 읽습니다. 파일별 반영 방법은 [이미지와 확장 관리](../grouper/README.md#변경할-파일-찾기)를 참고하세요.
 
 ## 신청서와 결재
@@ -70,7 +72,7 @@ Grouper 기본 UI의 **My services**에는 `app:services:folders:<Component 이�
 
 [Backstage 알림](workflows.md#알림)은 `ext.portal_workflow_notifications`에서 결재 대기 중인 신청의 담당자와 결재 결과를 받을 신청자를 찾습니다. [전송 작업](../grouper/mounts/scripts/notifications.gsh)은 수신자를 GUID로 기록하고 전송 직전에 사내 아이디를 조회합니다.
 
-[Slack 채널 알림](workflows.md#slack-채널로-전달하려면)은 `application.notifications`에 `{event: MembershipChanged, provider: Slack}`을 지정한 앱에 보냅니다. 기본 대상은 VPN과 Reporting입니다. 어떤 직원의 Slack 계정을 자동으로 생성할지는 별도 정책인 `spec.automaticGroup`에서 정합니다.
+[Slack 채널 알림](workflows.md#slack-채널로-전달하려면)은 `application.notifications`에 `{event: MembershipChanged, provider: Slack}`을 지정한 앱에 보냅니다. 기본 대상은 VPN과 Reporting입니다. SCIM 서비스의 계정을 자동으로 생성할 직원은 해당 `AccessPolicy`의 `spec.accountProvisioningGroup`으로 지정합니다. 클러스터에 직접 관리하는 기존 정책은 `PORTAL_CATALOG_SOURCE=cluster`로 기동하기 전에 이 필드로 옮기세요.
 
 ### 기존 서비스의 정책을 바꾸기 전
 
@@ -132,7 +134,7 @@ Grouper에 `access:Reporting`을 처음 등록할 때는 AD 그룹 `Portal-Repor
 
 워커가 다시 시작되면 `[accounts]` 단계에서 [서비스 계정](../grouper/mounts/scripts/scim-accounts.gsh)을 처리합니다. `group removal pending`이 보이면 계정은 비활성 상태여도 그룹 권한은 아직 남아 있습니다. [SCIM 조회](scim.md#휴직과-퇴사-처리-확인)에서 비활성 계정에 남은 그룹이 없는지 확인한 뒤 복직을 적용합니다.
 
-복직자는 `Employee`에 다시 가입돼 있어야 합니다. 서비스 계정은 휴직 처리로 중지한 경우에만 다시 활성화합니다. Grouper DB의 [`ext.portal_paused_accounts`](../grouper/mounts/postgres/employment.sql)에 기록된 멤버 ID와 서비스 사용자 ID가 모두 일치해야 합니다. 복직할 때 계정에 남아 있어도 되는 그룹은 Slack의 `spec.automaticGroup`(기본값 `access:org:Employee`)뿐입니다. 다른 그룹이 남아 있으면 [계정별 복구 절차](scim.md#복직하거나-적용이-중단됐을-때)에 따라 권한 회수를 확인한 뒤 같은 명단으로 다시 실행합니다.
+복직자는 `Employee`에 다시 가입돼 있어야 합니다. 서비스 계정은 휴직 처리로 중지한 경우에만 다시 활성화합니다. Grouper DB의 [`ext.portal_paused_accounts`](../grouper/mounts/postgres/employment.sql)에 기록된 멤버 ID와 서비스 사용자 ID가 모두 일치해야 합니다. 복직 시 계정에 남아 있어도 되는 그룹은 해당 서비스의 `spec.accountProvisioningGroup`입니다. 다른 그룹이 남아 있으면 [계정별 복구 절차](scim.md#복직하거나-적용이-중단됐을-때)에 따라 권한 회수를 확인한 뒤 같은 명단으로 다시 실행합니다.
 
 ## 서비스 계정 조회
 
