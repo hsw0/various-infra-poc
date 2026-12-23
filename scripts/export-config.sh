@@ -25,6 +25,7 @@ files=(
   keycloak/mounts/postgres/init.sql
   keycloak/mounts/realms/world/{api-scopes,application,authentication,federation,groups,identity-providers,profile,realm,workloads}.yaml
   mock-idp/mounts/{accounts.html,config.json}
+  otel-collector/mounts/collector.yaml
   postgres/mounts/init-toolbox.sql
   scimsandbox/mounts/postgres/{check,init}.sql
   scimsandbox/mounts/postgres/schema/sql/{V1__init_common_schema,V2__alter_request_path_to_text,V3__add_case_insensitive_user_name_unique_index}.sql

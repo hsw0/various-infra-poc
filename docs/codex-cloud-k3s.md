@@ -50,7 +50,7 @@ Codex Cloud 노드가 이미 실행 중이면 `./poc down`으로 종료한 뒤 `
 | `portal` | Backstage, 카탈로그, Component와 AccessPolicy |
 | `grouper` | Grouper 웹과 워커 |
 | `httpbun` | HTTPbun과 [Service에 연결하는 공통 요청 한도](../httpbun/config/traffic-policy.yaml) |
-| `observability` | `aspire-dashboard`와 [UI용 `aspire`, OTLP 수집용 `otel-collector` Service](../aspire/config/service.yaml) |
+| `observability` | [Aspire UI·OTLP Service](../aspire/config/service.yaml)와 [OTLP 수집용 Collector](../otel-collector/config/deployment.yaml) |
 | `mock-metrics` | 모의 메트릭 API와 인증서, 부하 실험용 Pod |
 | `scimsandbox` | SCIM API 서버(`scim-server-impl-go`)와 관리 화면(`scim-server-ui-spring`) |
 | 서비스 이름 | `ad`, `headlamp`, `keycloak`, `mailpit`, `mock-idp`, `relay`, `tests`, `toolbox` |
@@ -59,7 +59,7 @@ Codex Cloud 노드가 이미 실행 중이면 `./poc down`으로 종료한 뒤 `
 
 `NamespaceSelector`는 `kubernetes.io/metadata.name`에 `NotIn`을 적용합니다. `cert-manager`, `default`, `external-secrets`, `kube-node-lease`, `kube-public`, `kube-system`을 제외한 모든 네임스페이스를 감시하므로 새 업무 네임스페이스도 자동으로 포함됩니다. 공식 차트는 이 모드에서 클러스터 전체의 Secret 조회 권한을 부여하므로 이 목록으로 Secret 접근을 제한할 수는 없습니다.
 
-[GatewayClass](../gateway/config/infrastructure/system.yml)의 `parametersRef`가 가리키는 `EnvoyProxy`도 감시 대상이어야 합니다. GatewayClass에서 EnvoyProxy를 참조할 때는 별도 ReferenceGrant가 필요 없습니다. 모든 HTTPRoute는 `poc-gateway`에 있으며 각 백엔드의 `config/reference-grant.yaml`이 해당 Service만 허용합니다. [관측용 ReferenceGrant](../aspire/config/reference-grant.yaml)는 `envoygateway-system`의 EnvoyProxy가 `observability`의 [OTLP Backend](../aspire/config/otlp.yaml)를 참조하도록 허용합니다. 이 Backend는 `otel-collector`의 DNS 이름을 사용하므로 Aspire Pod가 없는 구성에서도 Gateway가 시작됩니다. EG에서 `PermissiveTelemetryReferenceGrant`를 껐기 때문에 로그와 트레이스, 메트릭 전송에 이 권한이 필요합니다.
+[GatewayClass](../gateway/config/infrastructure/system.yml)의 `parametersRef`가 가리키는 `EnvoyProxy`도 감시 대상이어야 합니다. GatewayClass에서 EnvoyProxy를 참조할 때는 별도 ReferenceGrant가 필요 없습니다. 고정 HTTPRoute는 `poc-gateway`에 있으며 각 백엔드의 `config/reference-grant.yaml`이 해당 Service를 허용합니다. [관측용 ReferenceGrant](../aspire/config/reference-grant.yaml)는 `envoygateway-system`의 EnvoyProxy가 `observability`의 [OTLP Backend](../aspire/config/otlp.yaml)를 참조하도록 허용합니다. 이 Backend는 `otel-collector`의 DNS 이름을 사용하므로 관측 Pod가 없는 구성에서도 Gateway가 시작됩니다. Collector를 시작한 구성에서는 [Pod 메타데이터](poc-infra.md#aspire-dashboard)와 함께 Aspire로 내보냅니다.
 
 프록시 Pod는 네트워크 네임스페이스 안에서만 `net.ipv4.ip_unprivileged_port_start=1`을 설정합니다. EG의 기본 설정에서 두 컨테이너는 일반 사용자로 실행되며 Linux capability가 모두 제거됩니다. 루트 파일시스템은 [읽기 전용으로 명시](https://github.com/envoyproxy/gateway/blob/v1.10.1/internal/infrastructure/kubernetes/proxy/resource.go#L512-L554)합니다. 미리 만든 Service 세 개는 EG가 붙인 `gateway.networking.k8s.io/gateway-name: example` 레이블로 프록시 Pod를 찾습니다.
 

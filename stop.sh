@@ -5,7 +5,7 @@ cd "$(dirname "$0")"
 if (($# == 0)) || [[ $* == all ]]; then exec ./poc down; fi
 if [[ -z ${CONTAINER_ENGINE:-} ]]; then exec ./poc stop "$@"; fi
 engine=$CONTAINER_ENGINE
-dashboards=(headlamp aspire)
+dashboards=(headlamp otel-collector aspire)
 grouper=(backstage grouper-worker grouper-web scim-ui scim relay)
 sso=("${dashboards[@]}" "${grouper[@]}" keycloak mock-idp mailpit)
 limits=(tests rls mock-metrics valkey)

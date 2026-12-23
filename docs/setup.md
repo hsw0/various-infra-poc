@@ -61,12 +61,12 @@ kind version
 | `./start.sh ad` | `core`와 [Samba AD 계정·그룹](domain.md) |
 | `./start.sh` | Toolbox, 오류 처리 확장, Envoy Gateway, HTTPbun (`core`) |
 | `./start.sh toolbox` | [Toolbox](toolbox.md)만 시작합니다. 다른 묶음과 함께 지정할 수 없습니다. |
-| `./start.sh dashboards` | `sso`와 Headlamp, Aspire |
+| `./start.sh dashboards` | `sso`와 Headlamp, OpenTelemetry Collector, Aspire |
 | `./start.sh limits` | `core`와 Valkey, 요청 제한 서비스(RLS), 모의 메트릭 서버, 부하 실험용 `tests` Pod |
 | `./start.sh gateway-tests` | [게이트웨이 테스트](gateway.md)에 필요한 `dashboards`와 `limits`를 함께 실행합니다. |
 | `./start.sh vaultwarden` | `core`와 PostgreSQL, [Vaultwarden](../vaultwarden/README.md) |
 | `./start.sh rabbitmq` | `core`와 [RabbitMQ](../rabbitmq/README.md) |
-| `./start.sh knative` | `grouper`와 RabbitMQ, [Knative Serving·Eventing](../knative/README.md) |
+| `./start.sh knative` | `grouper`와 RabbitMQ, [Knative Serving·Eventing](../knative/README.md), OpenTelemetry Collector와 Aspire |
 | `./start.sh all` | 위 서비스를 모두 시작합니다. [통합 테스트](testing.md)는 별도로 실행합니다. |
 
 ### 종료와 재시작

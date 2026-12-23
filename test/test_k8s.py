@@ -107,6 +107,7 @@ class NativeResources(unittest.TestCase):
                 "scim-server-impl-go": "scimsandbox",
                 "scim-server-ui-spring": "scimsandbox",
                 "aspire-dashboard": "observability",
+                "otel-collector": "observability",
             }.get(name, name)
             self.assertEqual(namespace, expected, name)
 
@@ -116,6 +117,7 @@ class NativeResources(unittest.TestCase):
         }
         self.assertEqual(ports["observability", "aspire"], {8080})
         self.assertEqual(ports["observability", "otel-collector"], {4317, 4318})
+        self.assertEqual(ports["observability", "aspire-otlp"], {4317})
         headlamp = helm_resources("headlamp", manifests.chart_values("headlamp", {"aliases": []}))
         service = next(obj for obj in headlamp if obj["kind"] == "Service")
         ports[service["metadata"]["namespace"], service["metadata"]["name"]] = {p["port"] for p in service["spec"]["ports"]}
@@ -514,7 +516,8 @@ class KubernetesLab(unittest.TestCase):
             with self.subTest(name=name):
                 pod = self.pod_spec(name)
                 self.assertEqual(
-                    pod["automountServiceAccountToken"], name in {"envoy-gateway", "custom-extension", "rls", "toolbox"}
+                    pod["automountServiceAccountToken"],
+                    name in {"envoy-gateway", "custom-extension", "rls", "toolbox", "otel-collector"},
                 )
                 volumes = {v["name"]: v for v in pod["volumes"]}
                 self.assertEqual(len(volumes), len(pod["volumes"]))
@@ -700,7 +703,7 @@ class KubernetesLab(unittest.TestCase):
             self.assertNotIn(manifests.MANAGED_BY, svc["metadata"]["labels"])
             if name == "rls":
                 self.assertEqual(spec["selector"]["app.kubernetes.io/name"], "envoy-ratelimit")
-            expected = "aspire-dashboard" if name == "otel-collector" else manifests.workload_name(name)
+            expected = "aspire-dashboard" if name == "aspire-otlp" else manifests.workload_name(name)
             if expected in pods:
                 self.assertEqual(svc["metadata"]["namespace"], manifests.namespace_for(expected))
                 targets = [key for key, labels in pods.items() if spec["selector"].items() <= labels.items()]

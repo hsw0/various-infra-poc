@@ -112,6 +112,10 @@ deploy --wait --timeout 240 "${services[@]}"
 if $limits; then lab install valkey; fi
 lab install envoy-gateway
 
+if $dashboards || $knative; then
+  progress telemetry 'Start OpenTelemetry Collector and Aspire'
+  deploy --wait aspire otel-collector
+fi
 if $rabbitmq; then
   progress rabbitmq 'Start RabbitMQ'
   lab deploy-rabbitmq
@@ -156,9 +160,8 @@ if $sso; then
   toolbox verify-issuers
 fi
 if $dashboards; then
-  progress dashboards 'Start Headlamp and Aspire'
+  progress dashboards 'Start Headlamp'
   lab install headlamp
-  deploy --wait aspire
 fi
 if $grouper; then
   progress grouper 'Start Grouper, SCIM and relay'

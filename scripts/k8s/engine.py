@@ -129,6 +129,8 @@ def prepare(target):
         access.append(ROOT / "grouper/config/service-account.yaml")
     if "mock-metrics" in refs:
         access.append(ROOT / "mock-metrics/config/access.yaml")
+    if "otel-collector" in refs:
+        access.append(ROOT / "otel-collector/config/access.yaml")
     apply_bytes(b"\n---\n".join(path.read_bytes() for path in access))
     selector = "app.kubernetes.io/part-of=infra-poc"
     ips = {

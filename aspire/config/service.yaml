@@ -16,18 +16,14 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  name: otel-collector
+  name: aspire-otlp
   namespace: observability
   labels:
     app.kubernetes.io/part-of: infra-poc
 spec:
-  # Point the OTLP endpoint at Aspire until a dedicated Collector is deployed.
   selector:
     app.kubernetes.io/name: aspire-dashboard
   ports:
     - name: otlp-grpc
       port: 4317
-      protocol: TCP
-    - name: otlp-http
-      port: 4318
       protocol: TCP

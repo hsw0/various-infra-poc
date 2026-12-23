@@ -24,7 +24,8 @@ def workload_name(service):
 
 CORE = ["toolbox", "envoy-gateway", "eg-extension", "httpbun"]
 SSO = ["ad", "postgres", "mailpit", "grouper-worker", "keycloak", "mock-idp"]
-DASHBOARDS = ["headlamp", "aspire"]
+OBSERVABILITY = ["aspire", "otel-collector"]
+DASHBOARDS = ["headlamp"] + OBSERVABILITY
 LIMITS = ["valkey", "rls", "mock-metrics"]
 PORTAL = ["grouper-web", "scim", "scim-ui", "relay"]
 SERVICE_GROUPS = {
@@ -39,7 +40,7 @@ SERVICE_GROUPS = {
     "backstage": CORE + SSO + PORTAL + ["backstage"],
     "vaultwarden": CORE + ["postgres", "vaultwarden"],
     "rabbitmq": CORE,
-    "knative": CORE + SSO + PORTAL,
+    "knative": CORE + SSO + PORTAL + OBSERVABILITY,
     "all": CORE + SSO + DASHBOARDS + LIMITS + PORTAL + ["backstage", "tests", "vaultwarden"],
 }
 GROUPS = {
@@ -93,6 +94,7 @@ CONFIG_SOURCES = {
     "keycloak-config": "keycloak/mounts",
     "keycloak-sql": "keycloak/mounts/postgres",
     "mock-idp-config": "mock-idp/mounts",
+    "otel-collector": "otel-collector/mounts",
     "portal-config": "portal/config",
     "postgres-init": "postgres/mounts",
     "scim-sql": "scimsandbox/mounts/postgres",

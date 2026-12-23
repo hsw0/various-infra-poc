@@ -44,6 +44,14 @@ spec:
       ingress-class: gateway-api.ingress.networking.knative.dev
       domain-template: "{{.Name}}-{{.Namespace}}.{{.Domain}}"
       default-external-scheme: https
+    observability:
+      metrics-protocol: http/protobuf
+      metrics-endpoint: http://otel-collector.observability.svc.cluster.local:4318/v1/metrics
+      request-metrics-protocol: http/protobuf
+      request-metrics-endpoint: http://otel-collector.observability.svc.cluster.local:4318/v1/metrics
+      tracing-protocol: http/protobuf
+      tracing-endpoint: http://otel-collector.observability.svc.cluster.local:4318/v1/traces
+      tracing-sampling-rate: "1"
     gateway:
       external-gateways: &gateway |
         - class: envoy-gateway
@@ -89,3 +97,10 @@ spec:
     rabbitmq:
       enabled: true
     redis: {enabled: false}
+  config:
+    observability:
+      metrics-protocol: http/protobuf
+      metrics-endpoint: http://otel-collector.observability.svc.cluster.local:4318/v1/metrics
+      tracing-protocol: http/protobuf
+      tracing-endpoint: http://otel-collector.observability.svc.cluster.local:4318/v1/traces
+      tracing-sampling-rate: "1"
