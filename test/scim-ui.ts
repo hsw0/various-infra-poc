@@ -4,7 +4,7 @@ import { launchBrowser, readAccounts, reportError } from './browser.ts';
 import { directories, products, requests, slack } from './permissions.ts';
 
 const home = 'https://scim.poc.localhost:8443';
-const adminPassword = readAccounts('samba-admin').admin;
+const adminPassword = readAccounts()['admin@example.org'];
 const accounts = readAccounts();
 
 async function main() {

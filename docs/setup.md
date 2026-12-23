@@ -39,11 +39,13 @@ kind version
 
 직원 계정으로 직접 로그인하려면 Keycloak의 첫 화면에 로그인 이름이나 이메일을, 다음 화면에 AD 암호를 입력하세요. 다른 사람으로 로그인하려는데 이전 화면으로 바로 돌아오면 기존 SSO 세션이 남아 있는지 확인합니다.
 
-| 계정 파일 | 사용자 | 용도 |
+각 계정의 로그인 이름과 실습 암호는 `.local/demo-accounts`의 같은 행에 있습니다.
+
+| 로그인 이름 | 사용자 | 용도 |
 | --- | --- | --- |
-| `.local/demo-accounts` | Alice, Bob, 직원과 외주 인력 | 각 줄에 이메일과 공유 실습 암호가 있습니다. 외주 계정인 윤서진으로 [개인 계정](https://sso.poc.localhost:8443/)에 로그인할 수 있지만 Grouper에 접속하면 403을 받습니다. |
-| `.local/samba-admin` | AD의 `admin` | `admin@example.org`로 Grouper, [SCIM 관리 화면](https://scim.poc.localhost:8443/), [world 관리 콘솔](https://sso-admin.poc.localhost:8443/admin/world/console/)에 로그인합니다. |
-| `.local/keycloak-admin` | Keycloak의 `poc-admin` | [master 관리 콘솔](https://sso-admin.poc.localhost:8443/)에서 realm을 관리합니다. |
+| 직원·외주 이메일 | Alice, Bob, 직원과 외주 인력 | 외주 계정인 윤서진으로 [개인 계정](https://sso.poc.localhost:8443/)에 로그인할 수 있지만 Grouper에 접속하면 403을 받습니다. |
+| `admin@example.org` | AD 관리자 | Grouper, [SCIM 관리 화면](https://scim.poc.localhost:8443/), [world 관리 콘솔](https://sso-admin.poc.localhost:8443/admin/world/console/)에 로그인합니다. |
+| `poc-admin` | Keycloak 관리자 | [master 관리 콘솔](https://sso-admin.poc.localhost:8443/)에서 realm을 관리합니다. |
 
 `.local/`에는 실습용 암호가 있습니다. 폴더 전체나 터미널 출력을 공유하지 마세요. 일반적인 신청과 승인에는 관리자 암호가 필요 없습니다.
 

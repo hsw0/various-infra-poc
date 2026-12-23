@@ -2,7 +2,7 @@
 #include <stdio.h>
 #include <string.h>
 
-/* Read the generated samba-admin file on stdin. Use a process-local ticket cache. */
+/* Read the administrator credential on stdin. Use a process-local ticket cache. */
 int main(int argc, char **argv) {
   if (argc != 2) return 2;
   krb5_enctype requested;

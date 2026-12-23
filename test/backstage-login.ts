@@ -6,7 +6,7 @@ export const origin = 'https://backstage.poc.localhost:8443';
 
 export async function login(browser: Browser, name: string) {
   const email = name + '@example.org';
-  const password = name === 'admin' ? readAccounts('samba-admin').admin : readAccounts()[email];
+  const password = readAccounts()[email];
   assert.ok(password, 'Missing Backstage test account for ' + name);
   const context = await browser.newContext();
   // Include the gateway's 75-second allowance for the first group and seat query.

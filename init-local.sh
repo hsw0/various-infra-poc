@@ -29,8 +29,12 @@ engine=${CONTAINER_ENGINE:?Use ./start.sh to prepare the Kubernetes node}
 
 stage=$(mktemp -d .local/.accounts.XXXXXXXX)
 trap 'rm -rf "$stage"' EXIT
-for file in keycloak-admin samba-admin demo-accounts; do
-  "$engine" exec -T toolbox poc-runtime "$file" >"$stage/$file"
-  mv "$stage/$file" ".local/$file"
-done
+{
+  "$engine" exec -T toolbox poc-runtime demo-accounts
+  "$engine" exec -T toolbox poc-runtime samba-admin |
+    awk '$1 == "admin" && NF == 2 {print "admin@example.org", $2; found=1} END {exit !found}'
+  "$engine" exec -T toolbox poc-runtime keycloak-admin
+} >"$stage/demo-accounts"
+mv "$stage/demo-accounts" .local/demo-accounts
+rm -f .local/samba-admin .local/keycloak-admin
 )

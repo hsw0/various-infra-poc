@@ -25,6 +25,15 @@ case "$*" in
   'exec -T toolbox poc-runtime env')
     printf 'POSTGRES_PASSWORD=fixture-password\n'
     ;;
+  'exec -T toolbox poc-runtime demo-accounts')
+    printf 'alice@example.org fixture-user\n'
+    ;;
+  'exec -T toolbox poc-runtime samba-admin')
+    printf 'admin fixture-domain-admin\n'
+    ;;
+  'exec -T toolbox poc-runtime keycloak-admin')
+    printf 'poc-admin fixture-keycloak-admin\n'
+    ;;
   'exec -T toolbox poc-runtime catalog-pending')
     printf '%s\n' "${candidate:-false}"
     ;;
@@ -126,7 +135,8 @@ grep -Fx 'Startup stopped at [sso] (exit 43)' "$fixture/err"
 export kc_status=0
 : >"$calls"
 "$fixture/start.sh" all >"$fixture/out" 2>"$fixture/err"
-test "$(find "$fixture/.local" -type f ! -name start.lock | wc -l | tr -d ' ')" = 3
+test "$(find "$fixture/.local" -type f ! -name start.lock | wc -l | tr -d ' ')" = 1
+test "$(<"$fixture/.local/demo-accounts")" = $'alice@example.org fixture-user\nadmin@example.org fixture-domain-admin\npoc-admin fixture-keycloak-admin'
 grep -Fx 'Ready: all' "$fixture/err"
 grep -q 'python -m bootstrap$' "$calls"
 grep -q 'poc-runtime wait-backstage' "$calls"

@@ -86,7 +86,6 @@ export function profileReferences() {
 
 async function main() {
   const accounts = readAccounts();
-  accounts['admin@example.org'] = readAccounts('samba-admin').admin;
   const { users, people } = profileReferences();
   const browser = await launchBrowser();
   try {

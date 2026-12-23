@@ -22,7 +22,7 @@
 
 - **DNS와 시각**을 확인합니다. PC의 DNS 서버로 DC를 지정합니다. 도메인은 `directory.poc.test`, DC는 `dc.directory.poc.test`입니다. PC와 DC의 시각을 동기화합니다.
 - **통신 요건**을 확인합니다. DNS, Kerberos, LDAP, SMB와 RPC 통신을 허용해야 합니다. RPC 통신에는 동적 포트도 필요합니다. [Microsoft의 통신 요건](https://learn.microsoft.com/en-us/troubleshoot/windows-server/active-directory/active-directory-domain-join-troubleshooting-guidance#port-requirements)과 [DC 설정](../ad/mounts/dc-policy.conf)을 대조합니다. Kerberos 영역은 `DIRECTORY.POC.TEST`이고 DC는 AES128·AES256과 서명된 SMB 3.1.1 이상을 사용합니다.
-- **고유한 컴퓨터 이름과 가입 계정**을 준비합니다. PC의 로컬 관리자 권한과 AD의 [컴퓨터 계정 생성 권한](domain.md#컴퓨터-계정-생성과-위임)이 필요합니다. 일반 직원이 기본 권한으로 만들 수 있는 컴퓨터 계정은 0개입니다. 실습 예시는 [계정 파일](setup.md#로컬-계정과-tls) `.local/samba-admin`의 `POC\admin`을 사용합니다. 운영에서는 가입 권한을 위임한 계정과 전용 컴퓨터 OU를 지정하세요.
+- **고유한 컴퓨터 이름과 가입 계정**을 준비합니다. PC의 로컬 관리자 권한과 AD의 [컴퓨터 계정 생성 권한](domain.md#컴퓨터-계정-생성과-위임)이 필요합니다. 일반 직원이 기본 권한으로 만들 수 있는 컴퓨터 계정은 0개입니다. 실습에서는 `POC\admin`과 [계정 파일](setup.md#로컬-계정과-tls)의 `admin@example.org` 암호를 사용합니다. 운영에서는 가입 권한을 위임한 계정과 전용 컴퓨터 OU를 지정하세요.
 
 컴퓨터와 gMSA는 [직원·그룹 영구 식별자 작업](ad-identity.md) 대상에서 제외합니다. 컴퓨터를 `OU=Users,OU=World`에 넣거나 가입 담당자에게 직원 식별자 쓰기 권한을 줄 필요가 없습니다.
 
