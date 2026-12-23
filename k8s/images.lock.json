@@ -25,16 +25,16 @@
       "source": "9416995458889349749ca13bbbbe7484b2563ba0d8f89b127658e113ad5c71a1"
     },
     "mock-metrics": {
-      "digest": "sha256:6d755824fb08071a5e44924b3f572094cc7273c5bd4f0f7dec622147eaa05899",
+      "digest": "sha256:9150ab86e3f03417795bfdea613b6f51733451427edc52c213777b8c706e1fe7",
       "package": "ghcr.io/hsw0/various-infra-poc/mock-metrics",
-      "revision": "38e437283fa2a59b5e8d9c94eb823245e95a305c",
-      "source": "1048138a338678a81e0210eaae6bd8c8398119629f2e5816a5d347316de731cd"
+      "revision": "3d91e43deffeac5ed61131d939454ae22dae0a1b",
+      "source": "b2403b3e2d8e9e625bf268f956d20e7f439a71d06720ff4232c52671fd5f2a7f"
     },
     "relay": {
-      "digest": "sha256:0d5a78ac9c9058bf6694c89d18503b99ef0b9f579044abf132bc7566190bc995",
+      "digest": "sha256:17afbd1f544dd6fc5dadb837903e0feadd867010935fedc7d457ee9de5f6ee6b",
       "package": "ghcr.io/hsw0/various-infra-poc/relay",
-      "revision": "38e437283fa2a59b5e8d9c94eb823245e95a305c",
-      "source": "4065413de71a29598aa0ef18dea4b29c19ba8e6db9aead9b8b5f999d11bae8db"
+      "revision": "3d91e43deffeac5ed61131d939454ae22dae0a1b",
+      "source": "deab8086606901b812b4c4e2183c3b0851abf085f4ef4d1d7f6bf8f3dce381ac"
     },
     "rls": {
       "digest": "sha256:1d9209ecedf711843ca457e917d85fb4dd0ffcfb869b308d52c057067849cf30",
@@ -53,5 +53,5 @@
     "linux/amd64",
     "linux/arm64"
   ],
-  "revision": "df83b88489d7b077d5ec20a3da490f06d5d4376e"
+  "revision": "3d91e43deffeac5ed61131d939454ae22dae0a1b"
 }

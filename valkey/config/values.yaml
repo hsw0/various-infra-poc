@@ -4,6 +4,9 @@ image:
 persistence:
   enabled: true
   existingClaim: valkey-data
+startupProbe:
+  periodSeconds: 1
+  failureThreshold: 30
 auth:
   enabled: true
   usersExistingSecret: valkey-users

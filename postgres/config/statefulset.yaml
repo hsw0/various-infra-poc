@@ -32,14 +32,30 @@ spec:
               mountPath: /tmp
             - name: run
               mountPath: /run
-          readinessProbe:
+          startupProbe:
             exec:
-              command:
+              command: &pg-isready
                 - pg_isready
                 - -h
                 - 127.0.0.1
                 - -U
                 - postgres
+            initialDelaySeconds: 1
+            periodSeconds: 1
+            timeoutSeconds: 3
+            failureThreshold: 300
+          # Keep a running postmaster alive during crash recovery.
+          livenessProbe:
+            exec:
+              command:
+                - /bin/sh
+                - -ec
+                - pg_isready -q -h 127.0.0.1 -U postgres || test "$?" -eq 1
+            periodSeconds: 10
+            timeoutSeconds: 3
+          readinessProbe:
+            exec:
+              command: *pg-isready
             periodSeconds: 3
             timeoutSeconds: 3
           securityContext:

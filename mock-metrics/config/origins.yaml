@@ -33,6 +33,20 @@ items:
         - name: app
           image: docker.io/sharat87/httpbun:e6260370f331ac1a5c150ff6aa516a9ca1ca34c8@sha256:f1e541351c10b51639595c92405ade3c77efba792578cb845c409f635be44695
           imagePullPolicy: IfNotPresent
+          startupProbe:
+            httpGet: &origin-check
+              path: /health
+              port: 80
+            periodSeconds: 1
+            failureThreshold: 60
+          livenessProbe:
+            httpGet: *origin-check
+            periodSeconds: 10
+            timeoutSeconds: 3
+          readinessProbe:
+            httpGet: *origin-check
+            periodSeconds: 5
+            timeoutSeconds: 2
           securityContext:
             readOnlyRootFilesystem: true
           volumeMounts:

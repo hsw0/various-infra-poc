@@ -26,11 +26,22 @@ spec:
               mountPath: /tmp
             - name: run
               mountPath: /run
-          readinessProbe:
+          startupProbe:
             exec:
-              command:
+              command: &scim-health
                 - /server
                 - healthcheck
+            periodSeconds: 1
+            timeoutSeconds: 3
+            failureThreshold: 120
+          livenessProbe:
+            exec:
+              command: *scim-health
+            periodSeconds: 10
+            timeoutSeconds: 3
+          readinessProbe:
+            exec:
+              command: *scim-health
             periodSeconds: 5
             timeoutSeconds: 3
           securityContext:

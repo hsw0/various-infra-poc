@@ -22,6 +22,10 @@ processClusterStore: false
 processSecretStore: false
 processClusterGenerator: false
 processPushSecret: false
+livenessProbe:
+  enabled: true
+readinessProbe:
+  enabled: true
 webhook:
   create: false
 certController:

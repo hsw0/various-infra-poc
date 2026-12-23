@@ -28,9 +28,22 @@ spec:
           ports:
             - name: http
               containerPort: 8080
+          startupProbe:
+            httpGet: &actuator-live
+              path: /actuator/health/liveness
+              port: 9090
+            initialDelaySeconds: 6
+            periodSeconds: 1
+            timeoutSeconds: 2
+            failureThreshold: 180
+          livenessProbe:
+            httpGet: *actuator-live
+            periodSeconds: 10
+            timeoutSeconds: 3
           readinessProbe:
-            tcpSocket:
-              port: http
+            httpGet:
+              path: /actuator/health/readiness
+              port: 9090
             periodSeconds: 3
             timeoutSeconds: 2
           volumeMounts:
@@ -69,7 +82,11 @@ spec:
             - name: LC_CTYPE
               value: C.UTF8
             - name: MANAGEMENT_SERVER_ADDRESS
-              value: 127.0.0.1
+              value: 0.0.0.0
+            - name: MANAGEMENT_ENDPOINT_HEALTH_PROBES_ENABLED
+              value: 'true'
+            - name: MANAGEMENT_ENDPOINT_HEALTH_GROUP_READINESS_INCLUDE
+              value: readinessState,db
             - name: SERVER_PORT
               value: '8080'
             - name: SERVER_SERVLET_SESSION_COOKIE_SECURE

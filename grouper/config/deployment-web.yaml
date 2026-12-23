@@ -50,13 +50,24 @@ spec:
               mountPath: /run
           args:
             - ui-ws
+          startupProbe:
+            httpGet:
+              path: /grouper/status?diagnosticType=db
+              port: 8080
+            initialDelaySeconds: 8
+            periodSeconds: 1
+            timeoutSeconds: 5
+            failureThreshold: 300
+          livenessProbe:
+            httpGet:
+              path: /grouper/status?diagnosticType=trivial
+              port: 8080
+            periodSeconds: 10
+            timeoutSeconds: 5
           readinessProbe:
-            exec:
-              command:
-                - /bin/sh
-                - -ec
-                - test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/grouper/servicesRest/v7_10_001/subjects)"
-                  = 401 && test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/grouper/)" = 302
+            httpGet:
+              path: /grouper/status?diagnosticType=db
+              port: 8080
             periodSeconds: 10
             timeoutSeconds: 5
           securityContext:

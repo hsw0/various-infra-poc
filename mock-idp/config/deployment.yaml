@@ -21,6 +21,23 @@ spec:
         - name: mock-idp
           image: ghcr.io/navikt/mock-oauth2-server:8.1.0@sha256:67da92438a93d4a79d5b7104c3bca6c150a12c21d8f5de154269bec741a2d531
           imagePullPolicy: IfNotPresent
+          startupProbe:
+            httpGet: &idp-health
+              path: /isalive
+              port: 8080
+            initialDelaySeconds: 1
+            periodSeconds: 1
+            failureThreshold: 120
+          livenessProbe:
+            httpGet: *idp-health
+            periodSeconds: 10
+            timeoutSeconds: 3
+          readinessProbe:
+            httpGet:
+              path: /default/.well-known/openid-configuration
+              port: 8080
+            periodSeconds: 5
+            timeoutSeconds: 2
           volumeMounts:
             - name: config
               mountPath: /run/configmaps/mock-idp

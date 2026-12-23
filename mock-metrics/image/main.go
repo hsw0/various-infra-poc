@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"slices"
@@ -21,6 +22,7 @@ import (
 
 const namespace = "mock-metrics"
 const version = "metrics.k8s.io/v1beta1"
+const certDir = "/run/secrets/mock-metrics/"
 
 func sample(dir string, pods map[string]types.UID, now time.Time) (metrics.PodMetricsList, error) {
 	list := metrics.PodMetricsList{TypeMeta: meta.TypeMeta{Kind: "PodMetricsList", APIVersion: version}}
@@ -112,8 +114,7 @@ func main() {
 			ClientCAs: pool, ClientAuth: tls.RequireAndVerifyClientCert, MinVersion: tls.VersionTLS12,
 			// Kubelet updates the mounted Secret when cert-manager renews it.
 			GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
-				const dir = "/run/secrets/mock-metrics/"
-				cert, err := tls.LoadX509KeyPair(dir+"tls.crt", dir+"tls.key")
+				cert, err := tls.LoadX509KeyPair(certDir+"tls.crt", certDir+"tls.key")
 				return &cert, err
 			},
 			VerifyConnection: func(state tls.ConnectionState) error {
@@ -124,5 +125,24 @@ func main() {
 			},
 		},
 	}
-	log.Fatal(server.ListenAndServeTLS("", ""))
+	listener, err := net.Listen("tcp", server.Addr)
+	if err != nil {
+		log.Fatal(err)
+	}
+	go func() { log.Fatal(server.ServeTLS(listener, "", "")) }()
+
+	// The kubelet reaches a separate listener without access to the metrics API.
+	health := http.NewServeMux()
+	health.HandleFunc("GET /livez", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+	health.HandleFunc("GET /readyz", func(w http.ResponseWriter, _ *http.Request) {
+		if _, err := tls.LoadX509KeyPair(certDir+"tls.crt", certDir+"tls.key"); err != nil {
+			http.Error(w, "metrics certificate unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	})
+	probeServer := http.Server{Addr: ":19082", Handler: health, ReadHeaderTimeout: 3 * time.Second}
+	log.Fatal(probeServer.ListenAndServe())
 }

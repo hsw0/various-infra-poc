@@ -53,6 +53,20 @@ spec:
           args:
             - start
             - --optimized
+          startupProbe:
+            httpGet:
+              path: /health/started
+              port: 9000
+            initialDelaySeconds: 25
+            periodSeconds: 1
+            timeoutSeconds: 2
+            failureThreshold: 300
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: 9000
+            periodSeconds: 10
+            timeoutSeconds: 3
           # The master realm exists on first boot. Reconciliation creates world afterwards.
           readinessProbe:
             exec:
