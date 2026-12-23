@@ -1,6 +1,6 @@
 clientId: '$client'
 name: '$name'
-baseUrl: https://vaultwarden.poc.localhost:8443/
+baseUrl: 'https://vaultwarden.poc.localhost:8443/#/sso?identifier=vaultwarden'
 alwaysDisplayInConsole: true
 publicClient: false
 secret: '$${vault.vaultwarden-oidc}'

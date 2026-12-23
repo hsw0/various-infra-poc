@@ -21,9 +21,9 @@ def settings(path):
 class KeycloakConfig(unittest.TestCase):
   @classmethod
   def setUpClass(cls):
-    applications = permissions.load(ROOT / "portal/config/permissions.yaml")["applications"]
-    cls.tools = {spec["client"]: name for name, spec in applications.items()}
-    cls.generated = tool_clients.render(applications, MOUNTS)
+    cls.applications = permissions.load(ROOT / "portal/config/permissions.yaml")["applications"]
+    cls.tools = {spec["client"]: name for name, spec in cls.applications.items()}
+    cls.generated = tool_clients.render(cls.applications, MOUNTS)
 
   def test_profile_enabled_in_same_import(self):
     profile = settings("profile.yaml")
@@ -187,7 +187,8 @@ class KeycloakConfig(unittest.TestCase):
         client = clients[app]
         self.assertEqual((client["clientId"], client["name"]), (app, name))
         origin = f"https://{app}.poc.localhost:8443"
-        self.assertEqual(client["baseUrl"], origin + "/")
+        landing = self.applications[name]["url"] if app == "vaultwarden" else origin + "/"
+        self.assertEqual(client["baseUrl"], landing)
         self.assertIs(client["standardFlowEnabled"], True)
         self.assertEqual(client["attributes"]["pkce.code.challenge.method"], "S256")
         if app == "rabbitmq":
