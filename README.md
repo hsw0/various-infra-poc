@@ -43,6 +43,7 @@ Mac이나 Linux PC에 [kind](https://kind.sigs.k8s.io/)와 Docker 또는 Podman�
 ## 개별 실습
 
 - [Vaultwarden](vaultwarden/README.md)에서 테스트 계정으로 금고를 만들고 재시작 후 데이터를 확인할 수 있습니다.
+- [Grouper 이벤트 실습](knative/README.md)에서 앱 그룹 가입과 탈퇴가 RabbitMQ를 거쳐 Knative 서비스에 도착하는 것을 확인할 수 있습니다.
 
 ## 운영자가 바꿀 곳
 

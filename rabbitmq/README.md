@@ -8,3 +8,5 @@
 ```
 
 AMQP 주소는 `rabbitmq.rabbitmq.svc.cluster.local:5672`입니다. 클러스터를 다시 시작하면 RabbitMQ가 기존 PVC를 사용합니다.
+
+[Grouper 이벤트 실습](../knative/README.md)은 이 브로커에 전용 발행 계정과 Knative Eventing 구독을 추가합니다.

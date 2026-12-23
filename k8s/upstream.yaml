@@ -50,3 +50,7 @@ rabbitmq-cluster-operator:
 rabbitmq-topology-operator:
   url: https://github.com/rabbitmq/messaging-topology-operator/releases/download/v1.20.6/messaging-topology-operator-with-certmanager.yaml
   sha256: 1c58de4f838fe49a156cd67b3c6f00ecb2782eef4f6fa9cf95f664fc19f4164f
+knative-operator:
+  url: https://github.com/knative/operator/releases/download/knative-v1.24.3/knative-operator-v1.24.3.tgz
+  version: 1.24.3
+  sha256: 6bc4f01af4b0f17c1f404b3859a4c90879e24eeb8d1063eb06c66d042620d95a

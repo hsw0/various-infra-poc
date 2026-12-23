@@ -1,0 +1,91 @@
+apiVersion: operator.knative.dev/v1beta1
+kind: KnativeServing
+metadata:
+  name: knative-serving
+  namespace: knative-serving
+spec:
+  version: "1.24.2"
+  # Keep CPU headroom for rollouts on the single-node lab. Retain upstream limits.
+  workloads:
+    - name: activator
+      resources:
+        - container: activator
+          requests:
+            cpu: 100m
+    - name: autoscaler
+      resources:
+        - container: autoscaler
+          requests:
+            cpu: 50m
+    - name: controller
+      resources:
+        - container: controller
+          requests:
+            cpu: 50m
+    - name: webhook
+      resources:
+        - container: webhook
+          requests:
+            cpu: 50m
+    - name: net-gateway-api-controller
+      resources:
+        - container: controller
+          requests:
+            cpu: 50m
+  ingress:
+    gateway-api:
+      enabled: true
+  config:
+    features:
+      secure-pod-defaults: enabled
+    domain:
+      poc.localhost: ""
+    network:
+      ingress-class: gateway-api.ingress.networking.knative.dev
+      domain-template: "{{.Name}}-{{.Namespace}}.{{.Domain}}"
+      default-external-scheme: https
+    gateway:
+      external-gateways: &gateway |
+        - class: envoy-gateway
+          gateway: poc-gateway/example
+          service: poc-gateway/gateway
+          supported-features:
+            - HTTPRouteRequestTimeout
+      local-gateways: *gateway
+---
+apiVersion: operator.knative.dev/v1beta1
+kind: KnativeEventing
+metadata:
+  name: knative-eventing
+  namespace: knative-eventing
+spec:
+  version: "1.24.1"
+  workloads:
+    - name: job-sink
+      resources:
+        - container: job-sink
+          requests:
+            cpu: 75m
+    - name: mt-broker-filter
+      resources:
+        - container: filter
+          requests:
+            cpu: 50m
+    - name: mt-broker-ingress
+      resources:
+        - container: ingress
+          requests:
+            cpu: 50m
+    - name: mt-broker-controller
+      resources:
+        - container: mt-broker-controller
+          requests:
+            cpu: 50m
+  source:
+    ceph: {enabled: false}
+    github: {enabled: false}
+    gitlab: {enabled: false}
+    kafka: {enabled: false}
+    rabbitmq:
+      enabled: true
+    redis: {enabled: false}

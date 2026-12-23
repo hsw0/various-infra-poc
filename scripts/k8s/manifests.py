@@ -39,6 +39,7 @@ SERVICE_GROUPS = {
     "backstage": CORE + SSO + PORTAL + ["backstage"],
     "vaultwarden": CORE + ["postgres", "vaultwarden"],
     "rabbitmq": CORE,
+    "knative": CORE + SSO + PORTAL,
     "all": CORE + SSO + DASHBOARDS + LIMITS + PORTAL + ["backstage", "tests", "vaultwarden"],
 }
 GROUPS = {
@@ -73,6 +74,7 @@ VALUES = {
     "valkey": ROOT / "valkey/config/values.yaml",
     "cert-manager": ROOT / "cert-manager/config/values.yaml",
     "external-secrets": ROOT / "external-secrets/config/values.yaml",
+    "knative-operator": ROOT / "knative/config/values.yaml",
 }
 # Publish exported files selected by the volume's items or a client directory below.
 # A ConfigMap supplied independently (e.g. backstage-catalog) has no entry here.
@@ -85,6 +87,7 @@ CONFIG_SOURCES = {
     "gateway-lua": "gateway/mounts",
     "grouper-templates": "grouper/templates",
     "grouper-connections": "grouper/mounts/connections",
+    "grouper-events": "grouper/mounts/events",
     "grouper-scripts": "grouper/mounts/scripts",
     "grouper-sql": "grouper/mounts/postgres",
     "keycloak-config": "keycloak/mounts",
@@ -280,6 +283,15 @@ def workload(name, lab, config, *, credentials, directory=False):
     obj = template(name)
     tpl = obj["spec"]["template"]
     pod = tpl["spec"]
+    if name == "grouper-worker":
+        worker = pod["containers"][0]
+        if not directory and lab.get("target") in {"knative", "all"}:
+            loader = next(m for m in worker["volumeMounts"] if m.get("subPath") == "grouper-loader.properties")
+            loader["name"] = "grouper-events"
+            worker["envFrom"] = [{"prefix": "GROUPER_RABBITMQ_", "secretRef": {"name": "grouper-events-user-credentials"}}]
+        else:
+            pod["volumes"] = [v for v in pod["volumes"] if v["name"] != "grouper-events"]
+            worker["volumeMounts"] = [m for m in worker["volumeMounts"] if m["name"] != "grouper-events"]
     # The kubelet already maps this Pod's own FQDN to its Pod IP.
     pod["hostAliases"] = [alias for alias in lab["aliases"] if pod.get("hostnameOverride") not in alias["hostnames"]]
     for volume in pod["volumes"]:

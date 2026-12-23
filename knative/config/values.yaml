@@ -1,0 +1,6 @@
+knative_operator:
+  knative_operator:
+    tag: v1.24.3@sha256:c3959e6c1afb3072c836b11722222095cb67dacedc95ed56cddfe5fdb3db1e5b
+  operator_webhook:
+    replicas: 1
+    tag: v1.24.3@sha256:85b1f92ec198a924c4411d8abede6f3874dd5da9df4dedf6683fe0baeb68e722

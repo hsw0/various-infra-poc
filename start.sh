@@ -66,7 +66,7 @@ report_exit() {
 }
 
 # Start only the dependencies of the selected demo.
-ad=false sso=false limits=false dashboards=false grouper=false backstage=false vaultwarden=false rabbitmq=false
+ad=false sso=false limits=false dashboards=false grouper=false backstage=false vaultwarden=false rabbitmq=false knative=false
 if [[ $# == 1 && $1 == toolbox ]]; then
   exec "$CONTAINER_ENGINE" deploy --wait --timeout 240 toolbox
 fi
@@ -82,10 +82,12 @@ for group in "$@"; do
     backstage) backstage=true ;;
     vaultwarden) vaultwarden=true ;;
     rabbitmq) rabbitmq=true ;;
-    all) dashboards=true limits=true backstage=true vaultwarden=true rabbitmq=true ;;
-    *) echo "Usage: $0 [toolbox | core ad limits sso dashboards gateway-tests grouper backstage vaultwarden rabbitmq all]" >&2; exit 2 ;;
+    knative) knative=true ;;
+    all) dashboards=true limits=true backstage=true vaultwarden=true knative=true ;;
+    *) echo "Usage: $0 [toolbox | core ad limits sso dashboards gateway-tests grouper backstage vaultwarden rabbitmq knative all]" >&2; exit 2 ;;
   esac
 done
+if $knative; then rabbitmq=true; grouper=true; fi
 if $backstage; then grouper=true; fi
 if $grouper || $dashboards; then sso=true; fi
 if $sso; then ad=true; fi
@@ -113,6 +115,10 @@ lab install envoy-gateway
 if $rabbitmq; then
   progress rabbitmq 'Start RabbitMQ'
   lab deploy-rabbitmq
+fi
+if $knative; then
+  progress knative 'Start Knative Serving and Eventing'
+  lab deploy-knative
 fi
 
 if $vaultwarden; then

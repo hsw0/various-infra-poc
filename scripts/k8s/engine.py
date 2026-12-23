@@ -304,6 +304,35 @@ def deploy_rabbitmq():
     ])
 
 
+def deploy_knative():
+    install_chart("knative-operator")
+    wait = [*KUBECTL, "wait", "--timeout=120s"]
+    run([
+        *wait, "--for=condition=Established",
+        "crd/knativeservings.operator.knative.dev", "crd/knativeeventings.operator.knative.dev",
+    ])
+    apply_bytes((ROOT / "knative/config/components.yaml").read_bytes())
+    for name in ("serving", "eventing"):
+        run([
+            *KUBECTL, "-n", "knative-" + name, "wait", "--timeout=300s",
+            "--for=condition=Ready", "knative" + name + "/knative-" + name,
+        ])
+    run([*wait, "--for=condition=Established", "crd/rabbitmqsources.sources.knative.dev"])
+    run([
+        *wait, "--for=jsonpath={.webhooks[0].clientConfig.caBundle}",
+        "validatingwebhookconfiguration/messaging-topology-validating-webhook-configuration",
+    ])
+    apply_bytes((ROOT / "knative/config/grouper-events.yaml").read_bytes())
+    run([
+        *KUBECTL, "-n", "rabbitmq", "wait", "--timeout=240s", "--for=condition=Ready",
+        "service.serving.knative.dev/grouper-event-display", "rabbitmqsource/grouper-memberships",
+    ])
+    run([
+        *KUBECTL, "-n", "grouper", "wait", "--timeout=120s", "--for=condition=Ready",
+        "user.rabbitmq.com/grouper-events", "permission.rabbitmq.com/grouper-events",
+    ])
+
+
 def uninstall_charts():
     # Keep the cluster controllers, CRDs and issuer available across lab restarts.
     for name in upstream.APP_CHARTS:
@@ -576,6 +605,8 @@ def main(action, *args):
         install(options.name, standalone=options.standalone)
     elif action == "deploy-rabbitmq":
         deploy_rabbitmq()
+    elif action == "deploy-knative":
+        deploy_knative()
     elif action == "init-api":
         init_api()
     elif action == "configure-api":

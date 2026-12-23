@@ -44,6 +44,10 @@ spec:
               mountPath: /opt/grouper/grouperWebapp/WEB-INF/classes/grouper-loader.properties
               subPath: grouper-loader.properties
               readOnly: true
+            - name: grouper-events
+              mountPath: /opt/grouper/grouperWebapp/WEB-INF/classes/grouper.client.properties
+              subPath: grouper.client.properties
+              readOnly: true
             - name: run-grouper-scripts
               mountPath: /run/grouper/scripts
               readOnly: true
@@ -183,6 +187,14 @@ spec:
                 path: scim-accounts.gsh
               - key: seed.gsh
                 path: seed.gsh
+        - name: grouper-events
+          configMap:
+            name: grouper-events
+            items:
+              - key: grouper-loader.properties
+                path: grouper-loader.properties
+              - key: grouper.client.properties
+                path: grouper.client.properties
         - name: tmp
           emptyDir:
             medium: Memory

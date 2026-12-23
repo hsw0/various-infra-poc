@@ -127,6 +127,20 @@ jobs:
             --resolve vaultwarden.poc.localhost:8443:127.0.0.1 -fsS \
             https://vaultwarden.poc.localhost:8443/api/config |
             jq -e '.environment.vault == "https://vaultwarden.poc.localhost:8443"'
+      - name: Deliver a Grouper membership change through RabbitMQ
+        run: |
+          group="app:ci-event-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          ./poc exec -T grouper-web /opt/grouper/grouperWebapp/WEB-INF/bin/gsh.sh -lightWeightProfile -runarg \
+            "def session = GrouperSession.startRootSession(); def group = new GroupSave(session).assignName('$group').save(); group.addMember(SubjectFinder.findByIdentifierAndSource('alice@example.org', 'ad', true));"
+          for ((attempt=0; attempt<24; attempt++)); do
+            if logs=$(./poc kubectl -n rabbitmq logs -l serving.knative.dev/service=grouper-event-display -c user-container --tail=200) &&
+              grep -Fq "$group" <<<"$logs"; then
+              exit 0
+            fi
+            sleep 5
+          done
+          ./poc kubectl -n rabbitmq get rabbitmqsource,ksvc -o wide
+          exit 1
       - name: Test Gateway, metrics and login
         run: |
           ./poc test 2>&1 | tee "$RUNNER_TEMP/test.log" | grep --line-buffered -E '^HTTP/[23] 200$|^GatewayErrorPolicy:|^Ready:'

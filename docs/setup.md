@@ -66,6 +66,7 @@ kind version
 | `./start.sh gateway-tests` | [게이트웨이 테스트](gateway.md)에 필요한 `dashboards`와 `limits`를 함께 실행합니다. |
 | `./start.sh vaultwarden` | `core`와 PostgreSQL, [Vaultwarden](../vaultwarden/README.md) |
 | `./start.sh rabbitmq` | `core`와 [RabbitMQ](../rabbitmq/README.md) |
+| `./start.sh knative` | `grouper`와 RabbitMQ, [Knative Serving·Eventing](../knative/README.md) |
 | `./start.sh all` | 위 서비스를 모두 시작합니다. [통합 테스트](testing.md)는 별도로 실행합니다. |
 
 ### 종료와 재시작
