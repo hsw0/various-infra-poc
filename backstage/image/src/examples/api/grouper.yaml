@@ -377,7 +377,7 @@ paths:
         groupBudget과 manual 모두 좌석은 서비스별로 한 번에 한 건만 신청할 수 있습니다. 앞선 신청이 승인 대기 중이면 같은 서비스에 새로 신청할 수 없습니다.
         그룹 이름은 조회 결과에 있는 값을 그대로 쓰세요. test-forecast 예시는 해당 서비스가 게시된 경우에만 사용할 수 있습니다.
         budget은 신청서에 처음 표시할 월 예산입니다. 단위는 미국 달러입니다. 신청할 금액을 센트로 바꿔 cents에 넣습니다.
-        예를 들어 월 15달러는 1500으로 보냅니다. 좌석 반납은 항상 0입니다. View 등급의 0달러 제한은 Figma에만 적용합니다.
+        예를 들어 월 15달러는 1500으로 보냅니다. 좌석 반납과 수동 배정의 View 등급은 항상 0입니다.
 
         좌석 신청에는 expectedSeat와 expectedCents가 모두 필요합니다. 신규 신청이면 두 필드에 각각 null을 보냅니다.
         변경·반납이면 GET /api/groups의 licenses.seats에서 해당 서비스의 seat와 cents를 그대로 복사합니다.
@@ -392,9 +392,7 @@ paths:
             schema:
               oneOf:
                 - { $ref: '#/components/schemas/AccessRequest' }
-                - { $ref: '#/components/schemas/BudgetRequest' }
-                - { $ref: '#/components/schemas/FigmaRequest' }
-                - { $ref: '#/components/schemas/ViewRequest' }
+                - { $ref: '#/components/schemas/SeatRequest' }
                 - { $ref: '#/components/schemas/SeatReturn' }
             examples:
               aws:
@@ -646,13 +644,13 @@ paths:
   /api/groups/preview:
     post:
       tags: [좌석 배정]
-      operationId: previewFigmaAssignments
-      summary: 승인된 Figma 좌석의 배정 내역 검토
+      operationId: previewSeatAssignments
+      summary: 승인된 수동 좌석의 배정 내역 검토
       description: |
-        일괄 배정 담당자(licenses.operator가 true)만 실행할 수 있습니다. 검토 대상은 담당자가 수동으로 배정하는 Figma 좌석(manual)입니다.
-        새 검토 내역을 만들면 이전 Figma 검토 내역은 만료됩니다. groupBudget 서비스는 이 경로로 처리할 수 없습니다.
+        일괄 배정 담당자(licenses.operator가 true)가 manual 서비스의 좌석을 검토합니다.
+        새 검토 내역을 만들면 같은 서비스의 이전 검토 내역이 만료됩니다.
         최종 확정 전에 changes에서 직원별 좌석과 월 예산을 확인합니다. REVIEW는 자동 처리하지 않습니다.
-        licenses.finalReturn이 true이면 licenses.changes에서 REMOVE 행의 직원과 좌석, 예산을 확인합니다.
+        licenses.assignments에서 해당 서비스의 finalReturn이 true이면 그 서비스의 changes에서 REMOVE 행을 확인합니다.
         마지막 반납에 동의하면 confirmEmpty를 true로 하고 해당 행의 confirmationCode를 그대로 보냅니다.
         해당 행의 subjectId는 expectedSubjectId에, old_seat는 expectedSeat에, old_cents는 expectedCents에 복사합니다.
         confirmEmpty가 true인데 필수 값이 빠지면 400을 반환합니다. 마지막 반납을 확인하지 않았거나 원장이 바뀌었다면 409를 반환합니다. 같은 직원에게 같은 조건으로 다시 배정해도 코드가 바뀝니다.
@@ -665,7 +663,7 @@ paths:
               type: object
               required: [group]
               properties:
-                group: { $ref: '#/components/schemas/FigmaGroup' }
+                group: { $ref: '#/components/schemas/SeatGroup' }
               oneOf:
                 - title: 일반 검토
                   properties:
@@ -676,7 +674,7 @@ paths:
                     confirmEmpty: { type: boolean, enum: [true] }
                     confirmationCode: { $ref: '#/components/schemas/ReturnConfirmationCode' }
                     expectedSubjectId: { type: string, format: uuid }
-                    expectedSeat: { type: string, enum: [View, Collab, Dev, Full] }
+                    expectedSeat: { $ref: '#/components/schemas/SeatCode' }
                     expectedCents: { $ref: '#/components/schemas/Cents' }
             examples:
               review:
@@ -703,7 +701,7 @@ paths:
                   ok: { $ref: '#/components/schemas/OK' }
                   id: { $ref: '#/components/schemas/PlanId' }
                   digest: { $ref: '#/components/schemas/Digest' }
-                  changes: { $ref: '#/components/schemas/FigmaChanges' }
+                  changes: { $ref: '#/components/schemas/ManualSeatChanges' }
               example:
                 ok: true
                 id: '42'
@@ -718,8 +716,8 @@ paths:
   /api/groups/apply:
     post:
       tags: [좌석 배정]
-      operationId: applyFigmaAssignments
-      summary: 검토한 Figma 좌석 배정 확정
+      operationId: applySeatAssignments
+      summary: 검토한 수동 좌석 배정 확정
       description: |
         가장 최근에 검토한 배정 내역의 id와 digest를 그대로 보냅니다. 검토 내역은 최대 12시간 동안 유효합니다.
         마지막 좌석 반납 확인은 해당 좌석에만 10분 동안 유효합니다. 시간이 지나면 다시 검토하고 확인하세요.
@@ -732,7 +730,7 @@ paths:
               type: object
               required: [group, id, digest]
               properties:
-                group: { $ref: '#/components/schemas/FigmaGroup' }
+                group: { $ref: '#/components/schemas/SeatGroup' }
                 id: { $ref: '#/components/schemas/PlanId' }
                 digest: { $ref: '#/components/schemas/Digest' }
             example:
@@ -927,32 +925,14 @@ components:
         - title: SCIM 그룹과 사내 예산
           required: [fulfillment, group, approvers, canRequest, seats]
           properties:
-            id: { not: { enum: [figma] } }
             fulfillment: { type: string, enum: [groupBudget] }
             group: { $ref: '#/components/schemas/BudgetGroup' }
-        - title: Figma 수동 배정
+        - title: 수동 배정
           required: [fulfillment, group, approvers, canRequest, seats]
           properties:
-            id: { type: string, enum: [figma] }
             fulfillment: { type: string, enum: [manual] }
-            group: { $ref: '#/components/schemas/FigmaGroup' }
-            seats:
-              type: object
-              required: [View, Collab, Dev, Full]
-              additionalProperties: false
-              properties:
-                View:
-                  allOf:
-                    - { $ref: '#/components/schemas/SeatOption' }
-                    - properties:
-                        budget: { type: integer, enum: [0] }
-                Collab: { $ref: '#/components/schemas/SeatOption' }
-                Dev: { $ref: '#/components/schemas/SeatOption' }
-                Full: { $ref: '#/components/schemas/SeatOption' }
+            group: { $ref: '#/components/schemas/SeatGroup' }
         - title: 권한만 신청하는 서비스
-          properties:
-            id:
-              not: { enum: [chatgpt, figma] }
           not:
             anyOf:
               - required: [fulfillment]
@@ -988,13 +968,9 @@ components:
       pattern: '^app:[a-z][a-z0-9-]{0,45}[a-z0-9]:users$'
       description: 서비스별 좌석 신청 그룹입니다. products에 게시된 group을 그대로 사용합니다.
     BudgetGroup:
-      description: groupBudget 서비스의 좌석 그룹입니다. Figma 좌석은 SCIM 그룹에 포함되지 않습니다.
+      description: groupBudget 서비스의 좌석 그룹입니다.
       allOf:
         - { $ref: '#/components/schemas/SeatGroup' }
-        - not: { $ref: '#/components/schemas/FigmaGroup' }
-    FigmaGroup:
-      type: string
-      enum: ['app:figma:users']
     SeatCode:
       type: string
       pattern: '^[A-Za-z][A-Za-z0-9]{0,31}$'
@@ -1054,43 +1030,17 @@ components:
             expectedSeat: { type: string, nullable: true, enum: [null] }
             expectedCents: { type: integer, nullable: true, enum: [null] }
         - { $ref: '#/components/schemas/ApprovedSeat' }
-    BudgetRequest:
+    SeatRequest:
       type: object
-      description: groupBudget 서비스의 좌석이나 사내 월 예산을 신청합니다. 기본 ChatGPT 정책은 Enterprise만 허용합니다. 실제 공급자 한도와 과금에는 영향을 주지 않습니다.
+      description: 서비스에 설정된 좌석이나 사내 월 예산을 신청합니다.
       allOf:
         - { $ref: '#/components/schemas/SeatBaseline' }
       required: [group, reason, seat, cents]
       properties:
-        group: { $ref: '#/components/schemas/BudgetGroup' }
+        group: { $ref: '#/components/schemas/SeatGroup' }
         reason: { $ref: '#/components/schemas/Reason' }
         seat: { $ref: '#/components/schemas/SeatCode' }
         cents: { $ref: '#/components/schemas/Cents' }
-      oneOf:
-        - properties:
-            group: { type: string, enum: ['app:chatgpt:users'] }
-            seat: { type: string, enum: [Enterprise] }
-        - properties:
-            group: { not: { enum: ['app:chatgpt:users'] } }
-    FigmaRequest:
-      type: object
-      allOf:
-        - { $ref: '#/components/schemas/SeatBaseline' }
-      required: [group, reason, seat, cents]
-      properties:
-        group: { $ref: '#/components/schemas/FigmaGroup' }
-        reason: { $ref: '#/components/schemas/Reason' }
-        seat: { type: string, enum: [Collab, Dev, Full] }
-        cents: { $ref: '#/components/schemas/Cents' }
-    ViewRequest:
-      type: object
-      allOf:
-        - { $ref: '#/components/schemas/SeatBaseline' }
-      required: [group, reason, seat, cents]
-      properties:
-        group: { $ref: '#/components/schemas/FigmaGroup' }
-        reason: { $ref: '#/components/schemas/Reason' }
-        seat: { type: string, enum: [View] }
-        cents: { type: integer, enum: [0] }
     SeatReturn:
       type: object
       allOf:
@@ -1429,8 +1379,18 @@ components:
                   - not: { required: [returnBatchFull] }
                     properties:
                       seat: { $ref: '#/components/schemas/SeatCode' }
-        changes: { $ref: '#/components/schemas/FigmaChanges' }
-        finalReturn: { type: boolean, description: true이면 담당자가 마지막 Figma 좌석의 반납을 확인해야 합니다. }
+        assignments:
+          type: array
+          description: 운영자가 검토할 수동 좌석 서비스별 변경 내역입니다.
+          items:
+            type: object
+            required: [service, changes, finalReturn]
+            properties:
+              service: { $ref: '#/components/schemas/ServiceId' }
+              changes: { $ref: '#/components/schemas/ManualSeatChanges' }
+              finalReturn: { type: boolean }
+        changes: { $ref: '#/components/schemas/ManualSeatChanges' }
+        finalReturn: { type: boolean, description: 수동 배정 서비스가 하나일 때 마지막 좌석 반납을 확인해야 하는지 표시합니다. }
     SeatEntry:
       type: object
       required: [id, group, applicant, applicantLogin, seat, cents, reason, state, time]
@@ -1462,9 +1422,9 @@ components:
         old_cents: { type: integer, nullable: true, description: 현재 월 예산(센트) }
         seat: { type: string, nullable: true, description: Grouper의 목표 좌석 }
         cents: { type: integer, nullable: true, description: 목표 월 예산(센트) }
-    FigmaChanges:
+    ManualSeatChanges:
       type: array
-      description: 일괄 배정 담당자에게 보이는 Figma 좌석 변경 내역입니다. REVIEW는 담당자 확인이 필요합니다.
+      description: 일괄 배정 담당자에게 보이는 서비스의 좌석 변경 내역입니다. REVIEW는 담당자 확인이 필요합니다.
       items:
         allOf:
           - { $ref: '#/components/schemas/SeatComparison' }

@@ -312,7 +312,7 @@ class Permissions(unittest.TestCase):
         with patch.dict(seats), self.assertRaisesRegex(ValueError, "fulfillment"):
             del seats["fulfillment"]
             self.compile(self.app, rule)
-        for key, invalid in (("fulfillment", ["manual", "other", None]), ("options", [[], {}, [option, option]])):
+        for key, invalid in (("fulfillment", ["other", None]), ("options", [[], {}, [option, option]])):
             for value in invalid:
                 with self.subTest(field=key, value=value), patch.dict(seats, {key: value}), self.assertRaises(ValueError):
                     self.compile(self.app, rule)
@@ -348,6 +348,15 @@ class Permissions(unittest.TestCase):
                 schedule, fullSecond=full, incrementalOffset=incremental
             ), self.assertRaisesRegex(ValueError, "syncSchedule"):
                 self.compile(self.app)
+
+    def test_new_service_can_use_manual_seats(self):
+        name = self.app["metadata"]["name"]
+        self.app["spec"].update(type="saas", scim={"provisioner": "forecastDirectory"})
+        seats = dict(fulfillment="manual", request=dict(approvers=["bob"]), options=[
+            dict(code="Planner", label="예측 담당자", description="월별 예측을 작성합니다.", budget=20)])
+        rule = policy("forecast-seats", name, seats=seats)
+        data = self.compile(self.app, rule)
+        self.assertEqual(next(p for p in data["products"] if p["id"] == name)["fulfillment"], "manual")
 
     def test_backstage_publishes_only_public_fields(self):
         self.app["metadata"]["annotations"].update({
@@ -443,8 +452,6 @@ class Permissions(unittest.TestCase):
                                                   "access:org:team-" + "a" * 49]),
             (self.spec("slack", "accountProvisioningGroup"), "accountProvisioningGroup", ["access:org:Grouper-Admin"]),
             (self.spec("grouper", "licenseOperators"), "licenseOperators", [[], ["not valid"]]),
-            (self.spec("chatgpt", "seats")["seats"], "fulfillment", ["manual"]),
-            (seats, "fulfillment", ["groupBudget"]),
             (seats["request"], "approvers", [[], ["bob", "bob"]]),
             (seats, "options", [[*seats["options"], view], []]),
             (view, "code", ["Enterprise"]),

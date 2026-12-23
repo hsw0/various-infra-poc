@@ -14,7 +14,7 @@ const pages = {
   services: ['내 서비스', '내가 속하거나 관리하는 Grouper 그룹을 서비스별로 확인하세요.', MyServices],
   requests: ['내 신청', '신청한 내용과 승인 결과를 확인하세요.', PersonalHistory],
   approvals: ['승인함', '업무에 필요한 권한과 예산인지 확인한 후 결정하세요.', Approvals],
-  assignments: ['좌석 배정', '승인된 Figma 좌석을 한 번에 배정하거나 반납합니다.', Assignments],
+  assignments: ['좌석 배정', '승인된 좌석을 서비스별로 배정하거나 반납합니다.', Assignments],
 };
 const messages = {
   request: '신청을 접수했습니다. 내 신청에서 진행 상황을 확인하세요.',

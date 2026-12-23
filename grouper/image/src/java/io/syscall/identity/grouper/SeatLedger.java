@@ -11,7 +11,7 @@ import java.util.HexFormat;
 import java.util.Objects;
 import javax.sql.DataSource;
 
-/** Coordinates manual Figma seats and the internal budgets of group-based services. */
+/** Coordinates manually assigned seats and the internal budgets of group-based services. */
 public final class SeatLedger {
   private final DataSource source;
 
@@ -73,45 +73,50 @@ public final class SeatLedger {
     });
   }
 
-  public long previewFigma(String actor, String subjectId, String seat, Integer cents, String code) {
-    return transaction("figma", db -> {
-      requireOperator(db, actor);
-      if (!scalar(db, Boolean.class, """
-          SELECT EXISTS (SELECT FROM license.seat_scope WHERE target_id = 'figma' AND fulfillment = 'manual')
-          """)) throw new IllegalStateException("Figma is not a manual seat target");
-      if (subjectId != null || seat != null || cents != null || code != null) {
-        String revision = scalar(db, String.class, """
-            SELECT revision FROM license.managed_seats WHERE target_id = 'figma'
-              AND (subject_id, seat, cents) = (?, ?, ?) FOR UPDATE
-            """, subjectId, seat, cents);
-        if (revision == null || !confirmationCode("figma", subjectId, revision).equalsIgnoreCase(code)) {
-          throw new IllegalStateException("Final Figma seat changed");
-        }
-        confirmEmpty(db, "figma");
-      } else if (scalar(db, Boolean.class, """
-          SELECT EXISTS (SELECT FROM license.seat_scope JOIN license.ledger_state USING (target_id)
-            WHERE target_id = 'figma' AND NOT populated AND has_managed)
-          """)) {
-        // Even a still-valid confirmation from another preview needs a fresh review.
-        throw new IllegalStateException("Confirm the final Figma seat");
-      }
-      return publish(db, "figma");
+  public long publishManual(String service) {
+    return transaction(service, db -> {
+      requireManual(db, service);
+      return publish(db, service);
     });
   }
 
-  public long approve(long id, String actor) {
-    return transaction("figma", db -> approve(db, id, actor, null));
+  public long previewManual(String service, String actor, String subjectId, String seat, Integer cents, String code) {
+    return transaction(service, db -> {
+      requireOperator(db, actor);
+      requireManual(db, service);
+      if (subjectId != null || seat != null || cents != null || code != null) {
+        String revision = scalar(db, String.class, """
+            SELECT revision FROM license.managed_seats WHERE target_id = ?
+              AND (subject_id, seat, cents) = (?, ?, ?) FOR UPDATE
+            """, service, subjectId, seat, cents);
+        if (revision == null || !confirmationCode(service, subjectId, revision).equalsIgnoreCase(code)) {
+          throw new IllegalStateException("Final seat changed for " + service);
+        }
+        confirmEmpty(db, service);
+      } else if (scalar(db, Boolean.class, """
+          SELECT EXISTS (SELECT FROM license.seat_scope JOIN license.ledger_state USING (target_id)
+            WHERE target_id = ? AND NOT populated AND has_managed)
+          """, service)) {
+        // Even a still-valid confirmation from another preview needs a fresh review.
+        throw new IllegalStateException("Confirm the final seat for " + service);
+      }
+      return publish(db, service);
+    });
   }
 
-  public int applyFigma(long id) {
-    return transaction("figma", db -> apply(db, "figma", id, null));
+  public long approveManual(String service, long id, String actor) {
+    return transaction(service, db -> approve(db, service, id, actor, null));
   }
 
-  public int approveAndApply(long id, String digest, String actor) {
-    return transaction("figma", db -> {
+  public int applyManual(String service, long id) {
+    return transaction(service, db -> apply(db, service, id, null));
+  }
+
+  public int approveAndApply(String service, long id, String digest, String actor) {
+    return transaction(service, db -> {
       if (digest == null) throw new IllegalStateException("Plan " + id + " is not awaiting approval");
-      approve(db, id, actor, digest);
-      return apply(db, "figma", id, null);
+      approve(db, service, id, actor, digest);
+      return apply(db, service, id, null);
     });
   }
 
@@ -125,6 +130,12 @@ public final class SeatLedger {
     if (!scalar(db, Boolean.class, "SELECT EXISTS (SELECT FROM license.operators WHERE subject_id = ?)", actor)) {
       throw new IllegalStateException("Not a license operator");
     }
+  }
+
+  private static void requireManual(Connection db, String service) throws SQLException {
+    if (!scalar(db, Boolean.class, """
+        SELECT EXISTS (SELECT FROM license.seat_scope WHERE target_id = ? AND fulfillment = 'manual')
+        """, service)) throw new IllegalStateException(service + " is not a manual seat target");
   }
 
   private static String confirmEmpty(Connection db, String service) throws SQLException {
@@ -202,17 +213,17 @@ public final class SeatLedger {
     return id;
   }
 
-  private static long approve(Connection db, long id, String actor, String digest) throws SQLException {
+  private static long approve(Connection db, String service, long id, String actor, String digest) throws SQLException {
     requireOperator(db, actor);
     int updated = update(db, """
         UPDATE license.change_plan p SET approved_by = ?, approved_at = clock_timestamp()
         FROM license.plan_integrity v
-        WHERE p.id = ? AND p.target_id = 'figma' AND p.approved_by IS NULL AND p.expires_at > clock_timestamp()
+        WHERE p.id = ? AND p.target_id = ? AND p.approved_by IS NULL AND p.expires_at > clock_timestamp()
           AND NOT p.recovery AND p.fulfillment = 'manual' AND EXISTS (SELECT FROM license.seat_scope s
             WHERE s.target_id = p.target_id AND s.fulfillment = p.fulfillment)
           AND v.id = p.id AND p.digest = v.digest AND p.digest = coalesce(?::text, v.digest)
           AND EXISTS (SELECT FROM license.change_plan_item i WHERE i.plan_id = p.id AND i.status = 'PENDING')
-        """, actor, id, digest);
+        """, actor, id, service, digest);
     if (updated != 1) throw new IllegalStateException("Plan " + id + " is not awaiting approval");
     return id;
   }

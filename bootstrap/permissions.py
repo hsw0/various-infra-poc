@@ -216,9 +216,8 @@ def request_rules(request, path, *, seat=False):
 def seat_settings(name, seats):
     fields(seats, name, ("fulfillment", "request", "options"))
     fulfillment = seats["fulfillment"]
-    expected = "manual" if name == "figma" else "groupBudget"
-    if fulfillment != expected:
-        raise ValueError(f"{name}: expected {expected} seat fulfillment")
+    if fulfillment not in ("manual", "groupBudget"):
+        raise ValueError(f"{name}: expected manual or groupBudget seat fulfillment")
     rules = request_rules(seats["request"], name, seat=True)
     options = {}
     if not isinstance(seats["options"], list) or not seats["options"]:

@@ -343,9 +343,13 @@ def registerForm = { id, title, inputs, allowedGroup = null ->
 }
 // Keep form keys independent of the translated labels shown to operators.
 def actions = [[key: "list", label: "조회"]]
-if (products.figma?.fulfillment == "manual") {
-  actions.addAll([[key: "publish", label: "Figma 변경표 생성"], [key: "approve", label: "승인"],
-    [key: "apply", label: "반영 및 재시도"], [key: "confirm:figma", label: "Figma 마지막 좌석 반납 확인"]])
+def manual = seatProducts.findAll { it.fulfillment == "manual" }
+manual.each {
+  actions << [key: "publish:" + it.id, label: it.name + " 변경표 생성"]
+}
+if (manual) {
+  actions.addAll([[key: "approve", label: "승인"], [key: "apply", label: "반영 및 재시도"]])
+  manual.each { actions << [key: "confirm:" + it.id, label: it.name + " 마지막 좌석 반납 확인"] }
 }
 seatProducts.findAll { it.fulfillment == "groupBudget" }.each {
   actions << [key: "confirm:" + it.id, label: "마지막 예산 해제 확인 · " + it.id]

@@ -22,7 +22,7 @@
 | `OTHER_JOB_portalNotifications` | 15초마다 | Backstage를 함께 띄우면 [승인 요청과 결재 결과](backstage-configuration.md#저장-위치와-반영-시점)가 수신자에게 전달됩니다. |
 | `OTHER_JOB_directoryGroups` | 매분 10·40초 | 사내 앱의 회원 명단과 AD의 `Portal-*` 그룹 구성원이 일치합니다. |
 | `provisioner_incremental_<대상>`, `provisioner_full_<대상>` | 변경분 15초마다, 전체 5분마다 | 가입·탈퇴와 프로필 변경이 대상 서비스에 반영됩니다. 서비스마다 작업을 시작하는 시각이 초 단위로 다릅니다. |
-| `OTHER_JOB_membershipBudgetFull`, `OTHER_JOB_figmaPlan` | 한국 시각 08시·20시 | 서비스별 예산 대조 결과와 Figma 좌석 변경표를 봅니다. |
+| `OTHER_JOB_membershipBudgetFull`, `OTHER_JOB_manualSeatPlans` | 한국 시각 08시·20시 | 서비스별 예산 대조 결과와 수동 좌석 서비스별 변경표를 봅니다. |
 
 각 작업은 위 일정에 따라 시작합니다. 예를 들어 10시 00분 15초에 워크플로가 직원을 그룹에 추가하면 10시 00분 40초에 AD 반영 작업이 시작됩니다. 처음에는 SCIM 계정을 만들고 그룹에 가입하기까지 동기화가 두 차례 필요할 수 있습니다. 이름이나 부서만 바뀌었다면 전체 동기화 결과를 확인하세요.
 

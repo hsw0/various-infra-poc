@@ -66,5 +66,5 @@ class PortalOpenAPI(unittest.TestCase):
         self.assertNotIn("app:figma:users", portal["retainedGroups"])
         for path in ("preview", "apply"):
             group = self.body(path)["schema"]["properties"]["group"]
-            self.assertEqual(group["$ref"], "#/components/schemas/FigmaGroup")
-        self.assertEqual(self.schemas["FigmaGroup"]["enum"], ["app:figma:users"])
+            self.assertEqual(group["$ref"], "#/components/schemas/SeatGroup")
+        self.assertEqual(self.schemas["SeatGroup"]["type"], "string")

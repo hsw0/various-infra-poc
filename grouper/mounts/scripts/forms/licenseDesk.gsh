@@ -17,12 +17,11 @@ if (actor.sourceId != "ad" || !GroupFinder.findByName(GrouperSession.staticGroup
 }
 def products = new GcDbAccess().sql("select service, title, fulfillment from ext.portal_seat_products").
   selectList(Map).collectEntries { [(it.service): it] }
-def manual = products.figma?.fulfillment == "manual"
 def recover = action?.startsWith("recover:")
-def target = recover || action?.startsWith("confirm:") ? action.split(":", 2)[1] : null
-def valid = target ?
-  products[target]?.fulfillment == "groupBudget" || (manual && target == "figma") :
-  action == "list" || (manual && action in ["publish", "approve", "apply"])
+def publish = action?.startsWith("publish:")
+def target = recover || publish || action?.startsWith("confirm:") ? action.split(":", 2)[1] : null
+def valid = target ? (publish ? products[target]?.fulfillment == "manual" :
+  products[target]?.fulfillment in ["manual", "groupBudget"]) : action in ["list", "approve", "apply"]
 if (!valid) {
   out.addValidationLine("gsh_input_action", "작업을 선택하세요.")
   return
@@ -31,11 +30,11 @@ if (recover && !(id ==~ /[Rr]-[A-Fa-f0-9]{12}/)) {
   out.addValidationLine("gsh_input_id", "조회에서 한도 초과 대상자를 대조하고 R-로 시작하는 개별 반납 코드를 입력하세요.")
   return
 }
-if (target && !recover && !(id ==~ /[A-Fa-f0-9]{6}-[A-Fa-f0-9]{6}/)) {
+if (target && !recover && !publish && !(id ==~ /[A-Fa-f0-9]{6}-[A-Fa-f0-9]{6}/)) {
   out.addValidationLine("gsh_input_id", "조회에서 마지막 사용자를 확인하고 해당 서비스의 반납 확인 코드를 입력하세요.")
   return
 }
-if (action == "publish" && id) {
+if (publish && id) {
   out.addValidationLine("gsh_input_id", "새 변경표를 만들려면 번호를 비우세요.")
   return
 }
@@ -67,29 +66,28 @@ try {
     }
     batch = GrouperDataSource.ledger().recoverReturn(target, actor.id, id, !readOnly)
     show("한도 초과 건 중 한 명의 반납을 반영했습니다. 번호를 비우고 다시 조회해 남은 반납을 확인하세요.")
+  } else if (publish) {
+    batch = GrouperDataSource.ledger().publishManual(target)
   } else if (target) {
     def deadline = GrouperDataSource.ledger().confirmEmpty(target, actor.id, id)
     show(title(target, products[target].fulfillment) +
       " 반납을 확인했습니다. 처리 기한은 " + deadline + "입니다 (10분).")
-    show(products[target].fulfillment == "manual" ? "기한 안에 새 Figma 변경표를 만들고 승인한 뒤 반영하세요." :
+    show(products[target].fulfillment == "manual" ? "기한 안에 새 변경표를 만들고 승인한 뒤 반영하세요." :
       "기한 안에 월 예산 동기화를 실행하세요. 서비스 접근 권한은 별도로 동기화됩니다.")
     return
   }
   if (action in ["approve", "apply"]) {
     def service = new GcDbAccess().sql("select target_id from license.change_plan where id = ? and fulfillment = 'manual' and not recovery").
       bindVars(batch).select(String)
-    if (service != "figma") {
-      out.addValidationLine("gsh_input_id", "Figma 변경표 번호를 입력하세요. 월 예산은 동기화 작업이 처리합니다.")
+    if (products[service]?.fulfillment != "manual") {
+      out.addValidationLine("gsh_input_id", "수동 배정 변경표 번호를 입력하세요. 월 예산은 동기화 작업이 처리합니다.")
       return
     }
-  }
-  if (action == "publish") {
-    batch = GrouperDataSource.ledger().publish("figma")
-  } else if (action == "approve") {
-    GrouperDataSource.ledger().approve(batch, actor.id)
-  } else if (action == "apply") {
-    def count = GrouperDataSource.ledger().applyFigma(batch)
-    show("이번에 반영을 확인한 Figma 좌석은 " + count + "건입니다.")
+    if (action == "approve") GrouperDataSource.ledger().approveManual(service, batch, actor.id)
+    else {
+      def count = GrouperDataSource.ledger().applyManual(service, batch)
+      show("이번에 반영을 확인한 " + products[service].title + " 좌석은 " + count + "건입니다.")
+    }
   }
   if (!batch) {
     def excess = new GcDbAccess().sql("select * from license.excess_returns" + displayLogin +
@@ -139,7 +137,7 @@ try {
   }
 } catch (RuntimeException ex) {
   out.addOutputLine("error", recover ?
-    "개별 반납을 확인하지 못했습니다. 다시 조회해 한도 초과 여부와 대상자, 코드를 대조하세요." : target ?
+    "개별 반납을 확인하지 못했습니다. 다시 조회해 한도 초과 여부와 대상자, 코드를 대조하세요." : target && !publish ?
     "반납을 확인하지 못했습니다. 다시 조회해 마지막 사용자와 반납 확인 코드를 대조하세요." :
     "처리하지 못했습니다. 조회에서 마지막 사용자 반납 여부, 변경표 번호, 승인 상태와 만료 시각을 확인하세요.")
 }

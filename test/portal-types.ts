@@ -146,6 +146,7 @@ export interface PortalData {
     seats: (Comparison & { service: string })[];
     history: SeatRequest[];
     approvals: SeatRequest[];
+    assignments?: { service: string; changes: SeatChange[]; finalReturn: boolean }[];
     changes: SeatChange[];
     finalReturn: boolean;
   };

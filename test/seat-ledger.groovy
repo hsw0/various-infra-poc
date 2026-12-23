@@ -25,7 +25,7 @@ def denied = { String expected, Closure action ->
     assert failure.cause == null && failure.message.contains(expected) : failure
   }
 }
-def approved = { -> ledger.approve(ledger.publish('figma'), 'bob') }
+def approved = { -> ledger.approveManual('figma', ledger.publish('figma'), 'bob') }
 def race = { String rejection, Closure operation ->
   def start = new CyclicBarrier(2)
   def pool = Executors.newFixedThreadPool(2)
@@ -103,17 +103,17 @@ source('svc_toolbox', 'TOOLBOX_DB_PASSWORD').connection.withCloseable { admin ->
   }
   assert one('SELECT count(*) FROM change_plan') == 0
 
-  def first = ledger.previewFigma('bob', null, null, null, null)
+  def first = ledger.previewManual('figma', 'bob', null, null, null, null)
   assert one("SELECT string_agg(subject_id || action, ',' ORDER BY subject_id) FROM worklist WHERE plan_id = $first") ==
     '1ADD,2UPDATE,3REMOVE,4REVIEW,5REVIEW,7REVIEW'
   def batch = ledger.publish('figma')
   assert one("""SELECT count(*) FROM worklist x JOIN worklist y USING (ticket)
                 WHERE x.plan_id = $first AND y.plan_id = $batch""") == 6
-  denied('not awaiting approval') { ledger.approve(first, 'bob') }
-  denied('Not a license operator') { ledger.approve(batch, 'alice') }
-  denied('unapproved') { ledger.applyFigma(batch) }
+  denied('not awaiting approval') { ledger.approveManual('figma', first, 'bob') }
+  denied('Not a license operator') { ledger.approveManual('figma', batch, 'alice') }
+  denied('unapproved') { ledger.applyManual('figma', batch) }
   denied('unapproved') { ledger.applyBudget('figma', batch, '{"1":"ADD"}') }
-  denied('not awaiting approval') { ledger.approveAndApply(batch, '0' * 64, 'bob') }
+  denied('not awaiting approval') { ledger.approveAndApply('figma', batch, '0' * 64, 'bob') }
 
   // Switching a service to automatic fulfillment cannot convert an existing manual plan.
   def figmaMode = { String mode ->
@@ -125,22 +125,22 @@ source('svc_toolbox', 'TOOLBOX_DB_PASSWORD').connection.withCloseable { admin ->
   assert one("SELECT group_id FROM budget_targets WHERE target_id = 'figma'") == 'f'
   assert one("SELECT max_cents FROM seat_options WHERE target_id = 'figma' AND seat = 'View'") == 2147483647
   assert one("SELECT count(*) FROM budget_input WHERE plan_id = $batch") == 0
-  denied('not a manual seat target') { ledger.previewFigma('bob', null, null, null, null) }
-  denied('not awaiting approval') { ledger.approve(batch, 'bob') }
+  denied('not a manual seat target') { ledger.previewManual('figma', 'bob', null, null, null, null) }
+  denied('not awaiting approval') { ledger.approveManual('figma', batch, 'bob') }
   denied('unapproved') { ledger.applyBudget('figma', batch, '{"1":"ADD"}') }
   figmaMode('manual')
 
   // If application fails, approval must roll back with it.
   def digest = one("SELECT digest FROM change_plan WHERE id = $batch")
   exec("UPDATE grouper.grouper_groups SET enabled = 'F' WHERE id = 'f'")
-  denied('Incomplete') { ledger.approveAndApply(batch, digest, 'bob') }
+  denied('Incomplete') { ledger.approveAndApply('figma', batch, digest, 'bob') }
   assert one("SELECT approved_by IS NULL FROM change_plan WHERE id = $batch")
   exec("UPDATE grouper.grouper_groups SET enabled = 'T' WHERE id = 'f'")
 
   // Two operators confirm the same preview. Only one can write the three changes.
-  def approvals = race('not awaiting approval') { actor -> ledger.approveAndApply(batch, digest, actor) }
+  def approvals = race('not awaiting approval') { actor -> ledger.approveAndApply('figma', batch, digest, actor) }
   assert approvals == [-1, 3]
-  assert ledger.applyFigma(batch) == 0
+  assert ledger.applyManual('figma', batch) == 0
   assert one("SELECT count(*) FROM worklist WHERE plan_id = $batch AND status = 'VERIFIED' AND attempts = 1") == 3
   assert one("SELECT count(*) FROM observed_seats WHERE subject_id IN ('4','5')") == 2
   assert one("SELECT cents FROM observed_seats WHERE subject_id = '1'") == 0
@@ -154,7 +154,7 @@ source('svc_toolbox', 'TOOLBOX_DB_PASSWORD').connection.withCloseable { admin ->
                 FROM budget_input WHERE plan_id = $autoId""")
   assert one("""SELECT group_id = 'v' AND subject_id = '1' AND seat = 'Host' AND cents = '2000'
                 FROM budget_input WHERE plan_id = $videoId""")
-  denied('not awaiting approval') { ledger.approve(autoId, 'bob') }
+  denied('not awaiting approval') { ledger.approveManual('figma', autoId, 'bob') }
   denied('unapproved') { ledger.applyBudget('video', autoId, '{"1":"ADD"}') }
   denied('unapproved') { ledger.applyBudget('chatgpt', videoId, '{"1":"ADD"}') }
   assert ledger.applyBudget('chatgpt', autoId, '{"2":"ADD"}') == 0
@@ -185,7 +185,7 @@ source('svc_toolbox', 'TOOLBOX_DB_PASSWORD').connection.withCloseable { admin ->
     UPDATE observed_seats SET cents = 700 WHERE subject_id = '2';
     DELETE FROM observed_seats WHERE subject_id = '9';
   ''')
-  assert ledger.applyFigma(batch) == 1
+  assert ledger.applyManual('figma', batch) == 1
   assert one("SELECT count(*) FROM worklist WHERE plan_id = $batch AND status = 'STALE'") == 2
   assert one("SELECT count(*) FROM observed_seats WHERE subject_id = '8'") == 0
   assert one("SELECT cents FROM observed_seats WHERE subject_id = '2'") == 700
@@ -194,19 +194,19 @@ source('svc_toolbox', 'TOOLBOX_DB_PASSWORD').connection.withCloseable { admin ->
   exec("UPDATE observed_seats SET cents = 600 WHERE subject_id = '6'")
   batch = approved()
   exec("ALTER TABLE observed_seats ADD CONSTRAINT unavailable CHECK (subject_id <> '6') NOT VALID")
-  assert ledger.applyFigma(batch) == 1
+  assert ledger.applyManual('figma', batch) == 1
   assert one("SELECT status = 'FAILED' AND error = '23514' FROM worklist WHERE plan_id = $batch AND subject_id = '6'")
   exec('ALTER TABLE observed_seats DROP CONSTRAINT unavailable')
-  assert ledger.applyFigma(batch) == 1
+  assert ledger.applyManual('figma', batch) == 1
   assert one("SELECT attempts FROM worklist WHERE plan_id = $batch AND subject_id = '2'") == 1
   assert one("SELECT attempts FROM worklist WHERE plan_id = $batch AND subject_id = '6'") == 2
   exec("UPDATE observed_seats SET cents = 400 WHERE subject_id = '6'")
   batch = approved()
   exec("UPDATE change_plan_item SET snapshot.new_cents = 900 WHERE plan_id = $batch AND subject_id = '6'")
-  denied('changed') { ledger.applyFigma(batch) }
+  denied('changed') { ledger.applyManual('figma', batch) }
   batch = approved()
   exec("UPDATE change_plan SET expires_at = clock_timestamp() WHERE id = $batch")
-  denied('expired') { ledger.applyFigma(batch) }
+  denied('expired') { ledger.applyManual('figma', batch) }
   assert one("SELECT cents FROM observed_seats WHERE subject_id = '6'") == 400
 
   // Four managed seats permit two returns, without consuming another service's allowance.
@@ -241,7 +241,7 @@ source('svc_toolbox', 'TOOLBOX_DB_PASSWORD').connection.withCloseable { admin ->
   assert one("SELECT count(*) FROM change_plan_item WHERE plan_id = $batch") == 1
   assert one("SELECT digest = (SELECT digest FROM plan_integrity WHERE id = $batch) FROM change_plan WHERE id = $batch")
   denied('Excess return changed') { ledger.recoverReturn('figma', 'bob', code, false) }
-  denied('unapproved') { ledger.applyFigma(batch) }
+  denied('unapproved') { ledger.applyManual('figma', batch) }
   assert one("SELECT count(*) FROM observed_seats WHERE target_id = 'figma' AND managed") == 3
   def code1 = excessCode('figma', '1')
   batch = ledger.recoverReturn('figma', 'jisoo.han', excessCode('figma', '2'), false)
@@ -286,15 +286,15 @@ source('svc_toolbox', 'TOOLBOX_DB_PASSWORD').connection.withCloseable { admin ->
   denied('Expected a final') { ledger.confirmEmpty('figma', 'bob', budgetCode) }
   exec("DELETE FROM observed_seats WHERE target_id = 'figma' AND managed AND subject_id <> '1'")
   def firstCode = returnCode('figma')
-  denied('Final Figma seat changed') { ledger.previewFigma('bob', '2', 'View', 0, firstCode) }
-  denied('Final Figma seat changed') { ledger.previewFigma('bob', '1', 'Dev', 0, firstCode) }
-  denied('Final Figma seat changed') { ledger.previewFigma('bob', '1', 'View', 1, firstCode) }
-  denied('Final Figma seat changed') { ledger.previewFigma('bob', '1', 'View', 0, null) }
+  denied('Final seat changed for figma') { ledger.previewManual('figma', 'bob', '2', 'View', 0, firstCode) }
+  denied('Final seat changed for figma') { ledger.previewManual('figma', 'bob', '1', 'Dev', 0, firstCode) }
+  denied('Final seat changed for figma') { ledger.previewManual('figma', 'bob', '1', 'View', 1, firstCode) }
+  denied('Final seat changed for figma') { ledger.previewManual('figma', 'bob', '1', 'View', 0, null) }
   assert one("SELECT allow_empty_until FROM target WHERE target_id = 'figma'") == null
-  batch = ledger.previewFigma('bob', '1', 'View', 0, firstCode)
-  denied('Confirm the final Figma seat') { ledger.previewFigma('bob', null, null, null, null) }
+  batch = ledger.previewManual('figma', 'bob', '1', 'View', 0, firstCode)
+  denied('Confirm the final seat for figma') { ledger.previewManual('figma', 'bob', null, null, null, null) }
   assert one("SELECT max(id) FROM change_plan WHERE target_id = 'figma'") == batch
-  denied('unapproved') { ledger.applyFigma(batch) }
+  denied('unapproved') { ledger.applyManual('figma', batch) }
 
   // Employee 1 must keep their seat until the replacement is actually assigned.
   exec("INSERT INTO grouper.grouper_memberships VALUES ('f2','2','f')")
@@ -304,17 +304,17 @@ source('svc_toolbox', 'TOOLBOX_DB_PASSWORD').connection.withCloseable { admin ->
   }
   budget(null)
   batch = approved()
-  assert ledger.applyFigma(batch) == 0
+  assert ledger.applyManual('figma', batch) == 0
   assert one("SELECT status FROM worklist WHERE plan_id = $batch AND subject_id = '2'") == 'REVIEW'
   budget(1000)
   batch = approved()
   budget(1200)
-  assert ledger.applyFigma(batch) == 0
+  assert ledger.applyManual('figma', batch) == 0
   assert one("SELECT status FROM worklist WHERE plan_id = $batch AND subject_id = '2'") == 'STALE'
   assert one("SELECT status FROM worklist WHERE plan_id = $batch AND subject_id = '1'") == 'FAILED'
   assert one("SELECT final_seat->>'subject_id' FROM ledger_state WHERE target_id = 'figma'") == '1'
   batch = approved()
-  assert ledger.applyFigma(batch) == 2
+  assert ledger.applyManual('figma', batch) == 2
   exec("DELETE FROM grouper.grouper_memberships WHERE id = 'f2'")
   denied('Confirm empty') { ledger.publish('figma') }
   // The desk still shows employee 1. Employee 2 is now the last person instead.
@@ -329,7 +329,7 @@ source('svc_toolbox', 'TOOLBOX_DB_PASSWORD').connection.withCloseable { admin ->
   ledger.confirmEmpty('figma', 'bob', returnCode('figma'))
   batch = approved()
   exec("UPDATE observed_seats SET cents = cents + 1 WHERE target_id = 'figma' AND subject_id = '2'")
-  denied('Confirm empty') { ledger.applyFigma(batch) }
+  denied('Confirm empty') { ledger.applyManual('figma', batch) }
   denied('Confirm empty') { ledger.publish('figma') }
 
   // Block the last deletion once. An unchanged row can reuse the same confirmation.
@@ -340,11 +340,11 @@ source('svc_toolbox', 'TOOLBOX_DB_PASSWORD').connection.withCloseable { admin ->
       FOREIGN KEY (target_id, group_id, source_id, subject_id) REFERENCES observed_seats);
     INSERT INTO held_seat VALUES ('figma','f','ad','2');
   ''')
-  assert ledger.applyFigma(batch) == 0
+  assert ledger.applyManual('figma', batch) == 0
   assert one("SELECT status = 'FAILED' AND error = '23503' FROM worklist WHERE plan_id = $batch AND subject_id = '2'")
   assert one("SELECT allow_empty_until::text FROM target WHERE target_id = 'figma'") == deadline
   exec('DROP TABLE held_seat')
-  assert ledger.applyFigma(batch) == 1
+  assert ledger.applyManual('figma', batch) == 1
   assert one("SELECT status = 'VERIFIED' AND attempts = 2 FROM worklist WHERE plan_id = $batch AND subject_id = '2'")
   assert one("SELECT count(*) FROM observed_seats WHERE target_id = 'figma' AND NOT managed") == 1
   assert !one("SELECT rc.full FROM return_capacity rc WHERE target_id = 'figma'")
@@ -401,21 +401,41 @@ source('svc_toolbox', 'TOOLBOX_DB_PASSWORD').connection.withCloseable { admin ->
     INSERT INTO grouper.grouper_members (id, subject_id, subject_identifier2) VALUES ('new', '$replacementId', 'hana.kim');
   """)
   assert returnCode('figma') == priorCode
-  denied('Not a license operator') { ledger.previewFigma('seat.operator', employeeId, 'Dev', 1500, priorCode) }
-  denied('Final Figma seat changed') { ledger.previewFigma(operatorId, 'hana.kim', 'Dev', 1500, priorCode) }
-  denied('Final Figma seat changed') { ledger.previewFigma(operatorId, replacementId, 'Dev', 1500, priorCode) }
-  batch = ledger.previewFigma(operatorId, employeeId, 'Dev', 1500, priorCode)
-  assert ledger.approve(batch, operatorId) == batch
-  assert ledger.applyFigma(batch) == 1
+  denied('Not a license operator') { ledger.previewManual('figma', 'seat.operator', employeeId, 'Dev', 1500, priorCode) }
+  denied('Final seat changed for figma') { ledger.previewManual('figma', operatorId, 'hana.kim', 'Dev', 1500, priorCode) }
+  denied('Final seat changed for figma') { ledger.previewManual('figma', operatorId, replacementId, 'Dev', 1500, priorCode) }
+  batch = ledger.previewManual('figma', operatorId, employeeId, 'Dev', 1500, priorCode)
+  assert ledger.approveManual('figma', batch, operatorId) == batch
+  assert ledger.applyManual('figma', batch) == 1
   assert one("""SELECT subject_id = '$employeeId' AND approved_by = '$operatorId' FROM worklist
                 WHERE plan_id = $batch AND status = 'VERIFIED'""")
   // The same employee received an identical seat after the operator checked the old one.
   exec("INSERT INTO observed_seats VALUES ('figma','f','ad','$employeeId','Dev',1500,true)")
-  denied('Final Figma seat changed') { ledger.previewFigma(operatorId, employeeId, 'Dev', 1500, priorCode) }
+  denied('Final seat changed for figma') { ledger.previewManual('figma', operatorId, employeeId, 'Dev', 1500, priorCode) }
   assert one("SELECT max(id) FROM change_plan WHERE target_id = 'figma'") == batch
   assert one("SELECT allow_empty_until FROM target WHERE target_id = 'figma'") == null
-  batch = ledger.previewFigma(operatorId, employeeId, 'Dev', 1500, returnCode('figma'))
-  assert ledger.applyFigma(ledger.approve(batch, operatorId)) == 1
+  batch = ledger.previewManual('figma', operatorId, employeeId, 'Dev', 1500, returnCode('figma'))
+  assert ledger.applyManual('figma', ledger.approveManual('figma', batch, operatorId)) == 1
   assert one('SELECT count(*) FROM target WHERE allow_empty_until IS NOT NULL OR allow_empty_seat IS NOT NULL') == 0
+
+  // A second manual service has its own plan and ledger rows.
+  exec('''
+    UPDATE grouper.grouper_config SET config_value_clob =
+      (config_value_clob::jsonb || jsonb_build_object('products', config_value_clob::jsonb->'products' ||
+        '[{"id":"studio","group":"app:studio:users","name":"Studio","fulfillment":"manual","seats":{"Editor":{}}}]'::jsonb))::text
+      WHERE config_key = 'portal.syscall.catalog';
+    INSERT INTO grouper.grouper_groups VALUES ('studio-group','app:studio:users');
+    INSERT INTO target (target_id, group_id) VALUES ('studio','studio-group');
+    INSERT INTO grouper.grouper_memberships VALUES ('studio-seat','2','studio-group');
+    INSERT INTO grouper.grouper_aval_asn_mship_v VALUES
+      ('studio-seat','app:license:seatType','Editor',NULL), ('studio-seat','app:license:monthlyLimitCents',NULL,1200);
+  ''')
+  batch = ledger.previewManual('studio', 'bob', null, null, null, null)
+  digest = one("SELECT digest FROM change_plan WHERE id = $batch")
+  denied('not awaiting approval') { ledger.approveAndApply('figma', batch, digest, 'bob') }
+  denied('not awaiting approval') { ledger.approveManual('figma', batch, 'bob') }
+  denied('unapproved') { ledger.applyManual('studio', batch) }
+  assert ledger.approveAndApply('studio', batch, digest, 'bob') == 1
+  assert one("SELECT seat FROM observed_seats WHERE target_id = 'studio' AND subject_id = '2'") == 'Editor'
 }
 println 'Verified budget and seat changes, concurrency, drift, retries, excess and final returns, and renamed accounts'

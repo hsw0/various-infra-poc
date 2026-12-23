@@ -84,7 +84,7 @@ Figma의 **팀 권한**은 [제품 디자인과 브랜드 디자인](workflows.m
 
 | [Grouper 예약 작업][jobs] | 처리 범위 |
 | --- | --- |
-| `OTHER_JOB_figmaPlan` | [Figma 변경표](../grouper/image/src/rootfs/opt/grouper/grouperWebapp/WEB-INF/classes/grouper-licenses.properties)만 발행합니다. 운영자의 승인과 반영이 필요합니다. |
+| `OTHER_JOB_manualSeatPlans` | [수동 좌석 서비스별 변경표](../grouper/image/src/rootfs/opt/grouper/grouperWebapp/WEB-INF/classes/grouper-licenses.properties)를 발행합니다. 운영자의 승인과 반영이 필요합니다. |
 | `OTHER_JOB_membershipBudgetFull` | [공통 예산 작업](grouper-configuration.md#공통-예산-작업)이 `groupBudget` 서비스마다 전체 명단과 원장을 비교합니다. `provisioner.membershipBudget.readOnly = true`에서는 변경표만 남깁니다. |
 
 사내 원장에 월 예산을 기록하는 실습은 **첫 30달러 승인 직후**, 45달러로 변경하기 전에 시작합니다. **쓰기를 켜면 모든 `groupBudget` 서비스에 적용됩니다.** 기본 구성에서는 ChatGPT Enterprise가 해당합니다.
