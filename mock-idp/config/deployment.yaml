@@ -53,9 +53,15 @@ spec:
               drop:
                 - ALL
             allowPrivilegeEscalation: false
+          resources:
+            requests:
+              cpu: 50m
+              memory: 96Mi
+            limits:
+              memory: 256Mi
           env:
             - name: JAVA_TOOL_OPTIONS
-              value: -Xms64m -Xmx96m -XX:+AlwaysPreTouch -XX:ActiveProcessorCount=2
+              value: -Xms64m -Xmx96m -XX:+UseZGC -XX:ZUncommitDelay=60 -XX:+AlwaysPreTouch -XX:ActiveProcessorCount=2
             - name: JSON_CONFIG_PATH
               value: /run/configmaps/mock-idp/config.json
             - name: LANG
