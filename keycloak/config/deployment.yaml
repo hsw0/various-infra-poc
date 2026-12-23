@@ -143,18 +143,6 @@ spec:
                 path: realms/world/application.yaml
               - key: authentication.yaml
                 path: realms/world/authentication.yaml
-              - key: aspire.yaml
-                path: realms/world/clients/aspire.yaml
-              - key: backstage.yaml
-                path: realms/world/clients/backstage.yaml
-              - key: gateway.yaml
-                path: realms/world/clients/gateway.yaml
-              - key: grouper.yaml
-                path: realms/world/clients/grouper.yaml
-              - key: kubernetes.yaml
-                path: realms/world/clients/kubernetes.yaml
-              - key: scim-ui.yaml
-                path: realms/world/clients/scim-ui.yaml
               - key: federation.yaml
                 path: realms/world/federation.yaml
               - key: groups.yaml

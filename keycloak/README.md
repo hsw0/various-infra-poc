@@ -89,7 +89,7 @@ Keycloak은 로그인할 때 **직원이 해당 앱을 열 수 있는지** 확�
 
 1. [공개 클라이언트](mounts/realms/world/clients/aspire.yaml) 또는 [서버가 시크릿을 보관하는 클라이언트](mounts/realms/world/clients/grouper.yaml)를 참고해 `clients/`에 YAML 파일을 추가합니다. `name`에는 계정 콘솔에 표시할 이름을, `baseUrl`에는 앱의 홈 주소를 넣습니다. 콜백 주소는 앱에서 쓰는 주소와 포트, 경로까지 일치시킵니다. PKCE는 `S256`을 씁니다.
 2. 시크릿이 필요하면 [poc-init](../bootstrap/bin/poc-init)에서 앱과 Keycloak 파일 Vault에 같은 값을 전달합니다. 예를 들어 `${vault.grouper-oidc}`는 `/run/secrets/vault/world_grouper-oidc`를 가리킵니다. YAML에는 참조만 남깁니다.
-3. 앱의 `signin` 역할을 정의하고 `groups.yaml`에서 대상 그룹에 연결합니다. [내보내기 목록](../scripts/export-config.sh)에 새 파일을 넣습니다. [reconcile.sh](mounts/reconcile.sh)가 `clients/*.yaml`을 읽습니다.
+3. 앱의 `signin` 역할을 정의하고 `groups.yaml`에서 대상 그룹에 연결합니다. 새 YAML을 Git에 추가하면 [내보내기 스크립트](../scripts/export-config.sh)가 소스 파일을 수집하고 [배포 실행기](../scripts/k8s/manifests.py)가 `clients/`에 마운트합니다. 다음 기동에서 [reconcile.sh](mounts/reconcile.sh)가 해당 파일을 읽습니다.
 
 **새 앱을 등록할 때는 `defaultClientScopes`와 `optionalClientScopes`를 모두 생략하세요.** 그러면 앱이 `world`의 기본 범위를 상속합니다. AD 계정으로 로그인하면 [토큰의 `sub`](immutable-id.md#앱에서-받는-토큰)에 직원의 `mS-DS-ConsistencyGuid`가 들어갑니다. 앱에서 `subject-from-ConsistencyGuid`를 따로 요청할 필요가 없습니다.
 
