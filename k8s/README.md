@@ -56,7 +56,7 @@ Valkey는 공식 차트의 단일 노드 기본값을 따릅니다.
 - [실행기](../scripts/k8s/manifests.py)가 Service의 `poc.localhost/host-aliases`와 실제 ClusterIP로 Pod의 `hostAliases`를 설정합니다. 이미지 다이제스트와 Secret 값도 기동할 때 연결합니다.
 - [공개 파일 목록](../scripts/export-config.sh)과 각 Pod 템플릿의 `configMap.items`에 함께 지정한 파일을 서비스별 ConfigMap으로 올립니다. 파일을 수정하면 Pod 템플릿의 체크섬이 달라져 Pod가 교체됩니다. [Backstage](../backstage/config/deployment.yaml)는 `portal`의 ConfigMap 두 개(`backstage-config`, `backstage-catalog`)와 Secret 하나(`backstage-oidc`)를 마운트합니다. 이 중 `backstage-catalog`와 `backstage-oidc`는 초기화할 때 Toolbox가 만듭니다.
 - [네임스페이스](config/namespaces.yaml)는 대체로 서비스 이름을 따릅니다. Backstage는 `portal`, PostgreSQL은 `poc-datastore`에 두고 Valkey는 Gateway와 함께 `poc-gateway`에 둡니다. 기동 스크립트에서 `eg-extension`으로 부르는 오류 확장 서버는 `envoygateway-system`에서 `custom-extension`이라는 이름으로 배포합니다.
-- `scimsandbox`의 `scim` Service는 `scim-server-impl-go`로, `scim-ui` Service는 `scim-server-ui-spring`으로 연결됩니다. [ReferenceGrant](../scim/config/reference-grant.yaml) 하나로 `poc-gateway`의 HTTPRoute가 두 Service를 참조할 수 있도록 허용합니다.
+- `scimsandbox`의 `scim` Service는 `scim-server-impl-go`로, `scim-ui` Service는 `scim-server-ui-spring`으로 연결됩니다. [ReferenceGrant](../scimsandbox/config/reference-grant.yaml) 하나로 `poc-gateway`의 HTTPRoute가 두 Service를 참조할 수 있도록 허용합니다.
 - `observability`의 [두 Service](../aspire/config/service.yaml)는 같은 `aspire-dashboard` Pod로 연결됩니다. 브라우저 요청은 `aspire`로, 로그·트레이스·메트릭은 `otel-collector`로 보냅니다.
 - Envoy Gateway가 Gateway와 EnvoyProxy를 읽어 프록시를 배포합니다. 요청 제한을 켜면 RLS도 배포합니다. cert-manager와 Envoy Gateway가 발급한 인증서와 개인 키는 클러스터의 Secret에 저장됩니다. Pod에 필요한 공개 CA는 [ClusterTrustBundle](../docs/poc-infra.md#인증서와-키-갱신)로 배포합니다. 호스트에는 HTTPS 검증용 공개 CA 인증서만 복사합니다.
 - 기본 구성의 HTTPRoute 28개 중 21개는 [Gateway 설정](../gateway/config/)에 있습니다. [포털 동기화](../bootstrap/sync_access.py)는 앱 3개에 각각 로그인용과 로그아웃용 라우트를 하나씩 등록하고 SCIM 라우트 1개를 추가합니다. 생성한 라우트와 정책이 바뀌면 Kubernetes API에서 먼저 검증합니다.
@@ -95,7 +95,7 @@ Toolbox가 만든 설정과 비밀값은 각각 ConfigMap과 Secret으로 배포
 | --- | --- |
 | [Grouper와 좌석 원장](../grouper/mounts/postgres/) | `grouper-sql` |
 | [Keycloak](../keycloak/mounts/postgres/) | `keycloak-sql` |
-| [SCIM과 UI](../scim/mounts/postgres/) | `scim-sql` |
+| [SCIM과 UI](../scimsandbox/mounts/postgres/) | `scim-sql` |
 | [Backstage](../backstage/mounts/postgres/) | `backstage-sql` |
 
 ## 영속 데이터

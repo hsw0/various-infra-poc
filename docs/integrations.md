@@ -8,13 +8,13 @@
 | [Grouper 워커](../grouper/mounts/scripts/notifications.gsh) | [Backstage 알림 API](backstage-configuration.md#저장-위치와-반영-시점) | 워커가 결재 대상과 전송 기록을 관리합니다. Backstage에는 Grouper DB 접속 권한이 없습니다. |
 | [Grouper의 SCIM 연결](scim.md#연결과-조회) | 서비스별 SCIM 2.0 `Users`와 `Groups` | Grouper에는 SCIM DB 접속 권한이 없습니다. 직원 프로필은 마지막 동기화 결과를 보여 주고, 반납과 복직은 대상 서비스에서 다시 확인합니다. |
 | Grouper와 Keycloak | AD의 LDAPS, Kerberos | [계정 식별자](ad-identity.md)를 유지합니다. 이름이나 DN을 재사용해도 이전 직원의 권한이 새 직원에게 넘어가면 안 됩니다. |
-| [Slack 중계기](../relay/image/src/main.go) | Grouper ESB의 멤버십 변경과 Slack `chat.postMessage` | 채널과 토큰을 설정하지 않으면 로그만 남깁니다. 포털 결재와 실제 그룹 가입은 시점이 다릅니다. |
+| [Slack 중계기](../slack-relay/image/src/main.go) | Grouper ESB의 멤버십 변경과 Slack `chat.postMessage` | 채널과 토큰을 설정하지 않으면 로그만 남깁니다. 포털 결재와 실제 그룹 가입은 시점이 다릅니다. |
 | [Headlamp](../headlamp/config/values.yaml)와 [부하 제어](../loadshed/image/metrics.go) | Kubernetes API와 `metrics.k8s.io` | 로그인한 직원과 부하 제어용 서비스 계정의 RBAC를 구분합니다. |
 | [좌석 운영 도구](../scripts/license_ws.py) | Grouper Web Services | 예산과 좌석 원장은 이 프로젝트의 Grouper 확장입니다. 원장 쓰기만 같은 DB의 `license` 스키마에 전용 계정으로 연결합니다. |
 
 ### 실습용 서버와 운영 도구가 직접 읽는 데이터
 
-- [SCIM 관리 UI](../scim-ui/config/deployment.yaml)는 [SCIM 모의 서버](../scim/config/deployment.yaml)와 DB를 공유합니다. 별도 계정 `svc_scim_ui`가 `scim` 스키마를 읽고 씁니다. [워크스페이스와 토큰 해시 등록](../scim/mounts/postgres/init.sql), [등록 충돌 검사](../scim/mounts/postgres/check.sql)는 Toolbox가 실행합니다. 외부 공급자에게는 해당 서버의 관리 화면과 등록 절차를 사용하세요.
+- [SCIM 관리 UI](../scimsandbox/config/deployment-ui.yaml)는 [SCIM 모의 서버](../scimsandbox/config/deployment-server.yaml)와 DB를 공유합니다. 별도 계정 `svc_scim_ui`가 `scim` 스키마를 읽고 씁니다. [워크스페이스와 토큰 해시 등록](../scimsandbox/mounts/postgres/init.sql), [등록 충돌 검사](../scimsandbox/mounts/postgres/check.sql)는 Toolbox가 실행합니다. 외부 공급자에게는 해당 서버의 관리 화면과 등록 절차를 사용하세요.
 - [초기화](../start.sh)는 Grouper 작업 로그와 테이블 생성 여부를 확인합니다. [Samba 초기화](../ad/mounts/ad.sh)는 로컬 LDB를 사용합니다. [복구 전후 대조](../scripts/portal-state.sh)와 [SCIM 테스트](../test/portal-scim.ts)는 실습 서버에 저장된 원본 데이터를 확인합니다. 이 도구를 외부 환경에 그대로 적용할 수는 없습니다.
 - [Keycloak LDAP 패치](../keycloak/image/ldap/consistency-guid.patch)는 Keycloak의 내부 Java 구현에 의존합니다. [RLS 빌드](../loadshed/image/build.sh)는 고정한 Envoy ratelimit 소스에서 AWS 인증 코드를 교체합니다. 두 제품의 버전을 올릴 때는 해당 소스도 대조합니다.
 

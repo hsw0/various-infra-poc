@@ -59,6 +59,9 @@ WORKLOAD_FILES.update(
         "postgres": ROOT / "postgres/config/statefulset.yaml",
         "grouper-web": ROOT / "grouper/config/deployment-web.yaml",
         "grouper-worker": ROOT / "grouper/config/deployment-worker.yaml",
+        "scim-server-impl-go": ROOT / "scimsandbox/config/deployment-server.yaml",
+        "scim-server-ui-spring": ROOT / "scimsandbox/config/deployment-ui.yaml",
+        "relay": ROOT / "slack-relay/config/deployment.yaml",
     }
 )
 VALUES = {
@@ -87,7 +90,7 @@ CONFIG_SOURCES = {
     "mock-idp-config": "mock-idp/mounts",
     "portal-config": "portal/config",
     "postgres-init": "postgres/mounts",
-    "scim-sql": "scim/mounts/postgres",
+    "scim-sql": "scimsandbox/mounts/postgres",
     "tests-code": "tests",
     "toolbox-bootstrap": "bootstrap",
     "toolbox-kubeconfig": "toolbox/config",
@@ -225,8 +228,9 @@ def resource(kind, name, *, namespace, **fields):
 
 def services():
     # eg-extension uses a Unix socket, and the Grouper daemon does not serve requests.
+    scim = {"scim-server-impl-go": "service-server.yaml", "scim-server-ui-spring": "service-ui.yaml"}
     paths = {
-        path.with_name("service.yaml")
+        path.with_name(scim.get(name, "service.yaml"))
         for name, path in WORKLOAD_FILES.items()
         if name not in {"custom-extension", "grouper-worker"}
     }

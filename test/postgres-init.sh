@@ -66,7 +66,7 @@ kube wait --for=condition=Ready "$cluster" --timeout=90s
 
 # Test the checkout against the same PostgreSQL and Java runtime as the stack.
 # shellcheck disable=SC2016
-tar -cf - {backstage,grouper,keycloak,scim}/mounts/postgres/*.sql scim/mounts/postgres/schema/sql/*.sql \
+tar -cf - {backstage,grouper,keycloak,scimsandbox}/mounts/postgres/*.sql scimsandbox/mounts/postgres/schema/sql/*.sql \
   test/{licenses,workflow-notifications,seat-requests}.sql |
   kube exec -i "$cluster" -c toolbox -- sh -eu -c '
   cd "$(mktemp -d)"
@@ -83,7 +83,7 @@ tar -cf - {backstage,grouper,keycloak,scim}/mounts/postgres/*.sql scim/mounts/po
     FROM pg_roles WHERE rolname=current_user")" = "svc_toolbox|f|t|t|f|f"
   test "$(psql -XAt -c "SELECT count(*) FROM pg_roles WHERE rolname LIKE \$\$svc_%\$\$")" = 1
   # A different template1 collation also catches a missing TEMPLATE template0.
-  for service in grouper keycloak scim; do
+  for service in grouper keycloak scimsandbox; do
     psql -Xq -v ON_ERROR_STOP=1 -f "$service/mounts/postgres/init.sql"
   done
   psql -Xq -v ON_ERROR_STOP=1 -v license_sql="$sql/licenses.sql" \
@@ -91,7 +91,7 @@ tar -cf - {backstage,grouper,keycloak,scim}/mounts/postgres/*.sql scim/mounts/po
     -v backstage_sql="$PWD/backstage/mounts/postgres/init.sql" -f test/licenses.sql \
     -c "\connect postgres" -c "CREATE DATABASE ledger WITH TEMPLATE grouper OWNER svc_grouper" \
     -f test/workflow-notifications.sql -f test/seat-requests.sql -f "$sql/employment.sql" -f "$sql/employment.sql"
-  for service in grouper keycloak scim backstage; do
+  for service in grouper keycloak scimsandbox backstage; do
     psql -X -v ON_ERROR_STOP=1 -f "$service/mounts/postgres/init.sql" >/dev/null
   done
   expected_names="ChatGPT Enterprise
@@ -103,7 +103,7 @@ Slack"
   # Force rotation, then check revocation and workspace identity survive a restart.
   psql -X -v ON_ERROR_STOP=1 -d scim -c "
     UPDATE scim.workspace_tokens SET revoked = true, token_hash = repeat(md5(id::text), 2)" >/dev/null
-  psql -X -v ON_ERROR_STOP=1 -f scim/mounts/postgres/init.sql >/dev/null
+  psql -X -v ON_ERROR_STOP=1 -f scimsandbox/mounts/postgres/init.sql >/dev/null
   test "$(psql -XAt -d scim -c "
     SELECT count(*) FROM scim.workspace_tokens t
     JOIN ext.portal_directories d ON t.id = d.token_id AND t.workspace_id = d.workspace_id
@@ -112,7 +112,7 @@ Slack"
   # Reject reassignment in either direction between services and workspaces.
   for transform in "s/10000000-/20000000-/g" "s/test-forecast/unrelated/g"; do
     if SCIM_DIRECTORIES=$(printf "%s" "$SCIM_DIRECTORIES" | sed "$transform") \
-      psql -X -v ON_ERROR_STOP=1 -f scim/mounts/postgres/init.sql >check.log 2>&1; then
+      psql -X -v ON_ERROR_STOP=1 -f scimsandbox/mounts/postgres/init.sql >check.log 2>&1; then
       echo "Workspace reassignment accepted" >&2
       exit 1
     fi
@@ -121,7 +121,7 @@ Slack"
   # Local names survive another initialization and do not affect workspace matching.
   psql -X -v ON_ERROR_STOP=1 -d scim -c "
     UPDATE scim.workspaces SET name = \$\$Custom ChatGPT\$\$ WHERE name = \$\$ChatGPT Enterprise\$\$" >/dev/null
-  psql -X -v ON_ERROR_STOP=1 -f scim/mounts/postgres/init.sql >/dev/null
+  psql -X -v ON_ERROR_STOP=1 -f scimsandbox/mounts/postgres/init.sql >/dev/null
   test "$(psql -XAt -d scim -c "SELECT name FROM scim.workspaces ORDER BY name")" = "Custom ChatGPT
 Figma
 Forecast
@@ -135,10 +135,10 @@ Slack"
            has_schema_privilege(current_user, \$\$ext\$\$, \$\$USAGE\$\$),
            has_any_column_privilege(current_user, (SELECT oid FROM pg_class WHERE relname = \$\$portal_directories\$\$),
              \$\$SELECT\$\$)")" = "f|f|f|f"
-  SCIM_PROPOSAL=$SCIM_DIRECTORIES psql -X -v ON_ERROR_STOP=1 -f scim/mounts/postgres/check.sql >/dev/null
+  SCIM_PROPOSAL=$SCIM_DIRECTORIES psql -X -v ON_ERROR_STOP=1 -f scimsandbox/mounts/postgres/check.sql >/dev/null
   for transform in "s/10000000-/20000000-/g" "s/test-forecast/unrelated/g" "s/Forecast/Custom ChatGPT/g"; do
     if SCIM_PROPOSAL=$(printf "%s" "$SCIM_DIRECTORIES" | sed "$transform") \
-      psql -X -v ON_ERROR_STOP=1 -f scim/mounts/postgres/check.sql >check.log 2>&1; then
+      psql -X -v ON_ERROR_STOP=1 -f scimsandbox/mounts/postgres/check.sql >check.log 2>&1; then
       echo "Conflicting workspace accepted" >&2
       exit 1
     fi

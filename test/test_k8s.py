@@ -595,7 +595,7 @@ class KubernetesLab(unittest.TestCase):
                 self.assertEqual(maps[name]["metadata"]["namespace"], "toolbox")
                 self.assertIn("init.sql", maps[name]["data"])
                 self.assertTrue(all(key.endswith(".sql") for key in maps[name]["data"]))
-                source = ROOT / expected[name] / "mounts/postgres"
+                source = ROOT / ("scimsandbox" if name == "scim-sql" else expected[name]) / "mounts/postgres"
                 mounted = {item["path"]: maps[name]["data"][item["key"]] for item in volume["configMap"]["items"]}
                 self.assertEqual(mounted, {
                     path.relative_to(source).as_posix(): path.read_text(encoding="utf-8")

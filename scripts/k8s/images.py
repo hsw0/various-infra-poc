@@ -11,7 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 CONTEXTS = {
     "backstage": "backstage",
-    "relay": "relay/image",
+    "relay": "slack-relay/image",
     "toolbox": ".",
     "eg-extension": "eg-extension/image",
     "mock-metrics": "mock-metrics/image",

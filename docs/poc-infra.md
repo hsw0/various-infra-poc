@@ -174,7 +174,7 @@ curl --noproxy '*' --http3-only --cacert local/kind/ca.pem \
 ./poc exec toolbox poc-runtime gateway-cert | openssl x509 -noout -dates
 ```
 
-[실행기](../scripts/k8s/engine.py)는 기동할 때 두 CA의 공개 인증서만 Kubernetes 1.37의 `ClusterTrustBundle`에 게시합니다. 각 Pod는 `trust` 볼륨을 통해 `/run/configmaps/trust/` 아래에 `gateway.pem`과 `ad-dc.pem` 중 필요한 파일만 마운트합니다. [SCIM UI](../scim-ui/config/deployment.yaml)의 초기화 컨테이너는 `gateway.pem`을 메모리 볼륨의 PKCS#12 신뢰 저장소로 변환합니다.
+[실행기](../scripts/k8s/engine.py)는 기동할 때 두 CA의 공개 인증서만 Kubernetes 1.37의 `ClusterTrustBundle`에 게시합니다. 각 Pod는 `trust` 볼륨을 통해 `/run/configmaps/trust/` 아래에 `gateway.pem`과 `ad-dc.pem` 중 필요한 파일만 마운트합니다. [SCIM UI](../scimsandbox/config/deployment-ui.yaml)의 초기화 컨테이너는 `gateway.pem`을 메모리 볼륨의 PKCS#12 신뢰 저장소로 변환합니다.
 
 **CA를 교체할 때는** 해당 CA가 발급한 서버 인증서도 새로 발급하고 `./stop.sh`과 `./start.sh all`을 차례로 실행하세요. 실행기가 새 CA 번들을 게시합니다. Pod를 시작할 때 SCIM UI의 초기화 컨테이너가 새 CA 인증서로 PKCS#12 신뢰 저장소를 다시 만듭니다. 다른 앱도 이때 새 CA를 읽습니다. 새 클러스터에서 시작하거나 `poc-ca` 자체를 교체했을 때는 브라우저에도 [공개 CA를 다시 등록](setup.md#로컬-계정과-tls)하세요. 같은 CA로 서버 인증서만 갱신했다면 브라우저 설정은 그대로 둡니다.
 
