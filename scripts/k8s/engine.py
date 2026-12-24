@@ -54,12 +54,16 @@ def output(command):
     return subprocess.check_output(command, text=True).strip()
 
 
-def apply_bytes(content):
-    run([*KUBECTL, "apply", "--server-side", "--validate=strict", "-f", "-"], input=content)
+def apply_bytes(content, *, force_conflicts=False):
+    command = [*KUBECTL, "apply", "--server-side", "--validate=strict"]
+    if force_conflicts:
+        command.append("--force-conflicts")
+    run([*command, "-f", "-"], input=content)
 
 
-def apply(objects):
-    apply_bytes(json.dumps({"kind": "List", "apiVersion": "v1", "items": list(objects)}).encode())
+def apply(objects, *, force_conflicts=False):
+    payload = {"kind": "List", "apiVersion": "v1", "items": list(objects)}
+    apply_bytes(json.dumps(payload).encode(), force_conflicts=force_conflicts)
 
 
 def config_root():
@@ -125,6 +129,10 @@ def prepare(target):
         access.append(ROOT / "grouper/config/service-account.yaml")
     if "mock-metrics" in refs:
         access.append(ROOT / "mock-metrics/config/access.yaml")
+    if "otel-collector" in refs:
+        access.extend([ROOT / "otel-collector/config/access.yaml", ROOT / "otel-collector/config/network-policy.yaml"])
+    if "vaultwarden" in refs:
+        access.append(ROOT / "vaultwarden/config/network-policy.yaml")
     apply_bytes(b"\n---\n".join(path.read_bytes() for path in access))
     selector = "app.kubernetes.io/part-of=infra-poc"
     ips = {
@@ -264,9 +272,14 @@ def issue_certificate(file):
     run([*KUBECTL, "-n", meta["namespace"], "wait", "--for=condition=Ready", "certificate/" + meta["name"], "--timeout=90s"])
 
 
-def install(name):
+def install(name, *, standalone=False):
     if name in upstream.CHARTS:
-        apply(manifests.namespaces())
+        # Lab startup already applies all namespace manifests during prepare().
+        if standalone:
+            namespaces = {upstream.CHARTS[name]}
+            if name == "headlamp":
+                namespaces.add(upstream.GATEWAY_NAMESPACE)
+            apply(obj for obj in manifests.namespaces() if obj["metadata"]["name"] in namespaces)
         install_chart(name)
     elif name == "external-secrets-crds":
         install_crds(name, upstream.generator_crds())
@@ -275,6 +288,59 @@ def install(name):
         install_crds(name, source.read_bytes())
     else:
         sys.exit(f"Unknown component: {name}")
+
+
+def deploy_rabbitmq():
+    apply_bytes((ROOT / "rabbitmq/config/network-policy.yaml").read_bytes())
+    for name in ("rabbitmq-cluster-operator", "rabbitmq-topology-operator"):
+        source = upstream.fetch(name, upstream.ASSETS / (name + ".yaml"))
+        apply_bytes(source.read_bytes())
+    operators = [*KUBECTL, "-n", "rabbitmq-system"]
+    run([
+        *operators, "rollout", "status", "deployment/rabbitmq-cluster-operator",
+        "deployment/messaging-topology-operator", "--timeout=180s",
+    ])
+    run([*operators, "wait", "--for=condition=Ready", "certificate/messaging-topology-serving-cert", "--timeout=90s"])
+    run([*KUBECTL, "wait", "--for=condition=Established", "crd/rabbitmqclusters.rabbitmq.com", "--timeout=90s"])
+    cluster = yaml.safe_load((ROOT / "rabbitmq/config/cluster.yaml").read_bytes())
+    pod = cluster["spec"]["override"]["statefulSet"]["spec"]["template"]["spec"]
+    lab = json.loads(STATE.read_bytes())
+    pod["hostAliases"] = [alias for alias in lab["aliases"] if "sso.poc.localhost" in alias["hostnames"]]
+    apply([cluster])
+    run([
+        *KUBECTL, "-n", "rabbitmq", "wait", "--for=condition=AllReplicasReady",
+        "rabbitmqcluster/rabbitmq", "--timeout=240s",
+    ])
+    apply_bytes((ROOT / "rabbitmq/config/route.yaml").read_bytes())
+
+
+def deploy_knative():
+    install_chart("knative-operator")
+    wait = [*KUBECTL, "wait", "--timeout=120s"]
+    run([
+        *wait, "--for=condition=Established",
+        "crd/knativeservings.operator.knative.dev", "crd/knativeeventings.operator.knative.dev",
+    ])
+    apply_bytes((ROOT / "knative/config/components.yaml").read_bytes())
+    for name in ("serving", "eventing"):
+        run([
+            *KUBECTL, "-n", "knative-" + name, "wait", "--timeout=300s",
+            "--for=condition=Ready", "knative" + name + "/knative-" + name,
+        ])
+    run([*wait, "--for=condition=Established", "crd/rabbitmqsources.sources.knative.dev"])
+    run([
+        *wait, "--for=jsonpath={.webhooks[0].clientConfig.caBundle}",
+        "validatingwebhookconfiguration/messaging-topology-validating-webhook-configuration",
+    ])
+    apply_bytes((ROOT / "knative/config/grouper-events.yaml").read_bytes())
+    run([
+        *KUBECTL, "-n", "rabbitmq", "wait", "--timeout=240s", "--for=condition=Ready",
+        "service.serving.knative.dev/grouper-event-display", "rabbitmqsource/grouper-memberships",
+    ])
+    run([
+        *KUBECTL, "-n", "grouper", "wait", "--timeout=120s", "--for=condition=Ready",
+        "user.rabbitmq.com/grouper-events", "permission.rabbitmq.com/grouper-events",
+    ])
 
 
 def uninstall_charts():
@@ -317,6 +383,8 @@ def init_api():
     install_crds("poc-crds", b"\n---\n".join(path.read_bytes() for path in crds))
     grants = sorted(ROOT.glob("*/config/reference-grant.yaml"))
     apply_bytes(b"\n---\n".join(path.read_bytes() for path in grants))
+    if "vaultwarden" in images:
+        apply_bytes((ROOT / "vaultwarden/config/route.yaml").read_bytes())
     apply_bytes((ROOT / "aspire/config/otlp.yaml").read_bytes())
     apply_bytes((ROOT / "httpbun/config/traffic-policy.yaml").read_bytes())
     apply_bytes((ROOT / "gateway/config/infrastructure/system.yml").read_bytes())
@@ -368,6 +436,9 @@ def bind_runtime_volumes(workload):
     # Pin just the resource versions. File-backed public ConfigMaps already have a checksum.
     template = workload["spec"]["template"]
     refs = set()
+    for container in template["spec"]["containers"]:
+        refs.update("secret/" + source["secretRef"]["name"]
+                    for source in container.get("envFrom", []) if "secretRef" in source)
     for volume in template["spec"]["volumes"]:
         for source in volume.get("projected", {}).get("sources", [volume]):
             if "secret" in source:
@@ -394,14 +465,18 @@ def deploy(args):
         names.remove("rls")
         managed.append("rls")
     config = config_root()
-    resources = []
+    dependencies, workloads = [], []
     for name in names:
         directory = name == "grouper-worker" and os.getenv("POC_GROUPER_LOADER") == "directory"
-        workload = manifests.workload(name, lab, config, credentials=os.environ, directory=directory)
-        bind_runtime_volumes(workload[-1])
-        resources.extend(workload)
-    if resources:
-        apply(resources)
+        *generated, workload = manifests.workload(name, lab, config, credentials=os.environ, directory=directory)
+        bind_runtime_volumes(workload)
+        dependencies.extend(generated)
+        workloads.append(workload)
+    if dependencies:
+        apply(dependencies)
+    if workloads:
+        # Restarting the lab restores its declared Deployment and StatefulSet fields.
+        apply(workloads, force_conflicts=True)
     if args.wait:
         for name in managed:
             run([*workload_kube(name), "wait", "--for=create", manifests.workload_ref(name), f"--timeout={args.timeout}s"])
@@ -536,7 +611,15 @@ def main(action, *args):
     elif action == "prepare":
         prepare(*args)
     elif action == "install":
-        install(*args)
+        parser = argparse.ArgumentParser()
+        parser.add_argument("name")
+        parser.add_argument("--standalone", action="store_true")
+        options = parser.parse_args(args)
+        install(options.name, standalone=options.standalone)
+    elif action == "deploy-rabbitmq":
+        deploy_rabbitmq()
+    elif action == "deploy-knative":
+        deploy_knative()
     elif action == "init-api":
         init_api()
     elif action == "configure-api":

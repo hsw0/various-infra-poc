@@ -26,7 +26,7 @@ spec:
               mountPath: /home
             - name: var-lib-poc
               mountPath: /var/lib/poc
-            - name: trust
+            - name: ca-trust
               mountPath: /run/configmaps/trust
               readOnly: true
             - name: opt-poc-ad
@@ -52,6 +52,9 @@ spec:
               readOnly: true
             - name: scim-sql
               mountPath: /run/configmaps/postgres/scim
+              readOnly: true
+            - name: vaultwarden-sql
+              mountPath: /run/configmaps/postgres/vaultwarden
               readOnly: true
             - name: portal
               mountPath: /run/configmaps/portal
@@ -115,7 +118,7 @@ spec:
         - name: var-lib-poc
           persistentVolumeClaim:
             claimName: toolbox-state
-        - name: trust
+        - name: ca-trust
           projected:
             sources:
               - clusterTrustBundle:
@@ -153,6 +156,16 @@ spec:
             items:
               - key: application.yaml
                 path: realms/world/application.yaml
+              - key: application-vaultwarden.yaml
+                path: realms/world/application-vaultwarden.yaml
+              - key: application-rabbitmq.yaml
+                path: realms/world/application-rabbitmq.yaml
+        - name: vaultwarden-sql
+          configMap:
+            name: vaultwarden-sql
+            items:
+              - key: init.sql
+                path: init.sql
         - name: backstage-sql
           configMap:
             name: backstage-sql

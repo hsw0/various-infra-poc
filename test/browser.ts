@@ -20,8 +20,8 @@ export function launchBrowser() {
   });
 }
 
-export function readAccounts(file = 'demo-accounts'): Record<string, string> {
-  return Object.fromEntries(readFileSync('.local/' + file, 'utf8').trim().split('\n')
+export function readAccounts(): Record<string, string> {
+  return Object.fromEntries(readFileSync('.local/demo-accounts', 'utf8').trim().split('\n')
     .map(line => line.split(' ')));
 }
 

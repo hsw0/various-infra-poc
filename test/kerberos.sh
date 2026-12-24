@@ -47,6 +47,7 @@ else
   cc -Wall -Wextra test/kdc-enctypes.c -o "$scratch/kdc-test" $(krb5-config --cflags --libs krb5)
   tar -cf - -C test krb5-test.conf -C "$scratch" kdc-test | client tar -C /tmp -xf -
   for enctype in aes128 aes256 rc4; do
-    client env KRB5_CONFIG=/tmp/krb5-test.conf /tmp/kdc-test "$enctype" <.local/samba-admin
+    awk '$1 == "admin@example.org" {print "admin", $2}' .local/demo-accounts |
+      client env KRB5_CONFIG=/tmp/krb5-test.conf /tmp/kdc-test "$enctype"
   done
 fi

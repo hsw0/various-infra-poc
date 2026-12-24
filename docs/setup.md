@@ -39,17 +39,23 @@ kind version
 
 직원 계정으로 직접 로그인하려면 Keycloak의 첫 화면에 로그인 이름이나 이메일을, 다음 화면에 AD 암호를 입력하세요. 다른 사람으로 로그인하려는데 이전 화면으로 바로 돌아오면 기존 SSO 세션이 남아 있는지 확인합니다.
 
-| 계정 파일 | 사용자 | 용도 |
+각 계정의 로그인 이름과 실습 암호는 `.local/demo-accounts`의 같은 행에 있습니다.
+
+| 로그인 이름 | 사용자 | 용도 |
 | --- | --- | --- |
-| `.local/demo-accounts` | Alice, Bob, 직원과 외주 인력 | 각 줄에 이메일과 공유 실습 암호가 있습니다. 외주 계정인 윤서진으로 [개인 계정](https://sso.poc.localhost:8443/)에 로그인할 수 있지만 Grouper에 접속하면 403을 받습니다. |
-| `.local/samba-admin` | AD의 `admin` | `admin@example.org`로 Grouper, [SCIM 관리 화면](https://scim.poc.localhost:8443/), [world 관리 콘솔](https://sso-admin.poc.localhost:8443/admin/world/console/)에 로그인합니다. |
-| `.local/keycloak-admin` | Keycloak의 `poc-admin` | [master 관리 콘솔](https://sso-admin.poc.localhost:8443/)에서 realm을 관리합니다. |
+| 직원·외주 이메일 | Alice, Bob, 직원과 외주 인력 | 외주 계정인 윤서진으로 [개인 계정](https://sso.poc.localhost:8443/)에 로그인할 수 있지만 Grouper에 접속하면 403을 받습니다. |
+| `admin@example.org` | AD 관리자 | Grouper, [SCIM 관리 화면](https://scim.poc.localhost:8443/), [world 관리 콘솔](https://sso-admin.poc.localhost:8443/admin/world/console/)에 로그인합니다. |
+| `poc-admin` | Keycloak 관리자 | [master 관리 콘솔](https://sso-admin.poc.localhost:8443/)에서 realm을 관리합니다. |
+
+`admin@example.org`에는 실습 서비스의 기본 접근 권한과 라이선스 운영 권한이 있습니다. 사용자별 유료 좌석은 서비스의 좌석 배정 절차로 관리합니다.
 
 `.local/`에는 실습용 암호가 있습니다. 폴더 전체나 터미널 출력을 공유하지 마세요. 일반적인 신청과 승인에는 관리자 암호가 필요 없습니다.
 
 ## 서비스 묶음
 
 한 번에 한 묶음을 선택합니다. 각 명령은 해당 묶음에 필요한 서비스를 시작합니다. 다른 묶음에서 이미 실행한 서비스는 그대로 둡니다. 기존 묶음 전체에 설정 변경을 적용하려면 같은 묶음 이름으로 다시 실행하세요.
+
+`./start.sh`를 다시 실행하면 저장소가 직접 배포하는 Deployment와 StatefulSet의 필드를 매니페스트 값으로 되돌립니다. `kubectl edit`으로 바꾼 환경 변수 등을 계속 사용하려면 매니페스트에도 반영하세요.
 
 | 명령 | 포함하는 서비스 |
 | --- | --- |
@@ -59,15 +65,20 @@ kind version
 | `./start.sh ad` | `core`와 [Samba AD 계정·그룹](domain.md) |
 | `./start.sh` | Toolbox, 오류 처리 확장, Envoy Gateway, HTTPbun (`core`) |
 | `./start.sh toolbox` | [Toolbox](toolbox.md)만 시작합니다. 다른 묶음과 함께 지정할 수 없습니다. |
-| `./start.sh dashboards` | `sso`와 Headlamp, Aspire |
+| `./start.sh dashboards` | `sso`와 Headlamp, OpenTelemetry Collector, Aspire |
 | `./start.sh limits` | `core`와 Valkey, 요청 제한 서비스(RLS), 모의 메트릭 서버, 부하 실험용 `tests` Pod |
 | `./start.sh gateway-tests` | [게이트웨이 테스트](gateway.md)에 필요한 `dashboards`와 `limits`를 함께 실행합니다. |
+| `./start.sh vaultwarden` | `grouper`와 [Vaultwarden](../vaultwarden/README.md) |
+| `./start.sh rabbitmq` | `grouper`와 [RabbitMQ](../rabbitmq/README.md) |
+| `./start.sh knative` | `grouper`와 RabbitMQ, [Knative Serving·Eventing](../knative/README.md), OpenTelemetry Collector와 Aspire |
 | `./start.sh all` | 위 서비스를 모두 시작합니다. [통합 테스트](testing.md)는 별도로 실행합니다. |
+
+같은 명령 안에서 Envoy Gateway 설정과 AD 초기화를 병렬로 진행합니다. `all`에서는 RabbitMQ·Knative를 준비하는 동안 Keycloak과 Grouper 웹을 시작하고, 카탈로그 적용 뒤 Vaultwarden과 Backstage를 함께 시작합니다. 선택한 서비스가 모두 준비되면 `Ready`가 표시됩니다.
 
 ### 종료와 재시작
 
 - `./stop.sh`는 실습 앱의 Deployment와 StatefulSet, Envoy Gateway·Headlamp·Valkey 릴리스를 제거한 뒤 kind 노드를 중지합니다. 노드 컨테이너와 CA, PVC는 유지합니다. `./start.sh backstage`로 다시 시작하면 DB와 로그인 서비스가 준비된 뒤 Grouper와 Backstage가 올라옵니다.
-- `./stop.sh dashboards`는 대시보드만 중지합니다. `./stop.sh limits`는 요청 제한 서비스를 중지하고 메트릭 API와 실험용 Pod를 정리합니다. `./stop.sh extras`는 기본 서비스만 남깁니다.
+- `./stop.sh dashboards`는 대시보드만 중지합니다. `./stop.sh limits`는 요청 제한 서비스를 중지하고 메트릭 API와 실험용 Pod를 정리합니다. `./stop.sh vaultwarden`은 금고를 중지합니다. `./stop.sh extras`는 기본 서비스만 남깁니다.
 - **`kind delete cluster`로 클러스터를 삭제하거나 중지된 노드 컨테이너를 정리하면 데이터가 사라집니다.** `docker system prune`을 실행할 때도 주의하세요.
 
 ### 업데이트 전 백업
@@ -90,7 +101,7 @@ kind version
 | `[ad]` · `[database]` | AD와 PostgreSQL Pod의 로그, 인증서와 DB 초기화 결과를 확인합니다. |
 | `[identity]` | [예약된 AD 식별자 작업](ad-identity.md#실행-결과와-조치)과 `./poc kubectl -n grouper logs deploy/grouper-worker --tail=60`을 확인합니다. |
 | `[sso]` | `./poc exec toolbox poc-runtime verify-issuers`로 두 호스트의 발급자 주소를 점검합니다. |
-| `[grouper]` · `[seed]` | Grouper 로그와 시작 스크립트의 오류를 함께 확인합니다. [권한 정책](workflows.md) 검증이 실패하면 기존 카탈로그가 유지됩니다. |
+| `[grouper]` · `[seed]` · `[worker]` | Grouper 로그와 시작 스크립트의 오류를 함께 확인합니다. [권한 정책](workflows.md) 검증이 실패하면 기존 카탈로그가 유지됩니다. |
 
 ### Backstage가 열리지 않을 때
 

@@ -150,3 +150,27 @@ metadata:
 spec:
   targetRef: {group: portal.syscall.io, kind: Component, name: grouper}
   licenseOperators: [bob, jisoo.han]
+---
+apiVersion: portal.syscall.io/v1alpha1
+kind: AccessPolicy
+metadata:
+  name: vaultwarden-signin
+  namespace: portal
+spec:
+  targetRef: {group: portal.syscall.io, kind: Component, name: vaultwarden}
+  application:
+    name: Vaultwarden
+    request:
+      approvers: [admin]
+---
+apiVersion: portal.syscall.io/v1alpha1
+kind: AccessPolicy
+metadata:
+  name: rabbitmq-signin
+  namespace: portal
+spec:
+  targetRef: {group: portal.syscall.io, kind: Component, name: rabbitmq}
+  application:
+    name: RabbitMQ
+    request:
+      approvers: [admin]

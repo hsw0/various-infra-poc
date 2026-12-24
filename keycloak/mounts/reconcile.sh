@@ -17,11 +17,12 @@ export IMPORT_MANAGED_CLIENTSCOPEMAPPING=no-delete
 export IMPORT_MANAGED_CLIENT=no-delete IMPORT_MANAGED_AUTHENTICATIONFLOW=no-delete
 
 cli=/opt/keycloak/bin/keycloak-config-cli.jar
+java_options=(-Xms64m -Xmx128m -XX:+UseZGC -XX:ZUncommitDelay=60 -XX:+AlwaysPreTouch -XX:ActiveProcessorCount=2)
 realms=/run/configmaps/keycloak/realms
 world=$realms/world
 
 # AD 공급자를 처음 만들면 Keycloak이 krbPrincipalAttribute에 userPrincipalName을 넣는다. federation.yaml을 다시 적용해 이 값을 지운다.
-java -Xmx256m -jar "$cli" "--import.files.locations=$realms/master/realm.yaml,$world/federation.yaml"
+java "${java_options[@]}" -jar "$cli" "--import.files.locations=$realms/master/realm.yaml,$world/federation.yaml"
 
 # 첫 동기화 전에 Kerberos 기본값을 지워야 사용자의 이메일 주소가 principal로 남지 않는다.
 # LDAP 동기화가 끝나 그룹 ID가 GUID로 정해지면 config-cli가 각 그룹에 클라이언트 역할을 연결한다.
@@ -38,5 +39,5 @@ world_files=(
   "$world/workloads.yaml"
 )
 IFS=,
-exec java -Xmx256m -jar "$cli" --import.behaviors.sync-user-federation=true \
+exec java "${java_options[@]}" -jar "$cli" --import.behaviors.sync-user-federation=true \
   "--import.files.locations=${world_files[*]}"

@@ -45,7 +45,7 @@ spec:
             periodSeconds: 3
             timeoutSeconds: 2
           volumeMounts:
-            - name: trust
+            - name: ca-trust
               mountPath: /run/configmaps/trust
               readOnly: true
             - name: run-secrets
@@ -84,7 +84,7 @@ spec:
             - name: NODE_EXTRA_CA_CERTS
               value: /run/configmaps/trust/gateway.pem
       volumes:
-        - name: trust
+        - name: ca-trust
           projected:
             sources:
               - clusterTrustBundle:

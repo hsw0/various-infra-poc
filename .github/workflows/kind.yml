@@ -96,6 +96,12 @@ jobs:
           ./start.sh backstage 2>&1 | tee "$RUNNER_TEMP/portal.log" | grep --line-buffered -E '^\[|^Ready:|^Startup stopped|^Creating cluster|^ERROR:'
           grep -Fx '[kind] Using ${{ matrix.runtime }}' "$RUNNER_TEMP/portal.log"
           local/kind/venv/bin/python3 -c 'import yaml'
+          pull_policy='jsonpath={.spec.template.spec.containers[0].imagePullPolicy}'
+          ./poc kubectl -n httpbun patch deployment/httpbun --field-manager=kubectl-edit \
+            -p '{"spec":{"template":{"spec":{"containers":[{"name":"httpbun","imagePullPolicy":"Always"}]}}}}'
+          test "$(./poc kubectl -n httpbun get deployment/httpbun -o "$pull_policy")" = Always
+          ./poc run ./scripts/k8s/engine.py deploy --wait httpbun
+          test "$(./poc kubectl -n httpbun get deployment/httpbun -o "$pull_policy")" = IfNotPresent
           cp local/kind/ca.pem "$RUNNER_TEMP/ca.pem"
           ./poc kubectl get pvc -A -l "$STATEFUL_CLAIMS" --no-headers \
             -o custom-columns=CLAIM:.metadata.name,PV:.spec.volumeName | sort > "$RUNNER_TEMP/volumes"
@@ -115,6 +121,34 @@ jobs:
           ./poc kubectl get nodes
           ./poc kubectl -n portal rollout status deployment/backstage --timeout=90s
           test ! -e "$KUBECONFIG"
+      - name: Check Vaultwarden through the HTTPS Gateway
+        run: |
+          curl --noproxy '*' --cacert local/kind/ca.pem \
+            --resolve vaultwarden.poc.localhost:8443:127.0.0.1 -fsS \
+            https://vaultwarden.poc.localhost:8443/api/config |
+            jq -e '.environment.vault == "https://vaultwarden.poc.localhost:8443"'
+      - name: Sign in to Vaultwarden and RabbitMQ with Keycloak
+        run: |
+          curl --noproxy '*' --cacert local/kind/ca.pem \
+            --resolve rabbitmq.poc.localhost:8443:127.0.0.1 -fsS \
+            https://rabbitmq.poc.localhost:8443/js/oidc-oauth/bootstrap.js |
+            jq -Rre 'capture("set_oauth_settings\\((?<settings>\\{.*\\})\\);").settings | fromjson |
+              .oauth_enabled == true and .oauth_client_id == "rabbitmq"'
+          ./poc exec -T toolbox /poc/.venv/bin/python - --native-apps < tests/verify_oidc.py
+      - name: Deliver a Grouper membership change through RabbitMQ
+        run: |
+          group="app:ci-event-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          ./poc exec -T grouper-web /opt/grouper/grouperWebapp/WEB-INF/bin/gsh.sh -lightWeightProfile -runarg \
+            "def session = GrouperSession.startRootSession(); def group = new GroupSave(session).assignName('$group').save(); group.addMember(SubjectFinder.findByIdentifierAndSource('alice@example.org', 'ad', true));"
+          for ((attempt=0; attempt<24; attempt++)); do
+            if logs=$(./poc kubectl -n rabbitmq logs -l serving.knative.dev/service=grouper-event-display -c user-container --tail=200) &&
+              grep -Fq "$group" <<<"$logs"; then
+              exit 0
+            fi
+            sleep 5
+          done
+          ./poc kubectl -n rabbitmq get rabbitmqsource,ksvc -o wide
+          exit 1
       - name: Test Gateway, metrics and login
         run: |
           ./poc test 2>&1 | tee "$RUNNER_TEMP/test.log" | grep --line-buffered -E '^HTTP/[23] 200$|^GatewayErrorPolicy:|^Ready:'
@@ -124,10 +158,15 @@ jobs:
           df -h /var/lib/docker
           for log in "$RUNNER_TEMP"/{portal,all,test}.log; do
             if [[ -f $log ]]; then
-              grep -E '^(Error:|error:|ERROR:|Failed to|[[:alnum:]_.]+Error: |Exception: |[[:alnum:]_.-]+/[[:alnum:].-]+ (condition met|successfully rolled out)|Waiting for deployment|Waiting for statefulset)' "$log" | tail -24 | cut -c1-250 || true
+              grep -E '^(Error[ :]|error:|ERROR:|Failed to|The .+ is invalid:|command terminated with exit code|[[:alnum:]_.]+Error: |Exception: |[[:alnum:]_.-]+/[[:alnum:].-]+ (condition met|successfully rolled out)|Waiting for deployment|Waiting for statefulset)' "$log" | tail -24 | cut -c1-250 || true
             fi
           done
           ./poc kubectl get pods -A
+          for service in keycloak grouper-web; do
+            echo "Memory events for $service"
+            ./poc exec -T "$service" cat /sys/fs/cgroup/memory.events 2>/dev/null || true
+          done
+          ./poc kubectl describe nodes | awk '/^Allocated resources:/ {show=1} /^Events:/ {show=0} show'
           ./poc kubectl get events -A --field-selector type=Warning --sort-by=.lastTimestamp | tail -25
       - name: Stop the lab
         if: always()

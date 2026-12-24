@@ -5,13 +5,19 @@ from string import Template
 
 import yaml
 
+NATIVE_CLIENTS = {"vaultwarden", "rabbitmq"}
+
 
 def render(applications: dict, root: Path) -> dict:
     """Use the validated application names and client IDs from the permissions catalog."""
-    template = Template((root / "realms/world/application.yaml").read_text(encoding="utf-8"))
+    realm = root / "realms/world"
+    gateway = Template((realm / "application.yaml").read_text(encoding="utf-8"))
     clients, roles, groups = [], {}, []
     for name, application in applications.items():
         client = application["client"]
+        template = gateway
+        if client in NATIVE_CLIENTS:
+            template = Template((realm / f"application-{client}.yaml").read_text(encoding="utf-8"))
         clients.append(yaml.safe_load(template.substitute(name=name, client=client)))
         roles[client] = [{"name": "signin"}]
         groups.append({"name": "Portal-" + name, "clientRoles": {client: ["signin"]}})

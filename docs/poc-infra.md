@@ -287,11 +287,13 @@ RLS는 `envoy-gateway.envoygateway-system.svc.cluster.local:18001`에서 mTLS로
 
 ### 로그나 메트릭이 보이지 않을 때
 
-[Aspire UI 경로](../gateway/config/observability/aspire.yml)는 `observability` 네임스페이스의 `aspire` Service 8080번 포트로 연결됩니다. Envoy는 로그, 트레이스, 메트릭을 [OTLP Backend](../aspire/config/otlp.yaml)를 통해 `otel-collector.observability.svc.cluster.local:4317`로 보냅니다. [ReferenceGrant](../aspire/config/reference-grant.yaml)에서 UI 경로와 EnvoyProxy의 접근 권한을 따로 관리합니다.
+[Aspire UI 경로](../gateway/config/observability/aspire.yml)는 `observability` 네임스페이스의 `aspire` Service 8080번 포트로 연결됩니다. Envoy는 [OTLP Backend](../aspire/config/otlp.yaml)를 통해 로그·트레이스·메트릭을 Collector로 보냅니다. Knative Serving과 Eventing은 메트릭과 트레이스를 같은 Collector로 보냅니다.
 
-현재 [두 Service](../aspire/config/service.yaml)는 모두 `aspire-dashboard` Pod를 선택합니다. `otel-collector`는 gRPC 4317번과 HTTP 4318번에서 OTLP를 받습니다. 별도의 Collector 프로세스는 실행하지 않습니다. 대시보드가 없는 구성에서도 Gateway는 준비되지만, 수집할 Pod가 없어 로그와 메트릭이 쌓이지 않습니다.
+[`otel-collector` Deployment](../otel-collector/config/deployment.yaml)는 gRPC 4317번과 HTTP 4318번에서 OTLP를 수신합니다. [`k8s_attributes` 프로세서](../otel-collector/mounts/collector.yaml)는 연결의 출발지 IP를 Kubernetes API의 Pod IP와 대조하여 Pod 이름·UID, 네임스페이스, 노드와 워크로드 정보를 붙입니다. Collector는 세 신호를 배치로 묶어 `aspire-otlp.observability.svc.cluster.local:4317`로 내보냅니다.
 
-- 접근 로그는 Aspire에만 보냅니다. 프록시 로그는 `./poc kubectl -n poc-gateway logs deploy/envoy -c envoy`로, 컨트롤러 로그는 `./poc kubectl -n envoygateway-system logs deploy/envoy-gateway`로 확인합니다. `ASPIRE_DASHBOARD_TELEMETRY_OPTOUT=true`는 [Aspire 자체 사용 통계](https://github.com/microsoft/aspire/blob/v17.0.1/src/Aspire.Dashboard/Telemetry/DashboardTelemetryConfiguration.cs)만 끕니다.
+[관측용 NetworkPolicy](../otel-collector/config/network-policy.yaml)는 송신 워크로드에서 Collector로, Collector에서 Aspire로 가는 접속을 허용합니다. 네트워크 정책을 적용하는 CNI가 이 제한을 강제합니다.
+
+- 앱의 컨테이너 로그는 `./poc kubectl logs`로 확인합니다. 프록시 프로세스는 `./poc kubectl -n poc-gateway logs deploy/envoy -c envoy`로, 컨트롤러는 `./poc kubectl -n envoygateway-system logs deploy/envoy-gateway`로 조회합니다. Aspire의 자체 사용 통계는 `ASPIRE_DASHBOARD_TELEMETRY_OPTOUT=true`로 끕니다.
 - Envoy의 각 워커는 접근 로그를 최대 64 KiB까지, 트레이스를 최대 64개 스팬까지 모아서 보냅니다. 남은 데이터는 1초마다 전송합니다. 트레이스 샘플링 비율은 100%입니다. 전송이 밀리면 [부하 실험](robots.md)에서처럼 일부 데이터가 누락될 수 있습니다.
 - Envoy는 시작할 때 메트릭 전송 설정을 읽습니다. 이 설정을 바꿨다면 리소스를 다시 적용하고 `./poc kubectl -n poc-gateway rollout restart deploy/envoy`를 실행한 뒤 준비 상태를 확인합니다.
 

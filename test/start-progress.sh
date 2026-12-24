@@ -13,6 +13,17 @@ touch "$fixture/ad/mounts/service-access.sh"
 cat <<'ENGINE' >"$fixture/bin/engine"
 #!/bin/sh
 printf '%s\n' "$*" >>"$calls"
+require_overlap() {
+  [ "${parallel_probe:-false}" = true ] || return 0
+  touch "$calls.$1"
+  attempts=0
+  while [ "$attempts" -lt 50 ]; do
+    [ ! -f "$calls.$2" ] || return 0
+    sleep 0.1
+    attempts=$((attempts + 1))
+  done
+  exit 61
+}
 case "$*" in
   'deploy --wait --timeout 240 toolbox')
     exit "${init_status:-0}"
@@ -20,10 +31,20 @@ case "$*" in
   'install envoy-gateway')
     grep -Fxq configure-api "$calls" || exit 46
     grep -Fxq 'install envoy-gateway-crds' "$calls" || exit 45
+    require_overlap gateway directory
     exit "${controller_status:-0}"
     ;;
   'exec -T toolbox poc-runtime env')
     printf 'POSTGRES_PASSWORD=fixture-password\n'
+    ;;
+  'exec -T toolbox poc-runtime demo-accounts')
+    printf 'alice@example.org fixture-user\n'
+    ;;
+  'exec -T toolbox poc-runtime samba-admin')
+    printf 'admin fixture-domain-admin\n'
+    ;;
+  'exec -T toolbox poc-runtime keycloak-admin')
+    printf 'poc-admin fixture-keycloak-admin\n'
     ;;
   'exec -T toolbox poc-runtime catalog-pending')
     printf '%s\n' "${candidate:-false}"
@@ -56,6 +77,9 @@ case "$*" in
   'deploy --wait --timeout 240 eg-extension httpbun'*)
     test "$POC_POSTGRES_PASSWORD" = fixture-password
     ;;
+  'exec -T toolbox /poc/.venv/bin/python -m bootstrap.directory')
+    require_overlap directory gateway
+    ;;
   'deploy --wait --timeout 300 grouper-worker')
     [ "$POC_GROUPER_LOADER" = directory ] || exit 56
     grep -q 'python -m bootstrap.directory$' "$calls" || exit 44
@@ -72,6 +96,23 @@ case "$*" in
     grep -q 'deploy --wait --timeout 300 grouper-worker' "$calls" || exit 54
     grep -q -- '-v since=' "$calls" || exit 57
     exit "${kc_status:-0}"
+    ;;
+  'deploy-rabbitmq')
+    require_overlap rabbitmq grouper
+    touch "$calls.rabbitmq-ready"
+    ;;
+  'deploy-knative')
+    [ -f "$calls.rabbitmq-ready" ] || exit 62
+    [ "${knative_status:-0}" -eq 0 ] || exit "$knative_status"
+    touch "$calls.knative-ready"
+    ;;
+  'deploy --wait --timeout 300 scim relay grouper-web scim-ui')
+    require_overlap grouper rabbitmq
+    ;;
+  'deploy --wait --timeout 300 grouper-worker scim-ui')
+    if [ "${parallel_probe:-false}" = true ]; then
+      [ -f "$calls.knative-ready" ] || exit 63
+    fi
     ;;
   'exec -T toolbox poc-runtime wait-grouper')
     grep -q 'deploy --wait --timeout 300 scim relay grouper-web scim-ui$' "$calls" || exit 58
@@ -126,7 +167,8 @@ grep -Fx 'Startup stopped at [sso] (exit 43)' "$fixture/err"
 export kc_status=0
 : >"$calls"
 "$fixture/start.sh" all >"$fixture/out" 2>"$fixture/err"
-test "$(find "$fixture/.local" -type f ! -name start.lock | wc -l | tr -d ' ')" = 3
+test "$(find "$fixture/.local" -type f ! -name start.lock | wc -l | tr -d ' ')" = 1
+test "$(<"$fixture/.local/demo-accounts")" = $'alice@example.org fixture-user\nadmin@example.org fixture-domain-admin\npoc-admin fixture-keycloak-admin'
 grep -Fx 'Ready: all' "$fixture/err"
 grep -q 'python -m bootstrap$' "$calls"
 grep -q 'poc-runtime wait-backstage' "$calls"
@@ -197,7 +239,7 @@ done
 run_group gateway-tests
 check_bootstrap true false
 grep -qx 'install headlamp' "$calls"
-grep -qx 'deploy --wait aspire' "$calls"
+grep -qx 'deploy --wait aspire otel-collector' "$calls"
 grep -q 'mock-metrics rls$' "$calls"
 if grep -Eq 'seed.gsh|backstage' "$calls"; then exit 1; fi
 POC_PREBUILT=1 run_group all
@@ -207,5 +249,18 @@ grep -qx 'install envoy-gateway' "$calls"
 grep -q 'deploy --wait --timeout 240 toolbox$' "$calls"
 grep -q 'deploy --wait keycloak mock-idp$' "$calls"
 grep -q 'deploy backstage$' "$calls"
+rm -f "$calls.rabbitmq-ready" "$calls.knative-ready"
+parallel_probe=true run_group all
+test -f "$calls.knative-ready"
+grep -Fx 'Ready: all' "$fixture/err"
+
+: >"$calls"
+status=0
+knative_status=64 "$fixture/start.sh" knative >"$fixture/out" 2>"$fixture/err" || status=$?
+test "$status" = 64
+grep -Fx 'Startup stopped at [knative] (exit 64)' "$fixture/err"
+if grep -Eq 'Ready:|Startup stopped at \[(core|sso|grouper)\]' "$fixture/err" ||
+  grep -Fxq 'deploy --wait --timeout 300 grouper-worker scim-ui' "$calls"; then exit 1; fi
+
 "$fixture/stop.sh" limits
 test "$(tail -1 "$calls")" = 'stop tests rls mock-metrics valkey'

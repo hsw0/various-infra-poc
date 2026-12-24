@@ -21,9 +21,9 @@ def settings(path):
 class KeycloakConfig(unittest.TestCase):
   @classmethod
   def setUpClass(cls):
-    applications = permissions.load(ROOT / "portal/config/permissions.yaml")["applications"]
-    cls.tools = {spec["client"]: name for name, spec in applications.items()}
-    cls.generated = tool_clients.render(applications, MOUNTS)
+    cls.applications = permissions.load(ROOT / "portal/config/permissions.yaml")["applications"]
+    cls.tools = {spec["client"]: name for name, spec in cls.applications.items()}
+    cls.generated = tool_clients.render(cls.applications, MOUNTS)
 
   def test_profile_enabled_in_same_import(self):
     profile = settings("profile.yaml")
@@ -187,14 +187,27 @@ class KeycloakConfig(unittest.TestCase):
         client = clients[app]
         self.assertEqual((client["clientId"], client["name"]), (app, name))
         origin = f"https://{app}.poc.localhost:8443"
-        self.assertEqual(client["baseUrl"], origin + "/")
-        self.assertEqual(client["redirectUris"], [origin + "/.proxy/oauth2/callback"])
-        self.assertEqual(client["attributes"]["access.token.lifespan"], "60")
-        self.assertEqual(client["attributes"]["post.logout.redirect.uris"], origin + "/signed-out")
-        self.assertEqual(client["webOrigins"], [])
-        self.assertIs(client["publicClient"], False)
-        self.assertEqual(client["secret"], "${vault." + app + "-oidc}")
+        landing = self.applications[name]["url"] if app == "vaultwarden" else origin + "/"
+        self.assertEqual(client["baseUrl"], landing)
         self.assertIs(client["standardFlowEnabled"], True)
+        self.assertEqual(client["attributes"]["pkce.code.challenge.method"], "S256")
+        if app == "rabbitmq":
+          self.assertEqual(client["redirectUris"], [origin + "/js/oidc-oauth/login-callback.html"])
+          self.assertEqual(client["webOrigins"], [origin])
+          self.assertIs(client["publicClient"], True)
+          self.assertNotIn("secret", client)
+          self.assertIn("rabbitmq", [m["config"].get("included.client.audience") for m in client["protocolMappers"]])
+        else:
+          self.assertIs(client["publicClient"], False)
+          self.assertEqual(client["secret"], "${vault." + app + "-oidc}")
+          if app == "vaultwarden":
+            self.assertEqual(client["redirectUris"], [origin + "/identity/connect/oidc-signin"])
+            self.assertEqual(client["attributes"]["access.token.lifespan"], "600")
+          else:
+            self.assertEqual(client["redirectUris"], [origin + "/.proxy/oauth2/callback"])
+            self.assertEqual(client["attributes"]["access.token.lifespan"], "60")
+            self.assertEqual(client["attributes"]["post.logout.redirect.uris"], origin + "/signed-out")
+            self.assertEqual(client["webOrigins"], [])
 
   def test_new_application_needs_no_individual_realm_file(self):
     generated = tool_clients.render({"StaffWiki": {"client": "staff-wiki"}}, MOUNTS)

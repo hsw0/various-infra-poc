@@ -26,7 +26,7 @@ assert policies == exported, policies ^ exported
 assert not (config / "portal/config/crds").exists()
 assert not (config / "k8s").exists()
 assert {p.name for p in (config / "postgres/mounts").iterdir()} == {"init-toolbox.sql"}
-for app in ("backstage", "grouper", "keycloak", "scim"):
+for app in ("backstage", "grouper", "keycloak", "scimsandbox", "vaultwarden"):
     sql = config / app / "mounts/postgres"
     assert (sql / "init.sql").is_file()
     assert all(p.suffix == ".sql" for p in sql.rglob("*") if p.is_file())
@@ -56,7 +56,7 @@ PY
 
 mkdir "$fixture/full/scripts" "$fixture/full/.local"
 cp scripts/export-config.sh "$fixture/full/scripts/"
-printf 'local scratch\n' >"$fixture/full/.local/samba-admin"
+printf 'local scratch\n' >"$fixture/full/.local/demo-accounts"
 printf 'private scratch\n' >"$fixture/full/ad/mounts/private.key"
 printf 'private scratch\n' >"$fixture/full/backstage/mounts/app-config.local.yaml"
 bash "$fixture/full/scripts/export-config.sh" "$fixture/roundtrip"
@@ -134,7 +134,7 @@ PY
 )
 
 mv "$fixture/full/ad/mounts/staff.psv" "$fixture/full/ad/mounts/staff.original.psv"
-ln -s ../../.local/samba-admin "$fixture/full/ad/mounts/staff.psv"
+ln -s ../../.local/demo-accounts "$fixture/full/ad/mounts/staff.psv"
 if bash "$fixture/full/scripts/export-config.sh" >"$fixture/blocked.tar" 2>"$fixture/blocked.log"; then
   printf 'Export followed a symlink in place of an allowlisted file.\n' >&2
   exit 1

@@ -40,6 +40,11 @@ Mac이나 Linux PC에 [kind](https://kind.sigs.k8s.io/)와 Docker 또는 Podman�
 
 이 환경에서는 **Samba AD, Keycloak, Grouper 7, Backstage, Envoy Gateway**가 실제로 동작합니다. 외부 서비스는 로컬 SCIM 서버와 PostgreSQL 원장으로 재현합니다. 기본 설정에서 실제 SaaS 계정이나 청구액은 바뀌지 않습니다.
 
+## 개별 실습
+
+- [Vaultwarden](vaultwarden/README.md)에서 테스트 계정으로 금고를 만들고 재시작 후 데이터를 확인할 수 있습니다.
+- [Grouper 이벤트 실습](knative/README.md)에서 앱 그룹 가입과 탈퇴가 RabbitMQ를 거쳐 Knative 서비스에 도착하는 것을 확인할 수 있습니다.
+
 ## 운영자가 바꿀 곳
 
 [시스템 목록](portal/config/components.yaml)에 앱의 이름·설명·검색어를, [권한 원장](portal/config/permissions.yaml)에 신청 자격·승인자·좌석을 적습니다. 실습 환경을 시작할 때 클러스터에서 두 리소스를 검증한 뒤 Grouper에 반영합니다. 사용자가 로그인하면 포털이 Grouper에서 그 직원의 권한과 신청 상태를 읽습니다.

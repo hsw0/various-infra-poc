@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import { launchBrowser, readAccounts, reportError } from './browser.ts';
 
 async function main() {
-  const admin = Object.entries(readAccounts('keycloak-admin'))[0];
-  assert(admin, 'Missing Keycloak administrator account');
-  const [name, password] = admin;
+  const name = 'poc-admin';
+  const password = readAccounts()[name];
+  assert(password, 'Missing Keycloak administrator account');
   const browser = await launchBrowser();
   try {
     const page = await browser.newPage();

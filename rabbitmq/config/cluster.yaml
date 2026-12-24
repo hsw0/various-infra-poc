@@ -1,0 +1,61 @@
+apiVersion: rabbitmq.com/v1beta1
+kind: RabbitmqCluster
+metadata:
+  name: rabbitmq
+  namespace: rabbitmq
+  annotations:
+    rabbitmq.com/topology-allowed-namespaces: grouper
+spec:
+  replicas: 1
+  image: docker.io/library/rabbitmq:4.3.3-management@sha256:d8b3d416236ae5ba3f6a9f4e4651fdacda01780181a7d83a71b640248d8f0a69
+  persistence:
+    storage: 1Gi
+  rabbitmq:
+    additionalPlugins: [rabbitmq_auth_backend_oauth2]
+    additionalConfig: |
+      auth_backends.1 = internal
+      auth_backends.2 = oauth2
+      auth_oauth2.resource_server_id = rabbitmq
+      auth_oauth2.issuer = https://sso.poc.localhost:8443/realms/world
+      auth_oauth2.https.verify = verify_peer
+      auth_oauth2.https.cacertfile = /run/configmaps/trust/gateway.pem
+      auth_oauth2.https.hostname_verification = wildcard
+      auth_oauth2.additional_scopes_key = rabbitmq_permissions
+      auth_oauth2.preferred_username_claims.1 = preferred_username
+      auth_oauth2.preferred_username_claims.2 = email
+      management.oauth_enabled = true
+      management.oauth_disable_basic_auth = true
+      management.oauth_client_id = rabbitmq
+      management.oauth_scopes = openid profile
+  override:
+    statefulSet:
+      spec:
+        template:
+          spec:
+            securityContext:
+              seccompProfile:
+                type: RuntimeDefault
+            containers:
+              - name: rabbitmq
+                securityContext:
+                  allowPrivilegeEscalation: false
+                  capabilities:
+                    drop: [ALL]
+                volumeMounts:
+                  - name: ca-trust
+                    mountPath: /run/configmaps/trust
+                    readOnly: true
+            volumes:
+              - name: ca-trust
+                projected:
+                  sources:
+                    - clusterTrustBundle:
+                        name: gateway
+                        path: gateway.pem
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      cpu: "1"
+      memory: 1Gi

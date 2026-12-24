@@ -31,7 +31,7 @@ spec:
             - name: catalog
               mountPath: /run/configmaps/catalog
               readOnly: true
-            - name: trust
+            - name: ca-trust
               mountPath: /run/configmaps/trust
               readOnly: true
             - name: run-configmaps-grouper
@@ -73,6 +73,12 @@ spec:
           securityContext:
             runAsNonRoot: true
             readOnlyRootFilesystem: true
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 2Gi
           env:
             - name: AD_DOMAIN
               value: DIRECTORY.POC.TEST
@@ -100,7 +106,15 @@ spec:
             - name: GROUPER_UI_URL
               value: https://grouper.poc.localhost:8443/grouper
             - name: JAVA_TOOL_OPTIONS
-              value: -Djavax.net.ssl.trustStore=/tmp/grouper-runtime/cacerts -Duser.home=/tmp
+              value: >-
+                -XX:+UseZGC -XX:ZUncommitDelay=60 -XX:+AlwaysPreTouch
+                -Djavax.net.ssl.trustStore=/tmp/grouper-runtime/cacerts -Duser.home=/tmp
+            # The distribution's Tomcat and GSH launchers explicitly enable G1.
+            - name: GROUPER_EXTRA_CATALINA_OPTS
+              value: -XX:-UseG1GC -Xms128m -Xmx768m
+            - name: GROUPER_GSH_JVMARGS
+              # GSH shares the container with the Tomcat JVM during seeding.
+              value: -XX:-UseG1GC -Xms64m -Xmx384m -XX:ActiveProcessorCount=2
             - name: LDAP_BIND_USER
               value: svc_grouper@directory.poc.test
             - name: LDAP_URL
@@ -125,7 +139,7 @@ spec:
         - name: catalog
           configMap:
             name: grouper-catalog
-        - name: trust
+        - name: ca-trust
           projected:
             sources:
               - clusterTrustBundle:

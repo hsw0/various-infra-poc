@@ -17,7 +17,7 @@ start_lab() {
     echo "[node] Start $node"
     start_node
     if [[ $1 == install ]]; then
-        "$CONTAINER_ENGINE" install "$target"
+        "$CONTAINER_ENGINE" install --standalone "$target"
         return
     fi
     POC_CONFIG_ROOT=$(prepare_config)
@@ -145,7 +145,7 @@ PY
                 *) echo "Use POC_IMAGES=registry or POC_IMAGES=local" >&2; exit 2 ;;
             esac
             case $target in
-                toolbox|core|ad|sso|limits|dashboards|gateway-tests|grouper|backstage|all) ;;
+                toolbox|core|ad|sso|limits|dashboards|gateway-tests|grouper|backstage|vaultwarden|rabbitmq|knative|all) ;;
                 eg-extension|mock-metrics|rls|relay|grouper-worker|keycloak|backstage:check|backstage:config-check)
                     [[ $1 == build ]] || { echo "Unknown workload group: $target" >&2; exit 2; } ;;
                 *) echo "Unknown workload group or build target: $target" >&2; exit 2 ;;

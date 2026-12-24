@@ -1,0 +1,69 @@
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: grouper-event-display
+  namespace: rabbitmq
+  labels:
+    networking.knative.dev/visibility: cluster-local
+spec:
+  template:
+    spec:
+      containers:
+        - image: gcr.io/knative-releases/knative.dev/eventing/cmd/event_display@sha256:2155202b4cb6574d8e7386a6784b971f68de06effa0515e59ac5edf89feadd6f
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            runAsNonRoot: true
+            seccompProfile:
+              type: RuntimeDefault
+---
+apiVersion: sources.knative.dev/v1alpha1
+kind: RabbitmqSource
+metadata:
+  name: grouper-memberships
+  namespace: rabbitmq
+spec:
+  rabbitmqClusterReference:
+    name: rabbitmq
+  rabbitmqResourcesConfig:
+    exchangeName: grouper-memberships
+    queueName: grouper-memberships
+    parallelism: 1
+  delivery:
+    retry: 5
+    backoffPolicy: exponential
+    backoffDelay: PT1S
+  sink:
+    ref:
+      apiVersion: serving.knative.dev/v1
+      kind: Service
+      name: grouper-event-display
+---
+apiVersion: rabbitmq.com/v1beta1
+kind: User
+metadata:
+  name: grouper-events
+  namespace: grouper
+spec:
+  rabbitmqClusterReference:
+    name: rabbitmq
+    namespace: rabbitmq
+---
+apiVersion: rabbitmq.com/v1beta1
+kind: Permission
+metadata:
+  name: grouper-events
+  namespace: grouper
+spec:
+  vhost: /
+  userReference:
+    name: grouper-events
+  permissions:
+    configure: "^$"
+    write: "^grouper-memberships$"
+    read: "^$"
+  rabbitmqClusterReference:
+    name: rabbitmq
+    namespace: rabbitmq

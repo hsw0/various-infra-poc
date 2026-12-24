@@ -35,7 +35,7 @@ spec:
             - name: catalog
               mountPath: /run/configmaps/catalog
               readOnly: true
-            - name: trust
+            - name: ca-trust
               mountPath: /run/configmaps/trust
               readOnly: true
             - name: run-secrets-vault
@@ -81,9 +81,21 @@ spec:
           securityContext:
             runAsNonRoot: true
             readOnlyRootFilesystem: true
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              # Also covers the transient config CLI and its native allocations.
+              memory: 1536Mi
           env:
+            - name: JAVA_OPTS_KC_HEAP
+              value: -Xms128m -Xmx384m
             - name: JAVA_OPTS_APPEND
-              value: -Djava.security.krb5.conf=/run/configmaps/keycloak/krb5.conf
+              # kc.sh enables G1 before appending these options.
+              value: >-
+                -XX:-UseG1GC -XX:+UseZGC -XX:ZUncommitDelay=60 -XX:+AlwaysPreTouch -XX:ActiveProcessorCount=2
+                -Djava.security.krb5.conf=/run/configmaps/keycloak/krb5.conf
             - name: KC_BOOTSTRAP_ADMIN_PASSWORD
               valueFrom:
                 secretKeyRef:
@@ -161,7 +173,7 @@ spec:
         - name: catalog
           configMap:
             name: keycloak-catalog
-        - name: trust
+        - name: ca-trust
           projected:
             sources:
               - clusterTrustBundle:

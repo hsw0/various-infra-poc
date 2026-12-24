@@ -15,7 +15,6 @@ let step = 'reading local reference data';
 
 async function main() {
   const accounts = readAccounts();
-  accounts['admin@example.org'] = readAccounts('samba-admin').admin;
   const { users, people } = profileReferences();
 
   step = 'starting Chromium';

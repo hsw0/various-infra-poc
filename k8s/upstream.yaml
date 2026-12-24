@@ -44,3 +44,13 @@ external-secrets:
   url: https://github.com/external-secrets/external-secrets/releases/download/helm-chart-3.0.0/external-secrets-3.0.0.tgz
   version: 3.0.0
   sha256: 94fd12937d82a2c26b809b1bf4b1d1425f89ee10d9e9ff420d45891f3cbed56a
+rabbitmq-cluster-operator:
+  url: https://github.com/rabbitmq/cluster-operator/releases/download/v2.23.3/cluster-operator.yml
+  sha256: 3ccd8a7c8a7f319ff21c444f3599829242f3cc1c18ae2dedea170cfcefeb8681
+rabbitmq-topology-operator:
+  url: https://github.com/rabbitmq/messaging-topology-operator/releases/download/v1.20.6/messaging-topology-operator-with-certmanager.yaml
+  sha256: 1c58de4f838fe49a156cd67b3c6f00ecb2782eef4f6fa9cf95f664fc19f4164f
+knative-operator:
+  url: https://github.com/knative/operator/releases/download/knative-v1.24.3/knative-operator-v1.24.3.tgz
+  version: 1.24.3
+  sha256: 6bc4f01af4b0f17c1f404b3859a4c90879e24eeb8d1063eb06c66d042620d95a

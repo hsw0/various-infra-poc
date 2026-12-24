@@ -24,7 +24,9 @@ kubectl config current-context
 kubectl api-resources --api-group=certificates.k8s.io
 kubectl explain pod.spec.hostnameOverride
 kubectl get storageclass
-kubectl apply --server-side --dry-run=server -f k8s/config/namespaces.yaml
+for manifest in */config/000-namespace.yaml; do
+  kubectl apply --server-side --dry-run=server -f "$manifest"
+done
 ```
 
 ## 먼저 정할 세 가지

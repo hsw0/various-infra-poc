@@ -12,7 +12,9 @@ opener = urllib.request.build_opener(
 
 
 def admin_token():
-  username, password = (root / ".local/keycloak-admin").read_text().split()
+  accounts = dict(line.split() for line in (root / ".local/demo-accounts").read_text().splitlines())
+  username = "poc-admin"
+  password = accounts[username]
   form = urllib.parse.urlencode(
     dict(client_id="admin-cli", grant_type="password", username=username, password=password)
   ).encode()

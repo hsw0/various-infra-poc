@@ -11,7 +11,7 @@ SCIM은 사내 사용자와 그룹 정보를 서비스에 동기화하는 표준
 
 ## 직접 확인하기
 
-[설치와 로그인](setup.md)에 따라 `./start.sh backstage`를 실행합니다. 직원과 승인자는 서로 다른 브라우저 프로필을 씁니다. SCIM 관리 화면에는 별도 프로필에서 `admin@example.org`와 `.local/samba-admin`에 저장된 암호로 로그인합니다. 일반 직원이 관리 화면에 접근하면 403 응답을 받습니다.
+[설치와 로그인](setup.md)에 따라 `./start.sh backstage`를 실행합니다. 직원과 승인자는 서로 다른 브라우저 프로필을 씁니다. SCIM 관리 화면에는 별도 프로필에서 `admin@example.org`와 `.local/demo-accounts`의 해당 행에 저장된 암호로 로그인합니다. 일반 직원이 관리 화면에 접근하면 403 응답을 받습니다.
 
 ### Slack 직원 프로필 자동 동기화
 

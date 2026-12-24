@@ -24,7 +24,8 @@ def workload_name(service):
 
 CORE = ["toolbox", "envoy-gateway", "eg-extension", "httpbun"]
 SSO = ["ad", "postgres", "mailpit", "grouper-worker", "keycloak", "mock-idp"]
-DASHBOARDS = ["headlamp", "aspire"]
+OBSERVABILITY = ["aspire", "otel-collector"]
+DASHBOARDS = ["headlamp"] + OBSERVABILITY
 LIMITS = ["valkey", "rls", "mock-metrics"]
 PORTAL = ["grouper-web", "scim", "scim-ui", "relay"]
 SERVICE_GROUPS = {
@@ -37,7 +38,10 @@ SERVICE_GROUPS = {
     "gateway-tests": CORE + SSO + DASHBOARDS + LIMITS + ["tests"],
     "grouper": CORE + SSO + PORTAL,
     "backstage": CORE + SSO + PORTAL + ["backstage"],
-    "all": CORE + SSO + DASHBOARDS + LIMITS + PORTAL + ["backstage", "tests"],
+    "vaultwarden": CORE + SSO + PORTAL + ["vaultwarden"],
+    "rabbitmq": CORE + SSO + PORTAL,
+    "knative": CORE + SSO + PORTAL + OBSERVABILITY,
+    "all": CORE + SSO + DASHBOARDS + LIMITS + PORTAL + ["backstage", "tests", "vaultwarden"],
 }
 GROUPS = {
     target: [workload_name(service) for service in services]
@@ -71,6 +75,7 @@ VALUES = {
     "valkey": ROOT / "valkey/config/values.yaml",
     "cert-manager": ROOT / "cert-manager/config/values.yaml",
     "external-secrets": ROOT / "external-secrets/config/values.yaml",
+    "knative-operator": ROOT / "knative/config/values.yaml",
 }
 # Publish exported files selected by the volume's items or a client directory below.
 # A ConfigMap supplied independently (e.g. backstage-catalog) has no entry here.
@@ -83,17 +88,20 @@ CONFIG_SOURCES = {
     "gateway-lua": "gateway/mounts",
     "grouper-templates": "grouper/templates",
     "grouper-connections": "grouper/mounts/connections",
+    "grouper-events": "grouper/mounts/events",
     "grouper-scripts": "grouper/mounts/scripts",
     "grouper-sql": "grouper/mounts/postgres",
     "keycloak-config": "keycloak/mounts",
     "keycloak-sql": "keycloak/mounts/postgres",
     "mock-idp-config": "mock-idp/mounts",
+    "otel-collector": "otel-collector/mounts",
     "portal-config": "portal/config",
     "postgres-init": "postgres/mounts",
     "scim-sql": "scimsandbox/mounts/postgres",
     "tests-code": "tests",
     "toolbox-bootstrap": "bootstrap",
     "toolbox-kubeconfig": "toolbox/config",
+    "vaultwarden-sql": "vaultwarden/mounts/postgres",
 }
 
 
@@ -123,7 +131,8 @@ def by_namespace(names):
 
 
 def namespaces():
-    yield from yaml.safe_load_all((ROOT / "k8s/config/namespaces.yaml").read_bytes())
+    for path in sorted(ROOT.glob("*/config/000-namespace.yaml")):
+        yield from yaml.safe_load_all(path.read_bytes())
 
 
 def claims(target):
@@ -276,6 +285,15 @@ def workload(name, lab, config, *, credentials, directory=False):
     obj = template(name)
     tpl = obj["spec"]["template"]
     pod = tpl["spec"]
+    if name == "grouper-worker":
+        worker = pod["containers"][0]
+        if not directory and lab.get("target") in {"knative", "all"}:
+            loader = next(m for m in worker["volumeMounts"] if m.get("subPath") == "grouper-loader.properties")
+            loader["name"] = "grouper-events"
+            worker["envFrom"] = [{"prefix": "GROUPER_RABBITMQ_", "secretRef": {"name": "grouper-events-user-credentials"}}]
+        else:
+            pod["volumes"] = [v for v in pod["volumes"] if v["name"] != "grouper-events"]
+            worker["volumeMounts"] = [m for m in worker["volumeMounts"] if m["name"] != "grouper-events"]
     # The kubelet already maps this Pod's own FQDN to its Pod IP.
     pod["hostAliases"] = [alias for alias in lab["aliases"] if pod.get("hostnameOverride") not in alias["hostnames"]]
     for volume in pod["volumes"]:
@@ -284,7 +302,7 @@ def workload(name, lab, config, *, credentials, directory=False):
         if name == "grouper-worker" and volume["name"] == "run-secrets" and (directory or "backstage" not in lab["images"]):
             sources = volume["projected"]["sources"]
             sources[:] = [source for source in sources if "serviceAccountToken" not in source]
-        if name == "toolbox" and volume["name"] == "trust":
+        if name == "toolbox" and volume["name"] == "ca-trust":
             # A standalone toolbox may already be running when the first CA is published.
             # Recreate it with required projections before running bootstrap.
             providers = {"gateway": "envoy-gateway", "ad-dc": "ad"}

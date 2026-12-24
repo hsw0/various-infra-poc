@@ -9,7 +9,8 @@ metadata:
       app.poc.localhost httpbun.poc.localhost sso.poc.localhost
       sso-admin.poc.localhost grouper.poc.localhost backstage.poc.localhost
       mail.poc.localhost scim.poc.localhost load.poc.localhost
-      aspire.poc.localhost headlamp.poc.localhost
+      aspire.poc.localhost headlamp.poc.localhost rabbitmq.poc.localhost
+      vaultwarden.poc.localhost
   labels:
     app.kubernetes.io/part-of: infra-poc
 spec:

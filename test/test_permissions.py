@@ -70,8 +70,8 @@ class Permissions(unittest.TestCase):
         for name in ("vpn", "reporting"):
             self.spec(name, "application")["application"]["notifications"] = []
         self.assertEqual(self.compile()["slackGroups"], [])
-        self.assertEqual(sync_access.slack_filter([]), "false")
-        self.assertEqual(sync_access.slack_filter(self.compile(self.app, self.rule)["slackGroups"]),
+        self.assertEqual(sync_access.membership_filter([]), "false")
+        self.assertEqual(sync_access.membership_filter(self.compile(self.app, self.rule)["slackGroups"]),
                          "event.groupName eq 'access:TestForecast'")
         application["notifications"] = [notification, notification]
         with self.assertRaisesRegex(ValueError, "distinct supported"):

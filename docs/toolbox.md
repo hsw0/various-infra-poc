@@ -27,7 +27,7 @@ Toolbox는 관리 도구를 모아 둔 AlmaLinux 10.3 컨테이너입니다. 호
 
 ```sh
 ./start.sh ad
-awk '$1 == "admin" {print $2}' .local/samba-admin | ./poc exec toolbox join-domain -U admin
+awk '$1 == "admin@example.org" {print $2}' .local/demo-accounts | ./poc exec toolbox join-domain -U admin
 ./poc exec toolbox id alice
 ```
 

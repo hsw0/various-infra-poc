@@ -107,6 +107,7 @@ class NativeResources(unittest.TestCase):
                 "scim-server-impl-go": "scimsandbox",
                 "scim-server-ui-spring": "scimsandbox",
                 "aspire-dashboard": "observability",
+                "otel-collector": "observability",
             }.get(name, name)
             self.assertEqual(namespace, expected, name)
 
@@ -116,6 +117,9 @@ class NativeResources(unittest.TestCase):
         }
         self.assertEqual(ports["observability", "aspire"], {8080})
         self.assertEqual(ports["observability", "otel-collector"], {4317, 4318})
+        self.assertEqual(ports["observability", "aspire-otlp"], {4317})
+        # RabbitMQ Cluster Operator creates the Service for the RabbitmqCluster.
+        ports["rabbitmq", "rabbitmq"] = {5672, 15672}
         headlamp = helm_resources("headlamp", manifests.chart_values("headlamp", {"aliases": []}))
         service = next(obj for obj in headlamp if obj["kind"] == "Service")
         ports[service["metadata"]["namespace"], service["metadata"]["name"]] = {p["port"] for p in service["spec"]["ports"]}
@@ -145,7 +149,7 @@ class NativeResources(unittest.TestCase):
 
         needed = set()
         documents = list(yaml.safe_load((ROOT / "portal/config/tool-routes.yaml").read_bytes()).values())
-        for path in manifests.GATEWAY.glob("*/*.yml"):
+        for path in [*manifests.GATEWAY.glob("*/*.yml"), *ROOT.glob("*/config/route.yaml")]:
             documents.extend(yaml.safe_load_all(path.read_bytes()))
         for obj in documents:
             if not isinstance(obj, dict) or "kind" not in obj:
@@ -219,6 +223,43 @@ class NodeRuntime(unittest.TestCase):
             engine.prepare("sso")
         self.assertIn("deployment/postgres", get.call_args.args[0])
         apply.assert_not_called()
+
+    def test_deploy_takes_ownership_only_of_declared_workloads(self):
+        config = {"kind": "ConfigMap", "metadata": {"name": "keycloak-config"}}
+        workload = {"kind": "Deployment", "metadata": {"name": "keycloak"}}
+        with (
+            patch.object(engine, "STATE") as state,
+            patch.object(engine, "config_root", return_value=ROOT),
+            patch.object(manifests, "workload", return_value=[config, workload]),
+            patch.object(engine, "bind_runtime_volumes"),
+            patch.object(engine, "run") as run,
+        ):
+            state.read_text.return_value = "{}"
+            engine.deploy(Namespace(names=["keycloak"], wait=False, timeout=90))
+        config_call, workload_call = run.call_args_list
+        self.assertEqual(json.loads(config_call.kwargs["input"])["items"], [config])
+        self.assertEqual(json.loads(workload_call.kwargs["input"])["items"], [workload])
+        self.assertNotIn("--force-conflicts", config_call.args[0])
+        self.assertIn("--force-conflicts", workload_call.args[0])
+
+    def test_chart_install_only_prepares_namespaces_when_called_standalone(self):
+        for args, expected in (
+            (("cert-manager",), set()),
+            (("--standalone", "cert-manager"), {"cert-manager"}),
+            (("--standalone", "headlamp"), {"headlamp", "poc-gateway"}),
+        ):
+            with (
+                self.subTest(args=args),
+                patch.object(engine, "apply") as apply,
+                patch.object(engine, "install_chart") as chart,
+            ):
+                engine.main("install", *args)
+                chart.assert_called_once_with(args[-1])
+                if expected:
+                    apply.assert_called_once()
+                    self.assertEqual({obj["metadata"]["name"] for obj in apply.call_args.args[0]}, expected)
+                else:
+                    apply.assert_not_called()
 
     def test_shutdown_stops_gateway_controller_first_and_preserves_other_dependencies(self):
         obj = {"spec": {"selector": {"matchLabels": {"app.kubernetes.io/name": "example"}}}}
@@ -383,7 +424,7 @@ class KubernetesLab(unittest.TestCase):
         self.assertEqual(self.pod_spec("ad")["hostnameOverride"], "dc")
 
     def test_recreate_is_limited_to_deployments_that_cannot_overlap(self):
-        exclusive = {"custom-extension", "keycloak", "grouper-worker"}
+        exclusive = {"custom-extension", "keycloak", "grouper-worker", "vaultwarden"}
         specs = {name: manifests.template(name)["spec"] for name in manifests.WORKLOAD_FILES}
         self.assertEqual({name for name, spec in specs.items() if "strategy" in spec}, exclusive)
         for name in exclusive:
@@ -477,7 +518,8 @@ class KubernetesLab(unittest.TestCase):
             with self.subTest(name=name):
                 pod = self.pod_spec(name)
                 self.assertEqual(
-                    pod["automountServiceAccountToken"], name in {"envoy-gateway", "custom-extension", "rls", "toolbox"}
+                    pod["automountServiceAccountToken"],
+                    name in {"envoy-gateway", "custom-extension", "rls", "toolbox", "otel-collector"},
                 )
                 volumes = {v["name"]: v for v in pod["volumes"]}
                 self.assertEqual(len(volumes), len(pod["volumes"]))
@@ -502,6 +544,7 @@ class KubernetesLab(unittest.TestCase):
         expected = {
             ("ad", "ad-config"), ("ad", "ad-data"), ("poc-datastore", "postgres-data"),
             ("toolbox", "toolbox-home"), ("toolbox", "toolbox-state"), ("poc-gateway", "valkey-data"),
+            ("vaultwarden", "vaultwarden-data"),
         }
         for target, workloads in GROUPS.items():
             with self.subTest(target=target):
@@ -582,7 +625,7 @@ class KubernetesLab(unittest.TestCase):
         self.assertNotEqual(dep["spec"]["template"]["metadata"], updated["spec"]["template"]["metadata"])
 
     def test_only_toolbox_mounts_the_per_service_database_scripts(self):
-        expected = {f"{name}-sql": name for name in ("backstage", "grouper", "keycloak", "scim")}
+        expected = {f"{name}-sql": name for name in ("backstage", "grouper", "keycloak", "scim", "vaultwarden")}
         *resources, deployment = workload("toolbox", self.lab, ROOT, credentials={})
         maps = {o["metadata"]["name"]: o for o in resources if o["metadata"]["name"].endswith("-sql")}
         self.assertEqual(maps.keys(), expected.keys())
@@ -662,7 +705,7 @@ class KubernetesLab(unittest.TestCase):
             self.assertNotIn(manifests.MANAGED_BY, svc["metadata"]["labels"])
             if name == "rls":
                 self.assertEqual(spec["selector"]["app.kubernetes.io/name"], "envoy-ratelimit")
-            expected = "aspire-dashboard" if name == "otel-collector" else manifests.workload_name(name)
+            expected = "aspire-dashboard" if name == "aspire-otlp" else manifests.workload_name(name)
             if expected in pods:
                 self.assertEqual(svc["metadata"]["namespace"], manifests.namespace_for(expected))
                 targets = [key for key, labels in pods.items() if spec["selector"].items() <= labels.items()]

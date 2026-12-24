@@ -23,7 +23,7 @@ spec:
           image: docker.io/smblds/smblds:latest@sha256:f3e9b39e14de4cda1341aba44f28c61bd9da53b37be3ea130ceac6cd2504029a
           imagePullPolicy: IfNotPresent
           volumeMounts:
-            - name: trust
+            - name: ca-trust
               mountPath: /run/configmaps/trust
               readOnly: true
             - name: ldaps
@@ -106,7 +106,7 @@ spec:
             - name: TZ
               value: :/etc/localtime
       volumes:
-        - name: trust
+        - name: ca-trust
           projected:
             sources:
               - clusterTrustBundle:
