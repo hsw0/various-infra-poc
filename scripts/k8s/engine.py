@@ -54,12 +54,16 @@ def output(command):
     return subprocess.check_output(command, text=True).strip()
 
 
-def apply_bytes(content):
-    run([*KUBECTL, "apply", "--server-side", "--validate=strict", "-f", "-"], input=content)
+def apply_bytes(content, *, force_conflicts=False):
+    command = [*KUBECTL, "apply", "--server-side", "--validate=strict"]
+    if force_conflicts:
+        command.append("--force-conflicts")
+    run([*command, "-f", "-"], input=content)
 
 
-def apply(objects):
-    apply_bytes(json.dumps({"kind": "List", "apiVersion": "v1", "items": list(objects)}).encode())
+def apply(objects, *, force_conflicts=False):
+    payload = {"kind": "List", "apiVersion": "v1", "items": list(objects)}
+    apply_bytes(json.dumps(payload).encode(), force_conflicts=force_conflicts)
 
 
 def config_root():
@@ -394,14 +398,18 @@ def deploy(args):
         names.remove("rls")
         managed.append("rls")
     config = config_root()
-    resources = []
+    dependencies, workloads = [], []
     for name in names:
         directory = name == "grouper-worker" and os.getenv("POC_GROUPER_LOADER") == "directory"
-        workload = manifests.workload(name, lab, config, credentials=os.environ, directory=directory)
-        bind_runtime_volumes(workload[-1])
-        resources.extend(workload)
-    if resources:
-        apply(resources)
+        *generated, workload = manifests.workload(name, lab, config, credentials=os.environ, directory=directory)
+        bind_runtime_volumes(workload)
+        dependencies.extend(generated)
+        workloads.append(workload)
+    if dependencies:
+        apply(dependencies)
+    if workloads:
+        # Restarting the lab restores its declared Deployment and StatefulSet fields.
+        apply(workloads, force_conflicts=True)
     if args.wait:
         for name in managed:
             run([*workload_kube(name), "wait", "--for=create", manifests.workload_ref(name), f"--timeout={args.timeout}s"])

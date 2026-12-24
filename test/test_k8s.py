@@ -220,6 +220,24 @@ class NodeRuntime(unittest.TestCase):
         self.assertIn("deployment/postgres", get.call_args.args[0])
         apply.assert_not_called()
 
+    def test_deploy_takes_ownership_only_of_declared_workloads(self):
+        config = {"kind": "ConfigMap", "metadata": {"name": "keycloak-config"}}
+        workload = {"kind": "Deployment", "metadata": {"name": "keycloak"}}
+        with (
+            patch.object(engine, "STATE") as state,
+            patch.object(engine, "config_root", return_value=ROOT),
+            patch.object(manifests, "workload", return_value=[config, workload]),
+            patch.object(engine, "bind_runtime_volumes"),
+            patch.object(engine, "run") as run,
+        ):
+            state.read_text.return_value = "{}"
+            engine.deploy(Namespace(names=["keycloak"], wait=False, timeout=90))
+        config_call, workload_call = run.call_args_list
+        self.assertEqual(json.loads(config_call.kwargs["input"])["items"], [config])
+        self.assertEqual(json.loads(workload_call.kwargs["input"])["items"], [workload])
+        self.assertNotIn("--force-conflicts", config_call.args[0])
+        self.assertIn("--force-conflicts", workload_call.args[0])
+
     def test_shutdown_stops_gateway_controller_first_and_preserves_other_dependencies(self):
         obj = {"spec": {"selector": {"matchLabels": {"app.kubernetes.io/name": "example"}}}}
         with (

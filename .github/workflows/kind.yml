@@ -96,6 +96,12 @@ jobs:
           ./start.sh backstage 2>&1 | tee "$RUNNER_TEMP/portal.log" | grep --line-buffered -E '^\[|^Ready:|^Startup stopped|^Creating cluster|^ERROR:'
           grep -Fx '[kind] Using ${{ matrix.runtime }}' "$RUNNER_TEMP/portal.log"
           local/kind/venv/bin/python3 -c 'import yaml'
+          pull_policy='jsonpath={.spec.template.spec.containers[0].imagePullPolicy}'
+          ./poc kubectl -n httpbun patch deployment/httpbun --field-manager=kubectl-edit \
+            -p '{"spec":{"template":{"spec":{"containers":[{"name":"httpbun","imagePullPolicy":"Always"}]}}}}'
+          test "$(./poc kubectl -n httpbun get deployment/httpbun -o "$pull_policy")" = Always
+          ./poc run ./scripts/k8s/engine.py deploy --wait httpbun
+          test "$(./poc kubectl -n httpbun get deployment/httpbun -o "$pull_policy")" = IfNotPresent
           cp local/kind/ca.pem "$RUNNER_TEMP/ca.pem"
           ./poc kubectl get pvc -A -l "$STATEFUL_CLAIMS" --no-headers \
             -o custom-columns=CLAIM:.metadata.name,PV:.spec.volumeName | sort > "$RUNNER_TEMP/volumes"
