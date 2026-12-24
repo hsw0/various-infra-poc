@@ -20,6 +20,12 @@ cli=/opt/keycloak/bin/keycloak-config-cli.jar
 java_options=(-Xms64m -Xmx128m -XX:+UseZGC -XX:ZUncommitDelay=60 -XX:+AlwaysPreTouch -XX:ActiveProcessorCount=2)
 realms=/run/configmaps/keycloak/realms
 world=$realms/world
+catalog=/run/configmaps/catalog/applications.yaml
+
+# The directory and realm setup finished before Grouper approved the catalog.
+if [[ ${1:-} == --catalog-only ]]; then
+  exec java "${java_options[@]}" -jar "$cli" "--import.files.locations=$catalog"
+fi
 
 # AD 공급자를 처음 만들면 Keycloak이 krbPrincipalAttribute에 userPrincipalName을 넣는다. federation.yaml을 다시 적용해 이 값을 지운다.
 java "${java_options[@]}" -jar "$cli" "--import.files.locations=$realms/master/realm.yaml,$world/federation.yaml"
@@ -33,7 +39,7 @@ world_files=(
   "$world/federation.yaml"
   "$world/clients/*.yaml"
   "$world/groups.yaml"
-  "/run/configmaps/catalog/applications.yaml"
+  "$catalog"
   "$world/api-scopes.yaml"
   "$world/identity-providers.yaml"
   "$world/workloads.yaml"
