@@ -253,7 +253,9 @@ done
 run_group gateway-tests
 check_bootstrap true false
 grep -qx 'install headlamp' "$calls"
-grep -qx 'deploy --wait aspire otel-collector' "$calls"
+awk '/^deploy --wait aspire$/ { dashboard=NR }
+     /^install otel-collector$/ { collector=NR }
+     END { exit !(dashboard && dashboard < collector) }' "$calls"
 grep -q 'mock-metrics rls$' "$calls"
 if grep -Eq 'seed.gsh|backstage' "$calls"; then exit 1; fi
 POC_PREBUILT=1 run_group all

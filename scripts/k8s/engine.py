@@ -205,7 +205,10 @@ def install_chart(name):
         if not output([*GATEWAY, "get", "secret/valkey-users", "--ignore-not-found", "-o", "name"]):
             sys.exit("Missing valkey-users. Initialize the lab with ./poc up limits first.")
         issue_certificate("valkey/config/certificate.yaml")
-    values = manifests.chart_values(name, lab)
+    if name == "otel-collector":
+        values = manifests.chart_values(name, lab, config=config_root())
+    else:
+        values = manifests.chart_values(name, lab)
     archive = upstream.chart(name)
     print(f"[{name}] Install {archive.name} with Helm", flush=True)
     helm(

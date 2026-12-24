@@ -54,3 +54,7 @@ knative-operator:
   url: https://github.com/knative/operator/releases/download/knative-v1.24.3/knative-operator-v1.24.3.tgz
   version: 1.24.3
   sha256: 6bc4f01af4b0f17c1f404b3859a4c90879e24eeb8d1063eb06c66d042620d95a
+otel-collector:
+  url: https://github.com/open-telemetry/opentelemetry-helm-charts/releases/download/opentelemetry-collector-0.185.0/opentelemetry-collector-0.185.0.tgz
+  version: 0.185.0
+  sha256: 1e08fcd694075ee659d50ff4e48e5757d08481861e2c3bd3d7785b55b430dcd1

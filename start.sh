@@ -116,6 +116,10 @@ start_vaultwarden() {
   toolbox psql -f vaultwarden/init.sql
   deploy --wait vaultwarden
 }
+start_observability() {
+  deploy --wait aspire
+  lab install otel-collector
+}
 start_backstage() {
   toolbox psql -f backstage/init.sql
   deploy backstage
@@ -175,7 +179,7 @@ if $ad; then
   directory_pid=$!
 fi
 if $dashboards || $knative; then
-  background_startup telemetry 'Start OpenTelemetry Collector and Aspire' deploy --wait aspire otel-collector &
+  background_startup telemetry 'Start OpenTelemetry Collector and Aspire' start_observability &
   startup_pids+=("$!")
 fi
 if $limits; then lab install valkey; fi

@@ -62,7 +62,7 @@ Valkey는 공식 차트의 단일 노드 기본값을 따릅니다.
 - 워크로드를 배포하기 전에 각 컴포넌트의 `config/000-namespace.yaml`로 네임스페이스를 준비합니다. Backstage는 `portal`, PostgreSQL은 `poc-datastore`에 두고 Valkey는 Gateway와 함께 `poc-gateway`에 둡니다. 오류 확장 서버의 빌드 이름은 `eg-extension`이고 배포 이름은 `envoygateway-system`의 `custom-extension`입니다.
 - Pod가 신뢰할 CA 인증서는 `ca-trust` 볼륨에서 읽습니다. Gateway에 접속하는 앱에는 실습용 Gateway CA를, AD에 LDAPS로 직접 접속하는 앱에는 AD CA도 제공합니다.
 - `scimsandbox`의 `scim` Service는 `scim-server-impl-go`로, `scim-ui` Service는 `scim-server-ui-spring`으로 연결됩니다. [ReferenceGrant](../scimsandbox/config/reference-grant.yaml) 하나로 `poc-gateway`의 HTTPRoute가 두 Service를 참조할 수 있도록 허용합니다.
-- `observability`의 [Collector](../otel-collector/config/deployment.yaml)가 OTLP를 받아 Pod 메타데이터를 붙이고 [`aspire-otlp`](../aspire/config/service.yaml)로 전송합니다. 브라우저는 `aspire` Service를 사용합니다.
+- `observability`의 [Collector](../otel-collector/config/values.yaml)는 공식 Helm 차트의 Deployment 모드로 실행됩니다. OTLP에 Pod 메타데이터를 붙이고 [`aspire-otlp`](../aspire/config/service.yaml)로 전송합니다. Envoy의 정적 리소스 `GET`·`HEAD` 성공 로그(`200`, `304`)는 Collector에서 제외합니다.
 - Envoy Gateway가 Gateway와 EnvoyProxy를 읽어 프록시를 배포합니다. 요청 제한을 켜면 RLS도 배포합니다. cert-manager와 Envoy Gateway가 발급한 인증서와 개인 키는 클러스터의 Secret에 저장됩니다. Pod에는 [ClusterTrustBundle](../docs/poc-infra.md#인증서와-키-갱신)로 필요한 공개 CA를 배포합니다. 호스트에는 HTTPS 검증에 필요한 공개 CA 인증서만 복사합니다.
 - 고정 HTTPRoute는 [Gateway 설정](../gateway/config/)에 있습니다. [포털 동기화](../bootstrap/sync_access.py)는 Gateway가 로그인을 처리하는 앱마다 로그인 경로와 로그아웃 후 안내 페이지를 등록합니다. [라우트 생성 코드](../bootstrap/tool_routes.py)는 SCIM 워크스페이스 경로를 하나의 HTTPRoute로 묶습니다. 생성한 라우트와 정책은 배포 전에 Kubernetes API로 검증합니다.
 

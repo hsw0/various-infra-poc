@@ -16,7 +16,10 @@ PINS = yaml.safe_load((ROOT / "k8s/upstream.yaml").read_bytes())
 CRDS = ("gateway-api-crds", "envoy-gateway-crds", "cert-manager-crds", "external-secrets-crds")
 EG_NAMESPACE = "envoygateway-system"
 GATEWAY_NAMESPACE = "poc-gateway"
-APP_CHARTS = {"envoy-gateway": EG_NAMESPACE, "headlamp": "headlamp", "valkey": GATEWAY_NAMESPACE}
+APP_CHARTS = {
+    "envoy-gateway": EG_NAMESPACE, "headlamp": "headlamp", "valkey": GATEWAY_NAMESPACE,
+    "otel-collector": "observability",
+}
 CHARTS = {
     **APP_CHARTS, "cert-manager": "cert-manager", "external-secrets": "external-secrets",
     "knative-operator": "knative-operator",

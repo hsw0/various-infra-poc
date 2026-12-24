@@ -50,7 +50,7 @@ Codex Cloud에서 kube-proxy가 `iptables-nft`로 전체 규칙을 동기화할 
 | `portal` | Backstage, `Component`, `AccessPolicy`, `ScimConnection` |
 | `grouper` | Grouper 웹과 워커 |
 | `httpbun` | HTTPbun과 [Service에 연결하는 공통 요청 한도](../httpbun/config/traffic-policy.yaml) |
-| `observability` | [Aspire UI·OTLP Service](../aspire/config/service.yaml)와 [OTLP 수집용 Collector](../otel-collector/config/deployment.yaml) |
+| `observability` | [Aspire UI·OTLP Service](../aspire/config/service.yaml), [OpenTelemetry Collector](../otel-collector/config/values.yaml), Target Allocator |
 | `mock-metrics` | 모의 메트릭 API와 인증서, 부하 실험용 Pod |
 | `scimsandbox` | SCIM API 서버(`scim-server-impl-go`)와 관리 화면(`scim-server-ui-spring`) |
 | 서비스 이름 | `ad`, `headlamp`, `keycloak`, `mailpit`, `mock-idp`, `relay`, `tests`, `toolbox` |

@@ -27,6 +27,14 @@ processors:
     pod_association:
       - sources:
           - from: connection
+  filter/envoy_static:
+    error_mode: ignore
+    log_conditions:
+      - >-
+        resource.attributes["service.name"] == "envoy" and
+        (log.attributes["http.request.method"] == "GET" or log.attributes["http.request.method"] == "HEAD") and
+        (Int(log.attributes["http.response.status_code"]) == 200 or Int(log.attributes["http.response.status_code"]) == 304) and
+        IsMatch(log.attributes["url.path"], "(?i)[.](css|js|mjs|map|wasm|woff2?|ttf|otf|eot|svg|ico|png|jpe?g|gif|webp|avif)$")
 exporters:
   otlp_grpc/aspire:
     endpoint: aspire-otlp.observability.svc.cluster.local:4317
@@ -42,4 +50,7 @@ service:
       processors: [memory_limiter, k8s_attributes]
       exporters: [otlp_grpc/aspire]
     metrics: *pipeline
-    logs: *pipeline
+    logs:
+      receivers: [otlp]
+      processors: [memory_limiter, filter/envoy_static, k8s_attributes]
+      exporters: [otlp_grpc/aspire]

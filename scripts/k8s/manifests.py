@@ -76,6 +76,7 @@ VALUES = {
     "cert-manager": ROOT / "cert-manager/config/values.yaml",
     "external-secrets": ROOT / "external-secrets/config/values.yaml",
     "knative-operator": ROOT / "knative/config/values.yaml",
+    "otel-collector": ROOT / "otel-collector/config/values.yaml",
 }
 # Publish exported files selected by the volume's items or a client directory below.
 # A ConfigMap supplied independently (e.g. backstage-catalog) has no entry here.
@@ -94,7 +95,6 @@ CONFIG_SOURCES = {
     "keycloak-config": "keycloak/mounts",
     "keycloak-sql": "keycloak/mounts/postgres",
     "mock-idp-config": "mock-idp/mounts",
-    "otel-collector": "otel-collector/mounts",
     "portal-config": "portal/config",
     "postgres-init": "postgres/mounts",
     "scim-sql": "scimsandbox/mounts/postgres",
@@ -190,6 +190,9 @@ def image_refs(target):
         if name in names:
             image = upstream.image_defaults(name) | values_file(name)["image"]
             images[name] = "{registry}/{repository}:{tag}".format(**image)
+    if "otel-collector" in names:
+        image = values_file("otel-collector")["image"]
+        images["otel-collector"] = "{repository}@{digest}".format(**image)
     return images
 
 
@@ -202,9 +205,11 @@ def build_refs(target):
     }
 
 
-def chart_values(name, lab):
+def chart_values(name, lab, *, config=ROOT):
     """Helm receives public settings only, never the generated ACL or client passwords."""
     values = values_file(name)
+    if name == "otel-collector":
+        values["alternateConfig"] = yaml.safe_load((config / "otel-collector/mounts/collector.yaml").read_bytes())
     if name == "headlamp":
         values["hostAliases"] = lab["aliases"]
         # Keep the cross-namespace route and its optional Service in the same release.
@@ -258,7 +263,9 @@ def services():
         for name, path in WORKLOAD_FILES.items()
         if name not in {"custom-extension", "grouper-worker"}
     }
-    paths.update({GATEWAY / "infrastructure/services.yml", ROOT / "loadshed/config/service.yaml"})
+    paths.update({
+        GATEWAY / "infrastructure/services.yml", ROOT / "loadshed/config/service.yaml", ROOT / "otel-collector/config/service.yaml",
+    })
     for path in sorted(paths):
         yield from yaml.safe_load_all(path.read_bytes())
 
