@@ -23,7 +23,7 @@ files=(
   grouper/mounts/scripts/forms/licenseDesk.gsh
   keycloak/mounts/{krb5.conf,reconcile.sh,realms/master/realm.yaml}
   keycloak/mounts/postgres/init.sql
-  keycloak/mounts/realms/world/{api-scopes,application,application-rabbitmq,application-vaultwarden,authentication,federation,groups,identity-providers,profile,realm,workloads}.yaml
+  keycloak/mounts/realms/world/{api-scopes,application,application-openbao,application-rabbitmq,application-vaultwarden,authentication,federation,groups,identity-providers,profile,realm,workloads}.yaml
   mock-idp/mounts/{accounts.html,config.json}
   otel-collector/mounts/collector.yaml
   postgres/mounts/init-toolbox.sql

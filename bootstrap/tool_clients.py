@@ -5,7 +5,7 @@ from string import Template
 
 import yaml
 
-NATIVE_CLIENTS = {"vaultwarden", "rabbitmq"}
+NATIVE_CLIENTS = {"vaultwarden", "rabbitmq", "openbao"}
 
 
 def render(applications: dict, root: Path) -> dict:

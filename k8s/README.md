@@ -109,7 +109,7 @@ Toolbox가 만든 설정과 비밀값은 각각 ConfigMap과 Secret으로 배포
 
 ## 영속 데이터
 
-각 서비스의 `config/storage.yaml`에 PersistentVolumeClaim(PVC)을 선언합니다. 선택한 서비스에 필요한 PVC만 생성합니다. 모두 `ReadWriteOnce`이며 클러스터의 기본 StorageClass를 사용합니다. 새 클러스터에서는 먼저 기본 StorageClass와 동적 프로비저닝 지원 여부를 확인하세요.
+새 클러스터에서 `./poc kubectl get storageclass`로 기본 StorageClass와 동적 프로비저닝 지원 여부를 확인하세요. 아래 앱은 `ReadWriteOnce` PVC를 씁니다. 실행기는 선택한 앱의 `config/storage.yaml`에서 필요한 PVC를 읽습니다. OpenBao의 PVC는 공식 차트가, RabbitMQ의 PVC는 Cluster Operator가 구성한 StatefulSet을 통해 만듭니다.
 
 | 네임스페이스 | PVC | 요청 크기 | 컨테이너 경로 |
 | --- | --- | ---: | --- |
@@ -120,6 +120,8 @@ Toolbox가 만든 설정과 비밀값은 각각 ConfigMap과 Secret으로 배포
 | `toolbox` | `toolbox-home` | 1 GiB | `/home` |
 | `toolbox` | `toolbox-state` | 128 MiB | `/var/lib/poc` |
 | `vaultwarden` | `vaultwarden-data` | 1 GiB | `/data` |
+| `vault` | [`data-vault-0`](../vault/config/values.yaml) | 1 GiB | `/openbao/data` |
+| `rabbitmq` | [`persistence-rabbitmq-server-0`](../rabbitmq/config/cluster.yaml) | 4 GiB | `/var/lib/rabbitmq/mnesia` |
 
 Samba는 POSIX ACL을 지원하는 스토리지가 필요합니다. PostgreSQL은 파일시스템 루트에 `lost+found`가 있어도 초기화할 수 있도록 `pgdata/`를 사용합니다. [Valkey](../valkey/config/values.yaml)는 `existingClaim`으로 이미 만든 PVC를 마운트합니다. Helm 릴리스를 제거해도 이 PVC는 유지됩니다.
 

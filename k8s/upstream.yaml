@@ -65,3 +65,7 @@ otel-target-allocator:
   url: https://github.com/open-telemetry/opentelemetry-helm-charts/releases/download/opentelemetry-target-allocator-0.165.1/opentelemetry-target-allocator-0.165.1.tgz
   version: 0.165.1
   sha256: 4be820528602f86bc9111966af1505ffde34787d64b75158934bcd915428fe6a
+vault:
+  url: https://github.com/openbao/openbao-helm/releases/download/openbao-0.30.9/openbao-0.30.9.tgz
+  version: 0.30.9
+  sha256: 02663a5937d32ed7ac30d1979c7c33104a0d4802d6148cda9c7bdb8b187b6bf1

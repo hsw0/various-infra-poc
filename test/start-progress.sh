@@ -211,6 +211,12 @@ run_group backstage
 check_bootstrap false true
 grep -Fxq 'exec -T toolbox poc-runtime psql -f backstage/init.sql' "$calls"
 if grep -Eq 'employment.gsh|scim-accounts.gsh' "$calls"; then exit 1; fi
+run_group openbao
+check_bootstrap false true
+awk '/^exec -T toolbox poc-runtime verify-issuers$/ { verified=NR }
+     /^install vault$/ { openbao=NR }
+     END { exit !(verified && verified < openbao) }' "$calls"
+if grep -Fxq 'deploy backstage' "$calls"; then exit 1; fi
 inactive_status=true run_group backstage
 grep -q 'employment.gsh' "$calls"
 grep -q 'scim-accounts.gsh' "$calls"

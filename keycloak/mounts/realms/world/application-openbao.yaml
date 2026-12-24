@@ -1,0 +1,23 @@
+clientId: '$client'
+name: '$name'
+baseUrl: https://openbao.poc.localhost:8443/ui/
+alwaysDisplayInConsole: true
+publicClient: false
+secret: '$${vault.openbao-oidc}'
+standardFlowEnabled: true
+directAccessGrantsEnabled: false
+fullScopeAllowed: false
+redirectUris:
+  - https://openbao.poc.localhost:8443/ui/vault/auth/oidc/oidc/callback
+  - http://localhost:8250/oidc/callback
+protocolMappers:
+  - name: OpenBao client roles
+    protocol: openid-connect
+    protocolMapper: oidc-usermodel-client-role-mapper
+    config:
+      usermodel.clientRoleMapping.clientId: openbao
+      claim.name: openbao_roles
+      jsonType.label: String
+      multivalued: 'true'
+      id.token.claim: 'true'
+      access.token.claim: 'true'

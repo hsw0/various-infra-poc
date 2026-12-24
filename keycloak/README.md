@@ -85,9 +85,9 @@ Keycloak은 로그인할 때 **직원이 해당 앱을 열 수 있는지** 확�
 
 **직원이 포털에서 신청할 사내 앱**을 연결하려면 [components.yaml](../portal/config/components.yaml)에 앱을 등록하고 [permissions.yaml](../portal/config/permissions.yaml)에 `AccessPolicy`를 추가합니다. VPN을 예로 들면 `spec.targetRef.name`은 클라이언트 ID `vpn`이고 `spec.application.name`은 `VPN`입니다. 이 앱 이름에 따라 AD 그룹 이름이 `Portal-VPN`으로 정해집니다.
 
-[초기화 코드](../bootstrap/sync_access.py)는 같은 원장을 읽어 [Gateway 경로와 정책](../docs/poc-infra.md#사내-앱의-라우트와-로그인-정책)을 만들고 [공통 템플릿](mounts/realms/world/application.yaml)에 앱 이름과 ID를 채웁니다. [생성기](../bootstrap/tool_clients.py)가 만든 클라이언트, `signin` 역할, 그룹 연결 정보는 Keycloak의 `/run/configmaps/catalog/applications.yaml`에 들어갑니다. 생성 결과를 직접 편집하거나 `clients/`와 `groups.yaml`에 중복 등록하지 마세요.
+[초기화 코드](../bootstrap/sync_access.py)는 VPN처럼 Gateway가 로그인을 처리하는 앱의 원장을 읽어 [Gateway 경로와 정책](../docs/poc-infra.md#사내-앱의-라우트와-로그인-정책)을 만듭니다. [공통 템플릿](mounts/realms/world/application.yaml)에는 [생성기](../bootstrap/tool_clients.py)가 앱 이름과 ID를 채웁니다. 생성기가 만든 클라이언트, `signin` 역할, 그룹 연결 정보는 Keycloak의 `/run/configmaps/catalog/applications.yaml`에 들어갑니다. 생성 결과를 직접 편집하거나 `clients/`와 `groups.yaml`에 중복 등록하지 마세요.
 
-[Vaultwarden](mounts/realms/world/application-vaultwarden.yaml)과 [RabbitMQ](mounts/realms/world/application-rabbitmq.yaml)는 직접 Keycloak과 인증 코드를 교환하므로 각각 별도 템플릿을 사용합니다.
+[Vaultwarden](mounts/realms/world/application-vaultwarden.yaml), [RabbitMQ](mounts/realms/world/application-rabbitmq.yaml), [OpenBao](mounts/realms/world/application-openbao.yaml)는 각 앱이 직접 Keycloak과 인증 코드를 교환합니다. 이 세 앱은 전용 클라이언트 템플릿과 자체 콜백 주소를 사용합니다.
 
 **별도 로그인 연동이 필요한 앱**은 다음 순서로 등록합니다.
 
@@ -118,6 +118,7 @@ Keycloak 26.8.4는 [클라이언트를 만들 때](https://github.com/keycloak/k
 | VPN, 경영 지표 열람, 데이터 연구 자료 열람 | 60초 | [실습 앱 공통 설정](mounts/realms/world/application.yaml). [권한을 반납한 뒤](../docs/oidc.md#업무-도구별-로그인-확인) 기존 토큰이 만료되면 다음 요청에서 접근 권한을 다시 확인합니다. |
 | RabbitMQ | 300초 | [관리 화면 설정](mounts/realms/world/application-rabbitmq.yaml). 만료 60초 전에 갱신하므로 수명을 60초로 줄이면 1초마다 갱신을 시도합니다. |
 | Vaultwarden | 600초 | [웹 금고 설정](mounts/realms/world/application-vaultwarden.yaml) |
+| OpenBao | 300초 | [전용 클라이언트](mounts/realms/world/application-openbao.yaml)는 기본 수명을 상속합니다. |
 | `workload-probe`, `grouper-notifications` | 120초 | [서비스 계정 설정](mounts/realms/world/workloads.yaml) |
 
 ### 버전과 생성 경로에 따른 기본값

@@ -174,3 +174,15 @@ spec:
     name: RabbitMQ
     request:
       approvers: [admin]
+---
+apiVersion: portal.syscall.io/v1alpha1
+kind: AccessPolicy
+metadata:
+  name: openbao-signin
+  namespace: portal
+spec:
+  targetRef: {group: portal.syscall.io, kind: Component, name: openbao}
+  application:
+    name: OpenBao
+    request:
+      approvers: [admin]

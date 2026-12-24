@@ -107,3 +107,16 @@ class SharedKeys(unittest.TestCase):
             kube.oidc_secret("client")
         self.assertIn("annotate", run.call_args_list[0].args[0])
         publish.assert_called_once_with("poc-gateway", "local-oidc-client", new)
+
+    def test_openbao_keeps_its_persisted_oidc_secret_during_bulk_renewal(self):
+        current = {"client-secret": b"current"}
+        with (
+            patch.dict(os.environ, RENEW_POC_KEYS="1"),
+            patch.object(kube, "generated", return_value=current),
+            patch.object(kube, "apply"),
+            patch.object(kube, "secret") as publish,
+            patch.object(kube.subprocess, "run") as run,
+        ):
+            kube.oidc_secret("openbao")
+        self.assertFalse(any("annotate" in c.args[0] for c in run.call_args_list))
+        publish.assert_called_once_with("poc-gateway", "openbao-oidc-client", current)

@@ -25,6 +25,7 @@
 | 데이터 연구 자료 열람 | `access:DataResearch` | 데이터 부서 | `jisoo.han` |
 | Vaultwarden 웹 금고 | `access:Vaultwarden` | 전 직원 | `admin` |
 | RabbitMQ 관리 화면 | `access:RabbitMQ` | 전 직원 | `admin` |
+| OpenBao | `access:OpenBao` | 전 직원 | `admin` |
 | AWS · 개발 환경 관리 | `access:aws:Development` | 전 직원 | `jae.park` |
 | AWS · 운영 환경 조회 | `access:aws:Operations` | 전 직원 | `sofia.chen` |
 | AWS · 비용 분석 | `access:aws:Billing` | 전 직원 | `owen.song` |

@@ -1,0 +1,16 @@
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: vault
+  namespace: vault
+spec:
+  secretName: vault-tls
+  dnsNames:
+    - vault.vault.svc.cluster.local
+  ipAddresses:
+    - 127.0.0.1
+  privateKey:
+    rotationPolicy: Always
+  issuerRef:
+    name: poc-ca
+    kind: ClusterIssuer

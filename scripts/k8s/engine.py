@@ -6,6 +6,7 @@ import base64
 import json
 import os
 import re
+import secrets
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -133,6 +134,8 @@ def prepare(target):
         access.extend([ROOT / "otel-collector/config/access.yaml", ROOT / "otel-collector/config/network-policy.yaml"])
     if "vaultwarden" in refs:
         access.append(ROOT / "vaultwarden/config/network-policy.yaml")
+    if "vault" in refs:
+        access.extend([ROOT / "vault/config/service-account.yaml", ROOT / "vault/config/network-policy.yaml"])
     apply_bytes(b"\n---\n".join(path.read_bytes() for path in access))
     selector = "app.kubernetes.io/part-of=infra-poc"
     ips = {
@@ -201,6 +204,9 @@ def install_chart(name):
         if not STATE.is_file():
             sys.exit("Initialize the lab with ./poc up dashboards first.")
         lab = json.loads(STATE.read_bytes())
+    elif name == "vault":
+        lab = json.loads(STATE.read_bytes())
+        prepare_openbao()
     elif name == "valkey":
         if not output([*GATEWAY, "get", "secret/valkey-users", "--ignore-not-found", "-o", "name"]):
             sys.exit("Missing valkey-users. Initialize the lab with ./poc up limits first.")
@@ -238,6 +244,22 @@ def install_chart(name):
         run([*GATEWAY, "rollout", "status", "deployment/envoy", "--timeout=180s"])
     if name == "cert-manager":
         install_ca("cert-manager/config/ca.yaml", "poc-ca", "gateway")
+    if name == "vault":
+        apply_bytes((ROOT / "vault/config/route.yaml").read_bytes())
+
+
+def prepare_openbao():
+    kube = workload_kube("vault")
+    run([*kube, "get", "secret/vault-oidc", "-o", "name"], stdout=subprocess.DEVNULL)
+    if not output([*kube, "get", "secret/vault-seal", "--ignore-not-found", "-o", "name"]):
+        if output([*kube, "get", "pvc/data-vault-0", "--ignore-not-found", "-o", "name"]):
+            sys.exit("Restore the original vault-seal Secret for the existing OpenBao volume.")
+        secret = manifests.resource("Secret", "vault-seal", namespace="vault", immutable=True,
+                                    data={"key": base64.b64encode(secrets.token_bytes(32)).decode()})
+        apply([secret])
+    ca = output([*KUBECTL, "get", "clustertrustbundle/gateway", "-o", "jsonpath={.spec.trustBundle}"])
+    apply([manifests.resource("ConfigMap", "vault-ca", namespace="vault", data={"ca.crt": ca + "\n"})])
+    issue_certificate("vault/config/certificate.yaml")
 
 
 def install_ca(file, issuer, bundle):

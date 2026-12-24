@@ -127,7 +127,7 @@ start_backstage() {
 }
 
 # Start only the dependencies of the selected demo.
-ad=false sso=false limits=false dashboards=false grouper=false backstage=false vaultwarden=false rabbitmq=false knative=false
+ad=false sso=false limits=false dashboards=false grouper=false backstage=false vaultwarden=false openbao=false rabbitmq=false knative=false
 if [[ $# == 1 && $1 == toolbox ]]; then
   exec "$CONTAINER_ENGINE" deploy --wait --timeout 240 toolbox
 fi
@@ -142,14 +142,15 @@ for group in "$@"; do
     grouper) grouper=true ;;
     backstage) backstage=true ;;
     vaultwarden) vaultwarden=true ;;
+    openbao) openbao=true ;;
     rabbitmq) rabbitmq=true ;;
     knative) knative=true ;;
-    all) dashboards=true limits=true backstage=true vaultwarden=true knative=true ;;
-    *) echo "Usage: $0 [toolbox | core ad limits sso dashboards gateway-tests grouper backstage vaultwarden rabbitmq knative all]" >&2; exit 2 ;;
+    all) dashboards=true limits=true backstage=true vaultwarden=true openbao=true knative=true ;;
+    *) echo "Usage: $0 [toolbox | core ad limits sso dashboards gateway-tests grouper backstage vaultwarden openbao rabbitmq knative all]" >&2; exit 2 ;;
   esac
 done
 if $knative; then rabbitmq=true; fi
-if $backstage || $vaultwarden || $rabbitmq; then grouper=true; fi
+if $backstage || $vaultwarden || $openbao || $rabbitmq; then grouper=true; fi
 if $grouper || $dashboards; then sso=true; fi
 if $sso; then ad=true; fi
 
@@ -259,6 +260,10 @@ if $grouper; then
   reconcile_employment
 fi
 if $sso; then toolbox verify-issuers; fi
+if $openbao; then
+  background_startup openbao 'Start OpenBao with Keycloak and Secret-backed auto-unseal' lab install vault &
+  startup_pids+=("$!")
+fi
 if $vaultwarden; then
   background_startup vaultwarden 'Start Vaultwarden' start_vaultwarden &
   startup_pids+=("$!")

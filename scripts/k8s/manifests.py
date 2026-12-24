@@ -39,9 +39,10 @@ SERVICE_GROUPS = {
     "grouper": CORE + SSO + PORTAL,
     "backstage": CORE + SSO + PORTAL + ["backstage"],
     "vaultwarden": CORE + SSO + PORTAL + ["vaultwarden"],
+    "openbao": CORE + SSO + PORTAL + ["vault"],
     "rabbitmq": CORE + SSO + PORTAL,
     "knative": CORE + SSO + PORTAL + OBSERVABILITY,
-    "all": CORE + SSO + DASHBOARDS + LIMITS + PORTAL + ["backstage", "tests", "vaultwarden"],
+    "all": CORE + SSO + DASHBOARDS + LIMITS + PORTAL + ["backstage", "tests", "vaultwarden", "vault"],
 }
 GROUPS = {
     target: [workload_name(service) for service in services]
@@ -78,6 +79,7 @@ VALUES = {
     "knative-operator": ROOT / "knative/config/values.yaml",
     "otel-collector": ROOT / "otel-collector/config/values.yaml",
     "otel-target-allocator": ROOT / "otel-collector/config/target-allocator-values.yaml",
+    "vault": ROOT / "vault/config/values.yaml",
 }
 # Publish exported files selected by the volume's items or a client directory below.
 # A ConfigMap supplied independently (e.g. backstage-catalog) has no entry here.
@@ -118,6 +120,8 @@ def namespace_for(name):
 
 
 def workload_kind(name):
+    if name == "vault":
+        return "StatefulSet"
     return template(name)["kind"] if name in WORKLOAD_FILES else "Deployment"
 
 
@@ -196,6 +200,9 @@ def image_refs(target):
     if "otel-collector" in names:
         image = values_file("otel-collector")["image"]
         images["otel-collector"] = "{repository}@{digest}".format(**image)
+    if "vault" in names:
+        image = values_file("vault")["server"]["image"]
+        images["vault"] = "{registry}/{repository}:{tag}".format(**image)
     return images
 
 
@@ -223,6 +230,10 @@ def chart_values(name, lab, *, config=ROOT):
         values["hostAliases"] = lab["aliases"]
         # Keep the cross-namespace route and its optional Service in the same release.
         values["extraManifests"] = [(GATEWAY / "observability/headlamp.yml").read_text()]
+    if name == "vault":
+        server = values["server"]
+        server["hostAliases"] = [alias for alias in lab["aliases"] if "sso.poc.localhost" in alias["hostnames"]]
+        server["standalone"]["config"] = (ROOT / "vault/config/server.hcl").read_text()
     if name != "envoy-gateway":
         return values
     settings = values["config"]["envoyGateway"]
