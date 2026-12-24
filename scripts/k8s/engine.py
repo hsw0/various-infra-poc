@@ -304,7 +304,8 @@ def deploy_rabbitmq():
     pod = cluster["spec"]["override"]["statefulSet"]["spec"]["template"]["spec"]
     lab = json.loads(STATE.read_bytes())
     pod["hostAliases"] = [alias for alias in lab["aliases"] if "sso.poc.localhost" in alias["hostnames"]]
-    apply([cluster])
+    # Restore the declared spec after a manual edit, just like the lab's workloads.
+    apply([cluster], force_conflicts=True)
     run([
         *KUBECTL, "-n", "rabbitmq", "wait", "--for=condition=AllReplicasReady",
         "rabbitmqcluster/rabbitmq", "--timeout=240s",
