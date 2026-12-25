@@ -207,12 +207,13 @@ def main():
         assert quotas["kind"] == "ResourceQuotaList"
         assert_headlamp_view(check(token, HEADLAMP_BINDING, 200))
         assert allowed(token, "list", "nodes", "metrics.k8s.io")
-        assert allowed(token, "get", "secrets")
+        for verb in ("get", "list", "watch"):
+            assert not allowed(token, verb, "secrets")
         assert not allowed(token, "patch", "deployments", "apps")
         assert not allowed(token, "delete", "secrets")
         assert not allowed(token, "create", "pods/exec")
         assert not allowed(token, "get", "nodes/proxy")
-        print(user, "has read access to Secrets and node metrics but cannot patch Deployments or exec into Pods")
+        print(user, "can inspect node metrics without access to Secrets, writes or Pod exec")
     check(login("bob", "shedding-client", "https://app.poc.localhost:8443" + CALLBACK), routes, 401)
 
 

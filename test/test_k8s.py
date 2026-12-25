@@ -875,6 +875,7 @@ class KubernetesLab(unittest.TestCase):
             self.assertNotIn("*", rule["apiGroups"])
             if "" in rule["apiGroups"]:
                 self.assertNotIn("*", rule["resources"])
+                self.assertNotIn("secrets", rule["resources"])
                 self.assertFalse({r for r in rule["resources"] if "/" in r and r != "pods/log"})
 
     def test_real_endpoints_and_authenticated_metrics(self):

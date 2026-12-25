@@ -85,7 +85,7 @@ curl --noproxy '*' --http3-only --cacert .local/kind/ca.pem \
 
 ## Toolbox
 
-[Toolbox](toolbox.md)는 초기 설정을 만들고 서비스의 인증서와 계정 자료를 다룹니다. 앱의 ServiceAccount와 로그인한 사용자에게는 권한을 따로 부여합니다. [Headlamp](oidc.md#headlamp에서-라우트-보기)에서는 Alice와 Bob이 클러스터 전체의 리소스와 Secret 값을 조회할 수 있습니다. 이 역할은 개인 실습용입니다.
+[Toolbox](toolbox.md)에서 포털 정책을 검사하고 실습 계정을 조회할 수 있습니다. **Toolbox의 서비스 계정에는 [클러스터 관리자 권한](../toolbox/config/access.yaml)이 있습니다.** 앱의 ServiceAccount와 로그인한 사용자에게는 권한을 따로 부여합니다. [Headlamp](oidc.md#headlamp에서-라우트-보기)에서는 Alice와 Bob이 클러스터 전반의 워크로드와 Pod 로그를 조회할 수 있습니다. 두 사람의 역할에는 Secret 조회 권한이 없습니다.
 
 ## Kubernetes API
 

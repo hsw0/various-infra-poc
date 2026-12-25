@@ -40,7 +40,7 @@ curl --noproxy '*' --cacert .local/kind/ca.pem --resolve sso.poc.localhost:8443:
 | [앱 /profile](https://app.poc.localhost:8443/profile) | 사용자와 테넌트 정보가 담긴 헤더가 표시됩니다. **토큰과 쿠키가 포함되므로 응답이나 화면을 공유하지 않습니다.** |
 | [앱 /quota](https://app.poc.localhost:8443/quota) | 로그인 전후 모두 HTTP 200. 한도는 세션에 따라 달라집니다. |
 | [HTTPbun /get](https://httpbun.poc.localhost:8443/get) | 로그인 없이 요청 정보 표시 |
-| [Headlamp](https://headlamp.poc.localhost:8443/) | Alice와 Bob은 노드, 이벤트, [HTTPRoute 목록](https://headlamp.poc.localhost:8443/c/main/httproutes)과 모든 네임스페이스의 Secret을 조회할 수 있습니다. |
+| [Headlamp](https://headlamp.poc.localhost:8443/) | Alice와 Bob은 노드, 이벤트, [HTTPRoute 목록](https://headlamp.poc.localhost:8443/c/main/httproutes)과 모든 네임스페이스의 Pod 로그를 조회할 수 있습니다. |
 | [Aspire](https://aspire.poc.localhost:8443/) | [대시보드 로그인](poc-infra.md#aspire-대시보드) 후 Envoy 접근 로그, 트레이스, 메트릭 조회 |
 | [Envoy Gateway](http://127.0.0.1:19000/) · [Envoy](http://127.0.0.1:19001/) | 제어부와 프록시의 관리 화면. 적용된 프록시 설정과 카운터는 `19001`에서 확인 |
 
