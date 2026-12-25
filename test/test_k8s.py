@@ -1305,6 +1305,13 @@ class KubernetesLab(unittest.TestCase):
         allocator = self.charts["otel-target-allocator"]
         name = manifests.workload_ref("otel-target-allocator").split("/")[1]
         deployment = allocator["Deployment", name]
+        release = flux.release("otel-target-allocator", manifests.chart_values("otel-target-allocator", self.lab))
+        spec = json.loads(release[flux.directory("otel-target-allocator") + "/otel-target-allocator.yaml"])["spec"]
+        patch, = spec["postRenderers"][0]["kustomize"]["patches"]
+        self.assertEqual(patch["target"]["name"], name)
+        container, = yaml.safe_load(patch["patch"])["spec"]["template"]["spec"]["containers"]
+        self.assertEqual(container["name"], deployment["spec"]["template"]["spec"]["containers"][0]["name"])
+        self.assertTrue(container["securityContext"]["readOnlyRootFilesystem"])
         service = allocator["Service", name]
         self.assertTrue(service["spec"]["selector"].items() <= deployment["spec"]["template"]["metadata"]["labels"].items())
         allocation = yaml.safe_load(allocator["ConfigMap", name + "-configmap"]["data"]["targetallocator.yaml"])

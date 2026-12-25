@@ -141,6 +141,8 @@ jobs:
           ./poc kubectl get nodes
           ./poc kubectl -n portal rollout status deployment/backstage --timeout=90s
           test ! -e "$KUBECONFIG"
+      - name: Check read-only filesystems and mounted data
+        run: ./poc run bash test/container-filesystems.sh
       - name: Check the Flux plugin served by Headlamp
         run: |
           curl --noproxy '*' --cacert .local/kind/ca.pem \
