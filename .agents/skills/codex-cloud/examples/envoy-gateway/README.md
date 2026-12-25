@@ -8,7 +8,7 @@
 ./poc kubectl -n httpbun get endpointslices -l kubernetes.io/service-name=httpbun
 ./poc kubectl get apiservice v1beta1.metrics.k8s.io
 curl --noproxy '*' -fsS http://127.0.0.1:19001/ready
-curl --noproxy '*' --cacert local/codex-cloud/ca.pem \
+curl --noproxy '*' --cacert .local/codex-cloud/ca.pem \
   --resolve httpbun.poc.localhost:8443:127.0.0.1 -fsS -o /dev/null \
   -w '%{http_code}\n' https://httpbun.poc.localhost:8443/get
 ./poc test

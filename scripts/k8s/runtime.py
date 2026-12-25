@@ -9,7 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 CHECKOUT = hashlib.sha256(str(ROOT).encode()).hexdigest()[:12]
 PROVIDER = os.environ.get("POC_PROVIDER", "kind")
-STATE_DIR = ROOT / "local" / PROVIDER
+STATE_DIR = ROOT / ".local" / PROVIDER
 
 if PROVIDER == "kind":
     ASSETS = STATE_DIR / "assets"

@@ -127,7 +127,7 @@ POC_PREBUILT=1 ./poc up all
 
 ```sh
 bash scripts/codex-cloud-curl.sh
-PATH="$PWD/local/codex-cloud/http3/bin:$PATH" ./poc test
+PATH="$PWD/.local/codex-cloud/http3/bin:$PATH" ./poc test
 ```
 
 통합 검사에서는 부하를 의도적으로 올려 차단과 복구를 확인합니다. 다른 빌드나 부하 시험과 병행하면 RLS의 100ms 제한을 초과할 수 있습니다. [단계별 확인](gateway.md#자동-검증과-종료)을 참고하세요.

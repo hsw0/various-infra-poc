@@ -21,10 +21,10 @@ nodes:
         listenAddress: "127.0.0.1"
         protocol: TCP
     extraMounts:
-      - hostPath: ./local/kind/assets
+      - hostPath: ./.local/kind/assets
         containerPath: /opt/poc
         readOnly: true
-      - hostPath: ./local/kind/auth
+      - hostPath: ./.local/kind/auth
         containerPath: /var/lib/poc/node
     kubeadmConfigPatches:
       - |

@@ -141,14 +141,14 @@ Envoy의 `remote_address`에서 IP 대역을 구합니다. IPv4 매핑 IPv6 주�
 호스트에 `kubectl`과 `kubectl oidc-login` 플러그인을 설치합니다. 저장소 루트에서 아래 명령을 실행하면 사용자 설정만 별도 파일에 저장됩니다. 클러스터 주소와 CA는 이 체크아웃에서 띄운 kind의 설정을 그대로 사용합니다.
 
 ```sh
-login="$PWD/local/kind/oidc.yaml"
+login="$PWD/.local/kind/oidc.yaml"
 kubectl --kubeconfig="$login" config set-credentials employee \
   --exec-api-version=client.authentication.k8s.io/v1 --exec-interactive-mode=IfAvailable \
   --exec-command=kubectl --exec-arg=oidc-login --exec-arg=get-token \
   --exec-arg=--oidc-issuer-url=https://sso.poc.localhost:8443/realms/world \
   --exec-arg=--oidc-client-id=kubernetes --exec-arg=--oidc-pkce-method=S256 \
-  --exec-arg="--certificate-authority=$PWD/local/kind/ca.pem"
-KUBECONFIG="$login:$PWD/local/kind/kubeconfig" kubectl --user=employee auth whoami
+  --exec-arg="--certificate-authority=$PWD/.local/kind/ca.pem"
+KUBECONFIG="$login:$PWD/.local/kind/kubeconfig" kubectl --user=employee auth whoami
 ```
 
 브라우저에서 Bob으로 로그인하면 `Username`에 `idp:bob`이 표시됩니다. `--user=employee`를 빼면 kubectl이 kind의 기본 관리자 권한으로 명령을 실행합니다. 평소 쓰는 kubeconfig나 현재 컨텍스트는 바뀌지 않습니다.

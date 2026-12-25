@@ -13,7 +13,7 @@ Mac이나 Linux PC에서 [kind v0.33.0](https://kind.sigs.k8s.io/docs/user/quick
 
 Podman만 설치했거나 `docker`가 Podman 호환 명령이면 실행기가 Podman을 선택합니다. 두 도구가 모두 설치된 환경에서 Podman을 쓰려면 같은 셸에서 `export KIND_EXPERIMENTAL_PROVIDER=podman`을 먼저 실행하세요. 중지할 때도 시작할 때와 같은 도구를 사용하세요.
 
-저장소 루트에서 다음 명령을 실행하세요. 실행기는 현재 Python과 저장소의 `.venv`에서 PyYAML을 찾습니다. 둘 다 없으면 첫 실행 때 `local/kind/venv`에 설치합니다. 이후에는 가상 환경을 직접 활성화할 필요가 없습니다. Debian이나 Ubuntu에서 가상 환경을 만들 수 없다는 메시지가 나오면 `python3-venv`를 설치하세요.
+저장소 루트에서 다음 명령을 실행하세요. 실행기는 현재 Python 환경과 저장소의 `.venv`에서 PyYAML을 찾습니다. 두 곳 모두에 PyYAML이 없으면 첫 실행 때 `.local/kind/venv`에 설치합니다. 이후에는 가상 환경을 직접 활성화할 필요가 없습니다. Debian이나 Ubuntu에서 가상 환경을 만들 수 없다는 메시지가 나오면 `python3-venv`를 설치하세요.
 
 ```sh
 kind version
@@ -22,7 +22,9 @@ kind version
 
 기존 kind 클러스터나 현재 `KUBECONFIG`는 그대로 둡니다. 처음 실행하면 [kind 설정](../k8s/kind.yaml)에 지정한 공식 노드 이미지로 Kubernetes v1.37.0 클러스터를 만듭니다. 앱은 노드가 [잠금 파일](../k8s/images.lock.json)에 적힌 다이제스트로 내려받습니다. GitHub 로그인이나 로컬 빌드는 필요 없습니다. `Ready: backstage`가 표시된 뒤에도 CA 저장과 배포 검사가 남아 있으니 명령이 끝날 때까지 기다리세요.
 
-[실행기](../poc)는 클러스터 관리자 설정을 `local/kind/kubeconfig`에 저장하고 사용자 계정의 기본 kubeconfig는 변경하지 않습니다. 이 파일과 `.local/`의 실습 암호는 공유하지 마세요. `./poc kubectl get pods -A`로 현재 실습 노드만 조회할 수 있습니다. 별도 클러스터에 설치하려면 [Kubernetes 환경별 점검 항목](kubernetes.md#로컬-클러스터에서-확인할-항목)을 참고하세요.
+[실행기](../poc)는 클러스터 관리자 설정을 `.local/kind/kubeconfig`에 저장하고 사용자 계정의 기본 kubeconfig는 변경하지 않습니다. 이 파일과 `.local/`의 실습 암호는 공유하지 마세요. `./poc kubectl get pods -A`로 현재 실습 노드만 조회할 수 있습니다. 별도 클러스터에 설치하려면 [Kubernetes 환경별 점검 항목](kubernetes.md#로컬-클러스터에서-확인할-항목)을 참고하세요.
+
+기존 `local/`의 `kind` 또는 `codex-cloud` 디렉터리는 `.local/`에 같은 이름이 없을 때 옮길 수 있습니다. 이전 경로를 마운트한 노드를 계속 쓸 경우, 빈 `local/`을 제거한 뒤 `ln -s .local local`로 기존 마운트 경로를 연결하세요. 새 노드는 `.local/`을 직접 마운트합니다.
 
 ### 기존 실습 데이터를 보존하고 새 프로젝트로 시작하기
 
@@ -32,7 +34,7 @@ kind version
 
 ## 로컬 계정과 TLS
 
-1. 시작 명령이 끝나면 CA 인증서 파일 `local/kind/ca.pem`이 생겼는지 확인합니다. 서버 키와 계정 암호는 브라우저로 옮기지 마세요.
+1. 시작 명령이 끝나면 CA 인증서 파일 `.local/kind/ca.pem`이 생겼는지 확인합니다. 서버 키와 계정 암호는 브라우저로 옮기지 마세요.
 2. **테스트용 브라우저 프로필**에서만 CA 인증서를 신뢰할 인증 기관으로 등록한 뒤 [업무 도구](https://backstage.poc.localhost:8443/grouper)를 엽니다.
 3. Keycloak에서 **데모 계정으로 로그인 → Alice · 신청자**를 선택합니다. 승인까지 실습하려면 쿠키를 공유하지 않는 별도 브라우저 프로필에도 같은 CA를 등록하세요. 두 번째 프로필에서 같은 페이지를 열고 **Bob · 승인자**를 선택합니다.
 4. [신청과 승인](workflows.md)을 마친 뒤 [라이선스 내역](licenses.md)이나 [SCIM 동기화 결과](scim.md)를 확인합니다. 유료 서비스의 실제 좌석이나 AWS 계정은 바뀌지 않습니다.
@@ -49,7 +51,7 @@ kind version
 
 `admin@example.org`에는 실습 서비스의 기본 접근 권한과 라이선스 운영 권한이 있습니다. 사용자별 유료 좌석은 서비스의 좌석 배정 절차에 따라 관리합니다.
 
-`.local/`에는 실습용 암호가 있습니다. 폴더 전체나 터미널 출력을 공유하지 마세요. 일반적인 신청과 승인에는 관리자 암호가 필요 없습니다.
+**`.local/`을 공유하지 마세요.** 이 폴더에는 실습용 암호와 클러스터 관리자 설정이 들어 있습니다. 일반적인 신청과 승인에는 관리자 암호가 필요 없습니다.
 
 ## 서비스 묶음
 

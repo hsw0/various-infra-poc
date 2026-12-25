@@ -19,11 +19,11 @@
 
 저장소 루트에서 실행합니다. `gateway-tests`는 [기본 서비스](setup.md#서비스-묶음)와 AD, Keycloak, 요청 제한 서비스(RLS), 대시보드를 함께 시작합니다. 포털도 필요하면 `./start.sh all`을 실행합니다. 테스트는 서비스가 시작된 뒤 따로 실행합니다.
 
-[실행기](../poc)는 현재 저장소 경로에 해당하는 노드에 연결하고 HTTPS 검증용 CA 인증서를 `local/kind/ca.pem`에 저장합니다.
+[실행기](../poc)는 현재 저장소 경로에 해당하는 노드에 연결하고 HTTPS 검증용 CA 인증서를 `.local/kind/ca.pem`에 저장합니다.
 
 ```sh
 ./start.sh gateway-tests
-curl --noproxy '*' --cacert local/kind/ca.pem --resolve sso.poc.localhost:8443:127.0.0.1 \
+curl --noproxy '*' --cacert .local/kind/ca.pem --resolve sso.poc.localhost:8443:127.0.0.1 \
   -fsS https://sso.poc.localhost:8443/realms/world/.well-known/openid-configuration
 ```
 

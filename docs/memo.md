@@ -7,7 +7,7 @@
 [이전 호스트 실행 설정](https://github.com/hsw0/various-infra-poc/tree/8d506e9cfce3ed52937893fb44144c5daeaa621f/config)에서는 호스트에 Envoy Gateway 바이너리와 설정 파일을 두고 데이터, 상태, 런타임 디렉터리를 직접 만들었습니다. 아래 경로는 당시 저장소 기준입니다.
 
 ```bash
-mkdir -p ./config/gateway/certs/envoy-gateway ./local/{data,state} ./run
+mkdir -p ./config/gateway/certs/envoy-gateway ./.local/{data,state} ./run
 
 ./bin/envoy-gateway certgen --local --config-home ./config/gateway/
 ./bin/envoy-gateway server --config-path=./config/EnvoyGateway.yml

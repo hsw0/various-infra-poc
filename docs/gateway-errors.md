@@ -19,10 +19,10 @@
 [빠른 실행](gateway.md#빠른-실행)을 마치고 저장소 루트에서 아래 세 요청을 보내 응답을 비교합니다. 세 번째 요청은 게이트웨이에 직접 연결하므로 `.invalid` 도메인을 DNS로 조회하지 않습니다.
 
 ```sh
-curl -siS --cacert local/kind/ca.pem --noproxy '*' https://app.poc.localhost:8443/missing
-curl -siS --cacert local/kind/ca.pem --noproxy '*' -H 'Accept: text/html' \
+curl -siS --cacert .local/kind/ca.pem --noproxy '*' https://app.poc.localhost:8443/missing
+curl -siS --cacert .local/kind/ca.pem --noproxy '*' -H 'Accept: text/html' \
   https://app.poc.localhost:8443/missing
-curl -siS --cacert local/kind/ca.pem --noproxy '*' -H 'Host: nxdomain.example.invalid' \
+curl -siS --cacert .local/kind/ca.pem --noproxy '*' -H 'Host: nxdomain.example.invalid' \
   https://httpbun.poc.localhost:8443/ingest
 ```
 
@@ -130,7 +130,7 @@ X-Content-Type-Options: nosniff
   --from-file=errors.lua=/dev/stdin --dry-run=client -o yaml < gateway/mounts/errors.lua | \
   ./poc exec toolbox kubectl apply --server-side -f -
 ./poc exec toolbox kubectl -n poc-gateway get gatewayerrorpolicy gateway-errors -o yaml
-curl -siS --cacert local/kind/ca.pem --noproxy '*' https://app.poc.localhost:8443/missing
+curl -siS --cacert .local/kind/ca.pem --noproxy '*' https://app.poc.localhost:8443/missing
 ```
 
 `Accepted`는 정책이 대상에 연결됐다는 뜻입니다. 변경이 반영되기까지 시간이 걸릴 수 있으므로 새 연결로 해당 경로를 다시 호출해 응답을 확인하세요. 복구할 때는 이전 Lua 원문으로 되돌리고 같은 명령을 실행합니다.

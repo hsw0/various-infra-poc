@@ -75,6 +75,11 @@ read_config() {
         return 1
     fi
     read -r POC_CONFIG_ROOT <"$state/config-root"
+    case $POC_CONFIG_ROOT in
+        "$PWD/local/$POC_PROVIDER/configs/"*)
+            POC_CONFIG_ROOT="$state/configs/${POC_CONFIG_ROOT##*/}"
+            ;;
+    esac
     export POC_CONFIG_ROOT
 }
 

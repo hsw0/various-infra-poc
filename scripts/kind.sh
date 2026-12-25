@@ -22,7 +22,7 @@ case $runtime in
 esac
 # Let the Linux daemon select the native kind node, even in a shell set up for cross-builds.
 unset DOCKER_DEFAULT_PLATFORM
-state="$PWD/local/$POC_PROVIDER"
+state="$PWD/.local/$POC_PROVIDER"
 assets="$state/assets"
 venv="$state/venv"
 # Reuse an active interpreter or a checkout-local environment, including on stop and restart.

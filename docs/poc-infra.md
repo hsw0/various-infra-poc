@@ -35,7 +35,7 @@
 ```sh
 curl --noproxy '*' -fsS http://127.0.0.1:19001/ready
 ./poc exec toolbox kubectl -n poc-gateway get gateway,httproute
-curl --noproxy '*' --cacert local/kind/ca.pem --resolve httpbun.poc.localhost:8443:127.0.0.1 \
+curl --noproxy '*' --cacert .local/kind/ca.pem --resolve httpbun.poc.localhost:8443:127.0.0.1 \
   -fsS https://httpbun.poc.localhost:8443/get
 ```
 
@@ -76,7 +76,7 @@ Pod 간에는 Service DNS를 사용합니다. 발급자와 앱의 호스트 이�
 ### HTTP/3와 QUIC
 
 ```sh
-curl --noproxy '*' --http3-only --cacert local/kind/ca.pem \
+curl --noproxy '*' --http3-only --cacert .local/kind/ca.pem \
   --resolve httpbun.poc.localhost:8443:127.0.0.1 -fsS -o /dev/null \
   -w '%{http_version} %{http_code}\n' https://httpbun.poc.localhost:8443/get
 ```
@@ -236,10 +236,10 @@ Envoy Gateway 1.10.1은 [라우트에 DNS나 연결 설정이 있으면 병합 �
 
 ```sh
 seq 96 | xargs -P 96 -n 1 sh -c '
-  curl -sS --noproxy "*" --cacert local/kind/ca.pem -o /dev/null -w "%{http_code}\n" \
+  curl -sS --noproxy "*" --cacert .local/kind/ca.pem -o /dev/null -w "%{http_code}\n" \
     https://httpbun.poc.localhost:8443/delay/1
 ' | sort | uniq -c
-curl -sS --noproxy '*' --cacert local/kind/ca.pem -o /dev/null -w '%{http_code}\n' \
+curl -sS --noproxy '*' --cacert .local/kind/ca.pem -o /dev/null -w '%{http_code}\n' \
   https://httpbun.poc.localhost:8443/get
 ```
 

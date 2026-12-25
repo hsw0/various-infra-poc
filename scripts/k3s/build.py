@@ -10,7 +10,7 @@ from scripts.k8s.manifests import GROUPS, build_refs
 
 
 def build(node, target):
-    ctl = ["local/codex-cloud/k3s/buildctl", "--addr", "docker-container://" + node]
+    ctl = [".local/codex-cloud/k3s/buildctl", "--addr", "docker-container://" + node]
     opts = []
     for key in ("HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy"):
         if os.getenv(key):

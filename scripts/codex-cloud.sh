@@ -5,7 +5,7 @@ unset DOCKER_HOST DOCKER_CONTEXT DOCKER_TLS DOCKER_TLS_VERIFY DOCKER_CERT_PATH B
 cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 source scripts/host.sh
 export POC_PROVIDER=codex-cloud
-state="$PWD/local/$POC_PROVIDER"
+state="$PWD/.local/$POC_PROVIDER"
 checkout_id=$(printf '%s' "$PWD" | sha256sum | cut -c1-12)
 node="envoygateway-cloud-$checkout_id-k3s"
 volume="$node-data-v5"
@@ -149,7 +149,7 @@ storage() {
     echo "Node: $node   Volume: $volume"
     kube get pvc -A -l app.kubernetes.io/part-of=infra-poc
     echo "Host binaries and configuration (KiB)"
-    du -sk local/codex-cloud/k3s
+    du -sk .local/codex-cloud/k3s
     outer exec "$node" sh -ec '
         cd /var/lib/poc
         df -h .

@@ -92,16 +92,17 @@ PY
 (
   cp scripts/{codex-cloud,kind,lab,host}.sh "$fixture/full/scripts/"
   cp poc "$fixture/full/"
-  cd "$fixture/full"
-  mkdir -p local/{kind,codex-cloud} test
+  # The launcher resolves the checkout physically. On macOS TMPDIR can be under /var -> /private/var.
+  cd -P "$fixture/full"
+  mkdir -p .local/{kind,codex-cloud} test
   export saved_config="$fixture/roundtrip"
-  printf '%s\n' "$saved_config" >local/kind/config-root
+  printf '%s\n' "$saved_config" >.local/kind/config-root
   env -u POC_PROVIDER DOCKER_CONTEXT=desktop-linux ./poc run bash -euc '
     test "$POC_PROVIDER" = kind
     test "$DOCKER_CONTEXT" = desktop-linux
     test "$POC_CONFIG_ROOT" = "$saved_config"
   '
-  printf '%s\n' "$saved_config" >local/codex-cloud/config-root
+  printf '%s\n' "$saved_config" >.local/codex-cloud/config-root
   POC_PROVIDER=codex-cloud DOCKER_CONTEXT=outer CONTAINER_ENGINE=unused ./poc run bash -euc '
     test "$POC_PROVIDER" = codex-cloud
     test -z "${DOCKER_CONTEXT:-}"
@@ -111,7 +112,12 @@ PY
     test "$1" = "one argument"
   ' check "one argument"
   if bash scripts/codex-cloud.sh run bash -c 'exit 42'; then exit 1; else test "$?" = 42; fi
-  test "$(<local/codex-cloud/config-root)" = "$saved_config"
+  test "$(<.local/codex-cloud/config-root)" = "$saved_config"
+
+  mkdir -p .local/codex-cloud/configs/moved
+  printf '%s\n' "$PWD/local/codex-cloud/configs/moved" >.local/codex-cloud/config-root
+  POC_PROVIDER=codex-cloud ./poc run bash -euc 'test "$POC_CONFIG_ROOT" = "$PWD/.local/codex-cloud/configs/moved"'
+  printf '%s\n' "$saved_config" >.local/codex-cloud/config-root
 
   # Simulate an old mount after a partial deployment, and an edit since startup.
   export pod="$fixture/pod"
