@@ -104,6 +104,17 @@ def prepare_images(target, cached):
     return refs
 
 
+def portal_notifications(images):
+    if "backstage" in images:
+        return True
+    if "relay" not in images:
+        return False
+    # A smaller start keeps Backstage, even during a rollout with no ready Pods.
+    replicas = output([*workload_kube("backstage"), "get", "deployment/backstage",
+                       "--ignore-not-found", "-o", "jsonpath={.spec.replicas}"])
+    return replicas not in ("", "0")
+
+
 def prepare(target):
     # Applying a StatefulSet leaves an existing Deployment free to write to the same volume.
     for name in manifests.GROUPS[target]:
@@ -134,10 +145,10 @@ def prepare(target):
         access.extend([ROOT / "otel-collector/config/access.yaml", ROOT / "otel-collector/config/network-policy.yaml"])
     if "vaultwarden" in refs:
         access.append(ROOT / "vaultwarden/config/network-policy.yaml")
+    if "relay" in refs:
+        access.extend([ROOT / "slack-relay/config/service-account.yaml", ROOT / "slack-relay/config/network-policy.yaml"])
     if "vault" in refs:
         access.extend([ROOT / "vault/config/service-account.yaml", ROOT / "vault/config/network-policy.yaml"])
-    if "relay" in refs:
-        access.append(ROOT / "slack-relay/config/network-policy.yaml")
     apply_bytes(b"\n---\n".join(path.read_bytes() for path in access))
     selector = "app.kubernetes.io/part-of=infra-poc"
     ips = {
@@ -146,6 +157,7 @@ def prepare(target):
     }
     lab = {
         "images": refs,
+        "portal": portal_notifications(refs),
         "target": target,
         "aliases": manifests.host_aliases(ips),
         "revisions": {ref: cached[ref] for ref in refs.values() if "@sha256:" not in ref},
@@ -395,6 +407,12 @@ def deploy_knative():
         *KUBECTL, "-n", "grouper", "wait", "--timeout=120s", "--for=condition=Ready",
         "user.rabbitmq.com/grouper-events", "permission.rabbitmq.com/grouper-events",
     ])
+    if lab["portal"]:
+        apply_bytes((ROOT / "rabbitmq/config/portal-publisher.yaml").read_bytes())
+        run([
+            *KUBECTL, "-n", "portal", "wait", "--timeout=120s", "--for=condition=Ready",
+            "user.rabbitmq.com/portal-notifications", "permission.rabbitmq.com/portal-notifications",
+        ])
     if serving:
         apply_bytes((ROOT / "knative/config/grouper-events.yaml").read_bytes())
         run([
@@ -436,17 +454,46 @@ def prepare_notification_consumer(queue):
          f"permission.rabbitmq.com/{name}"])
 
 
-def deploy_slack_source():
+def deploy_notification_sources():
+    lab = json.loads(STATE.read_bytes())
     wait = [*KUBECTL, "-n", "rabbitmq", "wait", "--timeout=120s", "--for=condition=Ready"]
-    apply_bytes((ROOT / "rabbitmq/config/grouper-slack.yaml").read_bytes())
-    run([*wait, "exchange/grouper-slack", "queue/grouper-slack", "queue/grouper-slack-failed"])
-    run([*wait, "bindings.rabbitmq.com/grouper-slack"])
-    prepare_notification_consumer("grouper-slack")
-    apply_bytes((ROOT / "knative/config/slack-source.yaml").read_bytes())
-    run([*wait, "rabbitmqsource/grouper-slack"])
+    streams = ["slack"]
+    if lab["portal"]:
+        streams.append("portal")
+    for stream in streams:
+        name = "grouper-" + stream
+        apply_bytes((ROOT / f"rabbitmq/config/{name}.yaml").read_bytes())
+        run([*wait, f"exchange/{name}", f"queue/{name}", f"queue/{name}-failed"])
+        run([*wait, f"bindings.rabbitmq.com/{name}"])
+        prepare_notification_consumer(name)
+        apply_bytes((ROOT / f"knative/config/{stream}-source.yaml").read_bytes())
+        # Wait for the new destination to take effect on a warm start as well.
+        run([
+            *KUBECTL, "-n", "rabbitmq", "wait", "--timeout=120s",
+            f"--for=jsonpath={{.status.sinkUri}}=http://relay.portal.svc.cluster.local:8080/{'grouper' if stream == 'slack' else 'workflow'}",
+            f"rabbitmqsource/{name}",
+        ])
+        run([*wait, f"rabbitmqsource/{name}"])
+    if "portal" in streams:
+        apply_bytes((ROOT / "knative/config/portal-ping.yaml").read_bytes())
+        run([*KUBECTL, "-n", "portal", "wait", "--timeout=120s", "--for=condition=Ready", "pingsource/portal-notifications"])
+
+
+def stop_notification_sources(names):
+    if "backstage" not in names and "relay" not in names:
+        return
+    if not output([*KUBECTL, "get", "crd/rabbitmqsources.sources.knative.dev", "--ignore-not-found", "-o", "name"]):
+        return
+    sources = ["portal-ping", "portal-source"]
+    if "relay" in names:
+        sources.append("slack-source")
+    # kubectl runs in the node, outside the checkout.
+    run([*KUBECTL, "delete", "--ignore-not-found", "--timeout=120s", "-f", "-"],
+        input=b"\n---\n".join((ROOT / f"knative/config/{name}.yaml").read_bytes() for name in sources))
 
 
 def uninstall_charts():
+    stop_notification_sources(WORKLOADS)
     # Keep the cluster controllers, CRDs and issuer available across lab restarts.
     for name in upstream.APP_CHARTS:
         if output([*workload_kube(name), "get", "secrets", "-l", f"owner=helm,name={name}", "-o", "name"]):
@@ -689,6 +736,7 @@ def scale(action, names):
     if not names or set(names) - WORKLOADS:
         sys.exit("Specify one or more lab workloads")
     if action == "stop":
+        stop_notification_sources(names)
         # A running controller can immediately restore the proxy's replica count.
         names = sorted(names, key=lambda name: name != "envoy-gateway")
     for name in names:
@@ -723,8 +771,8 @@ def main(action, *args):
         deploy_rabbitmq()
     elif action == "deploy-knative":
         deploy_knative()
-    elif action == "deploy-slack-source":
-        deploy_slack_source()
+    elif action == "deploy-notification-sources":
+        deploy_notification_sources()
     elif action == "init-api":
         init_api()
     elif action == "configure-api":

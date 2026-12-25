@@ -67,17 +67,6 @@ JOIN ext.portal_reviewers m ON m.group_id = CASE WHEN m.managers
 WHERE a.state = 'groupManager' AND stage->>'stateName' = a.state
   AND (m.sole OR m.subject_id <> a.applicant);
 
--- Only open requests follow the current reviewers. A decision between polls
--- produces a result for the applicant without sending an obsolete request.
-CREATE OR REPLACE VIEW ext.portal_current_workflow_notifications AS
-SELECT id, group_name, 'request'::text AS action, approver AS recipient, config
-FROM ext.portal_pending_workflow_approvers
-UNION ALL
-SELECT DISTINCT a.id, a.group_name, event->>'action', a.applicant, a.config
-FROM ext.portal_workflow_applications a, jsonb_array_elements(a.log->'logEntries') event
-WHERE event->>'subjectSourceId' = 'ad'
-  AND (a.state, event->>'action') IN (('complete', 'approve'), ('rejected', 'disapprove'));
-
 -- The inbox, decisions and notifications share the current approvers for each seat request.
 -- Membership in app:license:operators only grants access to assignment tools.
 CREATE OR REPLACE VIEW ext.portal_pending_seat_approvers AS
@@ -87,20 +76,32 @@ JOIN ext.portal_reviewers m ON m.group_name = 'app:approvers:' || r.service || '
   AND (m.sole OR m.subject_id <> r.applicant)
 WHERE r.state = 'pending';
 
-CREATE OR REPLACE VIEW ext.portal_pending_seat_notifications AS
+RESET ROLE;
+-- Only open requests follow the current reviewers. A decision between polls
+-- produces a result for the applicant without sending an obsolete request.
+CREATE OR REPLACE VIEW relay.portal_current_workflow_notifications AS
+SELECT id, group_name, 'request'::text AS action, approver AS recipient, config
+FROM ext.portal_pending_workflow_approvers
+UNION ALL
+SELECT DISTINCT a.id, a.group_name, event->>'action', a.applicant, a.config
+FROM ext.portal_workflow_applications a, jsonb_array_elements(a.log->'logEntries') event
+WHERE event->>'subjectSourceId' = 'ad'
+  AND (a.state, event->>'action') IN (('complete', 'approve'), ('rejected', 'disapprove'));
+
+CREATE OR REPLACE VIEW relay.portal_pending_seat_notifications AS
 SELECT id, 'app:' || service || ':users' AS group_name, 'request'::text AS action, approver AS recipient
 FROM ext.portal_pending_seat_approvers;
 
-CREATE OR REPLACE VIEW ext.portal_workflow_notifications AS
+CREATE OR REPLACE VIEW relay.portal_workflow_notifications AS
 WITH seat_events AS (
-  SELECT * FROM ext.portal_pending_seat_notifications
+  SELECT * FROM relay.portal_pending_seat_notifications
   UNION ALL
   SELECT id, 'app:' || service || ':users',
     CASE state WHEN 'approved' THEN 'approve' ELSE 'disapprove' END, applicant
   FROM ext.portal_seat_requests WHERE state IN ('approved', 'rejected')
 ), events AS (
   SELECT e.id, e.group_name, e.action, e.recipient, n.workflow_name
-  FROM ext.portal_current_workflow_notifications e LEFT JOIN ext.portal_workflow_forms n USING (config, group_name)
+  FROM relay.portal_current_workflow_notifications e LEFT JOIN ext.portal_workflow_forms n USING (config, group_name)
   UNION ALL
   SELECT e.*, s.title FROM seat_events e LEFT JOIN ext.portal_seat_products s USING (group_name)
 ), employees AS (
@@ -114,31 +115,31 @@ FROM events e JOIN employees p ON p.subject_id = e.recipient
 WHERE p.logins = 1 AND p.owners = 1 AND nullif(btrim(p.login), '') IS NOT NULL;
 
 -- The same request can move between reviewers. Keep one delivery per person and action.
-CREATE TABLE IF NOT EXISTS ext.portal_notification_receipts (
+CREATE TABLE IF NOT EXISTS relay.portal_notification_receipts (
   id varchar(126) NOT NULL,
   action varchar(32) NOT NULL,
   recipient varchar(126) NOT NULL,
-  sent_at timestamptz DEFAULT now(),
-  retry_after timestamptz,
-  PRIMARY KEY (id, action, recipient),
-  CHECK ((sent_at IS NULL) <> (retry_after IS NULL))
+  sent_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (id, action, recipient)
 );
-CREATE OR REPLACE VIEW ext.portal_pending_notifications AS
-SELECT e.*, r.retry_after
-FROM ext.portal_workflow_notifications e
-LEFT JOIN ext.portal_notification_receipts r USING (id, action, recipient)
-WHERE r.sent_at IS NULL AND (r.retry_after IS NULL OR r.retry_after <= now());
+CREATE TABLE IF NOT EXISTS relay.portal_notification_publications (
+  id varchar(126) NOT NULL,
+  action varchar(32) NOT NULL,
+  recipient varchar(126) NOT NULL,
+  published_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (id, action, recipient)
+);
+CREATE OR REPLACE VIEW relay.portal_pending_notifications AS
+SELECT e.*, p.published_at
+FROM relay.portal_workflow_notifications e
+LEFT JOIN relay.portal_notification_receipts r USING (id, action, recipient)
+LEFT JOIN relay.portal_notification_publications p USING (id, action, recipient)
+-- Leave time for Knative delivery retries before recovering an unacknowledged publication.
+WHERE (p.published_at IS NULL OR p.published_at <= now() - interval '15 minutes')
+  AND r.id IS NULL;
 
--- Preserve completed deliveries on an existing volume before retiring the reader.
-SELECT EXISTS (SELECT FROM pg_roles WHERE rolname = 'svc_backstage') AS had_reader \gset
-\if :had_reader
-REVOKE SELECT ON ext.portal_workflow_notifications FROM svc_backstage;
-REVOKE USAGE ON SCHEMA ext FROM svc_backstage;
-RESET ROLE;
-SELECT to_regclass('groups.notification_receipts') IS NOT NULL AS had_receipts \gset
-\if :had_receipts
-INSERT INTO ext.portal_notification_receipts (id, action, recipient)
-SELECT id, action, recipient FROM groups.notification_receipts ON CONFLICT DO NOTHING;
-\endif
-\endif
+GRANT SELECT ON relay.portal_workflow_notifications, relay.portal_pending_notifications TO svc_relay;
+GRANT SELECT, INSERT ON relay.portal_notification_receipts TO svc_relay;
+GRANT SELECT, INSERT, UPDATE (published_at) ON relay.portal_notification_publications TO svc_relay;
+
 COMMIT;

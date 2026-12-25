@@ -16,20 +16,35 @@ async function failNextRefresh(page: Page) {
 
 async function waitNotification(page: Page, id: string, action: string, title: string) {
   const inbox = await page.context().newPage();
-  await inbox.goto(origin + '/notifications');
-  await inbox.waitForFunction(async ({ id, action }) => {
-    const session = await fetch('/api/auth/oidc/refresh?env=production', {
-      headers: { 'X-Requested-With': 'XMLHttpRequest' },
-    }).then(r => r.json());
-    const response = await fetch('/api/notifications?limit=100', {
-      headers: { Authorization: 'Bearer ' + session.backstageIdentity.token },
-    });
-    const result: { notifications?: { payload: { scope: string } }[] } = await response.json();
-    return result.notifications?.some(n => n.payload.scope === 'workflow:' + id + ':' + action);
-  }, { id, action }, { timeout: 90000, polling: 2000 });
-  await inbox.reload();
-  await inbox.getByText(title, { exact: true }).first().waitFor();
-  await inbox.close();
+  try {
+    await inbox.goto(origin + '/notifications');
+    const deadline = Date.now() + 90_000;
+    const scope = `workflow:${id}:${action}`;
+    do {
+      const delivered = await inbox.evaluate(async scope => {
+        const sessionResponse = await fetch('/api/auth/oidc/refresh?env=production', {
+          headers: { 'X-Requested-With': 'XMLHttpRequest' },
+        });
+        if (!sessionResponse.ok) return false;
+        const session = await sessionResponse.json();
+        const response = await fetch('/api/notifications?limit=100', {
+          headers: { Authorization: 'Bearer ' + session.backstageIdentity.token },
+        });
+        if (!response.ok) return false;
+        const result: { notifications?: { payload: { scope: string } }[] } = await response.json();
+        return result.notifications?.some(n => n.payload.scope === scope) ?? false;
+      }, scope);
+      if (delivered) {
+        await inbox.reload();
+        await inbox.getByText(title, { exact: true }).first().waitFor();
+        return;
+      }
+      await inbox.waitForTimeout(2_000);
+    } while (Date.now() < deadline);
+    throw new Error(`Timed out waiting for the notification ${scope}`);
+  } finally {
+    await inbox.close();
+  }
 }
 
 async function main() {

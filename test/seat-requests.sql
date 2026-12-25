@@ -189,7 +189,6 @@ SET LOCAL ROLE svc_grouper;
 DO $$
 BEGIN
   ASSERT (SELECT array_agg(approver::text) FROM portal_pending_seat_approvers) = ARRAY['hana.lee'];
-  ASSERT EXISTS (SELECT FROM portal_pending_seat_notifications WHERE recipient = 'hana.lee');
   UPDATE portal_seat_requests SET state = 'approved', reviewer = applicant, decided_at = now()
     WHERE state = 'pending' AND id IN (SELECT id FROM portal_pending_seat_approvers WHERE approver = 'hana.lee');
   ASSERT FOUND;

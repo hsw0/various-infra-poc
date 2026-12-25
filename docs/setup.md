@@ -81,6 +81,7 @@ kind version
 ### 종료와 재시작
 
 - `./stop.sh`는 실습 앱의 Deployment와 StatefulSet, Envoy Gateway·Headlamp·Valkey 릴리스를 제거한 뒤 kind 노드를 중지합니다. 노드 컨테이너와 CA, PVC는 유지합니다. `./start.sh backstage`로 다시 시작하면 DB와 로그인 서비스가 준비된 뒤 Grouper와 Backstage가 올라옵니다.
+- `./start.sh backstage` 다음에 `./start.sh rabbitmq`를 실행해도 포털 알림은 계속 전달됩니다. `./stop.sh backstage`는 포털과 포털 알림용 Knative 소스를 중지하고 Slack 알림과 RabbitMQ 큐는 유지합니다.
 - `./stop.sh dashboards`는 대시보드만 중지합니다. `./stop.sh limits`는 요청 제한 서비스를 중지하고 메트릭 API와 실험용 Pod를 정리합니다. `./stop.sh vaultwarden`과 `./stop.sh openbao`는 각 금고 서버를 중지합니다. `./stop.sh extras`는 기본 서비스만 남깁니다.
 - **`kind delete cluster`로 클러스터를 삭제하거나 중지된 노드 컨테이너를 정리하면 데이터가 사라집니다.** `docker system prune`을 실행할 때도 주의하세요.
 
@@ -190,7 +191,7 @@ PostgreSQL 17 인스턴스 하나에 서비스별 DB와 역할을 만듭니다. 
 - PostgreSQL 공식 이미지는 **데이터 디렉터리가 비어 있을 때만** [`init-toolbox.sql`](../postgres/mounts/init-toolbox.sql)을 실행합니다. `svc_toolbox`는 DB와 역할을 만들 수 있습니다. 직접 만든 역할의 권한을 상속받으며 해당 역할로 전환할 수도 있습니다. 슈퍼유저 권한은 없습니다.
 - [시작 스크립트](../start.sh)는 [Toolbox](../toolbox/config/deployment.yaml)의 `poc-runtime psql`로 PostgreSQL Service에 접속합니다. `/run/configmaps/postgres/<서비스>/`에 마운트된 SQL을 읽어 서비스별 역할과 DB, 스키마를 준비합니다. PostgreSQL Pod에는 `postgres`와 `svc_toolbox`의 암호만 전달합니다.
 - SSO를 시작하면 [Grouper](../grouper/mounts/postgres/init.sql)와 [Keycloak](../keycloak/mounts/postgres/init.sql)의 DB를 만듭니다. Grouper 웹을 함께 실행하면 [SCIM 초기화](../scimsandbox/mounts/postgres/init.sql) 과정에서 새 스키마에 필요한 마이그레이션을 하나의 트랜잭션으로 실행합니다. 클라이언트별 스키마를 정할 때 JDBC는 `currentSchema`를, pgx는 `search_path`를 사용합니다.
-- [Backstage SQL](../backstage/mounts/postgres/init.sql)이 별도 DB와 `svc_backstage`를 준비합니다. [백엔드 설정](../backstage/mounts/app-config.backend.yaml)은 플러그인별로 스키마를 나눕니다. [알림](backstage-configuration.md#저장-위치와-반영-시점)은 Grouper 워커가 Backstage API로 보냅니다.
+- [Backstage SQL](../backstage/mounts/postgres/init.sql)이 별도 DB와 `svc_backstage`를 준비합니다. [백엔드 설정](../backstage/mounts/app-config.backend.yaml)은 플러그인별로 스키마를 나눕니다. [알림](backstage-configuration.md#저장-위치와-반영-시점)은 [알림 중계기](../knative/README.md)가 Backstage API로 보냅니다.
 - DB에 연결할 때는 최대 2초까지 기다립니다. 유휴 연결을 정리하는 기준은 55초지만 실제 정리 시점은 풀마다 다릅니다. Keycloak은 55초마다 검사합니다. SCIM 서버 0.2.4는 자체 풀의 유휴 시간이 30분으로 고정돼 있어 URL에 `idle_session_timeout=55s`를 지정합니다.
 
 Grouper 웹과 워커는 JVM마다 연결 풀을 따로 만듭니다. 기본 설정에서 웹과 워커가 각각 아래 두 풀을 모두 쓰면 PostgreSQL 연결 수는 두 프로세스를 합쳐 최대 **68개**입니다. 별도로 실행한 GSH와 Keycloak, Backstage 등 다른 서비스의 연결은 따로 계산하세요.

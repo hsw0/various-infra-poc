@@ -91,6 +91,7 @@ bash test/portal-state.sh
 | Python | 조직을 옮겨도 수동으로 부여한 멤버십이 유지되는지, Gateway 인증서 갱신이 중단돼도 복구되는지 검사합니다. Keycloak 설정 참조와 라이선스 일괄 저장·재조회도 확인합니다. |
 | [포털의 업무 도구](../test/portal-services.test.ts) | 월 예산과 Figma 좌석의 유효 범위를 검사합니다. 신청 이력과 실제 배정 상태가 다를 때 표시할 내용도 확인합니다. |
 | [Backstage 동료 프로필](../test/portal-profile.test.ts) | 사내 아이디 하나만 허용하고 [동료에게 표시할 항목](backstage-configuration.md#본인과-동료의-프로필-조회)만 반환합니다. 서비스 계정이 하나도 없는 경우와 조회 실패를 구분합니다. |
+| [포털 알림 중계기](../slack-relay/image/src/portal_test.go) | 서비스 계정으로 토큰을 요청하는지, 신청한 앱과 현재 승인자를 알림에 정확히 표시하는지 확인합니다. |
 | 시작과 내보내기 | 모의 엔진에서 시작 순서와 오류가 난 단계를 확인합니다. 설정 내보내기 검사에서는 워크로드별 마운트를 점검하고 사본에서 비공개 파일이 제외되는지 확인합니다. |
 | [포털 복구 전후 비교](../test/portal-state.sh) | 승인자나 SCIM 연결, 직원과 그룹의 식별자, 좌석 내역이 바뀌면 차이를 감지합니다. 같은 내용으로 리소스를 다시 만들어 UID만 달라지면 같은 상태로 봅니다. |
 | Go | 모의 Slack API로 알림 중계기의 중복 처리와 전송 오류를 검사합니다. RLS의 검사 대상은 [부하 차단 정책](load-shedding.md)입니다. |
@@ -142,8 +143,8 @@ export CHROMIUM="$(cd test && node -p "require('playwright').chromium.executable
 `./start.sh grouper`로 시작하거나 Grouper가 포함된 구성을 먼저 실행하세요. 이어서 `bash test/postgres-init.sh`를 실행합니다. 임시 Pod에서 PostgreSQL이 `svc_toolbox` 계정을 준비합니다. Toolbox가 이 계정으로 앱별 DB를 만들면 Java 코드가 좌석 원장을 검사합니다. 실습 DB와 계정은 사용하지 않습니다. 검사가 끝나면 스크립트가 임시 Pod와 초기화용 ConfigMap을 삭제합니다.
 
 - DB와 스키마의 소유자, UTF-8 인코딩, 문자 분류와 정렬을 확인합니다. 초기화 SQL을 다시 적용해도 기본 SCIM 워크스페이스 네 개와 추가 검사용 워크스페이스 한 개가 유지돼야 합니다.
-- [스키마 검사](../test/licenses.sql)는 원장 계정의 쓰기 범위, 좌석 속성과 반납 한도를 검증합니다. 초기화한 스키마에 사용자 정의 함수·프로시저·트리거가 없어야 합니다.
-- [알림 권한 검사](../test/workflow-notifications.sql)는 기존 전송 기록이 유지되는지, Backstage 계정으로 Grouper DB에 접속하거나 결재 알림 뷰를 읽을 수 없는지 확인합니다.
+- [스키마 검사](../test/licenses.sql)에서는 원장 계정의 쓰기 범위, 좌석 속성과 반납 한도를 검증합니다. 초기화한 스키마에 사용자 정의 함수·프로시저·트리거가 없어야 합니다.
+- [알림 권한 검사](../test/workflow-notifications.sql)에서는 Backstage 계정이 Grouper DB에 접속할 수 없어야 합니다. 중계기 계정은 결재 알림 뷰를 읽고 전송 이력을 추가할 수 있지만 기존 이력을 수정할 수는 없습니다.
 - [원장 검사](../test/seat-ledger.groovy)는 Grouper 이미지에 포함된 Java 코드를 호출해 같은 직원에게 두 서비스의 예산을 배정합니다. 이어서 동시 승인, 외부 변경, 만료된 승인, 부분 실패와 재시도, 마지막 한 명의 반납을 검증합니다.
 
 ### Grouper에서 좌석 동기화 실행하기
@@ -298,7 +299,7 @@ gsh=/opt/grouper/grouperWebapp/WEB-INF/bin/gsh.sh
 ./poc exec grouper-web "$gsh" /tmp/esb-membership.gsh
 ```
 
-검사에 성공하면 `Verified Grouper notification filter against relay policy`가 표시됩니다. 기본 정책에서는 VPN과 Reporting만 알림을 보냅니다. [앱 신청과 반납](#로그인한-채로-권한-반납과-만료-확인하기)을 마친 뒤 `./poc kubectl -n relay logs --tail=50 deploy/relay`에서 두 앱의 가입·탈퇴 기록을 확인하세요.
+검사에 성공하면 `Verified Grouper notification filter against relay policy`가 표시됩니다. 기본 정책에서 중계기는 VPN과 Reporting의 알림만 보냅니다. [앱 신청과 반납](#로그인한-채로-권한-반납과-만료-확인하기)을 마친 뒤 `./poc kubectl -n portal logs --tail=50 deploy/relay`에서 두 앱의 가입·탈퇴 기록을 확인하세요.
 
 재시도가 모두 실패하면 메시지는 RabbitMQ 관리 화면의 `grouper-slack-failed` 큐에 남습니다. 원인을 해결한 뒤 같은 메시지를 `grouper-slack` exchange와 `membership.changed` routing key로 돌려보내면 됩니다. 중계기는 PostgreSQL에서 기존 전송 기록을 확인합니다.
 

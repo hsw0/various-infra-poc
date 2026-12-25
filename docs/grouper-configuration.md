@@ -19,12 +19,13 @@
 | `OTHER_JOB_adConsistencyGuidInitializer` | 매분 0초 | 신규 AD 사용자와 그룹에 Consistency GUID가 부여됩니다. |
 | `OTHER_JOB_organization` | 매분 0·30초 | AD의 직원·관리자·조직 그룹이 `access:org`에 반영됩니다. |
 | `OTHER_JOB_grouperWorkflowDaemon` | 15초마다 | 승인된 신청은 그룹 가입까지 완료됩니다. |
-| `OTHER_JOB_portalNotifications` | 15초마다 | Backstage를 함께 띄우면 [승인 요청과 결재 결과](backstage-configuration.md#저장-위치와-반영-시점)가 수신자에게 전달됩니다. |
 | `OTHER_JOB_directoryGroups` | 매분 10·40초 | 사내 앱의 회원 명단과 AD의 `Portal-*` 그룹 구성원이 일치합니다. |
 | `provisioner_incremental_<대상>`, `provisioner_full_<대상>` | 변경분 15초마다, 전체 5분마다 | 가입·탈퇴와 프로필 변경이 대상 서비스에 반영됩니다. 서비스마다 작업을 시작하는 시각이 초 단위로 다릅니다. |
 | `OTHER_JOB_membershipBudgetFull`, `OTHER_JOB_manualSeatPlans` | 한국 시각 08시·20시 | 서비스별 예산 대조 결과와 수동 좌석 서비스별 변경표를 봅니다. |
 
 각 작업은 위 일정에 따라 시작합니다. 예를 들어 10시 00분 15초에 워크플로가 직원을 그룹에 추가하면 10시 00분 40초에 AD 반영 작업이 시작됩니다. 처음에는 SCIM 계정을 만들고 그룹에 가입하기까지 동기화가 두 차례 필요할 수 있습니다. 이름이나 부서만 바뀌었다면 전체 동기화 결과를 확인하세요.
+
+`backstage`나 `all`을 실행하면 `portal` 네임스페이스의 [Knative PingSource](../knative/config/portal-ping.yaml)가 15초마다 알림 중계기를 호출합니다. 이 작업은 Grouper의 **All daemon jobs**에 표시되지 않습니다. [승인 요청과 결과가 전달되지 않을 때 확인할 곳](backstage-configuration.md#저장-위치와-반영-시점)을 참고하세요.
 
 SCIM 실행 시각은 [ScimConnection](../portal/config/scim-connections.yaml)의 `spec.syncSchedule`에서 지정합니다. 전체 동기화(`full`)와 변경분 동기화(`incremental`) 모두 `interval`과 `offset`을 ISO 8601 기간으로 받습니다. 예를 들어 `PT5M`과 `PT37S`는 5분마다 37초에, `P1D`와 `PT8H7S`는 Grouper 시간대의 매일 08시 00분 07초에 실행합니다. 일정을 생략하면 부트스트랩이 전체 5분과 변경분 15초를 기준으로 실행 시각을 배정합니다.
 
@@ -76,7 +77,7 @@ Backstage의 **내 서비스**와 **업무 도구**에 표시할 이름, 설명,
 
 **그룹은 있는데 신청서가 안 보이나요?** [신청서 조회 뷰](../grouper/mounts/postgres/workflow-notifications.sql) `ext.portal_workflow_forms`에서 그룹 이름과 신청서 ID를 함께 대조하세요. 이름이나 승인 규칙처럼 신청서마다 하나만 있어야 하는 속성에 활성 값이 두 개 있으면 그 신청서는 목록에 표시되지 않습니다. Grouper의 원본 양식과 [권한 원장](../portal/config/permissions.yaml)을 대조한 뒤 [디렉터리 검사](testing.md#디렉터리와-관리자-권한)로 기본 API와 뷰의 조회 결과가 같은지 확인합니다.
 
-[Backstage 알림](workflows.md#알림)은 `ext.portal_workflow_notifications`에서 결재 대기 중인 신청의 담당자와 결재 결과를 받을 신청자를 찾습니다. [전송 작업](../grouper/mounts/scripts/notifications.gsh)은 수신자를 GUID로 기록하고 전송 직전에 사내 아이디를 조회합니다.
+[알림 중계기](../slack-relay/image/src/portal.go)는 `relay.portal_pending_notifications`에서 [Backstage에 보낼 알림](workflows.md#알림)을 읽어 RabbitMQ에 발행합니다. 발송 직전에 `relay.portal_workflow_notifications`에서 수신자 GUID로 현재 사내 아이디를 다시 조회합니다. 결재를 기다리는 동안에는 승인자에게, 결재가 끝나면 신청자에게 알립니다.
 
 사내 앱의 `spec.application.notifications`에 `{event: MembershipChanged, provider: Slack}`을 지정하면 가입·탈퇴 기록이 중계기 로그에 남습니다. 기본 대상은 VPN과 경영 지표 열람(Reporting)입니다. [Slack 채널에 전송](workflows.md#slack-채널로-전달하려면)하려면 별도 설정이 필요합니다.
 
@@ -184,7 +185,7 @@ SQL
 | `grouper` | `grouper` | Grouper 본체의 사용자·그룹·멤버십, 워크플로, 설정, 동기화 결과, 작업 로그 |
 | `grouper` | `ext` | [신청서·승인자 조회](../grouper/mounts/postgres/workflow-notifications.sql), [좌석 신청](../grouper/mounts/postgres/seat-requests.sql), [휴직 계정 기록](../grouper/mounts/postgres/employment.sql) |
 | `grouper` | `license` | [서비스별 좌석·예산 원장과 변경표](../grouper/mounts/postgres/licenses.sql) |
-| `grouper` | `ext` | 워커가 Backstage에 보낸 알림과 재시도 시각(`portal_notification_receipts`) |
+| `grouper` | `relay` | [발송 대상](../grouper/mounts/postgres/workflow-notifications.sql)과 중계기의 발행·전송 기록(`portal_notification_publications`, `portal_notification_receipts`, `slack_receipts`) |
 
 ### 공통 예산 작업
 

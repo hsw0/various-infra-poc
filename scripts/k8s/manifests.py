@@ -351,12 +351,16 @@ def workload(name, lab, config, *, credentials, directory=False):
             worker["volumeMounts"] = [m for m in worker["volumeMounts"] if m["name"] != "grouper-events"]
     # The kubelet already maps this Pod's own FQDN to its Pod IP.
     pod["hostAliases"] = [alias for alias in lab["aliases"] if pod.get("hostnameOverride") not in alias["hostnames"]]
+    if name == "relay" and not lab["portal"]:
+        portal_volumes = {"keycloak-assertion", "ca-trust"}
+        pod["volumes"] = [volume for volume in pod["volumes"] if volume["name"] not in portal_volumes]
+        container = pod["containers"][0]
+        container["volumeMounts"] = [mount for mount in container["volumeMounts"] if mount["name"] not in portal_volumes]
+        container.pop("args")
+        container["envFrom"] = [ref for ref in container["envFrom"] if ref["secretRef"]["name"] == "notification-consumer"]
     for volume in pod["volumes"]:
         if "hostPath" in volume:
             check_host_path(volume["hostPath"]["path"])
-        if name == "grouper-worker" and volume["name"] == "run-secrets" and (directory or "backstage" not in lab["images"]):
-            sources = volume["projected"]["sources"]
-            sources[:] = [source for source in sources if "serviceAccountToken" not in source]
         if name == "toolbox" and volume["name"] == "ca-trust":
             # A standalone toolbox may already be running when the first CA is published.
             # Recreate it with required projections before running bootstrap.

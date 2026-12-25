@@ -4,7 +4,7 @@ metadata:
   name: rabbitmq
   namespace: rabbitmq
   annotations:
-    rabbitmq.com/topology-allowed-namespaces: grouper
+    rabbitmq.com/topology-allowed-namespaces: grouper,portal
     rabbitmq.com/operator-connection-uri: http://rabbitmq.rabbitmq.svc.cluster.local:80
 spec:
   replicas: 1

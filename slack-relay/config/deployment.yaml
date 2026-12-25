@@ -2,7 +2,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: relay
-  namespace: relay
+  namespace: portal
   labels:
     app.kubernetes.io/name: relay
     app.kubernetes.io/part-of: infra-poc
@@ -17,13 +17,19 @@ spec:
         app.kubernetes.io/name: relay
         app.kubernetes.io/part-of: infra-poc
     spec:
+      serviceAccountName: relay
       containers:
         - name: relay
           image: localhost/envoygateway-poc-relay:0.1.0
           imagePullPolicy: Never
+          args:
+            - --portal
           envFrom:
             - secretRef:
                 name: notification-consumer
+            - prefix: PORTAL_RABBITMQ_
+              secretRef:
+                name: portal-notifications-user-credentials
           env:
             - name: PGHOST
               value: postgres.poc-datastore.svc.cluster.local
@@ -50,6 +56,12 @@ spec:
             periodSeconds: 5
             timeoutSeconds: 2
           volumeMounts:
+            - name: keycloak-assertion
+              mountPath: /run/secrets/keycloak
+              readOnly: true
+            - name: ca-trust
+              mountPath: /run/configmaps/trust
+              readOnly: true
             - name: run-notifications
               mountPath: /run/configmaps/notifications
               readOnly: true
@@ -67,6 +79,19 @@ spec:
             seccompProfile:
               type: RuntimeDefault
       volumes:
+        - name: keycloak-assertion
+          projected:
+            sources:
+              - serviceAccountToken:
+                  audience: https://sso.poc.localhost:8443/realms/world
+                  expirationSeconds: 600
+                  path: token
+        - name: ca-trust
+          projected:
+            sources:
+              - clusterTrustBundle:
+                  name: gateway
+                  path: gateway.pem
         - name: run-notifications
           configMap:
             name: notifications

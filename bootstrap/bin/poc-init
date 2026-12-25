@@ -87,7 +87,7 @@ unset smtp
 if ! $catalog_only; then
   grep '^NOTIFICATION_SIGNING_KEY=' "$root/relay-keys" >"$files/notification-publisher"
   publish grouper secret generic notification-publisher --from-env-file="$files/notification-publisher"
-  publish relay secret generic notification-consumer --from-env-file="$root/relay-keys"
+  publish portal secret generic notification-consumer --from-env-file="$root/relay-keys"
   publish tests secret generic client-keys --from-file="$root/demo-accounts" --from-file="$state/kube/jwt.pem"
   publish mailpit secret generic smtp --from-file="$files/users"
   publish portal secret generic backstage-oidc --from-file="$files/backstage-oidc"
@@ -127,4 +127,4 @@ if [[ -s $state/kube/candidate/permissions.json ]]; then
     --from-file=permissions.candidate.json="$state/kube/candidate/permissions.json")
 fi
 publish grouper configmap grouper-catalog "${catalog[@]}"
-publish relay configmap notifications --from-file=groups.json="$state/kube/notifications.json"
+publish portal configmap notifications --from-file=groups.json="$state/kube/notifications.json"

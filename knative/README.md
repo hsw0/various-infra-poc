@@ -29,9 +29,13 @@ Grouper는 사내 로그인 앱의 접근 그룹과 `app:` 아래 그룹에서 A
 
 ## Slack 가입·탈퇴 알림
 
-기존 Grouper `slack` 변경 로그 소비자는 처리 위치를 이어받아 `grouper-slack` 전용 큐로 서명된 이벤트를 발행합니다. `RabbitmqSource/grouper-slack`이 CloudEvent로 중계기에 전달합니다. 중계기는 앱별 알림 정책과 서명을 확인하고, PostgreSQL에 성공한 `sequenceNumber`를 기록합니다. 재시도 한도를 소진한 이벤트는 `grouper-slack-failed` 큐에 보관합니다. Slack이 메시지를 수락한 직후 연결이나 DB 기록이 실패하면 재전달로 같은 메시지가 갈 수 있습니다.
+Grouper의 `slack` 변경 로그 소비자는 `grouper-slack` 전용 큐로 서명된 이벤트를 발행합니다. `RabbitmqSource/grouper-slack`이 CloudEvent로 중계기에 전달합니다. 중계기는 앱별 알림 정책과 서명을 확인합니다. 발송에 성공하면 `sequenceNumber`를 PostgreSQL에 기록합니다. 재시도 한도를 소진한 이벤트는 `grouper-slack-failed` 큐에 보관합니다. Slack이 메시지를 수락한 직후 연결이나 DB 기록이 실패하면 재전달로 같은 메시지가 갈 수 있습니다.
 
 ```sh
 ./poc kubectl -n rabbitmq get rabbitmqsource/grouper-slack queues.rabbitmq.com
-./poc kubectl -n relay logs deploy/relay --tail=50
+./poc kubectl -n portal logs deploy/relay --tail=50
 ```
+
+## 포털 신청·승인·반려 알림
+
+`backstage`와 `all`에서는 Knative `PingSource/portal-notifications`가 15초마다 포털 중계기를 호출합니다. 중계기는 PostgreSQL의 [`relay.portal_pending_notifications`](../slack-relay/image/src/publish.go)를 조회해 한 번에 최대 50건을 `grouper-portal` 큐에 전달합니다. `RabbitmqSource/grouper-portal`에서 CloudEvent를 받은 [중계기](../slack-relay/image/src/portal.go)는 현재 담당자와 발송 기록을 다시 확인한 뒤 Backstage 알림 API를 호출합니다. 포털 알림 기록은 PostgreSQL의 `relay` 스키마에 저장합니다. 재시도 한도에 도달한 메시지는 `grouper-portal-failed`에 보관합니다. 발행 후 15분 동안 발송 기록이 없는 유효한 알림은 PostgreSQL에서 다시 읽어 발행합니다.

@@ -9,6 +9,7 @@ import (
   "encoding/hex"
   "encoding/json"
   "errors"
+  "flag"
   "fmt"
   "io"
   "log"
@@ -262,6 +263,8 @@ func (s *relay) post(r *http.Request, text string) error {
 }
 
 func main() {
+  portal := flag.Bool("portal", false, "receive Backstage workflow notifications")
+  flag.Parse()
   key, err := hex.DecodeString(os.Getenv("NOTIFICATION_SIGNING_KEY"))
   if err != nil || len(key) != 32 {
     log.Fatal("Missing notification signing key")
@@ -285,6 +288,14 @@ func main() {
     log.Fatal("Set SLACK_BOT_TOKEN and SLACK_CHANNEL_ID together")
   }
   http.Handle("POST /grouper", s)
+  if *portal {
+    sink, err := newPortalSink(db, key)
+    if err != nil {
+      log.Fatal(err)
+    }
+    http.Handle("POST /workflow", sink)
+    http.Handle("POST /workflow/poll", portalPoller(db, key))
+  }
   http.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
     w.WriteHeader(http.StatusOK)
   })

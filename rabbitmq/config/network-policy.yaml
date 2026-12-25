@@ -29,6 +29,12 @@ spec:
             matchLabels:
               app.kubernetes.io/name: grouper
               app.kubernetes.io/component: daemon
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: portal
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: relay
       ports:
         - port: 5672
           protocol: TCP

@@ -5,7 +5,7 @@
 | 호출하는 곳 | 사용하는 인터페이스 | 운영 시 확인할 점 |
 | --- | --- | --- |
 | [Backstage 업무 도구](../backstage/image/src/plugins/grouper-backend/src/index.ts) | Keycloak의 토큰 교환과 Grouper Web Services의 [GSH 템플릿 실행][gsh] | 로그인한 직원의 권한으로 `portalWorkflow`와 `portalLicenses`를 실행합니다. 템플릿의 입력과 출력은 [포털 API 명세](../backstage/image/src/examples/api/grouper.yaml)와 함께 관리합니다. |
-| [Grouper 워커](../grouper/mounts/scripts/notifications.gsh) | [Backstage 알림 API](backstage-configuration.md#저장-위치와-반영-시점) | 워커가 결재 대상과 전송 기록을 관리합니다. Backstage에는 Grouper DB 접속 권한이 없습니다. |
+| [Knative 포털 알림](../knative/config/portal-ping.yaml) | [Backstage 알림 API](backstage-configuration.md#저장-위치와-반영-시점) | `PingSource`가 중계기를 호출하면 중계기는 Grouper DB의 `relay` 스키마에서 보낼 알림을 조회해 RabbitMQ로 보냅니다. Knative가 이벤트를 돌려주면 중계기가 알림 API를 호출하고 발송 결과를 기록합니다. Backstage에는 Grouper DB 접속 권한이 없습니다. |
 | [Grouper의 SCIM 연결](scim.md#연결과-조회) | 서비스별 SCIM 2.0 `Users`와 `Groups` | Grouper에는 SCIM DB 접속 권한이 없습니다. 직원 프로필에는 마지막 동기화 결과를 표시합니다. 반납과 복직은 대상 서비스에서 다시 확인합니다. |
 | Grouper와 Keycloak | AD의 LDAPS, Kerberos | [계정 식별자](ad-identity.md)를 유지합니다. 이름이나 DN을 재사용해도 이전 직원의 권한이 새 직원에게 넘어가면 안 됩니다. |
 | [Slack 중계기](../slack-relay/image/src/main.go) | Grouper ESB의 [멤버십 변경][esb], [RabbitMQ 발행](../grouper/image/src/java/io/syscall/identity/grouper/NotificationPublisher.java)과 Slack `chat.postMessage` | 채널과 토큰을 설정하지 않으면 로그만 남깁니다. 포털에서 결재를 마친 뒤 실제 그룹에 가입하기까지 시간이 걸릴 수 있습니다. |
@@ -31,7 +31,6 @@
 | [organization](../grouper/mounts/scripts/organization.gsh) · [directory-groups](../grouper/mounts/scripts/directory-groups.gsh) | [예약 작업][job], LDAP 세션, 그룹·멤버십 API | [LDAP 로더][loader]의 대량 삭제 제한에 더해 `member`와 `memberOf`, GUID와 DN을 대조합니다. 조회 권한이 사라졌을 때 빈 응답을 일괄 탈퇴로 처리하지 않습니다. |
 | [employment](../grouper/mounts/scripts/employment.gsh) · [scim-accounts](../grouper/mounts/scripts/scim-accounts.gsh) | 워크플로 종료, 회원 삭제, SCIM PATCH | [Grouper 규칙으로 탈퇴를 연동하는 사례][rules]가 있습니다. 여기서는 미결 신청을 먼저 닫고 휴직 때 직접 중지한 계정의 ID를 남깁니다. 복직할 때는 그 계정만 복구합니다. |
 | [ScimAttributes](../grouper/image/src/java/io/syscall/identity/grouper/ScimAttributes.java) · [ScimDirectory](../grouper/image/src/java/io/syscall/identity/grouper/ScimDirectory.java) | 프로필용 내장 뷰, 등록된 Bearer 연결과 HTTP 클라이언트 | [동기화 기록][sync]만으로 외부 상태를 확정할 수 없습니다. [기본 단건 조회][scim]의 404 처리와 [누락된 active의 기본값][active]을 그대로 쓰면 장애와 계정 부재를 구분하기 어렵습니다. |
-| [notifications](../grouper/mounts/scripts/notifications.gsh) | [OtherJobScript][job]와 Quartz | [ESB 이벤트 목록][esb]에는 별도 SQL 원장의 좌석 신청·반려가 없습니다. [기본 HTTP 발행기][publisher]는 ESB 메시지를 보내므로 수신자와 본문을 요구하는 Backstage API에 바로 연결할 수도 없습니다. |
 
 ### 제품 클래스를 교체하는 세 곳
 

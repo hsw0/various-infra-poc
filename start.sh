@@ -40,7 +40,8 @@ reconcile_employment() {
   if [[ -n $messaging_pid ]]; then
     wait_for_startup "$messaging_pid"
     messaging_pid=
-    lab deploy-slack-source
+    deploy --wait relay
+    lab deploy-notification-sources
   fi
   progress worker 'Start Grouper provisioning and check the SCIM UI'
   paused=$(toolbox psql -f grouper/employment.sql -qAt)
@@ -208,13 +209,13 @@ if $dashboards; then
   startup_pids+=("$!")
 fi
 if $grouper; then
-  progress grouper 'Start Grouper, SCIM and relay'
+  progress grouper 'Start Grouper and SCIM'
   toolbox psql -f grouper/relay.sql
   toolbox psql -f scim/init.sql
 
   # Provisioning jobs need the groups and license tables created below.
   # Let one local health check initialize pac4j before the Gateway starts polling the login redirect.
-  deploy --wait --timeout 300 scim relay grouper-web scim-ui
+  deploy --wait --timeout 300 scim grouper-web scim-ui
   progress seed 'Load directory groups, permissions and approval workflows'
   gsh=/opt/grouper/grouperWebapp/WEB-INF/bin/gsh.sh
   toolbox wait-grouper
@@ -255,8 +256,12 @@ if $grouper; then
     if [[ $scim_revision != "$promoted_scim_revision" ]]; then
       toolbox psql -f scim/init.sql
     fi
-    deploy --wait --timeout 300 keycloak grouper-web relay
+    deploy --wait --timeout 300 keycloak grouper-web
     lab exec -T keycloak bash /run/configmaps/keycloak/reconcile.sh --catalog-only
+  fi
+  if $backstage; then
+    background_startup backstage 'Start Backstage' start_backstage &
+    startup_pids+=("$!")
   fi
   reconcile_employment
 fi
@@ -267,10 +272,6 @@ if $openbao; then
 fi
 if $vaultwarden; then
   background_startup vaultwarden 'Start Vaultwarden' start_vaultwarden &
-  startup_pids+=("$!")
-fi
-if $backstage; then
-  background_startup backstage 'Start Backstage' start_backstage &
   startup_pids+=("$!")
 fi
 if [[ -n ${startup_pids[0]:-} ]]; then

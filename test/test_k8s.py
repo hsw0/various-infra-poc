@@ -170,6 +170,7 @@ class NativeResources(unittest.TestCase):
                 "valkey": "poc-gateway",
                 "postgres": "poc-datastore",
                 "backstage": "portal",
+                "relay": "portal",
                 "grouper-web": "grouper",
                 "grouper-worker": "grouper",
                 "scim-server-impl-go": "scimsandbox",
@@ -334,6 +335,19 @@ class NodeRuntime(unittest.TestCase):
                     self.assertEqual({obj["metadata"]["name"] for obj in apply.call_args.args[0]}, expected)
                 else:
                     apply.assert_not_called()
+
+    def test_smaller_start_keeps_notifications_until_backstage_stops(self):
+        with patch.object(engine, "output", side_effect=["1", "0", ""]) as get:
+            self.assertTrue(engine.portal_notifications(image_refs("backstage")))
+            self.assertTrue(engine.portal_notifications(image_refs("rabbitmq")))
+            self.assertFalse(engine.portal_notifications(image_refs("rabbitmq")))
+            self.assertFalse(engine.portal_notifications(image_refs("rabbitmq")))
+            self.assertIn("jsonpath={.spec.replicas}", get.call_args.args[0])
+        with patch.object(engine, "output", return_value="installed"), patch.object(engine, "run") as run:
+            engine.stop_notification_sources(["backstage"])
+            self.assertEqual(run.call_args.args[0][-2:], ["-f", "-"])
+            sources = yaml.safe_load_all(run.call_args.kwargs["input"])
+            self.assertCountEqual([s["metadata"]["name"] for s in sources], ["portal-notifications", "grouper-portal"])
 
     def test_shutdown_stops_gateway_controller_first_and_preserves_other_dependencies(self):
         obj = {"spec": {"selector": {"matchLabels": {"app.kubernetes.io/name": "example"}}}}
@@ -528,7 +542,7 @@ class KubernetesLab(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.lab = {"target": "all", "images": image_refs("all"), "aliases": []}
+        cls.lab = {"target": "all", "images": image_refs("all"), "aliases": [], "portal": True}
         cls.charts = {}
         for name in upstream.CHARTS:
             rendered = helm_resources(name, manifests.chart_values(name, cls.lab))
@@ -555,7 +569,7 @@ class KubernetesLab(unittest.TestCase):
         self.assertNotIn("serviceAccountToken", json.dumps(loader))
         self.assertNotIn("serviceAccountToken", json.dumps(self.pod_spec(name)))
         self.assertNotIn("serviceAccountToken", json.dumps(self.pod_spec("grouper-web")))
-        lab = {**self.lab, "images": {k: v for k, v in self.lab["images"].items() if k != "backstage"}}
+        lab = {**self.lab, "images": image_refs("grouper"), "portal": False}
         self.assertIn("serviceAccountToken", json.dumps(self.pod_spec("relay")))
         self.assertNotIn("serviceAccountToken", json.dumps(workload("relay", lab, ROOT, credentials={})))
 

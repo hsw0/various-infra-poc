@@ -179,15 +179,15 @@ Component, AccessPolicy, ScimConnection은 `portal` 네임스페이스에 있습
 | --- | --- |
 | [Backstage 알림][notifications] | 승인자가 **승인 요청**을 누르면 승인함이 열립니다. 신청자가 **신청 승인** 또는 **신청 반려**를 누르면 내 신청이 열립니다. 좌석 신청도 포함합니다. |
 | [Mailpit 공유 메일함](https://mail.poc.localhost:8443/) | Grouper 기본 신청서의 결재 요청과 결과 메일을 받습니다. 직원의 이메일 주소로 필터링해 확인합니다. |
-| `./poc kubectl -n relay logs --tail=50 deploy/relay` | 알림을 켠 사내 앱에서 실제 가입·탈퇴가 발생하면 그룹명과 `subjectId`를 기록합니다. 이름과 사내 아이디는 조회할 수 있는 항목만 표시합니다. 반려만으로는 기록이 생기지 않습니다. |
+| `./poc kubectl -n portal logs --tail=50 deploy/relay` | 알림을 켠 사내 앱에서 실제 가입·탈퇴가 발생하면 그룹명과 `subjectId`를 기록합니다. 이름과 사내 아이디는 조회할 수 있는 항목만 표시합니다. |
 
-[Grouper 워커](../grouper/mounts/scripts/notifications.gsh)는 15초마다 [전송 대상](../grouper/mounts/postgres/workflow-notifications.sql)을 조회해 한 번에 최대 50건을 처리합니다. 승인 요청과 처리 결과 모두 **보내기 직전**에 신청 상태와 수신자를 다시 확인합니다.
+[Knative PingSource](../knative/config/portal-ping.yaml)는 15초마다 중계기를 호출합니다. 중계기는 [전송 대상](../grouper/mounts/postgres/workflow-notifications.sql)을 한 번에 최대 50건 읽어 RabbitMQ에 발행합니다. 승인 요청과 처리 결과 모두 **보내기 직전**에 신청 상태와 수신자를 다시 확인합니다.
 
 - **승인 대기 중**이면 현재 결재할 수 있는 담당자에게 보냅니다. 신청자가 단독 승인자라면 본인에게 보냅니다. VPN 담당자를 Bob에서 Maya로 바꿨다면 미결 신청은 Maya에게 안내합니다.
 - **다음 조회 전에 승인하거나 반려**하면 신청자에게 결과만 보냅니다. 직원이 좌석 신청을 취소하면 승인 요청도 전송 대상에서 빠집니다.
 - **이미 보냈거나 전송 중인 알림**은 담당자가 바뀌거나 신청이 끝나도 남을 수 있습니다. 알림을 눌렀는데 신청이 안 보이면 [승인함][inbox]을 새로 고쳐 지금 처리할 건을 확인합니다.
 
-**알림이 오지 않으면 먼저 승인함과 내 신청을 확인하세요.** 현재 직원의 Consistency GUID와 사내 아이디가 일대일로 연결되지 않으면 발송을 보류합니다. 운영자는 [알림 저장 위치와 재시도](backstage-configuration.md#저장-위치와-반영-시점)를 확인하세요. Grouper가 전송 직후 이력을 저장하지 못하면 이미 읽은 알림이 다시 표시될 수 있습니다.
+**알림이 오지 않으면 먼저 승인함과 내 신청을 확인하세요.** 현재 직원의 Consistency GUID와 사내 아이디가 일대일로 연결되지 않으면 발송을 보류합니다. 운영자는 [알림 저장 위치와 재시도](backstage-configuration.md#저장-위치와-반영-시점)를 확인하세요. 중계기가 알림을 보낸 직후 전송 이력을 저장하지 못하면 이미 읽은 알림이 다시 표시될 수 있습니다.
 
 ### Slack 채널로 전달하려면
 

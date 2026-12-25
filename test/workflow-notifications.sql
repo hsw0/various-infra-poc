@@ -20,33 +20,25 @@ RESET ROLE;
 \i :seats_sql
 \i :notifications_sql
 \i :backstage_sql
--- A previous installation stored successful deliveries under Backstage's schema.
 \connect grouper
-CREATE SCHEMA groups AUTHORIZATION svc_backstage;
-GRANT USAGE ON SCHEMA ext TO svc_backstage;
-GRANT SELECT ON ext.portal_workflow_notifications TO svc_backstage;
-SET ROLE svc_backstage;
-CREATE TABLE groups.notification_receipts (
-  id varchar(126), action varchar(32), recipient varchar(126), PRIMARY KEY (id, action, recipient)
-);
-INSERT INTO groups.notification_receipts VALUES ('old', 'approve', 'previous');
-RESET ROLE;
-\i :notifications_sql
 \i :notifications_sql
 DO $$
 BEGIN
-  ASSERT (SELECT count(*) FROM ext.portal_notification_receipts WHERE id = 'old' AND sent_at IS NOT NULL) = 1;
   ASSERT NOT has_database_privilege('svc_backstage', 'grouper', 'CONNECT');
   ASSERT NOT has_schema_privilege('svc_backstage', 'ext', 'USAGE');
-  ASSERT NOT has_table_privilege('svc_backstage', 'ext.portal_workflow_notifications', 'SELECT');
-  ASSERT NOT has_table_privilege('svc_backstage', 'ext.portal_notification_receipts', 'SELECT,INSERT');
+  ASSERT to_regclass('ext.portal_notification_receipts') IS NULL;
+  ASSERT NOT has_table_privilege('svc_backstage', 'relay.portal_workflow_notifications', 'SELECT');
+  ASSERT NOT has_table_privilege('svc_backstage', 'relay.portal_notification_receipts', 'SELECT,INSERT');
+  ASSERT NOT has_any_column_privilege('svc_relay', 'relay.portal_notification_receipts', 'UPDATE');
+  ASSERT has_table_privilege('svc_relay', 'relay.portal_notification_publications', 'INSERT');
+  ASSERT has_column_privilege('svc_relay', 'relay.portal_notification_publications', 'published_at', 'UPDATE');
+  ASSERT NOT has_table_privilege('svc_relay', 'ext.portal_seat_requests', 'SELECT');
 END
 $$;
-DELETE FROM ext.portal_notification_receipts WHERE id = 'old';
 
 BEGIN;
 SET LOCAL plpgsql.check_asserts = on;
-SET LOCAL search_path = pg_catalog, ext, grouper;
+SET LOCAL search_path = pg_catalog, relay, ext, grouper;
 \set wf_minji '00000000-0000-4000-8000-000000000001'
 \set wf_bob '00000000-0000-4000-8000-000000000002'
 \set wf_hana '00000000-0000-4000-8000-000000000003'
@@ -80,7 +72,6 @@ INSERT INTO grouper_memberships_lw_v VALUES
   ('app:approvers:awsOperations','members','ad',:'wf_sofia','aws-review'),
   ('app:approvers:awsOperations','members','other','alice','aws-review');
 
-SET LOCAL ROLE svc_grouper;
 INSERT INTO grouper_attribute_assign VALUES
   ('v-state','vpn','access:VPN','workflowInstanceState'),
   ('v-mailed','vpn','access:VPN','workflowInstanceLastEmailedState'),
@@ -159,6 +150,7 @@ UPDATE portal_seat_requests SET state = 'approved', reviewer = :'wf_hana', decid
 INSERT INTO portal_seat_requests (id, service, applicant, display_name, seat, cents, reason, previous)
   VALUES ('cancel','chatgpt',:'wf_minji','김민지','Return',0,'분석 종료','{"seat":"Enterprise","cents":3000}');
 UPDATE portal_seat_requests SET state = 'cancelled', decided_at = now() WHERE id = 'cancel';
+SET LOCAL ROLE NONE;
 
 DO $$
 BEGIN
@@ -185,7 +177,6 @@ INSERT INTO portal_notification_receipts (id, action, recipient) SELECT id, acti
 SET LOCAL ROLE NONE;
 DELETE FROM grouper_memberships_lw_v WHERE group_name = 'app:approvers:figmaSeats' AND subject_id = :'wf_daniel';
 INSERT INTO grouper_memberships_lw_v VALUES ('app:approvers:figmaSeats','members','ad',:'wf_jisoo','figma-review');
-SET LOCAL ROLE svc_grouper;
 DO $$
 DECLARE former varchar(126) := (SELECT subject_id FROM portal_employees WHERE login = 'daniel.cho');
 BEGIN
@@ -196,7 +187,6 @@ BEGIN
   ASSERT NOT FOUND;
 END
 $$;
-SET LOCAL ROLE svc_grouper;
 DO $$
 BEGIN
   ASSERT (SELECT array_agg(recipient_login) FROM portal_workflow_notifications WHERE id = 'transfer')
@@ -207,7 +197,6 @@ INSERT INTO portal_notification_receipts (id, action, recipient)
 SELECT e.id, e.action, e.recipient FROM portal_workflow_notifications e
 LEFT JOIN portal_notification_receipts r USING (id, action, recipient) WHERE r.id IS NULL;
 
-SET LOCAL ROLE svc_grouper;
 UPDATE portal_seat_requests SET state = 'rejected', reviewer = :'wf_jisoo', decided_at = now() WHERE id = 'transfer';
 UPDATE grouper_attribute_assign_value SET value_string = 'complete' WHERE attribute_assign_id = 'v-state';
 -- Grouper can persist the state before the decision log arrives.
@@ -245,7 +234,6 @@ INSERT INTO grouper_memberships_lw_v VALUES ('app:approvers:figmaSeats','members
 -- The two forms share reviewers. Only the pending AWS request follows the new reviewer.
 UPDATE grouper_memberships_lw_v SET subject_id = :'wf_maya'
   WHERE group_id = 'aws-review' AND subject_id = :'wf_jisoo';
-SET LOCAL ROLE svc_grouper;
 DO $$
 BEGIN
   ASSERT (SELECT count(*) FROM portal_workflow_notifications) = 6;
@@ -255,12 +243,22 @@ BEGIN
   ASSERT (SELECT array_agg(e.id || '/' || e.action || '/' || e.recipient_login ORDER BY e.id)
     FROM portal_pending_notifications e) = ARRAY['aws/request/maya.patel', 'transfer/disapprove/minji.kim',
       'vpn/approve/minji.kim', 'vpn-mobile/disapprove/minji.kim'];
-  INSERT INTO portal_notification_receipts (id, action, recipient, sent_at, retry_after)
-    SELECT id, action, recipient, NULL, now() + interval '1 minute' FROM portal_pending_notifications WHERE id = 'aws';
+  INSERT INTO relay.portal_notification_publications (id, action, recipient)
+    SELECT id, action, recipient FROM portal_pending_notifications WHERE id = 'aws';
   ASSERT (SELECT count(*) FROM portal_pending_notifications) = 3;
-  UPDATE portal_notification_receipts SET retry_after = now() WHERE id = 'aws' AND sent_at IS NULL;
-  ASSERT (SELECT count(*) FROM portal_pending_notifications) = 4;
-  DELETE FROM portal_notification_receipts WHERE id = 'aws' AND sent_at IS NULL;
+  UPDATE relay.portal_notification_publications SET published_at = now() - interval '14 minutes 59 seconds'
+    WHERE id = 'aws';
+  ASSERT NOT EXISTS (SELECT FROM portal_pending_notifications WHERE id = 'aws');
+  UPDATE relay.portal_notification_publications SET published_at = now() - interval '15 minutes' WHERE id = 'aws';
+  ASSERT EXISTS (SELECT FROM portal_pending_notifications WHERE id = 'aws');
+  INSERT INTO relay.portal_notification_publications (id, action, recipient, published_at)
+    SELECT id, action, recipient, now() FROM portal_pending_notifications WHERE id = 'aws'
+    ON CONFLICT (id, action, recipient) DO UPDATE SET published_at = excluded.published_at;
+  ASSERT NOT EXISTS (SELECT FROM portal_pending_notifications WHERE id = 'aws');
+  INSERT INTO relay.portal_notification_receipts (id, action, recipient)
+    SELECT id, action, recipient FROM relay.portal_notification_publications WHERE id = 'aws';
+  UPDATE relay.portal_notification_publications SET published_at = now() - interval '15 minutes' WHERE id = 'aws';
+  ASSERT NOT EXISTS (SELECT FROM portal_pending_notifications WHERE id = 'aws');
   -- Historical receipts remain, but only results are eligible for delivery.
   ASSERT (SELECT count(*) FROM portal_notification_receipts WHERE id = 'transfer' AND action = 'request') = 2;
   ASSERT (SELECT array_agg(action || '/' || workflow_name ORDER BY id, action)

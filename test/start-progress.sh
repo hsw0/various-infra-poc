@@ -115,11 +115,17 @@ case "$*" in
     [ "${knative_status:-0}" -eq 0 ] || exit "$knative_status"
     touch "$calls.knative-ready"
     ;;
-  'deploy --wait --timeout 300 scim relay grouper-web scim-ui')
+  'deploy --wait --timeout 300 scim grouper-web scim-ui')
     require_overlap grouper rabbitmq
     ;;
+  'deploy --wait relay')
+    [ -f "$calls.knative-ready" ] || exit 65
+    ;;
+  'deploy-notification-sources')
+    grep -Fxq 'deploy --wait relay' "$calls" || exit 66
+    ;;
   'exec -T toolbox poc-runtime wait-grouper')
-    grep -q 'deploy --wait --timeout 300 scim relay grouper-web scim-ui$' "$calls" || exit 58
+    grep -Fxq 'deploy --wait --timeout 300 scim grouper-web scim-ui' "$calls" || exit 58
     ;;
   'exec -T toolbox poc-runtime wait-scim-ui')
     grep -q '/run/grouper/scripts/seed.gsh' "$calls"
@@ -210,6 +216,7 @@ if grep -Eq 'valkey|rls|backstage' "$calls"; then exit 1; fi
 run_group backstage
 check_bootstrap false true
 grep -Fxq 'exec -T toolbox poc-runtime psql -f backstage/init.sql' "$calls"
+test "$(grep -Fxc 'deploy-notification-sources' "$calls")" = 1
 if grep -Eq 'employment.gsh|scim-accounts.gsh' "$calls"; then exit 1; fi
 run_group openbao
 check_bootstrap false true
