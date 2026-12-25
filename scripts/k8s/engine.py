@@ -310,6 +310,9 @@ def deploy_rabbitmq():
         *KUBECTL, "-n", "rabbitmq", "wait", "--for=condition=AllReplicasReady",
         "rabbitmqcluster/rabbitmq", "--timeout=240s",
     ])
+    apply_bytes((ROOT / "rabbitmq/config/vhost.yaml").read_bytes())
+    run([*KUBECTL, "-n", "rabbitmq", "wait", "--timeout=120s", "--for=condition=Ready",
+         "vhost.rabbitmq.com/world"])
     apply_bytes((ROOT / "rabbitmq/config/route.yaml").read_bytes())
 
 

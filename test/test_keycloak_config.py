@@ -237,7 +237,8 @@ class KeycloakConfig(unittest.TestCase):
     self.assertEqual(mapper["config"]["usermodel.clientRoleMapping.clientId"], "rabbitmq")
     self.assertEqual(mapper["config"]["multivalued"], "true")
     cluster = yaml.safe_load((ROOT / "rabbitmq/config/cluster.yaml").read_bytes())
-    settings = dict(line.split(" = ", 1) for line in cluster["spec"]["rabbitmq"]["additionalConfig"].splitlines())
+    settings = dict(line.split(" = ", 1) for line in cluster["spec"]["rabbitmq"]["additionalConfig"].splitlines()
+                    if line.strip() and not line.lstrip().startswith("#"))
     self.assertEqual(settings["auth_oauth2.additional_scopes_key"], mapper["config"]["claim.name"])
     aliases = {value: settings[key.removesuffix(".alias") + ".scope"].split()
                for key, value in settings.items() if key.startswith("auth_oauth2.scope_aliases.") and key.endswith(".alias")}

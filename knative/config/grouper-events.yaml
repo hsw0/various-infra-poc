@@ -28,6 +28,7 @@ spec:
   rabbitmqClusterReference:
     name: rabbitmq
   rabbitmqResourcesConfig:
+    vhost: world
     exchangeName: grouper-memberships
     queueName: grouper-memberships
     parallelism: 1
@@ -57,7 +58,7 @@ metadata:
   name: grouper-events
   namespace: grouper
 spec:
-  vhost: /
+  vhost: world
   userReference:
     name: grouper-events
   permissions:

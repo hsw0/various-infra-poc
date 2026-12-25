@@ -52,6 +52,27 @@ def credentials_for(name):
 
 
 class NativeResources(unittest.TestCase):
+    def test_rabbitmq_event_topology_uses_the_named_vhost(self):
+        rabbitmq = ROOT / "rabbitmq/config"
+        cluster = yaml.safe_load((rabbitmq / "cluster.yaml").read_bytes())
+        self.assertIn("default_vhost = world", cluster["spec"]["rabbitmq"]["additionalConfig"].splitlines())
+        vhost = yaml.safe_load((rabbitmq / "vhost.yaml").read_bytes())
+        self.assertEqual(vhost["metadata"]["name"], "world")
+        self.assertEqual(vhost["spec"]["name"], "world")
+        for directory in (rabbitmq, ROOT / "knative/config"):
+            for path in directory.glob("*.yaml"):
+                for obj in yaml.safe_load_all(path.read_bytes()):
+                    if not obj or "spec" not in obj:
+                        continue
+                    spec = obj["spec"]
+                    if obj["kind"] == "RabbitmqSource":
+                        spec = spec["rabbitmqResourcesConfig"]
+                    elif obj["kind"] not in {"Binding", "Exchange", "Permission", "Queue"}:
+                        continue
+                    self.assertEqual(spec["vhost"], "world", obj["metadata"])
+        grouper = ROOT / "grouper/mounts/events/grouper.client.properties"
+        self.assertIn("grouper.messaging.system.rabbitmq.virtualhost = world", grouper.read_text().splitlines())
+
     def test_service_containers_have_three_probes_and_one_second_startup(self):
         for name in manifests.WORKLOAD_FILES.keys() - {"tests"}:
             for container in manifests.template(name)["spec"]["template"]["spec"]["containers"]:

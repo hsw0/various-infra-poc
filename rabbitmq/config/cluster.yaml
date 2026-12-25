@@ -13,6 +13,8 @@ spec:
   rabbitmq:
     additionalPlugins: [rabbitmq_auth_backend_oauth2]
     additionalConfig: |
+      # Envoy's merge_slashes collapses // after %2F in the management path is decoded.
+      default_vhost = world
       auth_backends.1 = internal
       auth_backends.2 = oauth2
       auth_oauth2.resource_server_id = rabbitmq
