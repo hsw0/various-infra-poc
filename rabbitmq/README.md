@@ -13,4 +13,6 @@ AMQP 주소는 `rabbitmq.rabbitmq.svc.cluster.local:5672`이며 가상 호스트
 
 [RabbitMQ 관리 화면](https://rabbitmq.poc.localhost:8443/)에서는 [Keycloak](https://www.rabbitmq.com/docs/oauth2-examples-keycloak)으로 로그인합니다. 화면의 사용자 이름에는 Keycloak의 `preferred_username`을 표시하며, 이 값이 없으면 이메일을 사용합니다. `admin@example.org`는 AD의 `RabbitMQ Administrators` 그룹을 통해 모든 가상 호스트의 큐와 교환기를 관리하고 메시지를 발행·조회할 수 있습니다. 직원은 `./start.sh all` 실행 후 [업무 도구](https://backstage.poc.localhost:8443/grouper)에서 **RabbitMQ 관리 화면**을 신청합니다. 승인된 직원에게는 노드와 큐 상태를 조회하는 권한이 부여됩니다.
 
+관리 UI는 액세스 토큰이 만료되기 60초 전에 갱신합니다. [토큰 수명](../keycloak/mounts/realms/world/application-rabbitmq.yaml)이 300초이므로 관리 화면을 열어 둔 탭에서는 약 4분마다 갱신 요청이 발생합니다. 화면의 큐 통계 새로고침은 별도 주기로 동작합니다.
+
 [Grouper 이벤트 실습](../knative/README.md)은 이 브로커에 전용 발행 계정과 Knative Eventing 구독을 추가합니다.

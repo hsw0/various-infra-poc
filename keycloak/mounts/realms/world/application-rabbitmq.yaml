@@ -10,7 +10,8 @@ redirectUris:
 webOrigins:
   - https://rabbitmq.poc.localhost:8443
 attributes:
-  access.token.lifespan: '60'
+  # The RabbitMQ UI renews 60 seconds before expiry, with a one-second minimum delay.
+  access.token.lifespan: '300'
   pkce.code.challenge.method: S256
   post.logout.redirect.uris: https://rabbitmq.poc.localhost:8443/
 protocolMappers:

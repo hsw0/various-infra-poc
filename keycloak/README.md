@@ -108,6 +108,16 @@ Keycloak 26.8.4는 [클라이언트를 만들 때](https://github.com/keycloak/k
 - [Backstage 로그인](../backstage/mounts/app-config.integrations.yaml)은 `kc-admin-api` 범위를 요청합니다. [Keycloak API 문서](https://backstage.poc.localhost:8443/catalog/default/api/keycloak-admin/definition)에서 `GET /admin/realms/world/users/count`를 호출하면 일반 직원 `alice`는 403, 관리자 `admin`은 200을 받습니다.
 - [Grouper API 호출](../backstage/image/src/plugins/grouper-backend/src/index.ts) 때 Backstage는 `grouper-ws` 범위를 요청해 대상이 `grouper`인 액세스 토큰으로 교환합니다. [Grouper가 직접 토큰 상태를 조회](immutable-id.md#grouper에서-토큰-상태를-조회할-때)할 때도 같은 선택 범위를 사용합니다.
 - Backstage는 UserInfo의 표준 `name`을 계정 메뉴에 표시합니다. [이름 매퍼](image/oidc/DirectoryFullNameMapper.java)는 `world`에서 AD 직원의 `displayName`을 우선합니다. 값이 비어 있거나 로컬 계정이면 Keycloak이 기존 방식대로 이름과 성을 조합합니다.
+
+### 액세스 토큰 만료 시간
+
+`world`의 [기본 수명](mounts/realms/world/realm.yaml)은 300초입니다. 클라이언트의 `access.token.lifespan`이 이 값을 덮어씁니다.
+
+| 클라이언트 | 수명 | 설정을 확인할 곳 |
+| --- | --- | --- |
+| VPN, 경영 지표 열람, 데이터 연구 자료 열람 | 60초 | [실습 앱 공통 설정](mounts/realms/world/application.yaml). [권한을 반납한 뒤](../docs/oidc.md#업무-도구별-로그인-확인) 기존 토큰이 만료되면 다음 요청에서 접근 권한을 다시 확인합니다. |
+| RabbitMQ | 300초 | [관리 화면 설정](mounts/realms/world/application-rabbitmq.yaml). 만료 60초 전에 갱신하므로 수명을 60초로 줄이면 1초마다 갱신을 시도합니다. |
+| Vaultwarden | 600초 | [웹 금고 설정](mounts/realms/world/application-vaultwarden.yaml) |
 | `workload-probe`, `grouper-notifications` | 120초 | [서비스 계정 설정](mounts/realms/world/workloads.yaml) |
 
 ### 버전과 생성 경로에 따른 기본값

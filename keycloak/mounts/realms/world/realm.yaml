@@ -2,6 +2,7 @@ realm: world
 enabled: true
 sslRequired: all
 registrationAllowed: false
+accessTokenLifespan: 300
 bruteForceProtected: true
 eventsEnabled: true
 adminEventsEnabled: true

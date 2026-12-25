@@ -193,6 +193,7 @@ class KeycloakConfig(unittest.TestCase):
   def test_tool_clients(self):
     clients = {client["clientId"]: client for client in self.generated["clients"]}
     self.assertEqual(clients.keys(), self.tools.keys())
+    self.assertEqual(settings("realm.yaml")["accessTokenLifespan"], 300)
     for app, name in self.tools.items():
       with self.subTest(client=app):
         client = clients[app]
@@ -203,6 +204,7 @@ class KeycloakConfig(unittest.TestCase):
         self.assertIs(client["standardFlowEnabled"], True)
         self.assertEqual(client["attributes"]["pkce.code.challenge.method"], "S256")
         if app == "rabbitmq":
+          self.assertEqual(client["attributes"]["access.token.lifespan"], "300")
           self.assertEqual(client["redirectUris"], [origin + "/js/oidc-oauth/login-callback.html"])
           self.assertEqual(client["webOrigins"], [origin])
           self.assertIs(client["publicClient"], True)
