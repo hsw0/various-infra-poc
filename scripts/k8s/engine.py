@@ -324,6 +324,10 @@ def install(name, *, standalone=False):
 
 def deploy_rabbitmq():
     apply_bytes((ROOT / "rabbitmq/config/network-policy.yaml").read_bytes())
+    issue_certificate("rabbitmq/config/certificate.yaml")
+    ca = output([*KUBECTL, "get", "clustertrustbundle/gateway", "-o", "jsonpath={.spec.trustBundle}"]) + "\n"
+    apply([manifests.resource("Secret", "rabbitmq-ca", namespace="rabbitmq",
+                              data={"ca.crt": base64.b64encode(ca.encode()).decode()})])
     apply(manifests.rabbitmq_operators())
     operators = [*KUBECTL, "-n", "rabbitmq-system"]
     run([
@@ -332,19 +336,26 @@ def deploy_rabbitmq():
     ])
     run([*operators, "wait", "--for=condition=Ready", "certificate/messaging-topology-serving-cert", "--timeout=90s"])
     run([*KUBECTL, "wait", "--for=condition=Established", "crd/rabbitmqclusters.rabbitmq.com", "--timeout=90s"])
+    for webhook in ("cluster-operator-webhook-service", "messaging-topology-webhook-service"):
+        run([*operators, "wait", "endpointslice", "-l", f"kubernetes.io/service-name={webhook}",
+             "--for=jsonpath={.endpoints[?(@.conditions.ready==true)].addresses}", "--timeout=120s"])
     cluster = yaml.safe_load((ROOT / "rabbitmq/config/cluster.yaml").read_bytes())
+    kube = [*KUBECTL, "-n", "rabbitmq"]
     pod = cluster["spec"]["override"]["statefulSet"]["spec"]["template"]["spec"]
     lab = json.loads(STATE.read_bytes())
     pod["hostAliases"] = [alias for alias in lab["aliases"] if "sso.poc.localhost" in alias["hostnames"]]
     # Restore the declared spec after a manual edit, just like the lab's workloads.
     apply([cluster], force_conflicts=True)
+    generation = output([*kube, "get", "rabbitmqcluster/rabbitmq", "-o", "jsonpath={.metadata.generation}"])
+    run([*kube, "wait", "--timeout=240s", f"--for=jsonpath={{.status.observedGeneration}}={generation}",
+         "rabbitmqcluster/rabbitmq"])
+    run([*kube, "rollout", "status", "statefulset/rabbitmq-server", "--timeout=240s"])
     run([
         *KUBECTL, "-n", "rabbitmq", "wait", "--for=condition=AllReplicasReady",
         "rabbitmqcluster/rabbitmq", "--timeout=240s",
     ])
     apply_bytes((ROOT / "rabbitmq/config/vhost.yaml").read_bytes())
-    run([*KUBECTL, "-n", "rabbitmq", "wait", "--timeout=120s", "--for=condition=Ready",
-         "vhost.rabbitmq.com/world"])
+    run([*kube, "wait", "--timeout=120s", "--for=condition=Ready", "vhost.rabbitmq.com/world"])
     apply_bytes((ROOT / "rabbitmq/config/route.yaml").read_bytes())
 
 

@@ -10,8 +10,18 @@ spec:
   policyTypes: [Ingress]
   ingress:
     - from:
-        - podSelector: {}
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: rabbitmq
+      ports:
+        - port: 4369
+          protocol: TCP
+        - port: 25672
+          protocol: TCP
     - from:
+        - podSelector:
+            matchLabels:
+              eventing.knative.dev/source: rabbitmq-source-controller
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: grouper
@@ -21,6 +31,8 @@ spec:
               app.kubernetes.io/component: daemon
       ports:
         - port: 5672
+          protocol: TCP
+        - port: 5671
           protocol: TCP
     - from:
         - namespaceSelector:

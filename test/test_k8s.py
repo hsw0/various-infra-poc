@@ -186,8 +186,13 @@ class NativeResources(unittest.TestCase):
         self.assertEqual(ports["observability", "aspire"], {8080})
         self.assertEqual(ports["observability", "otel-collector"], {4317, 4318})
         self.assertEqual(ports["observability", "aspire-otlp"], {4317})
-        # RabbitMQ Cluster Operator creates the Service for the RabbitmqCluster.
-        ports["rabbitmq", "rabbitmq"] = {5672, 15672}
+        broker = yaml.safe_load((ROOT / "rabbitmq/config/cluster.yaml").read_bytes())
+        ports["rabbitmq", "rabbitmq"] = {p["port"] for p in broker["spec"]["override"]["service"]["spec"]["ports"]}
+        broker_pod = broker["spec"]["override"]["statefulSet"]["spec"]["template"]["spec"]
+        (broker_container,) = broker_pod["containers"]
+        management_port = broker_container["startupProbe"]["httpGet"]["port"]
+        self.assertIn({"name": management_port, "containerPort": 80}, broker_container["ports"])
+        self.assertEqual(broker_container["startupProbe"]["periodSeconds"], 1)
         for chart in ("headlamp", "vault"):
             for obj in helm_resources(chart, manifests.chart_values(chart, {"aliases": []})):
                 if obj["kind"] == "Service":
@@ -1084,6 +1089,17 @@ class KubernetesLab(unittest.TestCase):
         receiver = manifests.chart_values("otel-collector", self.lab)["alternateConfig"]["receivers"]["prometheus"]
         self.assertEqual(receiver["target_allocator"]["endpoint"], f"http://{name}.observability.svc.cluster.local")
         self.assertFalse(manifests.chart_values("otel-collector", {"images": {}}).get("extraManifests"))
+
+    def test_helm_workload_startup_probes_run_every_second(self):
+        for name, resources in self.charts.items():
+            for (kind, workload), resource in resources.items():
+                if kind not in {"Deployment", "StatefulSet", "DaemonSet"}:
+                    continue
+                pod = resource["spec"]["template"]["spec"]
+                for container in pod["containers"] + pod.get("initContainers", []):
+                    if probe := container.get("startupProbe"):
+                        with self.subTest(chart=name, workload=workload, container=container["name"]):
+                            self.assertEqual(probe.get("periodSeconds"), 1)
 
     def test_disallow_paths_outside_config_and_data(self):
         for path in (
