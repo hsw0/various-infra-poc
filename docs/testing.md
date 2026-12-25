@@ -122,7 +122,7 @@ export CHROMIUM="$(cd test && node -p "require('playwright').chromium.executable
 
 | 명령 | 확인할 결과 |
 | --- | --- |
-| `node test/backstage-smoke.ts alice` | `backstage`에서 로그인과 계정 메뉴, 서비스 목록과 검색을 검사합니다. **개인 설정 → 일반 → 내 프로필**의 AD 식별자와 서비스 계정은 Scalar API 문서에서 조회한 값과 같아야 합니다. 동료 프로필에는 업무 권한과 좌석 정보가 보이지 않습니다. Grouper에 로그인해 둔 채 포털의 두 메뉴에서 각각 로그아웃합니다. 다른 탭을 열거나 화면을 새로 고쳐도 로그아웃 상태가 유지되고 **다시 로그인**을 눌러야 포털이 열립니다. Keycloak 관리자 API를 호출하면 직원은 403, 관리자는 200을 받아야 합니다. |
+| `node test/backstage-smoke.ts alice` | `backstage`에서 로그인과 계정 메뉴, 서비스 목록, **업무 도구 검색**을 검사합니다. 전역 검색 버튼과 링크는 없어야 하고 `/api/search/query`는 404를 반환해야 합니다. **개인 설정 → 일반 → 내 프로필**의 AD 식별자와 서비스 계정은 Scalar API 문서에서 조회한 값과 같아야 합니다. 동료 프로필에는 업무 권한과 좌석 정보가 보이지 않습니다. Grouper에 로그인해 둔 채 포털의 두 메뉴에서 각각 로그아웃합니다. 다른 탭을 열거나 화면을 새로 고쳐도 로그아웃 상태가 유지되고 **다시 로그인**을 눌러야 포털이 열립니다. Keycloak 관리자 API를 호출하면 직원은 403, 관리자는 200을 받아야 합니다. |
 | `node test/ad-profile.ts` | Grouper에서 직원이 본인과 동료, 외주 인력의 SID, Object GUID, Consistency GUID와 서비스 ID를 볼 수 있는지 검사합니다. 조회한 값을 Samba와 각 SCIM 디렉터리의 값과 대조합니다. |
 | `node test/ad-profile-ws.ts` | `backstage` 환경에서 관리자, Alice, Bob, 이하나 계정으로 토큰을 교환합니다. Grouper에서 로그인 이름과 GUID로 동료 계정을 조회하고 포털에서 본인 계정을 조회합니다. 조회한 AD 식별자와 서비스별 사용자 ID가 원본과 일치하는지 대조합니다. |
 | `node test/oidc.ts` | 암호 로그인과 데모 로그인에서 토큰 갱신 전후의 값을 비교합니다. ID 토큰, 액세스 토큰, UserInfo와 인트로스펙션 응답의 `sub`는 AD의 Consistency GUID와, `name`은 표시 이름과 대조합니다. 로그아웃 후 토큰 상태도 검사합니다. 외주 직원은 개인 계정에 로그인할 수 있지만 Grouper에 접속하면 403을 받습니다. |

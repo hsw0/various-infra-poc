@@ -19,6 +19,8 @@ interface CatalogComponent {
 }
 
 async function verifyCatalog(page: Page, data: PortalData) {
+  assert.equal(await page.getByRole('link', { name: '검색', exact: true }).count(), 0);
+  assert.equal(await page.getByRole('button', { name: '검색', exact: true }).count(), 0);
   assert.ok(Array.isArray(data.products) && Array.isArray(data.applications) && data.applications.length);
   const expected = [
     ...data.products.map(({ id, name }) => ({ name: id, title: name, type: 'saas' })),
@@ -36,8 +38,10 @@ async function verifyCatalog(page: Page, data: PortalData) {
       headers: { 'X-Requested-With': 'XMLHttpRequest' },
     }).then(r => r.json());
     const headers = { Authorization: 'Bearer ' + session.backstageIdentity.token };
-    const search = await fetch('/api/search/query?term=Grouper', { headers });
-    if (!search.ok) throw new Error('Backstage Search ' + search.status);
+    const search = await fetch('/api/search/query?term=Grouper', {
+      headers: { ...headers, Accept: 'application/json' },
+    });
+    if (search.status !== 404) throw new Error(`Global Search API returned ${search.status}, expected 404`);
     // The catalog processor may still be importing a new Component on first boot.
     const deadline = Date.now() + 180_000;
     return Promise.all(names.map(async name => {

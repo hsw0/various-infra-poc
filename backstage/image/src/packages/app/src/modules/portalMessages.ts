@@ -2,21 +2,7 @@ import { coreComponentsTranslationRef } from '@backstage/core-components';
 import { createFrontendModule, createTranslationMessages } from '@backstage/frontend-plugin-api';
 import { TranslationBlueprint } from '@backstage/plugin-app-react';
 import { notificationsTranslationRef } from '@backstage/plugin-notifications';
-import { searchTranslationRef } from '@backstage/plugin-search';
 import { userSettingsTranslationRef } from '@backstage/plugin-user-settings';
-
-const search = createTranslationMessages({
-  ref: searchTranslationRef,
-  messages: {
-    'sidebarSearchModal.title': '검색',
-    'searchModal.viewFullResults': '전체 검색 결과 보기',
-    'searchType.allResults': '전체 결과',
-    'searchType.tabs.allTitle': '전체',
-    'searchType.accordion.allTitle': '전체',
-    'searchType.accordion.collapse': '접기',
-    'searchType.accordion.numberOfResults': '검색 결과 {{number}}건',
-  },
-});
 
 // The shared table and the notifications table use the same pagination tokens.
 const pagination = {
@@ -145,7 +131,7 @@ const settings = createTranslationMessages({
 
 export const portalMessages = createFrontendModule({
   pluginId: 'app',
-  extensions: [search, common, notifications, settings].map(resource =>
+  extensions: [common, notifications, settings].map(resource =>
     TranslationBlueprint.make({ name: resource.id, params: { resource } }),
   ),
 });

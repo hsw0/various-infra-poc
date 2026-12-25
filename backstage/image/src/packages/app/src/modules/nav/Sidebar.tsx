@@ -10,7 +10,6 @@ import { NavContentBlueprint } from '@backstage/plugin-app-react';
 import { Icon, type IconName } from '@blueprintjs/core';
 import { AccountMenu } from '../../AccountMenu';
 import { SidebarLogo } from './SidebarLogo';
-import { SidebarSearchModal } from '@backstage/plugin-search';
 import { UserSettingsSignInAvatar } from '@backstage/plugin-user-settings';
 import { NotificationsSidebarItem } from '@backstage/plugin-notifications';
 import { useToolAccess } from '@portal/plugin-grouper';
@@ -23,7 +22,6 @@ const icons: Record<string, IconName> = {
   'page:app-visualizer': 'diagram-tree',
   'page:user-settings': 'cog',
 };
-const SearchIcon = () => <Icon icon="search" size={20} />;
 const BellIcon = () => <Icon icon="notifications" size={20} />;
 
 export const SidebarContent = NavContentBlueprint.make({
@@ -36,8 +34,7 @@ export const SidebarContent = NavContentBlueprint.make({
           to={item.href} text={item.title} />;
       });
 
-      // Keep the standard search modal and the unread notification count.
-      nav.take('page:search');
+      // The separate notification item shows the unread count.
       nav.take('page:notifications');
       const approvals = nav.take('page:grouper/approvals');
       const assignments = nav.take('page:grouper/assignments');
@@ -45,10 +42,6 @@ export const SidebarContent = NavContentBlueprint.make({
       return (
         <Sidebar>
           <SidebarLogo />
-          <SidebarGroup label="검색" icon={<Icon icon="search" size={24} />} to="/search">
-            <SidebarSearchModal icon={SearchIcon} />
-          </SidebarGroup>
-          <SidebarDivider />
           <SidebarGroup label="메뉴" icon={<Icon icon="menu" size={24} />}>
             {nav.take('page:grouper')}
             {nav.take('page:grouper/services')}

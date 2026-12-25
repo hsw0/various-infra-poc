@@ -31,9 +31,6 @@ app:
     - page:notifications:
         config:
           title: 알림
-    - page:search:
-        config:
-          title: 검색
     - page:user-settings:
         config:
           title: 개인 설정

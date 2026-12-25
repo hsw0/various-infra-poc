@@ -9,7 +9,7 @@
 | 동료의 프로필이 열리지 않거나 표시 항목을 바꾸고 싶습니다. | [본인과 동료의 프로필 조회](#본인과-동료의-프로필-조회) |
 | 승인은 끝났지만 계속 반영 중입니다. | [화면 상태를 결정하는 값](#신청과-승인은-어디에서-처리하나요) |
 | 로그인이나 권한 신청이 실패합니다. | [계정과 연결 설정](#로그인이나-신청이-안-될-때) |
-| 승인 알림이나 검색 결과가 늦습니다. | [저장 위치와 반영 시점](#저장-위치와-반영-시점) |
+| 승인 알림이나 카탈로그 반영이 늦습니다. | [저장 위치와 반영 시점](#저장-위치와-반영-시점) |
 
 ## 어디를 바꾸면 되나요?
 
@@ -17,7 +17,7 @@ Backstage는 [실행 명령](../backstage/image/Dockerfile)에 지정된 순서�
 
 | 순서와 원본 | 설정하는 내용 | 반영 방법 |
 | --- | --- | --- |
-| 1. [공통 설정](../backstage/image/src/app-config.yaml) | 포털·회사 이름, 메뉴와 탭, 바로가기, 인증 환경, 프런트엔드 플러그인 검색 | 프런트엔드 빌드에도 사용하므로 이미지를 다시 만듭니다. |
+| 1. [공통 설정](../backstage/image/src/app-config.yaml) | 포털·회사 이름, 메뉴와 탭, 바로가기, 인증 환경, 프런트엔드 플러그인 자동 등록 | 프런트엔드 빌드에도 사용하므로 이미지를 다시 만듭니다. |
 | 2. [백엔드 설정](../backstage/mounts/app-config.backend.yaml) | 8080 포트, CORS, PostgreSQL 연결과 스키마, 로그인 세션, 이벤트 전달, 권한 검사 | 실행 시 `/run/configmaps/backstage/app-config.backend.yaml`을 읽습니다. |
 | 3. [외부 연동 설정](../backstage/mounts/app-config.integrations.yaml) | Keycloak OIDC 공급자, Grouper 토큰 교환·웹 서비스 주소, 카탈로그 위치와 허용 유형 | 실행 시 `/run/configmaps/backstage/app-config.integrations.yaml`을 읽습니다. |
 
@@ -53,12 +53,14 @@ DB 암호와 세션 키는 Backstage를 시작할 때 환경 변수로 전달합
 | 직접 만든 화면 | [회사 로그인](../backstage/image/src/plugins/app-module-keycloak/src/index.tsx), [계정 메뉴](../backstage/image/src/packages/app/src/AccountMenu.tsx), [업무 도구·내 신청·승인함·좌석 배정](../backstage/image/src/plugins/grouper/src/index.tsx)은 BlueprintJS 버튼, 카드, 대화 상자 등을 사용합니다. |
 | 기존 화면에 추가한 프로필 | [앱 확장](../backstage/image/src/packages/app/src/modules/profiles.tsx)에서 개인 설정의 **일반** 탭과 카탈로그의 `User` 상세 화면에 [공통 프로필 카드](../backstage/image/src/plugins/grouper/src/profile.jsx)를 등록합니다. |
 | 기본 화면에 공통 적용 | [교체 가능한 네 컴포넌트](../backstage/image/src/packages/app/src/theme/blueprintComponents.tsx)는 `SwappableComponentBlueprint`로 등록합니다. 하나는 페이지 머리글과 탭을 그립니다. 나머지 세 개는 로딩 화면, 404 화면, 오류 표시를 각각 담당합니다. 이 컴포넌트를 호출하는 페이지에만 변경이 적용됩니다. [밝은 테마와 어두운 테마](../backstage/image/src/packages/app/src/theme/blueprintTheme.tsx)는 `ThemeBlueprint`로 등록합니다. |
-| 유지한 기본 기능 | [사이드바](../backstage/image/src/packages/app/src/modules/nav/Sidebar.tsx)는 기본 검색 창과 읽지 않은 알림 수를 유지합니다. 메뉴·탭 제목은 `app.extensions`, 검색·알림·개인 설정 문구는 [한국어 번역 모듈](../backstage/image/src/packages/app/src/modules/portalMessages.ts)에서 바꿉니다. |
-| 페이지별 교체가 필요한 부분 | 카탈로그 표와 필터, 검색 결과, 알림 목록, 설정 양식은 각 플러그인이 렌더링합니다. API 문서의 OpenAPI 본문은 [Scalar 모듈](../backstage/image/src/plugins/api-docs-module-scalar/src/index.tsx)이 표시합니다. |
+| 기본 기능 | [사이드바](../backstage/image/src/packages/app/src/modules/nav/Sidebar.tsx)는 읽지 않은 알림 수를 표시합니다. 메뉴·탭 제목은 `app.extensions`에서 바꾸고 알림·개인 설정 문구는 [한국어 번역 모듈](../backstage/image/src/packages/app/src/modules/portalMessages.ts)에서 바꿉니다. |
+| 페이지별 교체가 필요한 부분 | 카탈로그 표와 필터, 알림 목록, 설정 양식은 각 플러그인이 렌더링합니다. API 문서의 OpenAPI 본문은 [Scalar 모듈](../backstage/image/src/plugins/api-docs-module-scalar/src/index.tsx)이 표시합니다. |
 
-공통 색상과 글꼴은 [테마 스타일](../backstage/image/src/packages/app/src/theme/blueprintTheme.css)에서 조정합니다. 기본 플러그인의 본문까지 BlueprintJS로 옮기려면 페이지나 위젯을 하나씩 교체하면서 기존 기능을 직접 유지해야 합니다. 여기에는 검색과 필터, 경로와 탭 이동, 권한, 읽음 상태, 키보드 조작과 모바일 동작이 포함됩니다. 현재는 자주 쓰는 신청·결재 화면과 여러 페이지에서 함께 쓰는 구성 요소에 주로 BlueprintJS를 적용했습니다.
+공통 색상과 글꼴은 [테마 스타일](../backstage/image/src/packages/app/src/theme/blueprintTheme.css)에서 조정합니다. 기본 플러그인의 본문까지 BlueprintJS로 옮기려면 페이지나 위젯을 하나씩 교체하면서 기존 기능을 직접 유지해야 합니다. 여기에는 페이지 필터, 경로와 탭 이동, 권한, 읽음 상태, 키보드 조작과 모바일 동작이 포함됩니다. 현재는 자주 쓰는 신청·결재 화면과 여러 페이지의 공통 구성 요소에 주로 BlueprintJS를 적용했습니다.
 
 **Grouper 메뉴 네 개**의 경로는 [플러그인 등록](../backstage/image/src/plugins/grouper/src/index.tsx)에서 지정합니다. [페이지 구성](../backstage/image/src/plugins/grouper/src/groups.jsx)에서는 화면 제목과 안내 문구를 정하고 데이터를 언제 다시 조회할지 설정합니다. 메뉴 순서와 표시 조건은 [사이드바](../backstage/image/src/packages/app/src/modules/nav/Sidebar.tsx)에서 관리합니다.
+
+**업무 도구**의 검색은 이 화면에 불러온 도구 목록을 필터링합니다. 전역 검색 플러그인을 설치하거나 검색 색인을 생성할 필요가 없습니다.
 
 | 메뉴와 경로 | 주로 수정하는 파일 |
 | --- | --- |
@@ -156,7 +158,7 @@ Backstage는 `backstage` DB 안에서 플러그인마다 스키마를 나눠 씁
 | --- | --- |
 | 신청 내역은 보이는데 알림이 안 옵니다 | Grouper의 **All daemon jobs**에서 `OTHER_JOB_portalNotifications`의 실행 결과를 봅니다. `ext.portal_pending_notifications`에 대상이 없다면 발송 기록과 `ext.portal_employees`에서 사내 아이디의 누락·중복 여부를 확인하세요. 개인 알림 설정에서 해당 주제를 껐는지도 확인합니다. |
 | 서버를 늘린 뒤 일부 직원만 실시간 알림을 받습니다 | 단일 서버에서는 `events.useEventBus: never`로 같은 프로세스에 이벤트를 전달합니다. [기본값 `auto`](https://github.com/backstage/backstage/blob/v1.58.0/plugins/events-node/src/api/DefaultEventsService.ts#L295-L304)는 이벤트 서버가 없으면 404를 기록하고 로컬 전달로 전환합니다. 서버가 여러 대라면 `@backstage/plugin-events-backend`를 등록하고 인스턴스 간 전달을 검증합니다. |
-| 새 서비스가 카탈로그나 검색에 늦게 나타납니다 | `catalog.readonly: true` 상태에서도 등록된 파일을 읽습니다. [카탈로그 재처리](https://github.com/backstage/backstage/blob/v1.58.0/plugins/catalog-backend/src/service/CatalogBuilder.ts#L773-L805)는 기본적으로 100~150초마다 실행합니다. [검색 색인](https://github.com/backstage/backstage/blob/v1.58.0/plugins/search-backend-module-catalog/src/collators/config.ts#L25-L32)은 서버 기동 3초 후에 시작해 10분마다 갱신합니다. 주기를 바꾸려면 각각 `catalog.processingInterval`과 `search.collators.catalog.schedule`을 설정합니다. |
+| 새 서비스가 카탈로그에 늦게 나타납니다 | `catalog.readonly: true` 상태에서도 등록된 파일을 읽습니다. [카탈로그 재처리](https://github.com/backstage/backstage/blob/v1.58.0/plugins/catalog-backend/src/service/CatalogBuilder.ts#L773-L805)는 기본적으로 100~150초마다 실행합니다. 주기를 바꾸려면 `catalog.processingInterval`을 설정합니다. |
 
 ## API 문서와 요청 시험
 
@@ -186,21 +188,17 @@ node test/backstage-smoke.ts alice
 
 ## 버전과 검토 범위
 
-[Backstage 1.58.0 공식 배포 목록](https://versions.backstage.io/v1/releases/1.58.0/manifest.json)과 패키지별 `backstage.role`, `configSchema`를 대조했습니다.
+업그레이드할 때는 [Backstage 공식 배포 목록](https://versions.backstage.io/v1/releases/1.58.0/manifest.json)과 [잠금 파일](../backstage/image/src/pnpm-lock.yaml)에서 설치한 버전을 대조하세요. 각 패키지의 `backstage.role`은 플러그인이나 모듈의 역할을, `configSchema`는 설정 스키마의 위치를 알려 줍니다.
 
-| 범위 | 확인한 내용 |
-| --- | --- |
-| 공식 배포 패키지 224개 | 프런트엔드·백엔드 플러그인과 모듈은 117개입니다. 라이브러리까지 포함하면 설정 스키마를 선언한 패키지는 80개입니다. |
-| [잠금 파일](../backstage/image/src/pnpm-lock.yaml)에 포함된 공식 패키지 99개 | 배포 버전과 무결성 해시를 대조했습니다. 이 중 플러그인과 모듈이 26개입니다. CLI가 읽은 공식 설정 스키마 23개는 배포본과 일치했습니다. |
-| [자체 플러그인과 모듈](../backstage/image/src/plugins) 5개 | Keycloak 로그인, Grouper 화면·백엔드, Scalar 표시·API 시험을 담당합니다. 두 백엔드가 `grouper`와 `apiTest` 스키마를 추가합니다. |
+[직접 만든 플러그인과 모듈](../backstage/image/src/plugins)은 Keycloak 로그인, Grouper 화면과 백엔드, Scalar 표시와 API 시험을 담당합니다. 두 백엔드가 설정 스키마에 `grouper`와 `apiTest`를 추가합니다.
 
-[프런트엔드 의존성](../backstage/image/src/packages/app/package.json)을 읽을 때 `app.packages: all`로 설정돼 있으면 앱이 직접 의존하는 플러그인과 모듈을 [자동으로 찾습니다](https://github.com/backstage/backstage/blob/v1.58.0/packages/cli-module-build/src/lib/bundler/packageDetection.ts#L65-L99).
-카탈로그·서비스 관계도·조직·API 문서·검색·바로가기·알림·실시간 신호·인증·개인 설정·포털 구성도를 사용합니다.
+`app.packages: all`로 설정하면 [프런트엔드 의존성](../backstage/image/src/packages/app/package.json)을 읽을 때 앱이 직접 의존하는 플러그인과 모듈을 [자동으로 찾습니다](https://github.com/backstage/backstage/blob/v1.58.0/packages/cli-module-build/src/lib/bundler/packageDetection.ts#L65-L99).
+카탈로그·서비스 관계도·조직·API 문서·바로가기·알림·실시간 신호·인증·개인 설정·포털 구성도를 사용합니다.
 기본 앱은 [별도로 등록](https://github.com/backstage/backstage/blob/v1.58.0/packages/frontend-defaults/src/createApp.tsx#L125-L138)합니다. 특정 패키지를 제외하려면 `app.packages`를 객체로 바꾸고 `exclude` 목록에 패키지를 추가합니다.
 
 [백엔드 의존성](../backstage/image/src/packages/backend/package.json)을 바꾸면 [등록 코드](../backstage/image/src/packages/backend/src/index.ts)도 확인합니다.
-앱 제공, 인증, 카탈로그와 처리 로그, 권한 정책, PostgreSQL 검색과 카탈로그 색인, 사용자 설정, 알림과 실시간 신호를 등록합니다.
-공식 목록에 없는 커뮤니티 패키지와 설치하지 않은 모듈의 실제 동작은 검증 범위에서 제외했습니다.
+백엔드에는 앱 제공, 인증, 카탈로그와 처리 로그, 권한 정책, 사용자 설정, 알림과 실시간 신호를 등록합니다.
+커뮤니티 패키지나 새로 추가한 모듈은 [설정 검사](#변경-후-다시-확인하기)를 거친 뒤 실제 화면과 API 응답도 확인하세요.
 
 ## 추가 기능을 고르는 순서
 
@@ -213,7 +211,7 @@ node test/backstage-smoke.ts alice
 | 담당자가 Slack으로 승인 요청을 받을 때 | [Slack 알림 모듈 0.4.9](https://github.com/backstage/backstage/blob/v1.58.0/plugins/notifications-backend-module-slack/src/lib/SlackNotificationProcessor.ts#L458-L487) | 카탈로그의 `slack.com/bot-notify` 또는 이메일로 수신자를 찾습니다. 실제 요청을 보내기 전에 테스트용 워크스페이스에서 개인 메시지 수신자를 확인합니다. |
 | 알림 메일을 한곳에서 관리할 때 | [메일 알림 모듈 0.3.28](https://github.com/backstage/backstage/blob/v1.58.0/plugins/notifications-backend-module-email/config.d.ts) | Grouper도 승인 메일을 보냅니다. 메일이 두 번 가지 않도록 Grouper와 포털 중 어디서 보낼지 먼저 정합니다. 포털에서 보낸다면 `notifications.processors.email`에 SMTP 서버를 지정하고 Mailpit에서 TLS와 수신자를 확인합니다. |
 | 인사 이동을 자동 반영할 때 | [LDAP 카탈로그 모듈 0.13.1](https://github.com/backstage/backstage/blob/v1.58.0/plugins/catalog-backend-module-ldap/config.d.ts) | `catalog.providers.ldapOrg`를 검토합니다. 같은 직원·조직을 중복 등록하지 않도록 사용자 이름, 이메일, 그룹 매핑을 기존 사용자 파일과 먼저 대조합니다. |
-| 2. 도구별 이용 안내를 검색할 때 | [TechDocs 1.20.1과 백엔드 2.5.0](https://github.com/backstage/backstage/blob/v1.58.0/plugins/techdocs-backend/config.d.ts) | 문서 담당자와 게시 위치를 정하고 검색용 모듈도 등록합니다. [기본 PostgreSQL 검색 엔진](https://github.com/backstage/backstage/blob/v1.58.0/plugins/search-backend-module-pg/src/database/DatabaseDocumentStore.ts#L185-L199)은 영어 검색 구성을 사용하므로 실제 한글 검색어로 결과를 확인합니다. |
+| 도구별 이용 안내를 포털에 게시할 때 | [TechDocs 1.20.1과 백엔드 2.5.0](https://github.com/backstage/backstage/blob/v1.58.0/plugins/techdocs-backend/config.d.ts) | 문서 담당자와 게시 위치를 정합니다. |
 
 [AWS 카탈로그 모듈](https://github.com/backstage/backstage/blob/v1.58.0/plugins/catalog-backend-module-aws/config.d.ts)은 S3에서 카탈로그를 읽습니다.
 AWS IAM Identity Center의 계정별 권한은 Grouper 승인 결과를 대상 시스템에 반영할 때 부여합니다.
