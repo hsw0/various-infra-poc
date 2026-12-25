@@ -6,6 +6,8 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
+import yaml
+
 from bootstrap import permissions, sync_access
 
 
@@ -595,6 +597,26 @@ class PublishedAccess(unittest.TestCase):
         sync_access.sync()
         self.read.assert_not_called()
         self.assertIn("vpn", {call.args[0] for call in self.secrets.call_args_list})
+        self.assertFalse(self.candidate.exists())
+        self.assertEqual(self.files(self.kube), self.deployed)
+
+    def test_sso_refreshes_approved_clients_without_promoting_candidate(self):
+        self.move_vpn()
+        sync_access.sync()
+        self.assertTrue(self.candidate.is_dir())
+        path = self.kube / "applications.yaml"
+        stale = yaml.safe_load(path.read_bytes())
+        rabbitmq = next(c for c in stale["clients"] if c["clientId"] == "rabbitmq")
+        rabbitmq["attributes"]["access.token.lifespan"] = "60"
+        path.write_text(yaml.safe_dump(stale), encoding="utf-8")
+
+        self.env["POC_GROUPER"] = "false"
+        self.read.reset_mock()
+        self.secrets.reset_mock()
+        sync_access.sync()
+
+        self.read.assert_not_called()
+        self.assertNotIn("office-vpn", {call.args[0] for call in self.secrets.call_args_list})
         self.assertFalse(self.candidate.exists())
         self.assertEqual(self.files(self.kube), self.deployed)
 

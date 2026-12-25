@@ -152,14 +152,20 @@ def sync():
     discard(candidate)
     deployed = STATE / "permissions.json"
     active = json.loads(deployed.read_bytes()) if deployed.exists() else None
-    clients = set()
-    if active is not None:
-        clients.update(row["client"] for row in active["requests"].values() if "client" in row)
+    approved_apps = {row["name"]: row for row in active["requests"].values() if "client" in row} if active else {}
+    clients = {app["client"] for app in approved_apps.values()}
     if active is not None and os.environ.get("POC_GROUPER") != "true":
         # A core or SSO restart cannot check pending requests or unreturned grants.
         roster.validate_catalog(active)
         for client in clients - {"rabbitmq"}:
             oidc_secret(client)
+        # Update client settings for approved apps while keeping their role and group bindings.
+        path = STATE / "applications.yaml"
+        document = yaml.safe_load(path.read_text(encoding="utf-8"))
+        updated = tool_clients.render(approved_apps, KEYCLOAK)["clients"]
+        if document["clients"] != updated:
+            document["clients"] = updated
+            publish(path, yaml.safe_dump(document))
         print("Keeping deployed access policies until the next Grouper startup")
         return
 

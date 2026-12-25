@@ -101,7 +101,9 @@ install -m 0600 "$root/keycloak-ldap" "$files/keycloak/world_keycloak-ldap"
 install -m 0600 "$files/grouper-oidc" "$files/keycloak/world_grouper-oidc"
 install -m 0600 "$files/backstage-oidc" "$files/keycloak/world_backstage-oidc"
 publish keycloak secret generic keycloak-vault --from-file="$files/keycloak"
-publish keycloak configmap keycloak-catalog --from-file="$state/kube/applications.yaml"
+# The approved catalog is generated on startup, including after a manual ConfigMap edit.
+kubectl -n keycloak create configmap keycloak-catalog --from-file="$state/kube/applications.yaml" \
+  --dry-run=client -o json | kubectl apply --server-side --force-conflicts -f -
 
 publish portal configmap backstage-catalog --from-file=people.yaml="$root/backstage-people.yaml" \
   --from-file="$state/kube/components.yaml"
