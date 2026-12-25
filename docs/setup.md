@@ -103,6 +103,17 @@ kind version
 | `[sso]` | `./poc exec toolbox poc-runtime verify-issuers`로 두 호스트의 발급자 주소를 점검합니다. |
 | `[grouper]` · `[seed]` · `[worker]` | Grouper 로그와 시작 스크립트의 오류를 함께 확인합니다. [권한 정책](workflows.md) 검증이 실패하면 기존 카탈로그가 유지됩니다. |
 
+### Podman에서 프로세스를 만들 수 없을 때
+
+kind 노드 안의 모든 Pod와 스레드는 Podman의 PID 한도를 공유합니다. 기본 한도 2,048개에 도달하면 Samba의 `failure in tfork`, runc의 `Resource temporarily unavailable`, Go의 `newosproc` 오류가 발생할 수 있습니다. 기동할 때 이 프로젝트의 노드에만 [`podman update --pids-limit`](https://docs.podman.io/en/latest/markdown/podman-update.1.html)을 적용해 한도를 8,192개로 올립니다. 이미 더 큰 값이나 무제한으로 설정했다면 그대로 유지합니다.
+
+```sh
+node=$(./poc kubectl get node -o jsonpath='{.items[0].metadata.name}')
+podman exec "$node" sh -c 'cd /sys/fs/cgroup && cat pids.current pids.max pids.events'
+```
+
+현재 사용량, 상한, 한도에 도달한 횟수가 차례로 출력됩니다. 상한을 높인 뒤에도 누계는 남으므로 오류가 날 때 `max` 값이 늘어나는지 확인하세요.
+
 ### Backstage가 열리지 않을 때
 
 ```sh

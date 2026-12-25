@@ -109,6 +109,10 @@ jobs:
           test "$(./poc exec -T ad hostname)" = dc
           node=$(./poc kubectl get node -o jsonpath='{.items[0].metadata.name}')
           test "$(./poc kubectl get node "$node" -o jsonpath='{.status.nodeInfo.architecture}')" = '${{ matrix.arch }}'
+          if [[ '${{ matrix.runtime }}' == podman ]]; then
+            limit=$(podman exec "$node" cat /sys/fs/cgroup/pids.max)
+            [[ $limit == max ]] || ((limit >= 8192))
+          fi
           ./stop.sh
           docker inspect -f 'Stopped node: {{.State.Status}} {{.State.ExitCode}}' "$node"
           test "$(docker inspect -f '{{.State.Status}}' "$node")" = exited
