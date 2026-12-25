@@ -25,6 +25,7 @@ configMapGenerator:
       - mounts/scripts/directory-groups.gsh
       - mounts/scripts/employment.gsh
       - mounts/scripts/forms/licenseDesk.gsh
+      - mounts/scripts/initialize.gsh
       - mounts/scripts/organization.gsh
       - mounts/scripts/portal-licenses.gsh
       - mounts/scripts/portal-workflow.gsh

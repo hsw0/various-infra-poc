@@ -13,10 +13,10 @@
       "source": "ff554230e222089c580725d919cc1a2a8ef6ddd6c44f6604381475d7908d795c"
     },
     "grouper-worker": {
-      "digest": "sha256:8f6e085749908e0c1330a02f67f00058675841a66d01056a260c7d3864de84ae",
+      "digest": "sha256:82792eae971f5b5acedb39ab10574016e6e13a28de6bed0f2ce592cd2ee2a84e",
       "package": "ghcr.io/hsw0/various-infra-poc/grouper",
-      "revision": "0fdfd0864ca000e6d70ff6e5b1fb4a40b3c92ae4",
-      "source": "6589d40cd140e62db7cc507a8a102c213ddaf1c5e558d64ffc0198bd16b2c7ec"
+      "revision": "0af8cdc3adbdcc0fbebb18d39a59b210453e6d0d",
+      "source": "5f55bdda6c7b46ac0209d85e494b380492dcb45fb7c7a4f0bdbc5828b217362c"
     },
     "keycloak": {
       "digest": "sha256:17777d8a51e045a54a912ddef40dcd593af9f2f5c85121eb6360ab1b8bfa3ff0",

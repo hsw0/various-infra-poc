@@ -73,6 +73,23 @@ def charts(lab, config):
     return files
 
 
+def grouper_init(lab):
+    # Use exactly the same database, catalog and AD access as an interactive web GSH.
+    pod = manifests.workload("grouper-web", lab)["spec"]["template"]["spec"]
+    pod["restartPolicy"] = "Never"
+    container, = pod["containers"]
+    for probe in ("startupProbe", "readinessProbe", "livenessProbe"):
+        del container[probe]
+    container.update(name="initialize", args=["initialize"])
+    job = {
+        "apiVersion": "batch/v1", "kind": "Job",
+        "metadata": {"name": "init-grouper-${RUN_ID}", "namespace": "grouper"},
+        "spec": {"backoffLimit": 0, "activeDeadlineSeconds": 1200, "template": {"spec": pod}},
+    }
+    return flux.group("init-grouper", [job], wait=True, depends=("init-database", "init-directory", "runtime"),
+                      postBuild={"substitute": {"RUN_ID": lab["run_id"]}})
+
+
 def workload(name, lab, versions, *, unbound=None):
     obj = manifests.workload(name, lab, directory=lab.get("directory", False))
     configmaps = []
@@ -87,8 +104,9 @@ def workload(name, lab, versions, *, unbound=None):
         configmaps.append(manifests.resource("ConfigMap", "bootstrap-settings", namespace="toolbox", data=settings))
     # A retained keytab and catalog still describe the previous run. Starting Keycloak with
     # them can restart it during OpenBao's one-time discovery. Wait for wire_runtime.
+    initializing = name == "keycloak" or (name in ("grouper-worker", "grouper-web") and lab.get("directory", False))
     bound = bind_runtime_volumes(obj, versions)
-    if unbound is not None and (name == "keycloak" or not bound):
+    if unbound is not None and (initializing or not bound):
         unbound.append(name)
         return {}
     if name == "keycloak":

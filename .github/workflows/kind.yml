@@ -95,7 +95,7 @@ jobs:
           python3 -m scripts.k8s.images check
           ./start.sh backstage 2>&1 | tee "$RUNNER_TEMP/portal.log" | grep --line-buffered -E '^\[|^Ready:|^Startup stopped|^Creating cluster|^ERROR:'
           grep -Fx '[kind] Using ${{ matrix.runtime }}' "$RUNNER_TEMP/portal.log"
-          # On a fresh cluster these services cannot recover from a missing DB user or issuer in process.
+          # The full worker must never run before the seed, even on an empty registry.
           check_start_order() {
             local completed
             completed=$(./poc kubectl -n "$1" get jobs -o json |
@@ -103,7 +103,7 @@ jobs:
             ./poc kubectl -n "$3" get "deployment/$4" -o json |
               jq -e --arg ready "$completed" '.metadata.creationTimestamp >= $ready'
           }
-          check_start_order toolbox init-database grouper grouper-worker
+          check_start_order toolbox init-workflows grouper grouper-worker
           check_start_order keycloak init-keycloak scimsandbox scim-server-ui-spring
           .local/kind/venv/bin/python3 -c 'import yaml'
           pull_policy='jsonpath={.spec.template.spec.containers[0].imagePullPolicy}'
@@ -147,6 +147,9 @@ jobs:
           ./start.sh all 2>&1 | tee "$RUNNER_TEMP/all.log" | grep --line-buffered -E '^\[|^Ready:|^Startup stopped'
           # A second rollout with the new keytab interrupts OIDC discovery during OpenBao initialization.
           ./poc kubectl -n keycloak get deploy/keycloak -o json |
+            jq -e '.metadata.annotations["deployment.kubernetes.io/revision"] == "1"'
+          # A retained database must not bring back the directory-only worker before the full one.
+          ./poc kubectl -n grouper get deploy/grouper-worker -o json |
             jq -e '.metadata.annotations["deployment.kubernetes.io/revision"] == "1"'
           cmp "$RUNNER_TEMP/ca.pem" .local/kind/ca.pem
           ./poc kubectl get pvc -A -l "$STATEFUL_CLAIMS" --no-headers \

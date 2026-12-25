@@ -129,6 +129,8 @@ spec:
                 path: employment.gsh
               - key: licenseDesk.gsh
                 path: forms/licenseDesk.gsh
+              - key: initialize.gsh
+                path: initialize.gsh
               - key: organization.gsh
                 path: organization.gsh
               - key: portal-licenses.gsh

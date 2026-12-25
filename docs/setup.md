@@ -110,10 +110,18 @@ kind version
 | `[node]` · `[pull]` · `[build]` | 시작 로그에서 `[kind] Using`을 찾은 뒤 `docker ps -a` 또는 `podman ps -a`로 노드 상태를 확인합니다. [이미지와 디스크 사용량](poc-infra.md#빌드가-느리거나-공간이-부족할-때)도 살펴보세요. |
 | `[init]` | Toolbox 상태와 CRD 설치 결과, API 권한과 포털 정책을 확인합니다. `cluster` 모드로 처음 실행할 때는 미리 게시한 카탈로그가 필요합니다. |
 | `[flux]` | `./poc kubectl get gitrepositories,artifactgenerators,kustomizations,helmreleases -A` 출력에서 대기 중인 컴포넌트와 의존성을 찾습니다. |
-| `[ad]` · `[database]` | AD와 PostgreSQL Pod의 로그, 인증서와 DB 초기화 결과를 확인합니다. |
+| `[data]` · `[ad]` | `./poc kubectl -n toolbox get jobs`로 `init-database-…`와 `init-directory-…`의 완료 여부를 확인합니다. 실패한 Job은 아래 명령으로 로그를 확인하세요. `[ad]`에서 멈추면 AD Pod의 로그와 Keycloak 키탭 생성 결과도 살펴보세요. |
 | `[identity]` | [예약된 AD 식별자 작업](ad-identity.md#실행-결과와-조치)을 확인하고 `./poc kubectl -n grouper logs deploy/grouper-worker --tail=60`으로 워커 로그를 조회합니다. |
 | `[sso]` | `./poc exec toolbox poc-runtime verify-issuers`로 두 호스트의 발급자 주소를 점검합니다. |
-| `[grouper]` · `[seed]` · `[worker]` | Grouper 로그와 시작 스크립트의 오류를 함께 확인합니다. [권한 정책](workflows.md) 검증이 실패하면 기존 카탈로그가 유지됩니다. |
+| `[grouper]` · `[seed]` · `[worker]` | `./poc kubectl -n grouper get jobs`에서 `init-grouper-…`를 찾습니다. 워커가 이미 실행 중이면 웹과 워커의 로그도 확인합니다. [권한 정책](workflows.md) 검증에 실패하면 기존 카탈로그가 유지됩니다. |
+| `[access]` | `directoryGroups` 작업이 이번 실행에서 끝났는지 [Grouper 작업 기록](ad-identity.md#실행-결과와-조치)을 확인합니다. |
+| `[backstage]` | [포털 로그와 그룹 API 응답](#backstage가-열리지-않을-때)을 확인합니다. |
+
+실패한 Job의 네임스페이스와 전체 이름을 사용하세요. 예를 들어 `toolbox`에서 `init-database-…`가 실패했다면 다음 명령의 `JOB_NAME`을 `get jobs`에 나온 이름으로 바꿉니다.
+
+```sh
+./poc kubectl -n toolbox logs job/JOB_NAME --tail=80
+```
 
 ### Podman에서 프로세스를 만들 수 없을 때
 

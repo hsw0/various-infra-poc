@@ -9,7 +9,9 @@
 3. 다음 실행이 끝나면 [Grouper에서 사내 아이디로 검색](grouper.md)합니다. 사내 계정의 프로필에서 **AD SID**, **Object GUID**, **Consistency GUID**를 구분해 확인합니다. Backstage에서는 [개인 설정 → 일반 → 내 프로필](https://backstage.poc.localhost:8443/settings)에서 **AD 계정 식별자**를 펼칩니다.
 4. Consistency GUID가 있는데도 로그인할 수 없으면 [Keycloak 연결](../keycloak/immutable-id.md), 계정 활성 상태, 직원 그룹, 앱별 로그인 역할을 순서대로 확인합니다. GUID가 있어도 권한을 신청하거나 앱에 로그인할 자격은 별도로 필요합니다.
 
-`./start.sh ad`까지만 실행하면 식별자를 채우는 워커는 시작하지 않습니다. **`./start.sh sso`를 실행하거나 `sso`를 포함한 묶음을 시작하면** [시작 스크립트](../start.sh)가 Grouper 워커를 띄웁니다. 이때 AD 준비가 끝난 후에 시작한 정기 작업이 한 번 성공해야 다음 단계로 넘어갑니다. 워커는 처음에 [디렉터리 전용 설정](../grouper/mounts/connections/directory-loader.properties)을 쓰고 포털 정책과 테이블까지 준비되면 [전체 작업](../grouper/mounts/connections/grouper-loader.properties)을 맡습니다. 입사 처리나 다른 GSH에서 GUID 쓰기를 직접 호출하지 않습니다.
+`./start.sh ad`만 실행하면 식별자가 채워지지 않습니다. `./start.sh sso`로 처음 시작하면 [디렉터리 전용 워커](../grouper/mounts/connections/directory-loader.properties)가 실행됩니다. 시작 스크립트는 AD를 준비한 뒤 첫 예약 작업이 성공할 때까지 기다립니다.
+
+Grouper 웹도 함께 설치할 때는 [초기화 Job](../grouper/mounts/scripts/initialize.gsh)이 같은 작업을 먼저 실행할 수 있습니다. 워커가 아직 없고 게시를 기다리는 정책 변경이나 비활성 직원이 없을 때만 이 경로를 사용합니다. 이후에는 워커가 매분 처리합니다. 두 경우 모두 Grouper의 작업 이력에서 실행 결과를 볼 수 있습니다.
 
 ## 각 시스템이 기억하는 값
 

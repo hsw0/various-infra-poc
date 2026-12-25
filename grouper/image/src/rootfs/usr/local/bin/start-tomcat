@@ -7,7 +7,8 @@ source /opt/grouper/grouperEnv.sh
 case "$*" in
   ui-ws) export GROUPER_UI=true GROUPER_WS=true GROUPER_DAEMON=false ;;
   daemon) export GROUPER_UI=false GROUPER_WS=false GROUPER_DAEMON=true ;;
-  *) echo "Usage: start-tomcat {ui-ws|daemon}" >&2; exit 2 ;;
+  initialize) export GROUPER_UI=false GROUPER_WS=false GROUPER_DAEMON=false ;;
+  *) echo "Usage: start-tomcat {ui-ws|daemon|initialize}" >&2; exit 2 ;;
 esac
 if [[ ! $GROUPER_UI_URL =~ ^https://([[:alnum:].-]+)(:([0-9]+))?(/.*)?$ ]]; then
   echo "GROUPER_UI_URL must be an HTTPS URL with a DNS hostname" >&2
@@ -24,4 +25,8 @@ for cert in /run/configmaps/trust/*.pem; do
   keytool -importcert -noprompt -keystore "$runtime/cacerts" -storepass changeit \
     -alias "trust-$(basename "$cert" .pem)" -file "$cert"
 done
+if [[ $1 == initialize ]]; then
+  exec /opt/grouper/grouperWebapp/WEB-INF/bin/gsh.sh -lightWeightProfile -runarg \
+    'evaluate(new File("/run/grouper/scripts/initialize.gsh"))'
+fi
 exec /opt/tomcat/bin/catalina.sh run

@@ -33,7 +33,11 @@
 
 [출처 검사](../test/grouper-java.gsh)는 실행 중인 컨테이너에서 Grouper Shell(GSH)을 열어 각 클래스를 어느 JAR이나 디렉터리에서 불러왔는지 확인합니다. 검사에 성공하면 `Verified Grouper extension JAR and class overrides`가 출력됩니다. 이미지만 빌드하려면 `./poc build grouper-worker`를 실행합니다.
 
-[시작 스크립트](../start.sh)를 처음 실행하면 워커가 [디렉터리 전용](mounts/connections/directory-loader.properties) 설정으로 먼저 기동합니다. `[identity]` 단계에서 [AD 식별자 작업](../docs/ad-identity.md)이 끝나면 Keycloak과 웹을 시작합니다. `[seed]` 단계에서는 경량 GSH를 한 번 실행해 [조직과 관리자 그룹](mounts/scripts/bootstrap.gsh), [권한과 신청서](mounts/scripts/seed.gsh)를 차례로 준비합니다. [좌석 원장](../grouper/mounts/postgres/licenses.sql)과 신청·알림 테이블까지 준비되면 워커가 [전체 작업](mounts/connections/grouper-loader.properties)을 맡습니다. 포털까지 확인할 때는 `./start.sh backstage`를 사용합니다.
+`./start.sh grouper`나 `./start.sh backstage`로 처음 설치하거나 `./stop.sh`로 노드를 내렸다가 다시 시작하면 Flux가 `grouper` 네임스페이스에 `init-grouper-…` Job을 만듭니다. [초기화 스크립트](mounts/scripts/initialize.gsh)는 한 번의 GSH 실행으로 스키마를 만들고 [AD 식별자 작업](../docs/ad-identity.md)을 호출한 뒤 [조직과 관리자 그룹](mounts/scripts/bootstrap.gsh), [권한과 신청서](mounts/scripts/seed.gsh)를 준비합니다. [좌석 원장](mounts/postgres/licenses.sql)과 승인용 뷰까지 설치하면 [전체 작업](mounts/connections/grouper-loader.properties)을 맡는 워커를 한 번만 시작합니다. 웹은 워커가 기동한 뒤에 배포합니다.
+
+기존 워커가 있거나 정책 변경, 휴직·퇴사 처리가 남아 있으면 [시작 스크립트](../start.sh)가 AD를 갱신한 뒤 시작된 예약 작업의 성공을 확인합니다. 그런 다음 웹 Pod에서 GSH를 실행해 정책을 검증합니다.
+
+**`./start.sh sso`로 처음 시작하면** [디렉터리 전용 워커](mounts/connections/directory-loader.properties)가 AD 식별자를 관리합니다. 이때는 Grouper 웹을 배포하지 않습니다.
 
 ### 변경한 기능 검증하기
 

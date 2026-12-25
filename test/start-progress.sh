@@ -20,6 +20,13 @@ case "$*" in
     grep -Fxq 'provision catalog' "$calls" || exit 46
     exit "${runtime_status:-0}"
     ;;
+  'wire-runtime --init-grouper')
+    grep -Fq 'psql -f scim/check.sql' "$calls" || exit 60
+    exit "${seed_status:-0}"
+    ;;
+  'kubectl -n grouper get deployment/grouper-worker --ignore-not-found -o name')
+    if [ "${no_worker:-false}" != true ]; then echo deployment.apps/grouper-worker; fi
+    ;;
   'exec -T toolbox poc-runtime demo-accounts')
     printf 'alice@example.org fixture-user\n'
     ;;
@@ -80,12 +87,12 @@ case "$*" in
     printf '%s\n' "${access_status:-SUCCESS}"
     ;;
   'wait keycloak')
-    grep -q -- '-v since=' "$calls" || exit 57
+    grep -Eq -- '-v since=|^wire-runtime --init-grouper$' "$calls" || exit 57
     exit "${kc_status:-0}"
     ;;
   'wait scim grouper-web scim-ui') exit "${grouper_status:-0}" ;;
   'wait backstage')
-    grep -q '/run/grouper/scripts/seed.gsh' "$calls" || exit 55
+    grep -Eq '/run/grouper/scripts/seed.gsh|^wire-runtime --init-grouper$' "$calls" || exit 55
     grep -Fxq 'provision database directory' "$calls" || exit 56
     ;;
 esac
@@ -184,6 +191,17 @@ if grep -qE 'run .*grouper-web|ad-consistency-guid[.]gsh' "$calls"; then exit 1;
 grep -q 'gsh.sh -lightWeightProfile -runarg .*scripts/bootstrap.gsh.*scripts/seed.gsh' "$calls"
 grep -Fxq 'provision workflows' "$calls"
 if grep -Eq 'valkey|rls|backstage' "$calls"; then exit 1; fi
+no_worker=true run_group backstage
+test "$(grep -Fxc 'wire-runtime --init-grouper' "$calls")" = 1
+test "$(grep -Fxc 'enable-provisioning' "$calls")" = 1
+if grep -Eq 'wait grouper-worker|job=OTHER_JOB_adConsistencyGuidInitializer|scripts/seed.gsh' "$calls"; then exit 1; fi
+awk '/^provision workflows$/ {schema=1} /^enable-provisioning$/ {if (!schema) exit 1; started=1}
+     /^wait scim grouper-web scim-ui$/ {if (!started) exit 1; checked=1} END {if (!checked) exit 1}' "$calls"
+: >"$calls"
+status=0
+no_worker=true seed_status=48 start_fixture grouper >"$fixture/out" 2>"$fixture/err" || status=$?
+test "$status" = 48
+if grep -Eq 'provision workflows|enable-provisioning|wait keycloak' "$calls"; then exit 1; fi
 run_group backstage
 check_bootstrap true
 test "$(grep -Fxc 'provision database directory' "$calls")" = 1
@@ -193,14 +211,16 @@ run_group openbao
 check_bootstrap true
 grep -Fxq 'exec -T toolbox poc-runtime verify-issuers' "$calls"
 if grep -Fxq 'wait backstage' "$calls"; then exit 1; fi
-inactive_status=true run_group backstage
+no_worker=true inactive_status=true run_group backstage
+if grep -q -- '--init-grouper' "$calls"; then exit 1; fi
 grep -q 'employment.gsh' "$calls"
 grep -q 'scim-accounts.gsh' "$calls"
 paused_status=t run_group backstage
 if grep -q 'stop grouper-worker' "$calls"; then exit 1; fi
 grep -q 'scim-accounts.gsh' "$calls"
 if grep -q -- '--promote' "$calls"; then exit 1; fi
-candidate=true run_group backstage
+no_worker=true candidate=true run_group backstage
+if grep -q -- '--init-grouper' "$calls"; then exit 1; fi
 test "$(grep -c -- '--promote' "$calls")" = 1
 test "$(grep -Fxc 'provision promote' "$calls")" = 1
 test "$(grep -Fxc 'wire-runtime --catalog-only' "$calls")" = 1

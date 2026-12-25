@@ -242,7 +242,7 @@ def install(name):
 def remove_workloads():
     # Keep the issuer, CRDs, generated credentials and persistent storage across node restarts.
     if (flux.REPO / "HEAD").is_file():
-        groups = [*manifests.WORKLOAD_FILES, *upstream.APP_CHARTS, "origins", "metrics-api",
+        groups = [*manifests.WORKLOAD_FILES, *upstream.APP_CHARTS, "origins", "metrics-api", "init-grouper",
                   "slack-notifications", "portal-notifications", *("init-" + stage for stage in JOBS)]
         files = flux.remove(groups)
         if files:
@@ -304,14 +304,21 @@ def runtime_versions():
     return {(ns, kind, name): version for ns, kind, name, version in (line.split() for line in rows.splitlines())}
 
 
-def refresh(lab, names):
+def refresh(lab, names, *, initialize_grouper=False):
     if not names:
         return
     versions = runtime_versions()
     files = {}
+    if initialize_grouper:
+        files.update(plan.grouper_init(lab))
+    elif "grouper-worker" in names:
+        # A deleted Job must not rerun the seed once the scheduler is active.
+        files.update(flux.remove(["init-grouper"]))
     for name in names:
+        if initialize_grouper and name in ("grouper-worker", "grouper-web"):
+            continue
         files.update(plan.workload(name, lab, versions))
-    flux.publish(files)
+    flux.publish(files, wait_for=["init-grouper"] if initialize_grouper else None)
 
 
 def renew_clients(catalog):
@@ -355,7 +362,7 @@ def provision(*stages):
         renew_clients(catalog)
 
 
-def wire_runtime(*, promoted=False):
+def wire_runtime(*, promoted=False, initialize_grouper=False):
     lab = json.loads(STATE.read_text())
     names = [name for name in manifests.GROUPS[lab["target"]] if name in manifests.WORKLOAD_FILES]
     files = {}
@@ -378,13 +385,13 @@ def wire_runtime(*, promoted=False):
     files.update(flux.group("runtime", public, file="catalog"))
     files.update(flux.group("tool-routes", routes))
     flux.publish(files)
-    refresh(lab, names)
+    refresh(lab, names, initialize_grouper=initialize_grouper)
 
 
 def enable_provisioning():
     lab = json.loads(STATE.read_text())
     lab["directory"] = False
-    refresh(lab, ["grouper-worker"])
+    refresh(lab, ["grouper-worker", "grouper-web"])
     save(lab)
 
 
@@ -522,7 +529,7 @@ def main(action, *args):
     elif action == "helm":
         helm(*args, *(["--all-namespaces"] if args == ("list",) else []))
     elif action == "wire-runtime":
-        wire_runtime(promoted=args == ("--catalog-only",))
+        wire_runtime(promoted=args == ("--catalog-only",), initialize_grouper=args == ("--init-grouper",))
     elif action == "running":
         name = manifests.workload_name(args[0])
         if output([*workload_kube(name), "get", manifests.workload_ref(name),

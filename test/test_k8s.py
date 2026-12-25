@@ -476,6 +476,28 @@ class NodeRuntime(unittest.TestCase):
                                              env={**os.environ, **settings["data"], "STAGE": "database"})
             self.assertCountEqual(result.splitlines(), expected, target)
 
+    def test_initial_grouper_seed_runs_without_tomcat_or_a_competing_scheduler(self):
+        lab = {"images": image_refs("grouper"), "aliases": [], "target": "grouper", "run_id": "start1", "directory": True}
+        with patch.object(engine, "runtime_versions", return_value={}), patch.object(flux, "publish") as publish:
+            engine.refresh(lab, ["grouper-worker", "grouper-web", "keycloak"], initialize_grouper=True)
+        files, = publish.call_args.args
+        self.assertEqual(publish.call_args.kwargs["wait_for"], ["init-grouper"])
+        self.assertIn("sync/keycloak.yaml", files)
+        self.assertNotIn("sync/grouper-worker.yaml", files)
+        self.assertNotIn("sync/grouper-web.yaml", files)
+        spec = yaml.safe_load(files["sync/init-grouper.yaml"])["spec"]
+        self.assertTrue(spec["wait"])
+        self.assertEqual(spec["postBuild"]["substitute"]["RUN_ID"], "start1")
+        self.assertCountEqual([dep["name"] for dep in spec["dependsOn"]], ["init-database", "init-directory", "runtime"])
+        job = yaml.safe_load(files["resources/grouper/init-grouper/resources.yaml"])
+        self.assertEqual(job["spec"]["backoffLimit"], 0)
+        pod = job["spec"]["template"]["spec"]
+        self.assertEqual(pod["restartPolicy"], "Never")
+        container, = pod["containers"]
+        self.assertEqual(container["args"], ["initialize"])
+        self.assertFalse(any(k.endswith("Probe") for k in container))
+        self.assertNotIn("grouper-events-user-credentials", json.dumps(pod))
+
     def test_profiles_publish_apps_with_their_startup_dependencies(self):
         # The dependency graph must be closed even on a fresh, small Cloud cluster.
         with tempfile.TemporaryDirectory() as tmp:

@@ -77,7 +77,7 @@ done
 
 1. [카탈로그 초기화 Job](../toolbox/config/init-catalog.yaml)과 Toolbox가 `/var/lib/poc`을 공유합니다. 여기에 명단 변경 이력과 앱별 AD 그룹을 조회할 때 쓰는 `kube/permissions.json`을 보관합니다.
 2. 도메인 컨트롤러(DC)가 준비되면 [디렉터리 초기화 Job](../ad/config/init-directory.yaml)이 계정과 그룹을 만듭니다. [시작 스크립트](../start.sh)처럼 `poc-runtime application-groups`의 출력을 `PORTAL_GROUPS`로 DC에 전달합니다. 이어서 [그룹 권한 위임과 keytab 내보내기](../ad/mounts/service-access.sh)를 실행하고 [서비스 계정별 권한](domain.md#서비스-계정이-읽고-쓰는-정보)을 확인합니다.
-3. Grouper를 초기화하고 예제를 등록할 때는 실행 중인 Grouper 웹과 같은 버전의 GSH를 사용합니다.
+3. [Grouper 초기화 Job](../scripts/k8s/plan.py)은 웹과 같은 이미지에서 GSH를 실행합니다. 기존 신청이 있거나 승인자가 바뀐 환경에서는 [정책 인계 절차](workflows.md)를 먼저 확인합니다.
 
 ## 라우팅과 이름 해석
 

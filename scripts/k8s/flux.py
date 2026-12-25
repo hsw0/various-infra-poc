@@ -21,7 +21,7 @@ REPO = ASSETS / "infra.git"
 CONTROLLERS = upstream.PINS["flux"]["controllers"]
 REQUEST = "reconcile.fluxcd.io/requestedAt"
 # Match the worker's rollout deadline and the realm Job's active deadline.
-HEALTH_MINUTES = {"grouper-worker": 20, "keycloak": 30}
+HEALTH_MINUTES = {"init-grouper": 20, "grouper-worker": 20, "keycloak": 30}
 # Keep the same dependency for workloads, operators and standalone chart updates.
 # The Gateway serves discovery and the Grouper worker prepares AD identities first.
 WORLD_CLIENTS = {"aspire-dashboard", "backstage", "grouper-web", "headlamp", "rabbitmq",
@@ -50,6 +50,8 @@ def namespace(name):
         return "rabbitmq"
     if name == "knative":
         return "knative-operator"
+    if name == "init-grouper":
+        return "grouper"
     if name.startswith("init-"):
         return "toolbox"
     return "gitops"

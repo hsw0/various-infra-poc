@@ -20,7 +20,7 @@ AD에 저장한 16바이트가 16진수로 `00840e559be2d441a716446655440000`이
 
 ## 신규 직원이 로그인할 수 없을 때
 
-1. **AD 계정과 배치 결과를 확인합니다.** 비어 있는 Consistency GUID는 [Grouper의 독립 배치](../docs/ad-identity.md)만 초기화합니다. 이 배치는 매분 실행됩니다. [시작 스크립트](../start.sh)는 AD를 준비한 뒤 예약 작업이 성공할 때까지 기다립니다. Keycloak은 이 값을 생성하거나 AD에 쓰지 않습니다.
+1. **AD 계정과 초기화 결과를 확인합니다.** Consistency GUID가 비어 있으면 [Grouper의 식별자 초기화 작업](../docs/ad-identity.md)만 값을 채웁니다. 이 작업은 매분 실행됩니다. [시작 스크립트](../start.sh)는 AD를 준비한 뒤 워커의 예약 작업이나 [초기화 Job](../grouper/mounts/scripts/initialize.gsh)에서 식별자 초기화가 성공할 때까지 기다립니다. Keycloak은 이 값을 생성하거나 AD에 쓰지 않습니다.
 2. **LDAP 조회 범위를 확인합니다.** [LDAP 설정](mounts/realms/world/federation.yaml)에서 `DIRECTORY.POC.TEST`는 `svc_keycloak` 계정으로 LDAPS에 연결합니다. `OU=World` 아래의 `OU=Users`와 `OU=Groups`에 직접 속한 개체만 조회합니다. 사용자 필터 `customUserSearchFilter`와 그룹 필터 `groups.ldap.filter`는 모두 `(mS-DS-ConsistencyGuid=*)`입니다. 값이 있는데도 조회되지 않으면 [속성 읽기 권한](../docs/ad-delegation.md)을 점검하세요.
 3. **관리자 API에서 사용자를 대조합니다.** `/admin/realms/world/users?username=minji.kim&exact=true`로 내부 `id`를 찾고 `/admin/realms/world/users/{id}`에서 `LDAP_ID`와 `mS-DS-ConsistencyGuid`를 확인합니다. 두 값 모두 [AD 프로필](../docs/domain.md#동료의-sid와-guid)의 Consistency GUID와 같아야 합니다.
 4. **앱 역할을 확인합니다.** 김민지가 `/ldap/Employee`에 속하면 [그룹 설정](mounts/realms/world/groups.yaml)에 따라 Backstage와 Grouper의 `signin` 역할을 받습니다. VPN 로그인에는 `/ldap/Portal-VPN` 그룹 가입도 필요합니다. [승인자 지정](../portal/config/permissions.yaml)과 [앱 로그인 허용](README.md#앱-로그인-권한-변경)은 따로 확인합니다.
