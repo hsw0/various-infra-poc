@@ -1,0 +1,185 @@
+# Expose only the deployment repository from the single node's read-only assets mount.
+# This pre-bound local volume does not allocate space from the dynamic provisioner.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: flux-git
+spec:
+  capacity:
+    storage: 1Gi
+  accessModes: [ReadOnlyMany]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  claimRef:
+    namespace: flux-system
+    name: git
+  local:
+    path: /opt/poc/infra.git
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: kubernetes.io/hostname
+              operator: In
+              values: ["$NODE_HOSTNAME"]
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: git
+  namespace: flux-system
+spec:
+  storageClassName: ""
+  volumeName: flux-git
+  accessModes: [ReadOnlyMany]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: git-http
+  namespace: flux-system
+data:
+  git: |
+    #!/bin/sh
+    set -eu
+    # Git smart HTTP v0. Advertise upload-pack only, never serve files or accept pushes.
+    case "$REQUEST_METHOD:${PATH_INFO:-}:${QUERY_STRING:-}" in
+      GET:/infra.git/info/refs:service=git-upload-pack)
+        printf 'Content-Type: application/x-git-upload-pack-advertisement\r\nCache-Control: no-cache\r\n\r\n'
+        printf '001e# service=git-upload-pack\n0000'
+        set -- --advertise-refs
+        ;;
+      POST:/infra.git/git-upload-pack:)
+        printf 'Content-Type: application/x-git-upload-pack-result\r\nCache-Control: no-cache\r\n\r\n'
+        set --
+        ;;
+      *) printf 'Status: 404 Not Found\r\n\r\n'; exit ;;
+    esac
+    exec git -c safe.directory=/repo -c pack.threads=1 upload-pack --strict --stateless-rpc "$@" /repo
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: git
+  namespace: flux-system
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: git
+  template:
+    metadata:
+      labels:
+        app: git
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        sysctls:
+          - name: net.ipv4.ip_unprivileged_port_start
+            value: "80"
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        - name: httpd
+          image: docker.io/library/busybox:1.37.0-musl@sha256:ab3c17bffe320906cb217e1ef8d840a2c188a4a133b53216f6f10acb6360981d
+          command: [cp, /bin/busybox, /server/httpd]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: server
+              mountPath: /server
+      containers:
+        - name: git
+          image: docker.io/alpine/git:2.56.1@sha256:9715cfe170c5ace9f686bf65e325bca30296b8ad7ba20a910e4db2df17a224d5
+          command: [/server/httpd, -f, -p, '80', -h, /www]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 5m
+              memory: 16Mi
+            limits:
+              memory: 128Mi
+          ports:
+            - name: http
+              containerPort: 80
+          startupProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 1
+            failureThreshold: 30
+          readinessProbe:
+            exec:
+              command: [git, -c, safe.directory=/repo, -C, /repo, rev-parse, --verify, HEAD]
+          livenessProbe:
+            tcpSocket:
+              port: http
+          volumeMounts:
+            - name: repo
+              mountPath: /repo
+              readOnly: true
+            - name: server
+              mountPath: /server
+              readOnly: true
+            - name: cgi
+              mountPath: /www/cgi-bin
+              readOnly: true
+      volumes:
+        - name: repo
+          persistentVolumeClaim:
+            claimName: git
+            readOnly: true
+        - name: server
+          emptyDir:
+            sizeLimit: 2Mi
+        - name: cgi
+          configMap:
+            name: git-http
+            defaultMode: 0555
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: git
+  namespace: flux-system
+spec:
+  selector:
+    app: git
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: git
+  namespace: flux-system
+spec:
+  podSelector:
+    matchLabels:
+      app: git
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: source-controller
+      ports:
+        - port: http
+          protocol: TCP

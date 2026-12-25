@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 import yaml
 
-from scripts.k8s import engine, images, manifests, upstream
+from scripts.k8s import engine, flux, images, manifests, upstream
 from scripts.k3s.build import CONTEXTS, build
 from scripts.k8s.manifests import GROUPS, image_refs, services, workload
 
@@ -278,6 +278,73 @@ class NativeResources(unittest.TestCase):
 
 
 class NodeRuntime(unittest.TestCase):
+    def setUp(self):
+        # A developer may already be running a lab in this checkout.
+        tmp = self.enterContext(tempfile.TemporaryDirectory())
+        self.enterContext(patch.object(flux, "REPO", Path(tmp) / "infra.git"))
+        self.enterContext(patch.object(flux, "STATE_DIR", Path(tmp)))
+
+    def test_local_git_updates_only_the_selected_groups(self):
+        subprocess.run(["git", "init", "-q", "--bare", "--initial-branch=cluster", flux.REPO], check=True)
+        (flux.STATE_DIR / "demo-accounts").write_text("private")
+        core = flux.group("httpbun", [manifests.template("httpbun")])
+        sso = flux.group("keycloak", [manifests.template("keycloak")])
+        first, changed = flux.commit(core, reset=True)
+        self.assertTrue(changed)
+        self.assertEqual(flux.commit(core), (first, False))
+        flux.commit(sso)
+        tracked = set(flux.git("ls-tree", "-r", "--name-only", "HEAD").splitlines())
+        self.assertEqual(tracked, set(core) | set(sso))
+        flux.commit(flux.remove(["keycloak"]))
+        self.assertEqual(flux.git("rev-parse", "HEAD^{tree}"), flux.git("rev-parse", first + "^{tree}"))
+
+    def test_wait_rejects_previous_git_origins_and_stale_ready_conditions(self):
+        origin = "cluster@sha1:abc"
+        def state(source, applied, generation=1):
+            def group(name, revision):
+                return {
+                    "kind": "Kustomization", "metadata": {"name": name, "namespace": "gitops", "generation": 2},
+                    "status": {"observedGeneration": 2 if name == "workspace" else generation,
+                               "conditions": [{"type": "Ready", "status": "True"}],
+                               "lastAppliedRevision": revision},
+                }
+            artifact = {"revision": "new", "metadata": {"org.opencontainers.image.revision": source}}
+            return json.dumps({"items": [
+                group("workspace", origin), group("app", applied),
+                {"kind": "ExternalArtifact", "metadata": {"name": "app", "namespace": "gitops"},
+                 "status": {"artifact": artifact}},
+            ]})
+        with (
+            patch.object(flux.subprocess, "check_output", side_effect=[
+                state("old", "new", 2), state(origin, "old", 2), state(origin, "new"), state(origin, "new", 2),
+            ]) as read,
+            patch.object(flux.time, "sleep"),
+        ):
+            flux.reconcile("abc", ["app"])
+            self.assertEqual(read.call_count, 4)
+
+    def test_runtime_secrets_cannot_be_published_even_inside_a_list(self):
+        secret = manifests.resource("Secret", "private", namespace="tests", data={"key": "sensitive"})
+        plaintext = manifests.resource("Secret", "private", namespace="tests", stringData={"password": "sensitive"})
+        for obj in (secret, plaintext, {"kind": "List", "items": [secret]}):
+            with self.assertRaisesRegex(ValueError, "Secrets"):
+                flux.group("tests", [obj])
+        with self.assertRaisesRegex(ValueError, "CRD"):
+            flux.group("tests", json.dumps(plaintext).encode())
+
+    def test_flux_bootstrap_leaves_room_for_an_operator_rollout(self):
+        def cpu(deployment):
+            container, = deployment["spec"]["template"]["spec"]["containers"]
+            return int(container["resources"]["requests"]["cpu"].removesuffix("m"))
+
+        controllers = [obj for obj in flux.controllers() if obj["kind"] == "Deployment"]
+        server, = [obj for obj in flux.read("flux/config/git.yaml") if obj["kind"] == "Deployment"]
+        operators = [obj for obj in manifests.rabbitmq_operators() if obj["kind"] == "Deployment"]
+        self.assertEqual(len(controllers), 4)
+        self.assertEqual(len(operators), 2)
+        # The existing 4-vCPU deployment can have just 100m left before Flux starts.
+        self.assertLessEqual(cpu(server) + sum(map(cpu, controllers)) + max(map(cpu, operators)), 100)
+
     def test_macos_and_linux_helm_binaries_do_not_share_a_cache_entry(self):
         engine.node_arch.cache_clear()
         self.addCleanup(engine.node_arch.cache_clear)

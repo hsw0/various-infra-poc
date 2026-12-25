@@ -141,7 +141,7 @@ PATH="$PWD/.local/codex-cloud/http3/bin:$PATH" ./poc test
 
 노드 이름은 `envoygateway-cloud-<체크아웃 절대 경로 SHA-256 앞 12자>-k3s`입니다. 같은 이름에 `-data-v5`를 붙인 볼륨을 `/var/lib/poc`에 마운트합니다. k3s와 이미지 저장소는 `k3s/`, 노드 인증 설정은 `node/`, 로컬 빌드 캐시는 `buildkit/`에 남습니다. 기본 StorageClass `local-path`의 프로비저너는 [노드 설정](../scripts/k3s/node.sh)에 따라 `storage/` 아래에 PVC별 디렉터리를 만듭니다. 이 클래스는 `WaitForFirstConsumer`를 사용하므로 첫 Pod가 배치되기 전까지 PVC가 `Pending`이어도 정상입니다.
 
-`./poc storage`에서 PVC의 연결 상태, 할당 용량과 디렉터리별 실제 사용량을 확인합니다. 이 노드에서는 PV 6개가 모두 `spec.local`을 사용합니다. 데이터는 해당 노드에 묶이며 로컬 프로비저너는 요청한 크기만큼 디스크를 미리 점유하거나 그 크기로 사용량을 제한하지 않습니다. `./poc down`은 PVC를 유지합니다. **PVC 자체를 삭제하면** 기본 회수 정책 `Delete`에 따라 해당 PV와 데이터가 삭제됩니다.
+`./poc storage`에서 PVC의 연결 상태, 할당 용량과 디렉터리별 실제 사용량을 확인합니다. `./poc kubectl get pvc -A`로 차트와 운영자가 만든 PVC도 확인하세요. Flux의 `git` PVC는 [읽기 전용 로컬 PV](../flux/config/git.yaml)에 연결합니다. 데이터는 해당 노드에만 저장됩니다. 로컬 프로비저너는 요청한 크기만큼 디스크를 미리 점유하거나 그 크기로 사용량을 제한하지 않습니다. `./poc down`은 PVC를 유지합니다. **회수 정책이 `Delete`인 PVC를 삭제하면 해당 PV와 데이터도 삭제됩니다.** `flux-git` PV의 회수 정책은 `Retain`입니다.
 
 **이전 볼륨과 호환되지 않습니다.** `v5`부터 첫 기동 때 PostgreSQL에 `svc_toolbox`를 만들고 ESO가 Valkey 상태 검사용 암호를 발급합니다. `v4`까지의 볼륨은 보존하고 새 볼륨을 처음부터 초기화합니다. 이전 버전이 실행 중이면 업데이트 전에 `./poc down`으로 종료하세요. 새 볼륨에서 발급된 [공개 CA를 다시 등록](setup.md#로컬-계정과-tls)해야 합니다.
 

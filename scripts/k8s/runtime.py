@@ -31,6 +31,9 @@ else:
     raise SystemExit(f"Unknown POC_PROVIDER: {PROVIDER}")
 
 
+KUBECTL = [*NODE, "kubectl", f"--kubeconfig={KUBECONFIG}"]
+
+
 def architecture(machine):
     return {"x86_64": "amd64", "aarch64": "arm64"}.get(machine, machine)
 

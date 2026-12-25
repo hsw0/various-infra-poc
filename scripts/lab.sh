@@ -16,6 +16,11 @@ start_lab() {
     local target=$2
     echo "[node] Start $node"
     start_node
+    if [[ $1 == install && $target == flux ]]; then
+        command -v git >/dev/null || { echo 'Install Git to publish the local Flux source.' >&2; return 1; }
+        python3 -m scripts.k8s.flux
+        return
+    fi
     if [[ $1 == install ]]; then
         "$CONTAINER_ENGINE" install --standalone "$target"
         return
@@ -157,8 +162,8 @@ PY
             esac
         else
             case $target in
-                gateway-api-crds|envoy-gateway-crds|envoy-gateway|cert-manager-crds|cert-manager|external-secrets-crds|external-secrets|headlamp|valkey) ;;
-                *) echo "Usage: ./poc install {gateway-api-crds|envoy-gateway-crds|envoy-gateway|cert-manager-crds|cert-manager|external-secrets-crds|external-secrets|headlamp|valkey}" >&2; exit 2 ;;
+                flux|gateway-api-crds|envoy-gateway-crds|envoy-gateway|cert-manager-crds|cert-manager|external-secrets-crds|external-secrets|headlamp|valkey) ;;
+                *) echo "Usage: ./poc install {flux|gateway-api-crds|envoy-gateway-crds|envoy-gateway|cert-manager-crds|cert-manager|external-secrets-crds|external-secrets|headlamp|valkey}" >&2; exit 2 ;;
             esac
         fi
         (( $# <= 2 )) || exit 2

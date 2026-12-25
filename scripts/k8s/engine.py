@@ -20,9 +20,8 @@ if not __package__:
     sys.path.insert(0, str(ROOT))
 
 from scripts.k8s import images, manifests, upstream
-from scripts.k8s.runtime import EXEC, KUBECONFIG, NAME, NODE, STATE, node_arch
+from scripts.k8s.runtime import EXEC, KUBECONFIG, KUBECTL, NAME, NODE, STATE, node_arch
 
-KUBECTL = [*NODE, "kubectl", f"--kubeconfig={KUBECONFIG}"]
 GATEWAY = [*KUBECTL, "-n", upstream.GATEWAY_NAMESPACE]
 TOOLBOX = [*KUBECTL, "-n", "toolbox", "exec", "deployment/toolbox", "--"]
 WORKLOADS = {*manifests.GROUPS["all"], "envoy", "otel-target-allocator"}

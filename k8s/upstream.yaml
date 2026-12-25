@@ -1,4 +1,13 @@
 # Independent upstream releases. The checksums cover the unmodified files.
+flux:
+  version: v2.10.2
+  url: https://github.com/fluxcd/flux2/releases/download/v2.10.2/install.yaml
+  sha256: 428a968ef6b2bcb3c2b9b99ec03add8cf2384374c2df3fedb2e8c32e3c8fc374
+  controllers:
+    source-controller: sha256:bd319b86a104e1e9ead3b72031f6c34effb667d05392e5ac6dda2b3ada53637d
+    source-watcher: sha256:3246d3c0fb6472bddbd9d4c6d85c1c547496ba0528af3b1b155cbde6ad47f48c
+    kustomize-controller: sha256:1602681c9415de22d3dd9164b9e12713716e82856e1010c383b5f6dd3d5ccf4d
+    helm-controller: sha256:c242ddc0cc273b3c9c40081e67245c5f3e943f24276792938a3185418f9d4ebd
 gateway-api-crds:
   url: https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.7.1/experimental-install.yaml
   sha256: 4ad1573922c39c36a5806212862d913729b7d7d2c99fad09966ccfad5505da4a
