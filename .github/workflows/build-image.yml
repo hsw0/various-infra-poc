@@ -3,7 +3,7 @@ name: Build k8s images
 on:
   workflow_dispatch:
   push:
-    branches: [main, codex/k3s-fuse-overlayfs]
+    branches: [main]
     paths:
       - .github/workflows/build-image.yml
       - .github/workflows/actions.lock
