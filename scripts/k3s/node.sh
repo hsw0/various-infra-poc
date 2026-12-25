@@ -8,6 +8,7 @@ export GOMAXPROCS=2
 NO_PROXY="${NO_PROXY:-},127.0.0.1,localhost,.poc.localhost,.svc,.cluster.local,10.42.0.0/16,10.43.0.0/16,$(hostname -i)"
 export NO_PROXY no_proxy="$NO_PROXY"
 install -d -m 700 /var/lib/poc/node /etc/rancher
+install -D -m 644 /opt/poc/20-image-pulls.conf "$K3S_DATA_DIR/agent/etc/kubelet.conf.d/20-image-pulls.conf"
 ln -sfn /var/lib/poc/node /etc/rancher/node
 # Kube-apiserver reloads its authenticators when bootstrap publishes the issuer CA.
 auth=/var/lib/poc/node/authentication.json

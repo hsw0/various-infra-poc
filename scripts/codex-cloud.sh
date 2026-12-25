@@ -42,6 +42,7 @@ start_node() {
     local retries restarted=false
     install -d -m 755 "$assets"
     install -m 755 scripts/k3s/{node,crun}.sh scripts/k8s/issuer.sh "$assets"
+    install -m 644 scripts/k3s/20-image-pulls.conf "$assets"
     if outer container inspect "$node" >/dev/null 2>&1; then
         if [[ $(outer inspect -f '{{range .Mounts}}{{if eq .Destination "/var/lib/poc"}}{{.Name}}{{end}}{{end}}' "$node") != "$volume" ]]; then
             echo "Stop the previous node with POC_PROVIDER=codex-cloud ./poc down before starting the new volume." >&2
