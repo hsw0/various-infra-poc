@@ -199,7 +199,7 @@ awk '/^provision workflows$/ {schema=1} /^enable-provisioning$/ {if (!schema) ex
      /^wait scim grouper-web scim-ui$/ {if (!started) exit 1; checked=1} END {if (!checked) exit 1}' "$calls"
 : >"$calls"
 status=0
-no_worker=true seed_status=48 start_fixture grouper >"$fixture/out" 2>"$fixture/err" || status=$?
+no_worker=true seed_status=48 start_fixture scim >"$fixture/out" 2>"$fixture/err" || status=$?
 test "$status" = 48
 if grep -Eq 'provision workflows|enable-provisioning|wait keycloak' "$calls"; then exit 1; fi
 run_group backstage

@@ -11,6 +11,7 @@ configMapGenerator:
       - mounts/connections/grouper-loader.properties
       - mounts/connections/grouper-ui.properties
       - mounts/connections/grouper.properties
+      - mounts/connections/slack-loader.properties
       - mounts/connections/subject.properties
   - name: grouper-events
     namespace: grouper

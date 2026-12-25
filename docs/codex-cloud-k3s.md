@@ -20,7 +20,21 @@ bash .agents/skills/codex-cloud/scripts/probe.sh
 
 `./poc up`의 기본 묶음은 `core`입니다. 위 예제는 Gateway와 SSO를 함께 검사하므로 `gateway-tests`를 지정했습니다. HTTP/3에서 408이 반복되면 [curl 버전과 실행 경로](#http3-응답-확인)를 확인하세요. 포털을 실습할 때는 [서비스 묶음](setup.md#서비스-묶음)에서 `backstage`를 고르세요.
 
-이전 구성의 볼륨은 [호환되지 않습니다](#데이터와-종료). 새 볼륨에서 시작하세요.
+**이전 구성의 볼륨은 [호환되지 않습니다](#데이터와-종료).** 다른 버전에서 쓰던 데이터가 필요하면 이전 체크아웃을 남겨 두고 새 디렉터리에서 시작하세요.
+
+### 자원이 부족할 때
+
+가령 Gateway 검사를 마치고 Grouper와 SCIM을 점검할 때는 다음과 같이 전환합니다. `up`은 앞서 띄운 묶음을 자동으로 종료하지 않습니다.
+
+```sh
+./poc stop limits
+./poc stop dashboards
+./poc up scim
+```
+
+`scim`은 알림을 쓰지 않아 새 환경에서 RabbitMQ와 Knative를 설치하지 않습니다. 이벤트 전달까지 확인하려면 `./poc up grouper`로 시작하세요. Serving의 수신 예제와 관측 도구까지 필요할 때만 `./poc up knative`를 사용합니다. 이미 설치된 운영자와 컨트롤러는 앱을 중지해도 남습니다.
+
+Pod 로그에 `couldn't initialize inotify: too many open files`나 `The configured user limit (128) on the number of inotify instances has been reached`가 보이면 `cat /proc/sys/fs/inotify/max_user_instances`로 사용자별 한도를 확인하세요. 한도가 128개인 Cloud 환경에서는 RabbitMQ 운영자와 Aspire가 감시를 시작하지 못했습니다. 같은 사용자가 띄운 다른 실습 노드가 있는지도 살펴보세요. 여러 묶음이 필요할 때는 [kind 통합 검사](testing.md)에서 전체 구성을 검증할 수 있습니다.
 
 ## 실행 구조와 제약
 

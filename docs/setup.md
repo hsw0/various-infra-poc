@@ -62,7 +62,8 @@ kind version
 | 명령 | 포함하는 서비스 |
 | --- | --- |
 | `./start.sh backstage` | `grouper`와 Backstage 직원 포털 |
-| `./start.sh grouper` | `sso`와 Grouper 웹·워커, SCIM 서버·관리 화면, 알림 중계기 |
+| `./start.sh grouper` | `scim`과 RabbitMQ, Knative Eventing, 알림 중계기 |
+| `./start.sh scim` | `sso`와 Grouper 웹, SCIM 서버·관리 화면 |
 | `./start.sh sso` | `ad`와 PostgreSQL, Mailpit, [AD 식별자를 채우는 Grouper 워커](ad-identity.md), Keycloak, 데모 로그인 제공자 |
 | `./start.sh ad` | `core`와 [Samba AD 계정·그룹](domain.md) |
 | `./start.sh core` | Toolbox, 오류 처리 확장, Envoy Gateway, HTTPbun |

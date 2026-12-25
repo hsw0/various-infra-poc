@@ -123,6 +123,23 @@ class NativeResources(unittest.TestCase):
         self.assertIn("CREATE SCHEMA IF NOT EXISTS grouper AUTHORIZATION svc_grouper;", schema)
         self.assertIn("ddlutils.schema = grouper", properties)
 
+    def test_grouper_schedules_slack_only_with_the_relay(self):
+        mounts = ROOT / "grouper/mounts"
+        jobs = ROOT / "grouper/image/src/rootfs/opt/grouper/grouperWebapp/WEB-INF/classes"
+        self.assertNotIn("changeLog.consumer.slack.", (jobs / "grouper-portal-jobs.properties").read_text())
+        for target in ("scim", "grouper", "backstage", "knative", "all"):
+            with self.subTest(target=target):
+                lab = {"target": target, "images": image_refs(target), "aliases": []}
+                worker = workload("grouper-worker", lab)["spec"]["template"]["spec"]["containers"][0]
+                loader = next(m for m in worker["volumeMounts"] if m["mountPath"].endswith("/grouper-loader.properties"))
+                directory = "events" if loader["name"] == "grouper-events" else "connections"
+                config = (mounts / directory / loader["subPath"]).read_text()
+                if "file:/run/configmaps/grouper/slack-loader.properties" in config:
+                    config += (mounts / "connections/slack-loader.properties").read_text()
+                self.assertIn("classpath:grouper-portal-jobs.properties", config)
+                self.assertEqual("changeLog.consumer.slack.class" in config, "relay" in GROUPS[target])
+                self.assertEqual("changeLog.consumer.rabbitmq.class" in config, target in {"knative", "all"})
+
     def test_grouper_http_probes_check_only_required_dependencies(self):
         for name, readiness_type in (("grouper-web", "db"), ("grouper-worker", "trivial")):
             with self.subTest(workload=name):
@@ -465,7 +482,7 @@ class NodeRuntime(unittest.TestCase):
         common = {"grouper/init.sql", "keycloak/init.sql"}
         portal = common | {"grouper/relay.sql", "scim/init.sql"}
         for target, expected in (
-            ("sso", common), ("gateway-tests", common), ("grouper", portal),
+            ("sso", common), ("gateway-tests", common), ("scim", common | {"scim/init.sql"}), ("grouper", portal),
             ("backstage", portal | {"backstage/init.sql"}),
             ("vaultwarden", portal | {"vaultwarden/init.sql"}),
             ("all", portal | {"backstage/init.sql", "vaultwarden/init.sql"}),
@@ -504,7 +521,7 @@ class NodeRuntime(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             config = Path(subprocess.check_output(["python3", "scripts/export_config.py", tmp],
                                                   text=True, cwd=ROOT).strip())
-            for target in ("toolbox", "core", "sso", "all"):
+            for target in ("toolbox", "core", "sso", "scim", "all"):
                 lab = {"images": image_refs(target), "aliases": [], "target": target, "run_id": "start1",
                        "portal": target == "all"}
                 files = plan.foundation(target)
@@ -563,7 +580,7 @@ class NodeRuntime(unittest.TestCase):
                         self.assertIn(dep["name"], sync.keys() | shared)
                         self.assertEqual(dep.get("namespace", flux.namespace(name)), flux.namespace(dep["name"]))
                 self.assertEqual("vault" in sync, target == "all")
-                self.assertEqual("keycloak" in sync, target in {"all", "sso"})
+                self.assertEqual("keycloak" in sync, target in {"all", "sso", "scim"})
                 self.assertEqual("rabbitmq" in sync, target == "all")
                 if "gateway" in sync:
                     self.assertEqual(sync["gateway"]["postBuild"]["substitute"]["OTEL_HOST"],

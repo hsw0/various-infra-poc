@@ -193,7 +193,7 @@ Component, AccessPolicy, ScimConnection은 `portal` 네임스페이스에 있습
 
 **Slack 계정 자동 등록**은 `slack-roster`의 `spec.accountProvisioningGroup`을 따릅니다. 기본값은 `access:org:Employee`입니다. [SCIM 동기화](scim.md)로 직원 프로필을 반영합니다.
 
-**사내 앱 가입·탈퇴 알림**은 `spec.application.notifications`에 `{event: MembershipChanged, provider: Slack}`을 추가해 켭니다. 기본 대상은 VPN과 경영 지표 열람입니다. [Grouper 이벤트 필터](../grouper/image/src/rootfs/opt/grouper/grouperWebapp/WEB-INF/classes/grouper-portal-jobs.properties)와 [중계기](../slack-relay/image/src/main.go)가 같은 목록을 사용합니다. 담당자가 직접 처리한 가입·탈퇴도 RabbitMQ와 Knative를 거쳐 전달됩니다.
+**사내 앱 가입·탈퇴 알림**은 `spec.application.notifications`에 `{event: MembershipChanged, provider: Slack}`을 추가해 켭니다. 기본 대상은 VPN과 경영 지표 열람입니다. [Grouper 이벤트 필터](../grouper/mounts/connections/slack-loader.properties)와 [중계기](../slack-relay/image/src/main.go)가 같은 목록을 사용합니다. 담당자가 가입·탈퇴를 직접 처리해도 알림은 RabbitMQ와 Knative를 거쳐 전달됩니다.
 
 기본 설정에서는 중계기에 로그만 남습니다. Slack을 켜면 중계기가 채널에 “access:VPN 그룹에 김민지 (minji.kim) 추가”처럼 그룹명과 직원 정보를 보냅니다. 이름과 사내 아이디 중 어느 쪽도 조회할 수 없으면 **조회할 수 없는 사용자**로 표시합니다.
 

@@ -48,6 +48,8 @@ SCIM 실행 시각은 [ScimConnection](../portal/config/scim-connections.yaml)�
 
 예약 시각은 [AD 접속 설정](../grouper/mounts/connections/ad.properties), [포털 작업](../grouper/image/src/rootfs/opt/grouper/grouperWebapp/WEB-INF/classes/grouper-portal-jobs.properties), [SCIM 작업 생성기](../bootstrap/sync_access.py), [원장 작업 설정](../grouper/mounts/connections/grouper-loader.properties)에서 각각 정합니다. 실습에서 결과를 빨리 볼 수 있도록 간격을 짧게 잡았습니다.
 
+알림 중계기가 포함된 구성에서만 [Slack 변경 로그 소비자](../grouper/mounts/connections/slack-loader.properties)를 예약합니다. `./start.sh scim`은 조직과 AD 그룹을 계속 동기화하고 RabbitMQ에 연결하지 않습니다. `knative`와 `all`에서는 [이벤트 표시용 소비자](../grouper/mounts/events/grouper-loader.properties)도 실행합니다.
+
 ## 설정이 적용되는 순서
 
 **권한 정책을 바꿨다면 `./start.sh backstage`를 실행합니다.** 앱 소개는 [components.yaml](../portal/config/components.yaml)에 적고 신청 자격과 승인자는 [permissions.yaml](../portal/config/permissions.yaml)에 지정합니다. SCIM 연결은 [scim-connections.yaml](../portal/config/scim-connections.yaml)에 설정합니다. `AccessPolicy`와 `ScimConnection`의 `spec.targetRef`는 같은 네임스페이스의 `Component`를 가리킵니다. [새 서비스 추가](scim.md#새-서비스-추가하기) 예시를 참고하세요.

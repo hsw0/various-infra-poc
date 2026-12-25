@@ -230,6 +230,8 @@ def workload(name, lab, *, directory=False):
             ])
             if lab["target"] in {"knative", "all"}:
                 loader["name"] = "grouper-events"
+            else:
+                loader["subPath"] = "slack-loader.properties"
         else:
             if directory:
                 loader["subPath"] = "directory-loader.properties"

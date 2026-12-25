@@ -18,6 +18,14 @@ FROM grouper.grouper_attribute_assign a
 JOIN grouper.grouper_attribute_assign_value v ON v.attribute_assign_id = a.id;
 RESET ROLE;
 \i :seats_sql
+-- Start with SCIM alone, then add the portal to the same database.
+\i :notifications_sql
+DO $$ BEGIN
+  ASSERT to_regclass('ext.portal_workflow_applications') IS NOT NULL;
+  ASSERT to_regnamespace('relay') IS NULL;
+END $$;
+\connect postgres
+\i :relay_sql
 \i :notifications_sql
 \i :backstage_sql
 \connect grouper

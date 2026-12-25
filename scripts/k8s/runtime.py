@@ -51,13 +51,15 @@ SSO = ["ad", "postgres", "mailpit", "grouper-worker", "keycloak", "mock-idp"]
 OBSERVABILITY = ["aspire-dashboard", "otel-collector"]
 DASHBOARDS = ["headlamp"] + OBSERVABILITY
 LIMITS = ["valkey", "rls", "mock-metrics"]
-PORTAL = ["grouper-web", "scim-server-impl-go", "scim-server-ui-spring", "relay"]
+SCIM = ["grouper-web", "scim-server-impl-go", "scim-server-ui-spring"]
+PORTAL = SCIM + ["relay"]
 GROUPS = {
     "toolbox": ["toolbox"],
     "core": CORE,
     "ad": CORE + ["ad"],
     "limits": CORE + LIMITS + ["tests"],  # The load routes need a backend EndpointSlice.
     "sso": CORE + SSO,
+    "scim": CORE + SSO + SCIM,
     "dashboards": CORE + SSO + DASHBOARDS,
     "gateway-tests": CORE + SSO + DASHBOARDS + LIMITS + ["tests"],
     "grouper": CORE + SSO + PORTAL,
