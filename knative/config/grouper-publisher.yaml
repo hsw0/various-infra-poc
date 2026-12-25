@@ -1,0 +1,26 @@
+apiVersion: rabbitmq.com/v1beta1
+kind: User
+metadata:
+  name: grouper-events
+  namespace: grouper
+spec:
+  rabbitmqClusterReference:
+    name: rabbitmq
+    namespace: rabbitmq
+---
+apiVersion: rabbitmq.com/v1beta1
+kind: Permission
+metadata:
+  name: grouper-events
+  namespace: grouper
+spec:
+  vhost: world
+  userReference:
+    name: grouper-events
+  permissions:
+    configure: "^$"
+    write: "^grouper-(memberships|slack)$"
+    read: "^$"
+  rabbitmqClusterReference:
+    name: rabbitmq
+    namespace: rabbitmq

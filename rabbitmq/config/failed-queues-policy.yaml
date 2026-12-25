@@ -1,0 +1,15 @@
+apiVersion: rabbitmq.com/v1beta1
+kind: OperatorPolicy
+metadata:
+  name: failed-notifications
+  namespace: rabbitmq
+spec:
+  name: failed-notifications
+  vhost: world
+  pattern: ^grouper-(portal|slack)-failed$
+  applyTo: quorum_queues
+  definition:
+    message-ttl: 604800000 # 7 days
+    max-length-bytes: 67108864 # 64 MiB per queue
+  rabbitmqClusterReference:
+    name: rabbitmq

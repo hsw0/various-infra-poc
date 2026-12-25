@@ -203,7 +203,7 @@ node test/backstage-smoke.ts alice
 ## 추가 기능을 고르는 순서
 
 알림 보관 기간은 현재 설치된 플러그인에서 조정합니다. 나머지 기능을 사용하려면 아래 표에서 필요한 패키지를 골라 설치하고 등록해야 합니다.
-현재 [Slack 중계기](../slack-relay/image/src/main.go)는 `application.notifications`에 지정한 멤버십 변경 이벤트를 Slack 채널에 전달합니다. 담당자에게 포털의 승인 요청을 보내려면 아래 표의 Slack 모듈을 검토합니다.
+[Slack 중계기](../slack-relay/image/src/main.go)는 `spec.application.notifications`에 지정한 앱의 가입·탈퇴를 알립니다. 기본 설정에서는 로그만 남깁니다. [Slack 전송을 켜면](workflows.md#slack-채널로-전달하려면) 해당 채널에 메시지를 보냅니다. 승인 요청을 담당자의 Slack 개인 메시지로 보내려면 아래 알림 모듈을 검토하세요.
 
 | 필요한 기능 | 선택지 | 적용 전 확인할 사항 |
 | --- | --- | --- |

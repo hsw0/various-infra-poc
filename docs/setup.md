@@ -72,8 +72,8 @@ kind version
 | `./start.sh gateway-tests` | [게이트웨이 테스트](gateway.md)에 필요한 `dashboards`와 `limits`를 함께 실행합니다. |
 | `./start.sh vaultwarden` | `grouper`와 [Vaultwarden](../vaultwarden/README.md) |
 | `./start.sh openbao` | `grouper`와 [OpenBao](../vault/README.md) |
-| `./start.sh rabbitmq` | `grouper`와 [RabbitMQ](../rabbitmq/README.md) |
-| `./start.sh knative` | `grouper`와 RabbitMQ, [Knative Serving·Eventing](../knative/README.md), OpenTelemetry Collector와 Aspire |
+| `./start.sh rabbitmq` | `grouper`와 같은 묶음입니다. [RabbitMQ 관리 화면](../rabbitmq/README.md)에서 알림 큐를 확인합니다. |
+| `./start.sh knative` | `grouper`에 [Knative Serving과 멤버십 이벤트 실습](../knative/README.md), OpenTelemetry Collector, Aspire를 추가합니다. |
 | `./start.sh all` | 위 서비스를 모두 시작합니다. [통합 테스트](testing.md)는 별도로 실행합니다. |
 
 같은 명령 안에서 Envoy Gateway 설정과 AD 초기화를 병렬로 진행합니다. `all`에서는 RabbitMQ·Knative를 준비하는 동안 Keycloak과 Grouper 웹을 시작하고, 카탈로그 적용 뒤 Vaultwarden과 Backstage를 함께 시작합니다. 선택한 서비스가 모두 준비되면 `Ready`가 표시됩니다.

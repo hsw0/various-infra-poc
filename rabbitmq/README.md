@@ -15,4 +15,4 @@ AMQP 클라이언트는 `rabbitmq.rabbitmq.svc.cluster.local:5671`에서 서버 
 
 관리 UI는 액세스 토큰이 만료되기 60초 전에 갱신합니다. [토큰 수명](../keycloak/mounts/realms/world/application-rabbitmq.yaml)이 300초이므로 관리 화면을 열어 둔 탭에서는 약 4분마다 갱신 요청이 발생합니다. 화면의 큐 통계 새로고침은 별도 주기로 동작합니다.
 
-[Grouper 이벤트 실습](../knative/README.md)은 전용 발행 계정과 Knative Eventing 구독을 추가합니다. 관측 프로필에서는 [PodMonitor](config/pod-monitor.yaml)로 브로커 메트릭을 수집합니다.
+[Grouper 이벤트 실습](../knative/README.md)은 전용 발행 계정과 Knative Eventing 구독을 추가합니다. Slack 수신기는 자기 큐만 읽습니다. 실패 큐에는 최대 7일, 64 MiB의 보존 한도가 있습니다. 관측 프로필에서는 [PodMonitor](config/pod-monitor.yaml)로 브로커 메트릭을 수집합니다.

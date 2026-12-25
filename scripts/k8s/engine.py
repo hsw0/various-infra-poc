@@ -136,6 +136,8 @@ def prepare(target):
         access.append(ROOT / "vaultwarden/config/network-policy.yaml")
     if "vault" in refs:
         access.extend([ROOT / "vault/config/service-account.yaml", ROOT / "vault/config/network-policy.yaml"])
+    if "relay" in refs:
+        access.append(ROOT / "slack-relay/config/network-policy.yaml")
     apply_bytes(b"\n---\n".join(path.read_bytes() for path in access))
     selector = "app.kubernetes.io/part-of=infra-poc"
     ips = {
@@ -354,38 +356,94 @@ def deploy_rabbitmq():
         *KUBECTL, "-n", "rabbitmq", "wait", "--for=condition=AllReplicasReady",
         "rabbitmqcluster/rabbitmq", "--timeout=240s",
     ])
+    wait = [*kube, "wait", "--timeout=120s", "--for=condition=Ready"]
     apply_bytes((ROOT / "rabbitmq/config/vhost.yaml").read_bytes())
-    run([*kube, "wait", "--timeout=120s", "--for=condition=Ready", "vhost.rabbitmq.com/world"])
+    run([*wait, "vhost.rabbitmq.com/world"])
+    apply_bytes((ROOT / "rabbitmq/config/failed-queues-policy.yaml").read_bytes())
+    run([*wait, "operatorpolicy.rabbitmq.com/failed-notifications"])
     apply_bytes((ROOT / "rabbitmq/config/route.yaml").read_bytes())
 
 
 def deploy_knative():
+    lab = json.loads(STATE.read_bytes())
+    serving = lab.get("target") in {"knative", "all"}
+    components = list(yaml.safe_load_all((ROOT / "knative/config/components.yaml").read_bytes()))
+    if not serving:
+        components = [obj for obj in components if obj["kind"] == "KnativeEventing"]
+    if "otel-collector" not in lab["images"]:
+        components[0]["spec"].pop("config", None)
     install_chart("knative-operator")
     wait = [*KUBECTL, "wait", "--timeout=120s"]
     run([
         *wait, "--for=condition=Established",
-        "crd/knativeservings.operator.knative.dev", "crd/knativeeventings.operator.knative.dev",
+        *(f"crd/{obj['kind'].lower()}s.operator.knative.dev" for obj in components),
     ])
-    apply_bytes((ROOT / "knative/config/components.yaml").read_bytes())
-    for name in ("serving", "eventing"):
+    apply(components)
+    for obj in components:
+        name = obj["metadata"]["name"]
         run([
-            *KUBECTL, "-n", "knative-" + name, "wait", "--timeout=300s",
-            "--for=condition=Ready", "knative" + name + "/knative-" + name,
+            *KUBECTL, "-n", name, "wait", "--timeout=300s",
+            "--for=condition=Ready", f"{obj['kind'].lower()}/{name}",
         ])
     run([*wait, "--for=condition=Established", "crd/rabbitmqsources.sources.knative.dev"])
     run([
         *wait, "--for=jsonpath={.webhooks[0].clientConfig.caBundle}",
         "validatingwebhookconfiguration/messaging-topology-validating-webhook-configuration",
     ])
-    apply_bytes((ROOT / "knative/config/grouper-events.yaml").read_bytes())
-    run([
-        *KUBECTL, "-n", "rabbitmq", "wait", "--timeout=240s", "--for=condition=Ready",
-        "service.serving.knative.dev/grouper-event-display", "rabbitmqsource/grouper-memberships",
-    ])
+    apply_bytes((ROOT / "knative/config/grouper-publisher.yaml").read_bytes())
     run([
         *KUBECTL, "-n", "grouper", "wait", "--timeout=120s", "--for=condition=Ready",
         "user.rabbitmq.com/grouper-events", "permission.rabbitmq.com/grouper-events",
     ])
+    if serving:
+        apply_bytes((ROOT / "knative/config/grouper-events.yaml").read_bytes())
+        run([
+            *KUBECTL, "-n", "rabbitmq", "wait", "--timeout=240s", "--for=condition=Ready",
+            "service.serving.knative.dev/grouper-event-display", "rabbitmqsource/grouper-memberships",
+        ])
+
+
+def prepare_notification_consumer(queue):
+    name = queue + "-consumer"
+    kube = [*KUBECTL, "-n", "rabbitmq"]
+    metadata = {"name": name, "namespace": "rabbitmq"}
+    if not output([*kube, "get", f"secret/{name}", "--ignore-not-found", "-o", "name"]):
+        # Knative builds the AMQP URL from these fields. Keep the password URL-safe.
+        secret = {
+            "apiVersion": "v1", "kind": "Secret",
+            "metadata": {**metadata, "labels": {"rabbitmq.com/topology-operator": "true"}},
+            "stringData": {
+                "username": name,
+                "password": secrets.token_hex(24),
+                # Knative uses the URI scheme to choose AMQPS and the separate port for the actual connection.
+                "uri": "https://rabbitmq.rabbitmq.svc.cluster.local",
+                "port": "5671",
+                "caSecretName": "rabbitmq-ca",
+            },
+        }
+        run([*kube, "create", "-f", "-"], input=json.dumps(secret).encode())
+    ref = {"name": "rabbitmq"}
+    apply([
+        {"apiVersion": "rabbitmq.com/v1beta1", "kind": "User", "metadata": metadata, "spec": {
+            "rabbitmqClusterReference": ref, "importCredentialsSecret": {"name": name},
+        }},
+        {"apiVersion": "rabbitmq.com/v1beta1", "kind": "Permission", "metadata": metadata, "spec": {
+            "rabbitmqClusterReference": ref, "userReference": {"name": name}, "vhost": "world",
+            "permissions": {"configure": "^$", "write": "^$", "read": f"^{queue}$"},
+        }},
+    ])
+    run([*kube, "wait", "--timeout=120s", "--for=condition=Ready", f"user.rabbitmq.com/{name}",
+         f"permission.rabbitmq.com/{name}"])
+
+
+def deploy_slack_source():
+    wait = [*KUBECTL, "-n", "rabbitmq", "wait", "--timeout=120s", "--for=condition=Ready"]
+    apply_bytes((ROOT / "rabbitmq/config/grouper-slack.yaml").read_bytes())
+    run([*wait, "exchange/grouper-slack", "queue/grouper-slack", "queue/grouper-slack-failed"])
+    run([*wait, "bindings.rabbitmq.com/grouper-slack"])
+    prepare_notification_consumer("grouper-slack")
+    apply_bytes((ROOT / "knative/config/slack-source.yaml").read_bytes())
+    run([*wait, "rabbitmqsource/grouper-slack"])
 
 
 def uninstall_charts():
@@ -665,6 +723,8 @@ def main(action, *args):
         deploy_rabbitmq()
     elif action == "deploy-knative":
         deploy_knative()
+    elif action == "deploy-slack-source":
+        deploy_slack_source()
     elif action == "init-api":
         init_api()
     elif action == "configure-api":

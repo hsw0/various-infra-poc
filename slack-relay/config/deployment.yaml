@@ -21,6 +21,20 @@ spec:
         - name: relay
           image: localhost/envoygateway-poc-relay:0.1.0
           imagePullPolicy: Never
+          envFrom:
+            - secretRef:
+                name: notification-consumer
+          env:
+            - name: PGHOST
+              value: postgres.poc-datastore.svc.cluster.local
+            - name: PGDATABASE
+              value: grouper
+            - name: PGUSER
+              value: svc_relay
+            - name: PGCONNECT_TIMEOUT
+              value: "5"
+            - name: PGSSLMODE
+              value: disable
           startupProbe:
             httpGet: &relay-health
               path: /healthz
@@ -46,6 +60,12 @@ spec:
           securityContext:
             runAsNonRoot: true
             readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            seccompProfile:
+              type: RuntimeDefault
       volumes:
         - name: run-notifications
           configMap:

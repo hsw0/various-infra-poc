@@ -17,7 +17,7 @@ files=(
   gateway/mounts/errors.lua
   grouper/mounts/connections/{ad,directory-loader,grouper,grouper-loader,grouper-ui,subject}.properties
   grouper/mounts/events/{grouper-loader,grouper.client}.properties
-  grouper/mounts/postgres/{employment,init,licenses,seat-requests,workflow-notifications}.sql
+  grouper/mounts/postgres/{employment,init,licenses,relay,seat-requests,workflow-notifications}.sql
   grouper/mounts/scripts/{ad-consistency-guid,bootstrap,directory-groups,employment,notifications,organization,portal-licenses,portal-workflow,scim-accounts,seed}.gsh
   grouper/templates/scim-{generic,jobs,provisioner,targets}.properties
   grouper/mounts/scripts/forms/licenseDesk.gsh

@@ -8,7 +8,7 @@
 | [Grouper 워커](../grouper/mounts/scripts/notifications.gsh) | [Backstage 알림 API](backstage-configuration.md#저장-위치와-반영-시점) | 워커가 결재 대상과 전송 기록을 관리합니다. Backstage에는 Grouper DB 접속 권한이 없습니다. |
 | [Grouper의 SCIM 연결](scim.md#연결과-조회) | 서비스별 SCIM 2.0 `Users`와 `Groups` | Grouper에는 SCIM DB 접속 권한이 없습니다. 직원 프로필에는 마지막 동기화 결과를 표시합니다. 반납과 복직은 대상 서비스에서 다시 확인합니다. |
 | Grouper와 Keycloak | AD의 LDAPS, Kerberos | [계정 식별자](ad-identity.md)를 유지합니다. 이름이나 DN을 재사용해도 이전 직원의 권한이 새 직원에게 넘어가면 안 됩니다. |
-| [Slack 중계기](../slack-relay/image/src/main.go) | Grouper ESB의 멤버십 변경과 Slack `chat.postMessage` | 채널과 토큰을 설정하지 않으면 로그만 남깁니다. 포털 결재와 실제 그룹 가입은 시점이 다릅니다. |
+| [Slack 중계기](../slack-relay/image/src/main.go) | Grouper ESB의 [멤버십 변경][esb], [RabbitMQ 발행](../grouper/image/src/java/io/syscall/identity/grouper/NotificationPublisher.java)과 Slack `chat.postMessage` | 채널과 토큰을 설정하지 않으면 로그만 남깁니다. 포털에서 결재를 마친 뒤 실제 그룹에 가입하기까지 시간이 걸릴 수 있습니다. |
 | [Headlamp](../headlamp/config/values.yaml)와 [부하 제어](../loadshed/image/metrics.go) | Kubernetes API와 `metrics.k8s.io` | 로그인한 직원과 부하 제어용 서비스 계정의 RBAC를 구분합니다. |
 | [좌석 운영 도구](../scripts/license_ws.py) | Grouper Web Services | 예산과 좌석 원장은 이 프로젝트의 Grouper 확장입니다. 원장에 기록할 때만 전용 계정으로 같은 DB의 `license` 스키마에 연결합니다. |
 
@@ -51,6 +51,5 @@
 [scim]: https://github.com/Internet2/grouper/blob/d42091e940f433106ceb8621cce734b195e7468f/grouper/src/grouper/edu/internet2/middleware/grouper/app/scim2Provisioning/GrouperScim2ApiCommands.java#L1322-L1412
 [active]: https://github.com/Internet2/grouper/blob/d42091e940f433106ceb8621cce734b195e7468f/grouper/src/grouper/edu/internet2/middleware/grouper/app/scim2Provisioning/GrouperScim2User.java#L217-L222
 [esb]: https://github.com/Internet2/grouper/blob/d42091e940f433106ceb8621cce734b195e7468f/grouper/src/grouper/edu/internet2/middleware/grouper/changeLog/esb/consumer/EsbEventType.java
-[publisher]: https://github.com/Internet2/grouper/blob/d42091e940f433106ceb8621cce734b195e7468f/grouper/src/grouper/edu/internet2/middleware/grouper/changeLog/esb/consumer/EsbHttpPublisher.java
 [pool]: https://github.com/Internet2/grouper/blob/d42091e940f433106ceb8621cce734b195e7468f/grouper/src/grouper/edu/internet2/middleware/grouper/app/loader/db/GrouperLoaderDb.java#L337-L456
 [wheel]: https://github.com/Internet2/grouper/blob/d42091e940f433106ceb8621cce734b195e7468f/grouper/src/grouper/edu/internet2/middleware/grouper/privs/PrivilegeHelper.java#L1272-L1276

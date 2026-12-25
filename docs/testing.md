@@ -82,7 +82,7 @@ uv run --frozen --package bootstrap python -m unittest discover -s test -p 'test
 bash test/start-progress.sh
 bash test/config-export.sh
 bash test/portal-state.sh
-go test slack-relay/image/src/main.go slack-relay/image/src/main_test.go
+(cd slack-relay/image/src && go test ./...)
 (cd loadshed/image && go test ./...)
 ```
 
@@ -290,7 +290,7 @@ done
 
 ### Slack 알림
 
-`go test slack-relay/image/src/main.go slack-relay/image/src/main_test.go`는 모의 Slack API로 전송 오류, 속도 제한과 중복 이벤트 처리를 검증합니다. [Grouper 필터 검사](../test/esb-membership.gsh)는 실제 로더의 필터와 중계기에 배포된 앱 목록을 비교합니다. 아래 명령을 실행해도 이벤트는 전송되지 않습니다.
+`(cd slack-relay/image/src && go test ./...)`는 모의 Slack API로 서명 검증, 전송 오류, 속도 제한과 이벤트 재전달을 검사합니다. [Grouper 필터 검사](../test/esb-membership.gsh)는 실제 로더의 필터와 중계기에 배포된 앱 목록을 비교합니다. 아래 명령을 실행해도 이벤트는 전송되지 않습니다.
 
 ```sh
 gsh=/opt/grouper/grouperWebapp/WEB-INF/bin/gsh.sh
@@ -300,7 +300,7 @@ gsh=/opt/grouper/grouperWebapp/WEB-INF/bin/gsh.sh
 
 검사에 성공하면 `Verified Grouper notification filter against relay policy`가 표시됩니다. 기본 정책에서는 VPN과 Reporting만 알림을 보냅니다. [앱 신청과 반납](#로그인한-채로-권한-반납과-만료-확인하기)을 마친 뒤 `./poc kubectl -n relay logs --tail=50 deploy/relay`에서 두 앱의 가입·탈퇴 기록을 확인하세요.
 
-과거 이벤트를 다시 보내야 한다면 실제 채널을 연결하지 않은 전용 실습 환경에서만 실행하세요. 위 코드 블록의 마지막 명령에서 `./poc exec`와 `grouper-web` 사이에 `-e ESB_TEST_URL -e ESB_TEST_SEQUENCES`를 넣습니다. 첫 번째 변수에는 실습 중계기의 `/grouper` 주소를 지정합니다. 두 번째 변수에는 변경 이력 번호를 오름차순으로 나열하고 쉼표로 구분합니다. 두 환경 변수를 내보낸 뒤 명령을 실행하세요. 전송이 끝나면 `ESB replay complete`가 표시됩니다.
+재시도가 모두 실패하면 메시지는 RabbitMQ 관리 화면의 `grouper-slack-failed` 큐에 남습니다. 원인을 해결한 뒤 같은 메시지를 `grouper-slack` exchange와 `membership.changed` routing key로 돌려보내면 됩니다. 중계기는 PostgreSQL에서 기존 전송 기록을 확인합니다.
 
 ## 이미지와 볼륨 점검
 

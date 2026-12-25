@@ -60,6 +60,11 @@ if [[ ${POC_VAULTWARDEN:-false} == true && ! -f $root/vaultwarden.env ]]; then
   printf 'VAULTWARDEN_DB_PASSWORD=%s\n' "$vaultwarden_db" >"$root/.vaultwarden.env.tmp"
   mv "$root/.vaultwarden.env.tmp" "$root/vaultwarden.env"
 fi
+if [[ ! -f $root/relay-keys ]]; then
+  printf 'NOTIFICATION_SIGNING_KEY=%s\nPGPASSWORD=%s\n' \
+    "$(openssl rand -hex 32)" "$(openssl rand -hex 24)" >"$root/.relay-keys.tmp"
+  mv "$root/.relay-keys.tmp" "$root/relay-keys"
+fi
 if ! $catalog_only; then
   (cd /poc && /poc/.venv/bin/python -m bootstrap.roster)
 fi
@@ -80,6 +85,9 @@ unset smtp
 (cd /poc && /poc/.venv/bin/python -m bootstrap.scim "$files/grouper")
 
 if ! $catalog_only; then
+  grep '^NOTIFICATION_SIGNING_KEY=' "$root/relay-keys" >"$files/notification-publisher"
+  publish grouper secret generic notification-publisher --from-env-file="$files/notification-publisher"
+  publish relay secret generic notification-consumer --from-env-file="$root/relay-keys"
   publish tests secret generic client-keys --from-file="$root/demo-accounts" --from-file="$state/kube/jwt.pem"
   publish mailpit secret generic smtp --from-file="$files/users"
   publish portal secret generic backstage-oidc --from-file="$files/backstage-oidc"

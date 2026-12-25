@@ -50,30 +50,3 @@ spec:
       apiVersion: serving.knative.dev/v1
       kind: Service
       name: grouper-event-display
----
-apiVersion: rabbitmq.com/v1beta1
-kind: User
-metadata:
-  name: grouper-events
-  namespace: grouper
-spec:
-  rabbitmqClusterReference:
-    name: rabbitmq
-    namespace: rabbitmq
----
-apiVersion: rabbitmq.com/v1beta1
-kind: Permission
-metadata:
-  name: grouper-events
-  namespace: grouper
-spec:
-  vhost: world
-  userReference:
-    name: grouper-events
-  permissions:
-    configure: "^$"
-    write: "^grouper-memberships$"
-    read: "^$"
-  rabbitmqClusterReference:
-    name: rabbitmq
-    namespace: rabbitmq

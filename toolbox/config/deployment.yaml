@@ -180,6 +180,8 @@ spec:
                 path: employment.sql
               - key: licenses.sql
                 path: licenses.sql
+              - key: relay.sql
+                path: relay.sql
               - key: seat-requests.sql
                 path: seat-requests.sql
               - key: workflow-notifications.sql

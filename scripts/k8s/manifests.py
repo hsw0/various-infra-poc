@@ -338,10 +338,14 @@ def workload(name, lab, config, *, credentials, directory=False):
             env.append({"name": "QUARKUS_OTEL_SDK_DISABLED", "value": "true"})
     if name == "grouper-worker":
         worker = pod["containers"][0]
-        if not directory and lab.get("target") in {"knative", "all"}:
-            loader = next(m for m in worker["volumeMounts"] if m.get("subPath") == "grouper-loader.properties")
-            loader["name"] = "grouper-events"
-            worker["envFrom"] = [{"prefix": "GROUPER_RABBITMQ_", "secretRef": {"name": "grouper-events-user-credentials"}}]
+        if not directory and "relay" in lab["images"]:
+            worker["envFrom"] = [
+                {"prefix": "GROUPER_RABBITMQ_", "secretRef": {"name": "grouper-events-user-credentials"}},
+                {"secretRef": {"name": "notification-publisher"}},
+            ]
+            if lab.get("target") in {"knative", "all"}:
+                loader = next(m for m in worker["volumeMounts"] if m.get("subPath") == "grouper-loader.properties")
+                loader["name"] = "grouper-events"
         else:
             pod["volumes"] = [v for v in pod["volumes"] if v["name"] != "grouper-events"]
             worker["volumeMounts"] = [m for m in worker["volumeMounts"] if m["name"] != "grouper-events"]

@@ -40,6 +40,7 @@ reconcile_employment() {
   if [[ -n $messaging_pid ]]; then
     wait_for_startup "$messaging_pid"
     messaging_pid=
+    lab deploy-slack-source
   fi
   progress worker 'Start Grouper provisioning and check the SCIM UI'
   paused=$(toolbox psql -f grouper/employment.sql -qAt)
@@ -107,10 +108,8 @@ prepare_directory() {
 }
 start_messaging() {
   lab deploy-rabbitmq
-  if $knative; then
-    progress knative 'Start Knative Serving and Eventing'
-    lab deploy-knative
-  fi
+  progress knative 'Start Knative event delivery'
+  lab deploy-knative
 }
 start_vaultwarden() {
   toolbox psql -f vaultwarden/init.sql
@@ -151,6 +150,7 @@ for group in "$@"; do
 done
 if $knative; then rabbitmq=true; fi
 if $backstage || $vaultwarden || $openbao || $rabbitmq; then grouper=true; fi
+if $grouper; then rabbitmq=true; fi
 if $grouper || $dashboards; then sso=true; fi
 if $sso; then ad=true; fi
 
@@ -209,6 +209,7 @@ if $dashboards; then
 fi
 if $grouper; then
   progress grouper 'Start Grouper, SCIM and relay'
+  toolbox psql -f grouper/relay.sql
   toolbox psql -f scim/init.sql
 
   # Provisioning jobs need the groups and license tables created below.

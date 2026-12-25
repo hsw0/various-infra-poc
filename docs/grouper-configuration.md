@@ -78,7 +78,9 @@ Backstage의 **내 서비스**와 **업무 도구**에 표시할 이름, 설명,
 
 [Backstage 알림](workflows.md#알림)은 `ext.portal_workflow_notifications`에서 결재 대기 중인 신청의 담당자와 결재 결과를 받을 신청자를 찾습니다. [전송 작업](../grouper/mounts/scripts/notifications.gsh)은 수신자를 GUID로 기록하고 전송 직전에 사내 아이디를 조회합니다.
 
-[Slack 채널 알림](workflows.md#slack-채널로-전달하려면)은 `application.notifications`에 `{event: MembershipChanged, provider: Slack}`을 지정한 앱에 보냅니다. 기본 대상은 VPN과 Reporting입니다. SCIM 서비스의 계정을 자동으로 생성할 직원은 해당 `AccessPolicy`의 `spec.accountProvisioningGroup`으로 지정합니다. 클러스터에 직접 관리하는 기존 정책은 `PORTAL_CATALOG_SOURCE=cluster`로 기동하기 전에 이 필드로 옮기세요.
+사내 앱의 `spec.application.notifications`에 `{event: MembershipChanged, provider: Slack}`을 지정하면 가입·탈퇴 기록이 중계기 로그에 남습니다. 기본 대상은 VPN과 경영 지표 열람(Reporting)입니다. [Slack 채널에 전송](workflows.md#slack-채널로-전달하려면)하려면 별도 설정이 필요합니다.
+
+SCIM 서비스에서 직원 계정을 자동으로 생성하려면 해당 `AccessPolicy`의 `spec.accountProvisioningGroup`으로 대상 직원을 지정합니다. 클러스터에서 직접 관리하는 기존 정책은 `PORTAL_CATALOG_SOURCE=cluster`로 시작하기 전에 이 필드로 옮기세요.
 
 ### 기존 서비스의 정책을 바꾸기 전
 
