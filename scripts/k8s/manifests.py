@@ -101,6 +101,7 @@ CONFIG_SOURCES = {
     "tests-code": "tests",
     "toolbox-bootstrap": "bootstrap",
     "toolbox-kubeconfig": "toolbox/config",
+    "vaultwarden-config": "vaultwarden/mounts",
     "vaultwarden-sql": "vaultwarden/mounts/postgres",
 }
 

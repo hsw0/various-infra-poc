@@ -36,8 +36,8 @@ spec:
             - secretRef:
                 name: vaultwarden-oidc
           env:
-            - name: DOMAIN
-              value: https://vaultwarden.poc.localhost:8443
+            - name: ENV_FILE
+              value: /run/configmaps/vaultwarden/vaultwarden.env
             - name: ROCKET_PORT
               value: "8080"
             - name: VAULTWARDEN_DB_PASSWORD
@@ -47,28 +47,8 @@ spec:
                   key: VAULTWARDEN_DB_PASSWORD
             - name: DATABASE_URL
               value: postgresql://svc_vaultwarden:$(VAULTWARDEN_DB_PASSWORD)@postgres.poc-datastore.svc.cluster.local:5432/vaultwarden
-            - name: SSO_ENABLED
-              value: "true"
-            - name: SSO_ONLY
-              value: "true"
-            - name: SIGNUPS_ALLOWED
-              value: "false"
-            - name: SSO_SIGNUPS_MATCH_EMAIL
-              value: "false"
-            - name: INVITATIONS_ALLOWED
-              value: "false"
-            - name: DISABLE_ICON_DOWNLOAD
-              value: "true"
             - name: UMASK
               value: "0077"
-            - name: IP_HEADER
-              value: X-Real-IP
-            - name: SSO_AUTHORITY
-              value: https://sso.poc.localhost:8443/realms/world
-            - name: SSO_CLIENT_ID
-              value: vaultwarden
-            - name: SSO_SCOPES
-              value: email profile
             - name: SSL_CERT_FILE
               value: /run/configmaps/trust/gateway.pem
             - name: SSL_CERT_DIR
@@ -107,6 +87,9 @@ spec:
             - name: ca-trust
               mountPath: /run/configmaps/trust
               readOnly: true
+            - name: config
+              mountPath: /run/configmaps/vaultwarden
+              readOnly: true
       volumes:
         - name: data
           persistentVolumeClaim:
@@ -114,6 +97,12 @@ spec:
         - name: tmp
           emptyDir:
             medium: Memory
+        - name: config
+          configMap:
+            name: vaultwarden-config
+            items:
+              - key: vaultwarden.env
+                path: vaultwarden.env
         - name: ca-trust
           projected:
             sources:

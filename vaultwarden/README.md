@@ -2,7 +2,9 @@
 
 [Vaultwarden](https://github.com/dani-garcia/vaultwarden)은 Bitwarden 클라이언트와 호환되는 자체 호스팅 금고입니다. 공식 컨테이너 이미지와 이 저장소의 Kubernetes 매니페스트로 실행합니다. Envoy Gateway가 HTTPS를 처리합니다.
 
-기존 PostgreSQL 인스턴스에 `vaultwarden` 데이터베이스와 전용 계정 `svc_vaultwarden`을 만듭니다. 계정과 금고 항목은 PostgreSQL에 저장됩니다. `vaultwarden-data` PVC는 첨부 파일, Send 파일, 서버 서명 키를 `/data`에 보존합니다. 백업할 때는 DB와 이 PVC가 모두 필요합니다.
+## 처음 로그인하기
+
+아래 명령은 로컬 kind 환경을 기준으로 합니다. Cloud에서는 CA 경로를 `.local/codex-cloud/ca.pem`으로 바꾸세요.
 
 ```sh
 ./start.sh vaultwarden
