@@ -213,14 +213,30 @@ def main():
         quotas = check(token, "api/v1/namespaces/kube-system/resourcequotas", 200)
         assert quotas["kind"] == "ResourceQuotaList"
         assert_headlamp_view(check(token, HEADLAMP_BINDING, 200))
+        # Flux Overview reads the distribution version and bootstrap owner from this CRD.
+        crds = "apis/apiextensions.k8s.io/v1/customresourcedefinitions"
+        labels = check(token, f"{crds}/gitrepositories.source.toolkit.fluxcd.io", 200)["metadata"]["labels"]
+        assert labels["app.kubernetes.io/version"]
+        assert labels["kustomize.toolkit.fluxcd.io/name"] == "flux-system"
+        assert labels["kustomize.toolkit.fluxcd.io/namespace"] == "flux-system"
+        for api, resource in (
+            ("source.toolkit.fluxcd.io/v1", "gitrepositories"),
+            ("source.extensions.fluxcd.io/v1beta1", "artifactgenerators"),
+            ("kustomize.toolkit.fluxcd.io/v1", "kustomizations"),
+            ("helm.toolkit.fluxcd.io/v2", "helmreleases"),
+        ):
+            assert check(token, f"apis/{api}/{resource}", 200)["items"]
+            assert not allowed(token, "patch", resource, api.split("/")[0])
         assert allowed(token, "list", "nodes", "metrics.k8s.io")
         for verb in ("get", "list", "watch"):
+            assert allowed(token, verb, "providers", "notification.toolkit.fluxcd.io")
             assert not allowed(token, verb, "secrets")
         assert not allowed(token, "patch", "deployments", "apps")
+        assert not allowed(token, "patch", "providers", "notification.toolkit.fluxcd.io")
         assert not allowed(token, "delete", "secrets")
         assert not allowed(token, "create", "pods/exec")
         assert not allowed(token, "get", "nodes/proxy")
-        print(user, "can inspect node metrics without access to Secrets, writes or Pod exec")
+        print(user, "can inspect Flux and node metrics without access to Secrets, writes or Pod exec")
     admin = login("admin", "kubernetes", "http://localhost:8000")
     assert allowed(admin, "*", "*", "*")
     print("Kubernetes grants admin cluster-wide access")

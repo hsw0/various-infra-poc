@@ -1269,6 +1269,10 @@ class KubernetesLab(unittest.TestCase):
         projections = [s for v in pod["volumes"] for s in v.get("projected", {}).get("sources", [])]
         self.assertEqual([s["serviceAccountToken"]["audience"] for s in projections if "serviceAccountToken" in s], ["headlamp"])
         self.assertIn({"clusterTrustBundle": {"name": "gateway", "path": "gateway.pem"}}, projections)
+        plugin, = [v["image"] for v in pod["volumes"] if v["name"] == "flux"]
+        self.assertRegex(plugin["reference"], r"^ghcr.io/headlamp-k8s/headlamp-plugin-flux:v[0-9.]+@sha256:[a-f0-9]{64}$")
+        self.assertIn({"name": "flux", "mountPath": "/headlamp/plugins", "subPath": "plugins", "readOnly": True},
+                      container["volumeMounts"])
 
     def test_official_charts_use_native_selectors_and_manual_metrics(self):
         collector_service = next(s for s in services() if s["metadata"]["name"] == "otel-collector")

@@ -26,6 +26,10 @@ env:
   - name: XDG_CONFIG_HOME
     value: /tmp
 volumeMounts:
+  - name: flux
+    mountPath: /headlamp/plugins
+    subPath: plugins
+    readOnly: true
   - name: tmp
     mountPath: /tmp
   - name: kubernetes
@@ -35,6 +39,10 @@ volumeMounts:
     mountPath: /run/configmaps/trust
     readOnly: true
 volumes:
+  - name: flux
+    image:
+      reference: ghcr.io/headlamp-k8s/headlamp-plugin-flux:v0.7.0@sha256:636c7a5ae0d4eb196c192f8f1cde06f20f1f5ebdf1863f6e57d22444d8b8360c
+      pullPolicy: IfNotPresent
   - name: ca-trust
     projected:
       sources:

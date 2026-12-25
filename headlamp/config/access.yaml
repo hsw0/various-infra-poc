@@ -52,19 +52,27 @@ rules:
       - extension.envoygateway.syscall.io
       - external-secrets.io
       - flows.knative.dev
+      - fluxcd.controlplane.io
       - gateway.envoyproxy.io
       - gateway.networking.k8s.io
       - gateway.networking.x-k8s.io
       - generators.external-secrets.io
+      - helm.toolkit.fluxcd.io
+      - image.toolkit.fluxcd.io
+      - infra.contrib.fluxcd.io
       - k3s.cattle.io
+      - kustomize.toolkit.fluxcd.io
       - messaging.knative.dev
       - monitoring.coreos.com
       - networking.internal.knative.dev
+      - notification.toolkit.fluxcd.io
       - operator.knative.dev
       - portal.syscall.io
       - rabbitmq.com
       - serving.knative.dev
       - sinks.knative.dev
+      - source.extensions.fluxcd.io
+      - source.toolkit.fluxcd.io
       - sources.knative.dev
     resources: ["*"]
     verbs: [get, list, watch]

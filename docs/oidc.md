@@ -128,7 +128,10 @@ Envoy의 `remote_address`에서 IP 대역을 구합니다. IPv4 매핑 IPv6 주�
 
 1. **Overview**에서 노드와 이벤트를 확인합니다. 경고가 없을 때는 **Only warnings**를 끄면 일반 이벤트도 표시됩니다.
 2. [HTTPRoute 목록](https://headlamp.poc.localhost:8443/c/main/httproutes)에서 `poc-gateway` 네임스페이스의 라우트를 찾습니다. 두 계정 모두 워크로드와 Pod 로그, 네트워크, 스토리지, RBAC 설정을 조회할 수 있습니다.
-3. [데모 조회 역할](../headlamp/config/access.yaml)은 `idp:alice`와 `idp:bob`에만 연결됩니다. 등록한 API 그룹은 모든 리소스를 읽을 수 있습니다. 코어 API는 Secret과 대화형 세션, 프록시를 제외하기 위해 읽을 리소스를 명시합니다.
+3. [Flux 플러그인](https://github.com/headlamp-k8s/plugins/tree/main/flux#readme)의 **Overview**는 `GitRepository` CRD에서 Flux 버전과 관리 주체를 읽어 `Bootstrapped` 상태를 표시합니다. 다른 네임스페이스의 Helm 릴리스가 보이지 않으면 **Show → All Resources**를 선택하세요. **Kustomizations**와 **HelmReleases**에서 개별 배포 상태를 확인할 수 있습니다.
+4. [데모 조회 역할](../headlamp/config/access.yaml)은 `idp:alice`와 `idp:bob`에만 연결됩니다. 두 계정은 코어 API를 제외하고 이 역할에 명시한 API 그룹의 모든 리소스를 읽을 수 있습니다. 코어 API에서는 읽을 리소스를 명시해 Secret과 대화형 세션, 프록시를 제외합니다. Flux 동기화 요청이나 리소스 변경은 할 수 없습니다.
+
+플러그인은 구버전 API와 설치하지 않은 선택 API도 조회합니다. 예를 들어 HelmRelease의 `v2beta1` 요청이 `404`여도 `v2`가 `200`이면 목록이 표시됩니다. 알림 컨트롤러가 없는 클러스터에서는 `providers` 요청도 `404`입니다.
 
 노드 메트릭을 조회할 권한이 있어도 CPU와 메모리 그래프는 비어 있을 수 있습니다. 이 실습에는 Metrics Server가 없습니다. [부하 실험용 API](poc-infra.md#podmetrics)는 실험 대상 Pod 두 개의 CPU 값만 반환합니다.
 

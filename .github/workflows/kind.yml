@@ -141,6 +141,12 @@ jobs:
           ./poc kubectl get nodes
           ./poc kubectl -n portal rollout status deployment/backstage --timeout=90s
           test ! -e "$KUBECONFIG"
+      - name: Check the Flux plugin served by Headlamp
+        run: |
+          curl --noproxy '*' --cacert .local/kind/ca.pem \
+            --resolve headlamp.poc.localhost:8443:127.0.0.1 -fsS \
+            https://headlamp.poc.localhost:8443/plugins |
+            jq -e 'any(.[]; .path == "plugins/flux")'
       - name: Check Vaultwarden through the HTTPS Gateway
         run: |
           curl --noproxy '*' --cacert .local/kind/ca.pem \
