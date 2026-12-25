@@ -74,10 +74,13 @@ Keycloak은 로그인할 때 **직원이 해당 앱을 열 수 있는지** 확�
 | [데이터 연구 자료 열람](https://data-research.poc.localhost:8443/) | `data-research` | `Portal-DataResearch` |
 | [Vaultwarden 웹 금고](https://vaultwarden.poc.localhost:8443/#/sso?identifier=00000000-01DC-01DC-01DC-000000000000) | `vaultwarden` | `Portal-Vaultwarden` |
 | [RabbitMQ 관리 화면](https://rabbitmq.poc.localhost:8443/) | `rabbitmq` | `Portal-RabbitMQ`, `RabbitMQ Administrators` |
+| [OpenBao](https://openbao.poc.localhost:8443/ui/) | `openbao` | `Portal-OpenBao`, `OpenBao Administrators` |
 
 [groups.yaml](mounts/realms/world/groups.yaml)에서 직원과 관리자 그룹에 역할을 연결합니다. 포털에서 신청하는 앱은 [권한 원장](../portal/config/permissions.yaml)에서 설정을 생성합니다. 예를 들어 Bob이 김민지의 VPN 신청을 승인하면 [Grouper가 AD 그룹을 갱신](../docs/grouper-configuration.md#사내-앱-권한을-ad에-반영하는-과정)합니다. 김민지는 다음에 로그인할 때 `/ldap/Portal-VPN` 그룹을 통해 `vpn`의 `signin` 역할을 받습니다.
 
-**요청 한도 데모**는 외주 직원도 사용할 수 있습니다. 이 앱도 [OIDC 로그인과 테넌트 검증](../docs/oidc.md#인증-코드-교환과-jwt-검증)을 거칩니다. 기존 환경에서 역할을 없앨 때는 그룹 연결과 앱의 역할 정의를 모두 지우세요. [설정 적용 스크립트](mounts/reconcile.sh)가 기존 역할을 보존하므로 관리 콘솔의 **Clients → shedding-client → Roles**에 `signin`이 남아 있다면 `shedding-client`의 `signin` 역할만 삭제합니다.
+`RabbitMQ Administrators`와 `OpenBao Administrators`는 각 앱의 `signin`과 `administrator` 역할을 모두 받습니다. 포털에서 가입을 승인하는 `Portal-*` 그룹은 `signin`만 받습니다.
+
+**요청 한도 데모**는 외주 직원도 사용할 수 있습니다. 이 앱도 [OIDC 로그인과 테넌트 검증](../docs/oidc.md#인증-코드-교환과-jwt-검증)을 거칩니다. 기존 환경에서 역할을 없앨 때는 그룹 연결과 앱의 역할 정의를 모두 지우세요. [설정 적용 스크립트](mounts/reconcile.sh)는 기존 역할을 보존합니다. 관리 콘솔의 **Clients → shedding-client → Roles**에 `signin`이 남아 있다면 `shedding-client`의 `signin` 역할만 삭제하세요.
 
 표에 있는 앱은 모두 `alwaysDisplayInConsole: true`로 등록하므로 [계정 콘솔](https://sso.poc.localhost:8443/realms/world/account/applications)에서 처음 쓰는 앱도 찾을 수 있습니다. 사용자가 앱 링크를 열면 Keycloak이 로그인 권한을 검사합니다. 앱 안에서 쓸 수 있는 권한은 별도로 확인합니다. 예를 들어 Headlamp에는 재직 중인 직원이 로그인할 수 있습니다. [라우트 조회 권한](../docs/oidc.md#headlamp에서-라우트-보기)은 Alice와 Bob에게 부여합니다.
 

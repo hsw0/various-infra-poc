@@ -25,3 +25,24 @@
 ./poc kubectl -n vault exec vault-0 -- bao status
 ./poc kubectl -n vault logs vault-0 --tail=50
 ```
+
+## 감사 로그
+
+요청의 `Accept`, `Content-Type`과 `world/transit`의 `hash_algorithm`, `signature_algorithm`, `key_version`, `prehashed`는 원문으로 기록합니다. KV 데이터나 Transit의 입력·컨텍스트·서명에 들어 있는 문자열에는 기본 HMAC 처리를 유지합니다. 인증 헤더와 쿠키는 감사 헤더 허용 목록에서 제외합니다.
+
+새로 만든 금고는 초기화 과정에서 위 설정을 적용합니다. 기존 금고에 반영할 때만 `BAO_ADDR`와 `BAO_CACERT`를 설정하고 `bao` CLI의 OIDC 관리자 세션에서 아래 명령을 실행하세요.
+
+```sh
+bao write sys/config/auditing/request-headers/accept hmac=false
+bao write sys/config/auditing/request-headers/content-type hmac=false
+bao write world/sys/mounts/transit/tune \
+  audit_non_hmac_request_keys=hash_algorithm,signature_algorithm,key_version,prehashed
+```
+
+Keycloak의 `OpenBao Administrators` 그룹이 반영된 다음 같은 세션에서 기존 관리자 역할의 조건과 수명을 갱신합니다. 이후 로그인에서 새 조건이 적용됩니다.
+
+```sh
+bao read -format=json auth/oidc/role/admin |
+  jq '.data | .bound_claims = {openbao_roles: ["administrator"]} | .token_explicit_max_ttl = 1800' |
+  bao write auth/oidc/role/admin -
+```

@@ -60,7 +60,7 @@ class ToolConfig(unittest.TestCase):
     clients = {client["clientId"]: client for client in self.keycloak["clients"]}
     grants = {group: row["directoryGroup"] for group, row in self.requests.items() if "directoryGroup" in row}
     self.assertCountEqual(grants, ["access:" + name for name in self.apps])
-    self.assertCountEqual(roles, [*grants.values(), "RabbitMQ Administrators"])
+    self.assertCountEqual(roles, [*grants.values(), *tool_clients.ADMIN_GROUPS.values()])
     self.assertCountEqual(clients, [app["client"] for app in self.apps.values()])
     self.assertEqual(len(self.policies), len(self.apps) - len(tool_clients.NATIVE_CLIENTS))
     for name, spec in self.apps.items():
@@ -70,8 +70,9 @@ class ToolConfig(unittest.TestCase):
         self.assertEqual(directory, "Portal-" + name)
         self.assertEqual(roles[directory], {app: ["signin"]})
         client_roles = [{"name": "signin"}]
-        if app == "rabbitmq":
-            client_roles.append({"name": "administrator"})
+        if app in tool_clients.ADMIN_GROUPS:
+          client_roles.append({"name": "administrator"})
+          self.assertEqual(roles[tool_clients.ADMIN_GROUPS[app]], {app: ["signin", "administrator"]})
         self.assertEqual(self.keycloak["roles"]["client"][app], client_roles)
         client = clients[app]
         self.assertEqual(name, client["name"])

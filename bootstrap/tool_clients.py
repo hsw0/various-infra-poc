@@ -6,6 +6,7 @@ from string import Template
 import yaml
 
 NATIVE_CLIENTS = {"vaultwarden", "rabbitmq", "openbao"}
+ADMIN_GROUPS = {"rabbitmq": "RabbitMQ Administrators", "openbao": "OpenBao Administrators"}
 
 
 def render(applications: dict, root: Path) -> dict:
@@ -21,9 +22,9 @@ def render(applications: dict, root: Path) -> dict:
         clients.append(yaml.safe_load(template.substitute(name=name, client=client)))
         roles[client] = [{"name": "signin"}]
         groups.append({"name": "Portal-" + name, "clientRoles": {client: ["signin"]}})
-        if client == "rabbitmq":
+        if client in ADMIN_GROUPS:
             roles[client].append({"name": "administrator"})
-            groups.append({"name": "RabbitMQ Administrators", "clientRoles": {client: ["signin", "administrator"]}})
+            groups.append({"name": ADMIN_GROUPS[client], "clientRoles": {client: ["signin", "administrator"]}})
     return {
         "realm": "world",
         "clients": clients,

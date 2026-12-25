@@ -122,8 +122,8 @@ class KeycloakConfig(unittest.TestCase):
       self.assertEqual(config["realm"], "world")
       restricted = {c["clientId"] for c in config["clients"]} - {"shedding-client"}
       roles = {name: [{"name": "signin"}] for name in restricted}
-      if "rabbitmq" in roles:
-        roles["rabbitmq"].append({"name": "administrator"})
+      for client in roles.keys() & {"rabbitmq", "openbao"}:
+        roles[client].append({"name": "administrator"})
       self.assertEqual(config.get("roles", {}).get("client", {}), roles)
       for client in config["clients"]:
         name = client["clientId"]
@@ -176,6 +176,7 @@ class KeycloakConfig(unittest.TestCase):
     self.assertEqual(group_roles(self.generated), {
       **{"Portal-" + name: {app: ["signin"]} for app, name in self.tools.items()},
       "RabbitMQ Administrators": {"rabbitmq": ["signin", "administrator"]},
+      "OpenBao Administrators": {"openbao": ["signin", "administrator"]},
     })
 
   def test_signin_policy(self):

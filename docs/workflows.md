@@ -32,6 +32,8 @@
 | Figma · 제품 디자인 | `access:figma:ProductDesign` | 전 직원 | `ella.shin` |
 | Figma · 브랜드 디자인 | `access:figma:Brand` | 전 직원 | `ian.yoo` |
 
+Vaultwarden, RabbitMQ, OpenBao는 `admin`이 신청을 승인합니다. 포털에서 받는 권한은 [앱 로그인 권한](../keycloak/README.md#앱-로그인-권한-변경)입니다. RabbitMQ와 OpenBao의 관리자 권한은 별도 AD 그룹에서 부여합니다.
+
 [좌석 신청](licenses.md)을 검토할 때는 등급과 월 예산을 함께 확인합니다. 승인 전에는 신청자가 직접 취소할 수 있습니다. 이미 사용 중인 좌석을 반납하려면 다시 승인을 받아야 합니다.
 
 | 맡은 일 | Grouper 담당자 그룹 | 기본 구성원 |

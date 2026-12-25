@@ -4,6 +4,7 @@ global:
 injector:
   enabled: false
 server:
+  configAnnotation: true
   image:
     registry: quay.io
     repository: openbao/openbao

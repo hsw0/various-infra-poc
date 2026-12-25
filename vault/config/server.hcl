@@ -55,6 +55,18 @@ plugin "auth" "gcp" {
 }
 
 initialize "setup" {
+  request "audit-accept" {
+    operation = "update"
+    path      = "sys/config/auditing/request-headers/accept"
+    data      = { hmac = false }
+  }
+
+  request "audit-content-type" {
+    operation = "update"
+    path      = "sys/config/auditing/request-headers/content-type"
+    data      = { hmac = false }
+  }
+
   request "world" {
     operation = "update"
     path      = "sys/namespaces/world"
@@ -70,7 +82,13 @@ initialize "setup" {
   request "transit" {
     operation = "update"
     path      = "world/sys/mounts/transit"
-    data      = { type = "transit" }
+    data      = {
+      type = "transit"
+      config = {
+        # Transit defines these parameters. KV may contain arbitrary keys at any depth.
+        audit_non_hmac_request_keys = ["hash_algorithm", "signature_algorithm", "key_version", "prehashed"]
+      }
+    }
   }
 
   request "transit-keys" {
@@ -148,9 +166,9 @@ POLICY
       user_claim   = "sub"
       oidc_scopes  = ["email", "profile"]
       bound_audiences = ["openbao"]
-      bound_claims = { openbao_roles = ["signin"], email = "admin@example.org", email_verified = true }
+      bound_claims = { openbao_roles = ["administrator"] }
       token_policies = ["portal-admin"]
-      token_explicit_max_ttl = "1h"
+      token_explicit_max_ttl = "30m"
       allowed_redirect_uris = ["https://openbao.poc.localhost:8443/ui/vault/auth/oidc/oidc/callback", "http://localhost:8250/oidc/callback"]
     }
   }
