@@ -76,7 +76,15 @@ kind version
 | `./start.sh knative` | `grouper`에 [Knative Serving과 멤버십 이벤트 실습](../knative/README.md), OpenTelemetry Collector, Aspire를 추가합니다. |
 | `./start.sh all` | 위 서비스를 모두 시작합니다. [통합 테스트](testing.md)는 별도로 실행합니다. |
 
-Flux는 앱을 병렬로 배포합니다. 처음에는 Pod가 Secret을 기다리거나 DB 계정이 만들어질 때까지 재시작할 수 있습니다. 카탈로그를 만든 뒤에는 PostgreSQL과 AD가 각각 준비되는 대로 Flux가 해당 초기화 Job을 시작합니다. 선택한 서비스와 Helm 릴리스 확인이 끝나면 `Ready`가 표시됩니다.
+처음에는 Pod가 Secret이나 ConfigMap을 기다릴 수 있습니다. 카탈로그를 만든 뒤 PostgreSQL과 AD가 각각 준비되는 대로 Flux가 초기화 Job을 실행합니다. SCIM API와 관리 화면은 이번 실행에서 DB 계정을 만든 뒤 배포합니다. 관리 화면은 [Keycloak 초기화 Job](../keycloak/README.md#적용과-확인)이 `world`의 OIDC 발급자를 확인할 때까지 기다립니다.
+
+한 묶음에서 다른 묶음으로 바꿔도 앞서 띄운 서비스는 계속 실행됩니다. 예를 들어 `gateway-tests`를 마치고 `scim`을 점검할 때는 다음 순서로 공통 서비스만 남겨 둘 수 있습니다.
+
+```sh
+./stop.sh limits
+./stop.sh dashboards
+./start.sh scim
+```
 
 ### 종료와 재시작
 

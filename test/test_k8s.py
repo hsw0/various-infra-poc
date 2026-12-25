@@ -149,7 +149,7 @@ class NativeResources(unittest.TestCase):
                         continue
                     meta = obj["metadata"]
                     name = meta["name"]
-                    if obj["kind"] == "Job":
+                    if obj["kind"] == "Job" and meta.get("namespace") == "toolbox":
                         stage = path.stem.removeprefix("init-")
                         self.assertEqual(engine.JOBS[stage], str(path.relative_to(ROOT)))
                         name = name.replace("${STAGE}", stage)
@@ -472,7 +472,8 @@ class NodeRuntime(unittest.TestCase):
             config = Path(subprocess.check_output(["python3", "scripts/export_config.py", tmp],
                                                   text=True, cwd=ROOT).strip())
             for target in ("toolbox", "core", "sso", "all"):
-                lab = {"images": image_refs(target), "aliases": [], "target": target, "portal": target == "all"}
+                lab = {"images": image_refs(target), "aliases": [], "target": target, "run_id": "start1",
+                       "portal": target == "all"}
                 files = plan.foundation(target)
                 self.assertEqual("sync/application-secrets.yaml" in files, target != "toolbox")
                 files.update(plan.applications(lab, config, {}))
@@ -489,13 +490,32 @@ class NodeRuntime(unittest.TestCase):
                         sync[name] = obj["spec"]
                 for name in lab["images"].keys() & manifests.WORKLOAD_FILES.keys():
                     self.assertNotIn("suspend", sync[name])
-                    self.assertNotIn("dependsOn", sync[name])
+                    if name not in flux.WORLD_CLIENTS:
+                        self.assertNotIn("dependsOn", sync[name])
                     self.assertEqual(sync[name].get("wait", False),
-                                     name in {"toolbox", "ad", "postgres", "mock-metrics"})
+                                     name in {"toolbox", "ad", "postgres", "keycloak", "mock-metrics"})
+                if "keycloak" in sync:
+                    settings = sync["keycloak"]["postBuild"]["substitute"]
+                    self.assertEqual(settings["RUN_ID"], "start1")
+                    self.assertEqual(settings["KEYCLOAK_IMAGE"], lab["images"]["keycloak"])
+                    self.assertEqual(settings["OIDC_ISSUER"], flux.ENDPOINTS["OIDC_ISSUER"])
+                    job, server = yaml.safe_load_all(files[flux.directory("keycloak") + "/resources.yaml"])
+                    self.assertEqual(job["metadata"]["namespace"], "keycloak")
+                    self.assertEqual(server["kind"], "Deployment")
+                    realm, = job["spec"]["template"]["spec"]["containers"]
+                    self.assertIn("--realm-only", realm["command"])
+                    self.assertNotIn("envFrom", realm)
+                    env = {item["name"]: item.get("value") for item in realm["env"]}
+                    self.assertEqual(env["KEYCLOAK_AVAILABILITYCHECK_ENABLED"], "true")
+                if target == "all":
+                    for app in ("scim-server-ui-spring", "grouper-web", "backstage", "vaultwarden",
+                                "vault", "rabbitmq", "aspire-dashboard", "headlamp", "relay"):
+                        self.assertIn({"name": "keycloak", "namespace": "keycloak"}, sync[app]["dependsOn"], app)
+                    self.assertNotIn("dependsOn", sync["gateway"])
                 for name, spec in sync.items():
                     self.assertEqual(spec["sourceRef"], {"name": name, "kind": "ExternalArtifact"})
                     for dep in spec.get("dependsOn", []):
-                        self.assertIn(dep["name"], sync.keys() | {"foundation", "controllers", "crds"})
+                        self.assertIn(dep["name"], sync.keys() | {"foundation", "configuration", "controllers", "crds"})
                         self.assertEqual(dep.get("namespace", flux.namespace(name)), flux.namespace(dep["name"]))
                 self.assertEqual("vault" in sync, target == "all")
                 self.assertEqual("keycloak" in sync, target in {"all", "sso"})
@@ -550,6 +570,11 @@ class NodeRuntime(unittest.TestCase):
             get.return_value = f"{secret}\n{volume}\n"
             engine.install("valkey")
             publish.assert_called_once()
+
+    def test_standalone_headlamp_update_keeps_the_world_dependency(self):
+        files = flux.release("headlamp", manifests.chart_values("headlamp", {"aliases": []}))
+        spec = yaml.safe_load(files["sync/headlamp.yaml"])["spec"]
+        self.assertEqual(spec["dependsOn"], [{"name": "keycloak", "namespace": "keycloak"}])
 
     def test_shutdown_stops_gateway_controller_first_and_preserves_other_dependencies(self):
         obj = {"spec": {"selector": {"matchLabels": {"app.kubernetes.io/name": "example"}}}}

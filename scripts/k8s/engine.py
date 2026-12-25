@@ -120,6 +120,7 @@ def prepare(target):
     lab = {
         "images": refs,
         "portal": portal_notifications(refs),
+        "run_id": secrets.token_hex(5),
         "target": target,
         "aliases": manifests.host_aliases(ips),
         "revisions": revisions,
@@ -217,8 +218,8 @@ def install(name):
     if name not in upstream.CHARTS:
         sys.exit(f"Unknown component: {name}")
     lab = json.loads(STATE.read_bytes()) if STATE.is_file() else None
-    if name == "headlamp" and not lab:
-        sys.exit("Initialize the lab with ./poc up dashboards first.")
+    if name == "headlamp" and (not lab or not flux.git("ls-tree", "--name-only", "HEAD", "--", "sync/keycloak.yaml")):
+        sys.exit("Initialize Keycloak with ./start.sh dashboards first.")
     if name == "valkey":
         required = ("secret/valkey-users", "persistentvolumeclaim/valkey-data")
         found = output([*GATEWAY, "get", *required, "--ignore-not-found", "-o", "name"]).splitlines()
@@ -306,7 +307,8 @@ def refresh(lab, names):
     files = {}
     for name in names:
         files.update(plan.workload(name, lab, versions))
-    flux.publish(files)
+    # The first refresh can precede creation of the Keycloak keytab.
+    flux.publish(files, wait_for=[name for name in names if name != "keycloak" and name not in flux.WORLD_CLIENTS])
 
 
 def renew_clients(catalog):

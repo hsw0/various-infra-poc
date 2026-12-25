@@ -151,7 +151,9 @@ uv run --frozen --package bootstrap python -m unittest discover -s test -p test_
 - **Keycloak 설정이나 앱 클라이언트 템플릿을 바꿨다면** `./start.sh sso`로 적용합니다. 이 명령은 이미 승인된 앱의 클라이언트 설정을 현재 템플릿으로 다시 만듭니다. Keycloak이 실행 중이면 `./poc exec keycloak bash /run/configmaps/keycloak/reconcile.sh`로 이미 마운트한 파일을 다시 적용할 수 있습니다. 기본 이미지에 포함된 [LDAP 공급자 패치](immutable-id.md)를 직접 수정했다면 이미지를 먼저 다시 빌드해야 합니다.
 - **권한 원장에서 앱이나 승인 규칙을 바꿨다면** `./start.sh backstage`로 Grouper 검증을 거쳐 반영합니다.
 
-[reconcile.sh](mounts/reconcile.sh)는 먼저 `master`와 AD 공급자를 준비합니다. 공급자를 만들 때 Keycloak은 `krbPrincipalAttribute=userPrincipalName`을 설정합니다. 이 실습에서는 이메일 도메인과 [Kerberos 영역](mounts/krb5.conf)이 달라 이 설정이 맞지 않습니다. 두 번째로 설정을 적용할 때 `krbPrincipalAttribute`를 비워 `sAMAccountName@DIRECTORY.POC.TEST`로 인증합니다. [그룹과 사용자를 GUID로 동기화](immutable-id.md)한 뒤 클라이언트를 만들고 해당 그룹에 역할을 연결합니다.
+Keycloak 서버가 준비되면 [초기화 Job](config/init-realm.yaml)이 [reconcile.sh](mounts/reconcile.sh)를 `--realm-only`로 실행합니다. 스크립트는 `master`와 `world`의 정책, 인증 흐름, 사용자 프로필, `scim-ui` 클라이언트를 적용합니다. 이어 공개 HTTPS 주소에서 OIDC 검색 문서를 받아 발급자가 [공통 설정](../k8s/config/endpoints.yaml)의 `OIDC_ISSUER`와 같은지 확인합니다. 이 검사가 끝나야 Flux가 SCIM 관리 UI를 배포합니다. 검사에 실패하면 `./poc kubectl -n keycloak get jobs`에서 `init-keycloak-`으로 시작하는 Job을 찾아 로그를 확인하세요.
+
+AD 사용자의 Consistency GUID가 준비되면 `--integrations-only`로 LDAP, 나머지 클라이언트와 데모 IdP를 설정합니다. 공급자를 만들 때 Keycloak은 `krbPrincipalAttribute=userPrincipalName`을 설정합니다. 이 실습에서는 이메일 도메인과 [Kerberos 영역](mounts/krb5.conf)이 달라 이 설정이 맞지 않습니다. 두 번째로 설정을 적용할 때 `krbPrincipalAttribute`를 비워 `sAMAccountName@DIRECTORY.POC.TEST`로 인증합니다. [그룹과 사용자를 GUID로 동기화](immutable-id.md)한 뒤 클라이언트를 만들고 해당 그룹에 역할을 연결합니다.
 
 설정을 다시 적용하면 YAML에 명시한 값은 파일 기준으로 돌아가고 [생략한 값은 유지](https://github.com/adorsys/keycloak-config-cli/blob/v6.6.0/src/main/java/de/adorsys/keycloak/config/service/ClientImportService.java#L229-L239)됩니다. 이미 켜진 서비스 계정을 끄려면 `serviceAccountsEnabled: false`를 명시합니다. `IMPORT_MANAGED_CLIENTSCOPEMAPPING=no-delete`는 Backstage의 역할 범위를 적용할 때 내장 `account-console`의 `view-groups`와 `manage-account`를 보존합니다. 앱을 폐기할 때는 `no-delete`로 남을 수 있는 클라이언트, 그룹, 역할과 역할 범위를 따로 점검합니다.
 

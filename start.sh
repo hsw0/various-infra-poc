@@ -103,9 +103,9 @@ if selected keycloak; then
   progress identity 'Wait for the scheduled AD identity check'
   lab wait grouper-worker
   wait_for_directory adConsistencyGuidInitializer
-  progress sso 'Reconcile Keycloak realms and clients'
+  progress sso 'Wait for the world realm and configure directory federation and clients'
   lab wait keycloak
-  lab exec -T keycloak bash /run/configmaps/keycloak/reconcile.sh
+  lab exec -T keycloak bash /run/configmaps/keycloak/reconcile.sh --integrations-only
 fi
 if selected grouper-web; then
   progress grouper 'Check Grouper and SCIM'

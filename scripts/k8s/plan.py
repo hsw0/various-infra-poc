@@ -87,6 +87,12 @@ def workload(name, lab, versions, *, unbound=None):
         configmaps.append(manifests.resource("ConfigMap", "bootstrap-settings", namespace="toolbox", data=settings))
     if not bind_runtime_volumes(obj, versions) and unbound is not None:
         unbound.append(name)
+    if name == "keycloak":
+        # One readiness boundary for the server and the public world issuer.
+        job, = flux.read("keycloak/config/init-realm.yaml")
+        return flux.group(name, [job, obj], wait=True, timeout="30m", postBuild={"substitute": {
+            "KEYCLOAK_IMAGE": lab["images"][name], "RUN_ID": lab["run_id"],
+        }})
     return flux.group(name, [*configmaps, obj], wait=name in {"toolbox", "postgres", "ad", "mock-metrics"})
 
 

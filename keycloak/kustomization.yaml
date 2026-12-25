@@ -7,7 +7,7 @@ configMapGenerator:
     namespace: keycloak
     files:
       - mounts/krb5.conf
-      - mounts/realms/master/realm.yaml
+      - master.yaml=mounts/realms/master/realm.yaml
       - mounts/realms/world/api-scopes.yaml
       - mounts/realms/world/application.yaml
       - mounts/realms/world/authentication.yaml
@@ -15,7 +15,7 @@ configMapGenerator:
       - mounts/realms/world/groups.yaml
       - mounts/realms/world/identity-providers.yaml
       - mounts/realms/world/profile.yaml
-      - realms.world.realm.yaml=mounts/realms/world/realm.yaml
+      - mounts/realms/world/realm.yaml
       - mounts/realms/world/workloads.yaml
       - mounts/reconcile.sh
   - name: keycloak-config

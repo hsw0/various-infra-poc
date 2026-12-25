@@ -1,0 +1,84 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: init-keycloak-${RUN_ID}
+  namespace: keycloak
+spec:
+  backoffLimit: 2
+  activeDeadlineSeconds: 1800
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: realm
+          image: ${KEYCLOAK_IMAGE}
+          imagePullPolicy: IfNotPresent
+          command: ["/bin/bash", "/run/configmaps/keycloak/reconcile.sh", "--realm-only"]
+          env:
+            # First boot can wait for the database and AD keytab before the server listens.
+            - name: KEYCLOAK_AVAILABILITYCHECK_ENABLED
+              value: "true"
+            - name: KEYCLOAK_AVAILABILITYCHECK_TIMEOUT
+              value: 20m
+            - name: KC_BOOTSTRAP_ADMIN_USERNAME
+              value: poc-admin
+            - name: KC_BOOTSTRAP_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: keycloak-env
+                  key: KC_BOOTSTRAP_ADMIN_PASSWORD
+            - name: OIDC_ISSUER
+              value: ${OIDC_ISSUER}
+            - name: GATEWAY_PODS
+              value: ${GATEWAY_PODS}
+            - name: HOME
+              value: /tmp
+          resources:
+            requests:
+              cpu: 10m
+              memory: 64Mi
+            limits:
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: config
+              mountPath: /run/configmaps/keycloak
+              readOnly: true
+            - name: clients
+              mountPath: /run/configmaps/clients
+              readOnly: true
+            - name: ca-trust
+              mountPath: /run/configmaps/trust
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: config
+          configMap:
+            name: keycloak-config
+        - name: clients
+          configMap:
+            name: keycloak-clients
+            items:
+              - key: scim-ui.yaml
+                path: scim-ui.yaml
+        - name: ca-trust
+          projected:
+            sources:
+              - clusterTrustBundle:
+                  name: gateway
+                  path: gateway.pem
+        - name: tmp
+          emptyDir: {}

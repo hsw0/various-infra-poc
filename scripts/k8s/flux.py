@@ -20,6 +20,10 @@ ENDPOINTS = yaml.safe_load((ROOT / "k8s/config/endpoints.yaml").read_bytes())
 REPO = ASSETS / "infra.git"
 CONTROLLERS = upstream.PINS["flux"]["controllers"]
 REQUEST = "reconcile.fluxcd.io/requestedAt"
+# Keep the same dependency for workloads, operators and standalone chart updates.
+# The Gateway serves discovery and the Grouper worker prepares AD identities first.
+WORLD_CLIENTS = {"aspire-dashboard", "backstage", "grouper-web", "headlamp", "rabbitmq",
+                 "relay", "scim-server-ui-spring", "vault", "vaultwarden"}
 
 
 @cache
@@ -130,6 +134,8 @@ def application_secrets():
 
 def group(name, objects, *, depends=(), prune=True, wait=False, file="resources", **options):
     """The root Kustomization owns these child Kustomizations, including their dependency edges."""
+    if name in WORLD_CLIENTS:
+        depends = (*depends, "keycloak")
     spec = {
         "interval": "10m", "retryInterval": "10s", "timeout": "8m", "prune": prune,
         "path": "./", "sourceRef": {"kind": "ExternalArtifact", "name": name}, **options,
@@ -304,13 +310,14 @@ def reconcile(revision, names, *, timeout=600):
                 art = index.get(("ExternalArtifact", name), {}).get("status", {}).get("artifact", {})
                 if art.get("metadata", {}).get("org.opencontainers.image.revision") != origin:
                     pending.append(name)
-                elif name.startswith("init-") and any(
+                elif (name.startswith("init-") or name == "keycloak") and any(
                     condition["type"] == "Healthy" and condition["reason"] == "HealthCheckFailed"
                     and condition.get("observedGeneration") == obj["metadata"]["generation"]
                     for condition in obj.get("status", {}).get("conditions", [])
                 ):
                     job = obj["spec"]["postBuild"]["substitute"]["RUN_ID"]
-                    raise SystemExit(f"{name} failed. Check kubectl -n toolbox logs job/{name}-{job}")
+                    prefix = "init-keycloak" if name == "keycloak" else name
+                    raise SystemExit(f"{name} failed. Check kubectl -n {namespace(name)} logs job/{prefix}-{job}")
                 elif not ready(obj) or obj["status"].get("lastAppliedRevision") != art["revision"]:
                     pending.append(name)
             if not pending:

@@ -27,7 +27,9 @@
 
 Flux는 `toolbox` 네임스페이스에 [카탈로그](../toolbox/config/init-catalog.yaml), [DB](../postgres/config/init-database.yaml), [AD](../ad/config/init-directory.yaml) 초기화 Job을 배포합니다. 카탈로그가 이번 실행의 계정과 SCIM 설정을 기록하면 DB와 AD 초기화 Job을 같은 커밋에 넣습니다. `dependsOn`으로 DB Job은 PostgreSQL만, AD Job은 도메인 컨트롤러만 기다립니다. 각 Job은 같은 네임스페이스의 `bootstrap-settings`에서 실행 이미지와 필요한 설정을 받습니다. 명시적으로 다시 시작하면 새 Job이 이전 Job을 대체합니다. 주기적인 동기화는 완료된 Job을 그대로 둡니다.
 
-[기동 스크립트](../start.sh)는 공개 CA 게시와 API 서버 인증 설정, AD 권한 위임과 키탭 전달, Keycloak 설정 반영, Grouper 검증과 카탈로그 승인을 순서대로 조율합니다. 첫 로그인에 필요한 앱 권한은 Grouper가 AD 그룹에 반영할 때까지 기다립니다. 공개 ConfigMap과 라우트는 검증 후 Git을 거쳐 배포합니다. OpenBao의 봉인 키는 기존 볼륨과 쌍을 이루므로 [별도로 생성하고 보존합니다](../vault/README.md).
+Flux의 `keycloak` Kustomization은 서버와 [초기화 Job](../keycloak/config/init-realm.yaml)을 함께 배포합니다. Job은 서버가 응답하면 `world`를 설정하고 공개 OIDC 발급자를 확인합니다. 두 리소스가 모두 준비돼야 `keycloak`이 Ready가 되고 SCIM 관리 UI 등 [로그인 연동 앱](../scripts/k8s/flux.py)이 배포됩니다. 발급자 확인 요청을 전달하는 Gateway와 AD 사용자 식별자를 준비하는 Grouper 워커는 먼저 시작할 수 있습니다.
+
+[기동 스크립트](../start.sh)는 공개 CA 게시와 API 서버 인증 설정, AD 권한 위임과 키탭 전달, Keycloak의 LDAP·앱 연동, Grouper 검증과 카탈로그 승인을 순서대로 조율합니다. 첫 로그인에 필요한 앱 권한은 Grouper가 AD 그룹에 반영할 때까지 기다립니다. 공개 ConfigMap과 라우트는 검증 후 Git을 거쳐 배포합니다. OpenBao의 봉인 키는 기존 볼륨과 쌍을 이루므로 [별도로 생성하고 보존합니다](../vault/README.md).
 
 ## 상태와 정리
 

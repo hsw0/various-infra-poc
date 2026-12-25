@@ -67,7 +67,7 @@ done
 | --- | --- | --- |
 | 1. 클러스터와 네트워크 | Gateway API와 Envoy Gateway CRD, [포털 CRD](#카탈로그와-권한-정책을-옮길-때), 컨트롤러, ServiceAccount와 RBAC를 준비합니다. | Gateway가 주소를 받고 테스트 호스트의 HTTPS 요청을 전달합니다. 카탈로그와 정책을 적용하고 다시 읽을 수 있습니다. |
 | 2. 데이터와 디렉터리 | [Toolbox DB 계정](../postgres/mounts/init-toolbox.sql)과 [앱별 DB 초기화](setup.md#postgresql과-연결-풀)를 환경에 맞춰 준비하고 AD·메일 서버의 접속 정보와 CA를 배포합니다. | 서비스별 DB 연결, LDAPS 사용자 조회와 메일 발송이 각각 성공합니다. |
-| 3. 로그인 | Keycloak을 시작한 뒤 관리 API가 응답하면 [realm과 클라이언트](../keycloak/README.md)를 적용합니다. | 브라우저와 Pod에서 확인한 `issuer`가 같습니다. 외주 인력도 Keycloak 개인 계정 화면에 로그인할 수 있습니다. |
+| 3. 로그인 | Keycloak의 [초기화 Job](../keycloak/config/init-realm.yaml)이 `world`를 만들고 [디렉터리와 클라이언트 설정](../keycloak/README.md)이 반영됐는지 확인합니다. | 브라우저와 Pod에서 확인한 `issuer`가 같습니다. 외주 인력도 Keycloak 개인 계정 화면에 로그인할 수 있습니다. |
 | 4. 신청과 승인 | Grouper 웹의 초기 스키마가 준비되면 [조직 로더](../grouper/mounts/scripts/bootstrap.gsh)와 업무 정책을 적용합니다. 워커와 예약 작업을 확인합니다. | 직원은 Grouper에 접속할 수 있고 외주 인력은 403을 받습니다. 조직에 맞게 구성한 항목을 직원이 신청하고 다른 담당자가 승인하면 두 기록이 모두 남습니다. |
 | 5. 직원 포털 | [Backstage DB 권한](../backstage/mounts/postgres/init.sql), 인증 클라이언트와 Grouper API 주소를 설정합니다. | 직원 계정으로 **업무 도구**를 열어 [재시작 직후 첫 조회](poc-infra.md#업무-도구-목록이-늦게-열릴-때)까지 확인합니다. 목록 조회 제한 시간은 75초입니다. 앞단 프록시의 제한 시간이 이보다 짧으면 조회가 도중에 끊길 수 있습니다. |
 | 6. 외부 연동 | [SCIM](scim.md)과 [라이선스](licenses.md)의 대상을 전용 테스트 조직으로 한정해 추가·변경·회수를 검증합니다. | 같은 변경을 다시 처리해도 좌석이 중복 배정되지 않고 반납 결과가 실제 대상에 반영됩니다. |

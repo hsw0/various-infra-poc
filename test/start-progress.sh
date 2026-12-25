@@ -205,7 +205,7 @@ test "$(grep -Fxc 'provision promote' "$calls")" = 1
 test "$(grep -Fxc 'wire-runtime --catalog-only' "$calls")" = 1
 if grep -Fxq 'provision scim' "$calls"; then exit 1; fi
 test "$(grep -Fxc 'exec -T toolbox poc-runtime verify-issuers' "$calls")" = 1
-test "$(grep -Fxc 'exec -T keycloak bash /run/configmaps/keycloak/reconcile.sh' "$calls")" = 1
+test "$(grep -Fxc 'exec -T keycloak bash /run/configmaps/keycloak/reconcile.sh --integrations-only' "$calls")" = 1
 test "$(grep -Fxc 'exec -T keycloak bash /run/configmaps/keycloak/reconcile.sh --catalog-only' "$calls")" = 1
 scim_token_changes=true candidate=true run_group backstage
 test "$(grep -Fxc 'provision scim' "$calls")" = 1

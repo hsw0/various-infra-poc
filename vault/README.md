@@ -26,6 +26,27 @@
 ./poc kubectl -n vault logs vault-0 --tail=50
 ```
 
+## 첫 초기화가 중단된 경우
+
+OpenBao는 `auth/oidc/config`를 처음 설정할 때 Keycloak의 OIDC 검색 문서를 읽습니다. Flux는 [Keycloak 초기화 Job](../keycloak/config/init-realm.yaml)이 `world`의 발급자를 확인하고 서버가 준비된 뒤에 `vault` HelmRelease를 적용합니다.
+
+`self-initialization failed: refusing to unseal`은 [초기화 중에 기록한 표시](https://github.com/openbao/openbao/blob/v2.7.4/internal/vault/self_init.go)가 Raft에 남아 있다는 뜻입니다. 봉인 키를 교체하거나 Pod만 재시작해도 이 표시는 유지됩니다. 최초 실패 로그에 `request.[keycloak (9)]`와 `error checking oidc discovery URL`이 있으면 발급자와 Gateway의 TLS 연결부터 확인합니다. 여러 번 재시작했다면 `--previous`로도 최초 오류를 확인하지 못할 수 있습니다.
+
+```sh
+./poc kubectl -n vault logs vault-0 -c openbao --previous | grep -F 'failed to initialize'
+./poc kubectl -n keycloak get kustomizations,jobs
+```
+
+**보존할 데이터가 있거나 불확실하면 PVC를 삭제하지 마세요.** Raft 데이터와 원래의 `vault-seal`을 함께 보존하고 정상 시점의 백업에서 복원합니다.
+
+**처음 설치에 실패했고 빈 금고를 폐기해도 되는 경우에만** 다음 절차로 [자체 초기화](https://openbao.org/docs/configuration/self-init/)를 다시 실행합니다. 해당 PVC의 내용은 모두 사라집니다. 먼저 최초 오류를 해결하고 `./start.sh sso`로 Keycloak의 `world` 발급자가 준비됐는지 확인하세요.
+
+```sh
+./stop.sh openbao &&
+  ./poc kubectl -n vault delete pvc/data-vault-0 &&
+  ./start.sh openbao
+```
+
 ## 감사 로그
 
 요청의 `Accept`, `Content-Type`과 `world/transit`의 `hash_algorithm`, `signature_algorithm`, `key_version`, `prehashed`는 원문으로 기록합니다. KV 데이터나 Transit의 입력·컨텍스트·서명에 들어 있는 문자열에는 기본 HMAC 처리를 유지합니다. 인증 헤더와 쿠키는 감사 헤더 허용 목록에서 제외합니다.

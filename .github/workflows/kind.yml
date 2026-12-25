@@ -95,6 +95,11 @@ jobs:
           python3 -m scripts.k8s.images check
           ./start.sh backstage 2>&1 | tee "$RUNNER_TEMP/portal.log" | grep --line-buffered -E '^\[|^Ready:|^Startup stopped|^Creating cluster|^ERROR:'
           grep -Fx '[kind] Using ${{ matrix.runtime }}' "$RUNNER_TEMP/portal.log"
+          # Spring must see a working public issuer even on an empty database.
+          realm_ready=$(./poc kubectl -n keycloak get jobs -o json |
+            jq -er '.items[] | select(.metadata.name | startswith("init-keycloak-")) | .status.completionTime')
+          ./poc kubectl -n scimsandbox get deployment/scim-server-ui-spring -o json |
+            jq -e --arg ready "$realm_ready" '.metadata.creationTimestamp >= $ready'
           .local/kind/venv/bin/python3 -c 'import yaml'
           pull_policy='jsonpath={.spec.template.spec.containers[0].imagePullPolicy}'
           ./poc kubectl -n httpbun patch deployment/httpbun --field-manager=kubectl-edit \

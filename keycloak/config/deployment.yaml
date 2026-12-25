@@ -78,7 +78,7 @@ spec:
               port: 9000
             periodSeconds: 10
             timeoutSeconds: 3
-          # The master realm exists on first boot. Reconciliation creates world afterwards.
+          # The realm Job needs this Service. Flux waits for the Job before releasing OIDC clients.
           readinessProbe:
             httpGet:
               path: /realms/master/.well-known/openid-configuration
@@ -161,32 +161,6 @@ spec:
         - name: run-configmaps-keycloak
           configMap:
             name: keycloak-config
-            items:
-              - key: krb5.conf
-                path: krb5.conf
-              - key: realm.yaml
-                path: realms/master/realm.yaml
-              - key: api-scopes.yaml
-                path: realms/world/api-scopes.yaml
-              - key: application.yaml
-                path: realms/world/application.yaml
-              - key: authentication.yaml
-                path: realms/world/authentication.yaml
-              - key: federation.yaml
-                path: realms/world/federation.yaml
-              - key: groups.yaml
-                path: realms/world/groups.yaml
-              - key: identity-providers.yaml
-                path: realms/world/identity-providers.yaml
-              - key: profile.yaml
-                path: realms/world/profile.yaml
-              - key: realms.world.realm.yaml
-                path: realms/world/realm.yaml
-              - key: workloads.yaml
-                path: realms/world/workloads.yaml
-              - key: reconcile.sh
-                path: reconcile.sh
-                mode: 0555
         - name: catalog
           configMap:
             name: keycloak-catalog
