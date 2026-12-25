@@ -69,11 +69,11 @@ spec:
       default-external-scheme: https
     observability:
       metrics-protocol: http/protobuf
-      metrics-endpoint: http://otel-collector.observability.svc.cluster.local:4318/v1/metrics
+      metrics-endpoint: http://${OTEL_HOST}:4318/v1/metrics
       request-metrics-protocol: http/protobuf
-      request-metrics-endpoint: http://otel-collector.observability.svc.cluster.local:4318/v1/metrics
+      request-metrics-endpoint: http://${OTEL_HOST}:4318/v1/metrics
       tracing-protocol: http/protobuf
-      tracing-endpoint: http://otel-collector.observability.svc.cluster.local:4318/v1/traces
+      tracing-endpoint: http://${OTEL_HOST}:4318/v1/traces
       tracing-sampling-rate: "1"
     gateway:
       external-gateways: &gateway |
@@ -152,7 +152,7 @@ spec:
   config:
     observability:
       metrics-protocol: http/protobuf
-      metrics-endpoint: http://otel-collector.observability.svc.cluster.local:4318/v1/metrics
+      metrics-endpoint: http://${OTEL_HOST}:4318/v1/metrics
       tracing-protocol: http/protobuf
-      tracing-endpoint: http://otel-collector.observability.svc.cluster.local:4318/v1/traces
+      tracing-endpoint: http://${OTEL_HOST}:4318/v1/traces
       tracing-sampling-rate: "1"

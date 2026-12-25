@@ -135,7 +135,7 @@ POLICY
     operation = "update"
     path      = "auth/oidc/config"
     data = {
-      oidc_discovery_url = "https://sso.poc.localhost:8443/realms/world"
+      oidc_discovery_url = "${OIDC_ISSUER}"
       oidc_client_id     = "openbao"
       default_role       = "user"
       oidc_client_secret = { eval_type = "string", eval_source = "file", path = "/openbao/oidc/client-secret" }

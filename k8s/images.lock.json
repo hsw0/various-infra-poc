@@ -1,10 +1,10 @@
 {
   "images": {
     "backstage": {
-      "digest": "sha256:ae107bdaf3f2b7ae4bc6ac973f3e3eed3379057df22c1973bb79c374defbec81",
+      "digest": "sha256:2e788b8bec9f38688eb79862a0992770655fe416297a4990b49e5c42af692970",
       "package": "ghcr.io/hsw0/various-infra-poc/backstage",
-      "revision": "c00c9781ecac67741b09904c33da710ea9aeb8b5",
-      "source": "cc986bd4de712baba397aea1d2dea2e6dd8fd011d974f21fe20144463082de1c"
+      "revision": "0dd20b98752b1c220b08f127d1a7cb0190ea14c9",
+      "source": "a68a7859e32ff734429cc9fabb3a10dcddd7566f498f720e8033c4de155df256"
     },
     "eg-extension": {
       "digest": "sha256:15a86c91972887d904c9ff87ad079fae22d7deb6c2d2643dcc31fd4ca83daf47",
@@ -13,10 +13,10 @@
       "source": "ff554230e222089c580725d919cc1a2a8ef6ddd6c44f6604381475d7908d795c"
     },
     "grouper-worker": {
-      "digest": "sha256:24eb22ae81683a5e17b15b651cbe1ec71812c641318e6f3e52e6ebe3ee0128b1",
+      "digest": "sha256:8f6e085749908e0c1330a02f67f00058675841a66d01056a260c7d3864de84ae",
       "package": "ghcr.io/hsw0/various-infra-poc/grouper",
-      "revision": "e4c03a363c0e2ef10331d32e0b74840b02b8ed00",
-      "source": "2477880563af540107d05d8272d7ede4403407c17664927321a60c6d6462e311"
+      "revision": "0fdfd0864ca000e6d70ff6e5b1fb4a40b3c92ae4",
+      "source": "6589d40cd140e62db7cc507a8a102c213ddaf1c5e558d64ffc0198bd16b2c7ec"
     },
     "keycloak": {
       "digest": "sha256:17777d8a51e045a54a912ddef40dcd593af9f2f5c85121eb6360ab1b8bfa3ff0",
@@ -31,10 +31,10 @@
       "source": "5a9d12e485d19de6447ae9f83e48b5555a05b40695ab30650af09a989f0886f4"
     },
     "relay": {
-      "digest": "sha256:26aa60fb16ab80e901e89c8d6d5465566a160406dbe131a7179c17b95fb77925",
+      "digest": "sha256:408500272d4e07136cbd1a45234cc6ec413021dbb3703379b6d9706df121d10c",
       "package": "ghcr.io/hsw0/various-infra-poc/relay",
-      "revision": "c00c9781ecac67741b09904c33da710ea9aeb8b5",
-      "source": "93c2a12f4b557234f3af4ce4502519e2d5168f69e153bed41e298306d32a9b0b"
+      "revision": "0dd20b98752b1c220b08f127d1a7cb0190ea14c9",
+      "source": "42cc68f2d311ff37b7b59d990f29eb5ba394b87b6193f74d503b590a2ed08916"
     },
     "rls": {
       "digest": "sha256:c170b291b53e7fb9130c9c833c792be858f434c220f6993e3bcc71b96c424c1e",
@@ -53,5 +53,5 @@
     "linux/amd64",
     "linux/arm64"
   ],
-  "revision": "7cc86d79d5dee2d7767eb33467a2ba6705b3d87f"
+  "revision": "f03997ad41ed7c84df2f6cddc7d0d34aadf2646b"
 }

@@ -69,7 +69,7 @@ func publishPending(ctx context.Context, db *sql.DB, key []byte) error {
   if err != nil {
     return err
   }
-  broker := url.URL{Scheme: "amqps", Host: "rabbitmq.rabbitmq.svc.cluster.local:5671", Path: "/world",
+  broker := url.URL{Scheme: "amqps", Host: os.Getenv("RABBITMQ_ADDRESS"), Path: "/world",
     User: url.UserPassword(os.Getenv("PORTAL_RABBITMQ_username"), os.Getenv("PORTAL_RABBITMQ_password"))}
   conn, err := amqp.DialConfig(broker.String(), amqp.Config{TLSClientConfig: gatewayTLS, Dial: func(network, addr string) (net.Conn, error) {
     socket, err := (&net.Dialer{Timeout: 4 * time.Second}).DialContext(ctx, network, addr)

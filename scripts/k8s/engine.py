@@ -263,7 +263,7 @@ def trust():
 def configure_api(aliases, ca):
     auth = yaml.safe_load((ROOT / "k8s/config/authentication.yaml").read_bytes())
     issuer = auth["jwt"][0]["issuer"]
-    issuer["certificateAuthority"] = ca
+    issuer.update(url=flux.ENDPOINTS["OIDC_ISSUER"], certificateAuthority=ca)
     host = urlsplit(issuer["url"]).hostname
     ip = next(alias["ip"] for alias in aliases if host in alias["hostnames"])
     run([*EXEC, "sh", "/opt/poc/issuer.sh", ip, host], input=json.dumps(auth).encode())

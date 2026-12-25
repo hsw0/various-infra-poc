@@ -9,8 +9,8 @@ backend:
     externalAccess:
       - type: jwks
         options:
-          url: https://sso.poc.localhost:8443/realms/world/protocol/openid-connect/certs
-          issuer: https://sso.poc.localhost:8443/realms/world
+          url: ${OIDC_ISSUER}/protocol/openid-connect/certs
+          issuer: ${OIDC_ISSUER}
           audience: backstage-notifications
           algorithm: RS256
           subjectPrefix: grouper
@@ -26,7 +26,7 @@ backend:
         min: 0
         idleTimeoutMillis: 55000
     connection:
-      host: postgres.poc-datastore.svc.cluster.local
+      host: ${PGHOST}
       connectionTimeoutMillis: 2000
       database: backstage
       user: svc_backstage

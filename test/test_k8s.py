@@ -272,7 +272,7 @@ class NativeResources(unittest.TestCase):
         self.assertEqual(run.call_args.args[0][-2:], [ips["gateway"], "sso.poc.localhost"])
         (rule,) = json.loads(run.call_args.kwargs["input"])["jwt"]
         self.assertEqual(rule["issuer"]["certificateAuthority"], "public-ca\n")
-        self.assertEqual(rule["issuer"]["url"], "https://sso.poc.localhost:8443/realms/world")
+        self.assertEqual(rule["issuer"]["url"], flux.ENDPOINTS["OIDC_ISSUER"])
         self.assertEqual(rule["issuer"]["audiences"], ["kubernetes"])
         self.assertEqual(rule["claimMappings"]["username"]["prefix"], "idp:")
 
@@ -486,6 +486,9 @@ class NodeRuntime(unittest.TestCase):
                 self.assertEqual("vault" in sync, target == "all")
                 self.assertEqual("keycloak" in sync, target in {"all", "sso"})
                 self.assertEqual("rabbitmq" in sync, target == "all")
+                if "gateway" in sync:
+                    self.assertEqual(sync["gateway"]["postBuild"]["substitute"]["OTEL_HOST"],
+                                     "otel-collector.observability.svc.cluster.local")
 
     def test_flux_bootstrap_leaves_room_for_an_operator_rollout(self):
         def cpu(deployment):
@@ -1022,7 +1025,7 @@ class KubernetesLab(unittest.TestCase):
         self.assertEqual(refs["gateway-pods"]["clusterIP"], "None")
         self.assertEqual(refs["gateway-pods"]["selector"], refs["gateway"]["selector"])
         env = self.pod_spec("keycloak")["containers"][0]["env"]
-        self.assertIn({"name": "KC_PROXY_TRUSTED_ADDRESSES", "value": "gateway-pods.poc-gateway.svc.cluster.local"}, env)
+        self.assertIn({"name": "KC_PROXY_TRUSTED_ADDRESSES", "value": "${GATEWAY_PODS}"}, env)
         variables = {entry["name"]: entry.get("value") for entry in env}
         self.assertLess(list(variables).index("KC_HOSTNAME"), list(variables).index("KC_HOSTNAME_ADMIN"))
         self.assertEqual(variables["KC_HOSTNAME_ADMIN"], "$(KC_HOSTNAME)")
@@ -1164,7 +1167,7 @@ class KubernetesLab(unittest.TestCase):
         self.assertEqual(grant["spec"]["to"][0]["name"], otlp["metadata"]["name"])
         self.assertEqual(otlp["metadata"]["namespace"], grant["metadata"]["namespace"])
         self.assertEqual(otlp["spec"]["endpoints"][0]["fqdn"], {
-            "hostname": "otel-collector.observability.svc.cluster.local", "port": 4317,
+            "hostname": "${OTEL_HOST}", "port": 4317,
         })
         for svc in services():
             if svc["metadata"]["name"] in {"rls", "envoy-gateway-admin"}:

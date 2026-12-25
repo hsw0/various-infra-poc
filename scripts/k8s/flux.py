@@ -16,6 +16,7 @@ from . import manifests as lab, upstream
 from .runtime import ASSETS, KUBECTL, ROOT, STATE_DIR
 
 CONFIG = ROOT / "flux/config"
+ENDPOINTS = yaml.safe_load((ROOT / "k8s/config/endpoints.yaml").read_bytes())
 REPO = ASSETS / "infra.git"
 CONTROLLERS = upstream.PINS["flux"]["controllers"]
 REQUEST = "reconcile.fluxcd.io/requestedAt"
@@ -145,6 +146,10 @@ def group(name, objects, *, depends=(), prune=True, wait=False, file="resources"
 
 def bundle(policy, data, file="resources"):
     name = policy["metadata"]["name"]
+    # Only a consumer of a changed address needs a new Flux generation.
+    addresses = {k: v for k, v in ENDPOINTS.items() if ("${" + k + "}").encode() in data}
+    if addresses:
+        policy["spec"].setdefault("postBuild", {}).setdefault("substitute", {}).update(addresses)
     return {
         f"sync/{name}.yaml": manifests([policy]),
         f"{directory(name)}/{file}.yaml": data,

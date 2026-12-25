@@ -35,8 +35,14 @@ spec:
               secretRef:
                 name: portal-notifications-user-credentials
           env:
+            - name: TOKEN_ENDPOINT
+              value: ${OIDC_ISSUER}/protocol/openid-connect/token
+            - name: NOTIFICATIONS_ENDPOINT
+              value: https://${BACKSTAGE_HOST}/api/notifications
+            - name: RABBITMQ_ADDRESS
+              value: ${RABBITMQ_HOST}:5671
             - name: PGHOST
-              value: postgres.poc-datastore.svc.cluster.local
+              value: ${PGHOST}
             - name: PGDATABASE
               value: grouper
             - name: PGUSER
@@ -87,7 +93,7 @@ spec:
           projected:
             sources:
               - serviceAccountToken:
-                  audience: https://sso.poc.localhost:8443/realms/world
+                  audience: ${OIDC_ISSUER}
                   expirationSeconds: 600
                   path: token
         - name: ca-trust

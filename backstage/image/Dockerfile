@@ -109,6 +109,7 @@ RUN --network=none --mount=type=bind,source=mounts,target=/settings \
 set -eu
 printf '%s' schema-check > /run/secrets/backstage-oidc
 export BACKSTAGE_BASE_URL=https://backstage.poc.localhost:8443 BACKSTAGE_DB=schema-check BACKSTAGE_SESSION=schema-check
+export PGHOST=db.example.test GATEWAY_PODS=proxy.example.test OIDC_ISSUER=https://sso.example.test/realms/world
 node_modules/.bin/backstage-cli config:check --strict --config app-config.yaml \
   --config /settings/app-config.backend.yaml --config /settings/app-config.integrations.yaml
 RUNEOF

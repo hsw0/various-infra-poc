@@ -78,8 +78,14 @@ spec:
             - secretRef:
                 name: backstage-env
           env:
+            - name: PGHOST
+              value: ${PGHOST}
+            - name: OIDC_ISSUER
+              value: ${OIDC_ISSUER}
+            - name: GATEWAY_PODS
+              value: ${GATEWAY_PODS}
             - name: BACKSTAGE_BASE_URL
-              value: https://backstage.poc.localhost:8443
+              value: https://${BACKSTAGE_HOST}:8443
             - name: NODE_EXTRA_CA_CERTS
               value: /run/configmaps/trust/gateway.pem
       volumes:

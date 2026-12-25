@@ -10,7 +10,7 @@ config:
     secret:
       create: false
     clientID: kubernetes
-    issuerURL: https://sso.poc.localhost:8443/realms/world
+    issuerURL: ${OIDC_ISSUER}
     callbackURL: https://headlamp.poc.localhost:8443/oidc-callback
     usePKCE: true
     autoLogin: true

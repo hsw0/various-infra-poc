@@ -114,7 +114,7 @@ spec:
             - name: KC_DB_SCHEMA
               value: keycloak
             - name: KC_DB_URL
-              value: jdbc:postgresql://postgres.poc-datastore.svc.cluster.local:5432/keycloak?currentSchema=keycloak
+              value: jdbc:postgresql://${PGHOST}:5432/keycloak?currentSchema=keycloak
             - name: KC_DB_USERNAME
               value: svc_keycloak
             - name: KC_DB_POOL_MAX_SIZE
@@ -133,9 +133,9 @@ spec:
             - name: KC_PROXY_HEADERS
               value: xforwarded
             - name: KC_PROXY_TRUSTED_ADDRESSES
-              value: gateway-pods.poc-gateway.svc.cluster.local
+              value: ${GATEWAY_PODS}
             - name: KC_TELEMETRY_ENDPOINT
-              value: http://otel-collector.observability.svc.cluster.local:4317
+              value: http://${OTEL_HOST}:4317
             - name: KC_TELEMETRY_LOGS_LEVEL
               value: INFO
             - name: KC_TRUSTSTORE_PATHS

@@ -64,7 +64,7 @@ spec:
             - name: ASPNETCORE_URLS
               value: http://+:80
             - name: Authentication__Schemes__OpenIdConnect__Authority
-              value: https://sso.poc.localhost:8443/realms/world
+              value: ${OIDC_ISSUER}
             - name: Authentication__Schemes__OpenIdConnect__ClientId
               value: aspire-dashboard
             - name: Authentication__Schemes__OpenIdConnect__MapInboundClaims

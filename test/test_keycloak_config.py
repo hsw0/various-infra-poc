@@ -60,7 +60,9 @@ class KeycloakConfig(unittest.TestCase):
     self.assertIn({"claim": "azp", "requiredValue": client["clientId"]}, auth["claimValidationRules"])
     oidc = yaml.safe_load((ROOT / "headlamp/config/values.yaml").read_bytes())["config"]["oidc"]
     self.assertEqual(oidc["clientID"], client["clientId"])
-    self.assertEqual(oidc["issuerURL"], auth["issuer"]["url"])
+    endpoints = settings(ROOT / "k8s/config/endpoints.yaml")
+    self.assertEqual(oidc["issuerURL"], "${OIDC_ISSUER}")
+    self.assertEqual(endpoints["OIDC_ISSUER"], settings("profile.yaml")["attributes"]["frontendUrl"] + "/realms/world")
     self.assertCountEqual(client["redirectUris"], [oidc["callbackURL"], "http://localhost"])
     self.assertTrue(oidc["usePKCE"] and oidc["autoLogin"])
     self.assertNotIn("clientSecret", oidc)

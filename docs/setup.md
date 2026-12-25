@@ -179,7 +179,7 @@ Keycloak과 Grouper는 `mailpit.mailpit.svc.cluster.local:1025`에 TLS로 연결
 
 | 바꾸려는 값 | 함께 확인할 설정 |
 | --- | --- |
-| UI 주소와 발급자 | `GROUPER_UI_URL`과 [Grouper 설정의 `OIDC_ISSUER`](../grouper/config/settings.yaml) 끝에는 슬래시를 붙이지 않습니다. Keycloak의 [리다이렉트 URI](../keycloak/mounts/realms/world/clients/grouper.yaml)와 [HTTPRoute](../gateway/config/routes/grouper.yml)도 이에 맞춥니다. |
+| UI 주소와 발급자 | `GROUPER_UI_URL`과 [공통 설정의 `OIDC_ISSUER`](../k8s/config/endpoints.yaml) 끝에는 슬래시를 붙이지 않습니다. Keycloak의 [리다이렉트 URI](../keycloak/mounts/realms/world/clients/grouper.yaml)와 [HTTPRoute](../gateway/config/routes/grouper.yml)도 이에 맞춥니다. |
 | API 접근 | 로그인 클라이언트 ID인 `OIDC_CLIENT_ID`는 API에서 audience를 검사할 때도 사용합니다. 허용할 호출자는 [grouper.properties](../grouper/mounts/connections/grouper.properties)의 `wsAccessTokenAllowedClientIds`에서 정합니다. |
 | AD 서버와 계정 | `POC_GROUPER_LDAP_URL`의 기본값은 `ldaps://dc.directory.poc.test:636`입니다. 인증서에 포함된 호스트명을 확인하고 `POC_GROUPER_LDAP_BIND_USER`에 전체 UPN 또는 DN을 지정했는지 살핍니다. |
 | 사용자·그룹 검색 | `AD_DOMAIN`은 Samba의 `REALM`과 같은 값입니다. [사용자 OU](../grouper/mounts/connections/subject.properties)와 [그룹 OU](../grouper/mounts/connections/ad.properties)는 `$$deployment.ad.baseDn$$`과 LDAP 연결 `ad`를 공유합니다. 검색 범위를 바꾸면 [Keycloak의 LDAP 설정](../keycloak/mounts/realms/world/federation.yaml)과 [속성 위임](ad-delegation.md)도 함께 확인합니다. |

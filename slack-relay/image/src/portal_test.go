@@ -41,6 +41,10 @@ func TestPartialPortalPublish(t *testing.T) {
 }
 
 func TestPortalNotification(t *testing.T) {
+  const tokenEndpoint = "https://issuer.example.test/token"
+  const notificationsEndpoint = "https://portal.example.test/notify"
+  t.Setenv("TOKEN_ENDPOINT", tokenEndpoint)
+  t.Setenv("NOTIFICATIONS_ENDPOINT", notificationsEndpoint)
   calls := 0
   client := &http.Client{Transport: transport(func(req *http.Request) (*http.Response, error) {
     calls++
@@ -67,6 +71,9 @@ func TestPortalNotification(t *testing.T) {
     return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(response))}, nil
   })}
   key := []byte("test-key")
+  if _, err := postPortal(t.Context(), client, "http://issuer.example.test/token", "application/json", "secret", nil); err == nil || calls != 0 {
+    t.Fatal("insecure token endpoint accepted")
+  }
   sink := portalSink{signingKey: key, deliver: func(ctx context.Context, event workflowEvent) error {
     return sendPortalNotification(ctx, client, "relay-assertion", event, "current.reviewer", "VPN")
   }}

@@ -61,7 +61,7 @@ Valkey는 공식 차트의 단일 노드 기본값을 따릅니다.
 
 ## 기동할 때 정해지는 값
 
-- [실행기](../scripts/k8s/manifests.py)가 Service의 `poc.localhost/host-aliases`와 실제 ClusterIP로 Pod의 `hostAliases`를 설정합니다. Secret 값은 클러스터 안에서 치환합니다.
+- [실행기](../scripts/k8s/manifests.py)가 Service의 `poc.localhost/host-aliases`와 실제 ClusterIP로 Pod의 `hostAliases`를 설정합니다. 공통 [서비스 주소](config/endpoints.yaml)는 해당 주소를 참조하는 컴포넌트의 Flux `postBuild.substitute`에만 전달합니다. Secret 값은 클러스터 안에서 치환합니다.
 - [컴포넌트별 `configMapGenerator`](../backstage/kustomization.yaml)로 공개 파일을 묶습니다. 예를 들어 [Backstage](../backstage/config/deployment.yaml)의 `backstage-config`는 저장소의 파일로 만들고 `backstage-catalog`는 승인된 카탈로그로 만듭니다. `backstage-oidc`는 Secret으로 마운트합니다. 참조하는 ConfigMap이나 Secret의 `resourceVersion`이 바뀌면 실행기가 Pod 템플릿에 새 버전을 기록합니다.
 - `./start.sh`는 배포 전에 선택한 묶음의 앱 이미지를 노드의 `crictl`로 최대 4개씩 내려받습니다. 이미지 다이제스트가 이미 노드에 있으면 건너뜁니다. 여러 앱이 공유하는 이미지도 한 번만 받습니다. 차트와 오퍼레이터가 지정한 이미지는 [kind](kind.yaml)와 [K3s](../scripts/k3s/20-image-pulls.conf)의 kubelet이 받습니다.
 - 워크로드를 배포하기 전에 각 컴포넌트의 `config/000-namespace.yaml`로 네임스페이스를 준비합니다. Backstage는 `portal`, PostgreSQL은 `poc-datastore`에 두고 Valkey는 Gateway와 함께 `poc-gateway`에 둡니다. 오류 확장 서버의 빌드 이름은 `eg-extension`이고 배포 이름은 `envoygateway-system`의 `custom-extension`입니다.

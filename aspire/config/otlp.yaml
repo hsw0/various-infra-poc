@@ -7,5 +7,5 @@ metadata:
 spec:
   endpoints:
     - fqdn:
-        hostname: otel-collector.observability.svc.cluster.local
+        hostname: ${OTEL_HOST}
         port: 4317

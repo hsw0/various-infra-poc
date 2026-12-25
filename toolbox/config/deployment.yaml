@@ -97,7 +97,7 @@ spec:
             readOnlyRootFilesystem: true
           env:
             - name: PGHOST
-              value: postgres.poc-datastore.svc.cluster.local
+              value: ${PGHOST}
             - name: HOME
               value: /tmp
             - name: KUBECONFIG

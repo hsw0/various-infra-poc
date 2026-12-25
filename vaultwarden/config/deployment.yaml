@@ -42,13 +42,13 @@ spec:
                 name: vaultwarden-oidc
           env:
             - name: SSO_AUTHORITY
-              value: https://sso.poc.localhost:8443/realms/world
+              value: ${OIDC_ISSUER}
             - name: ENV_FILE
               value: /run/configmaps/vaultwarden/vaultwarden.env
             - name: ROCKET_PORT
               value: "80"
             - name: DATABASE_URL
-              value: postgresql://svc_vaultwarden:$(VAULTWARDEN_DB_PASSWORD)@postgres.poc-datastore.svc.cluster.local:5432/vaultwarden
+              value: postgresql://svc_vaultwarden:$(VAULTWARDEN_DB_PASSWORD)@${PGHOST}:5432/vaultwarden
             - name: UMASK
               value: "0077"
             - name: SSL_CERT_FILE

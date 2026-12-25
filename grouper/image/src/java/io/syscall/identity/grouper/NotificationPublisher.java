@@ -30,7 +30,7 @@ public final class NotificationPublisher implements AutoCloseable {
     mac = Mac.getInstance("HmacSHA256");
     mac.init(new SecretKeySpec(HexFormat.of().parseHex(System.getenv("NOTIFICATION_SIGNING_KEY")), "HmacSHA256"));
     var factory = new ConnectionFactory();
-    factory.setHost("rabbitmq.rabbitmq.svc.cluster.local");
+    factory.setHost(System.getenv("RABBITMQ_HOST"));
     factory.setPort(5671);
     factory.useSslProtocol(SSLContext.getDefault());
     factory.enableHostnameVerification();

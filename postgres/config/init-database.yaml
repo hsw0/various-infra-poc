@@ -74,7 +74,7 @@ spec:
                   name: bootstrap-settings
                   key: WORKLOADS
             - name: PGHOST
-              value: postgres.poc-datastore.svc.cluster.local
+              value: ${PGHOST}
             - name: PGDATABASE
               value: postgres
             - name: PGUSER

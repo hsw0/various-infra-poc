@@ -6,7 +6,7 @@ metadata:
 data:
   AD_DOMAIN: DIRECTORY.POC.TEST
   GROUPER_DATABASE_CONNECTION_POOL_SIZE: "32"
-  GROUPER_DATABASE_URL: jdbc:postgresql://postgres.poc-datastore.svc.cluster.local:5432/grouper?currentSchema=grouper&connectTimeout=2
+  GROUPER_DATABASE_URL: jdbc:postgresql://${PGHOST}:5432/grouper?currentSchema=grouper&connectTimeout=2
   GROUPER_DATABASE_USERNAME: svc_grouper
   GROUPER_UI_URL: https://grouper.poc.localhost:8443/grouper
   JAVA_TOOL_OPTIONS: >-
@@ -19,6 +19,6 @@ data:
   LDAP_URL: ldaps://dc.directory.poc.test:636
   OIDC_CLIENT_ID: grouper
   OIDC_CLIENT_SECRET_FILE: /run/secrets/grouper-oidc
-  OIDC_ISSUER: https://sso.poc.localhost:8443/realms/world
-  RABBITMQ_HOST: rabbitmq.rabbitmq.svc.cluster.local
+  OIDC_ISSUER: ${OIDC_ISSUER}
+  RABBITMQ_HOST: ${RABBITMQ_HOST}
   SMTP_PASSWORD_FILE: /run/secrets/grouper-smtp
