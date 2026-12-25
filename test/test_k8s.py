@@ -69,6 +69,13 @@ class NativeResources(unittest.TestCase):
         self.assertEqual(resources["rabbitmq-cluster-operator"]["limits"]["cpu"], "200m")
         self.assertEqual(resources["messaging-topology-operator"]["limits"]["cpu"], "500m")
 
+    def test_grouper_ddl_metadata_uses_the_database_schema(self):
+        mounts = ROOT / "grouper/mounts"
+        schema = (mounts / "postgres/init.sql").read_text()
+        properties = (mounts / "connections/grouper.properties").read_text().splitlines()
+        self.assertIn("CREATE SCHEMA IF NOT EXISTS grouper AUTHORIZATION svc_grouper;", schema)
+        self.assertIn("ddlutils.schema = grouper", properties)
+
     def test_grouper_http_probes_check_only_required_dependencies(self):
         for name, readiness_type in (("grouper-web", "db"), ("grouper-worker", "trivial")):
             with self.subTest(workload=name):
