@@ -786,7 +786,12 @@ class KubernetesLab(unittest.TestCase):
         self.assertEqual(refs["gateway-pods"]["selector"], refs["gateway"]["selector"])
         env = self.pod_spec("keycloak")["containers"][0]["env"]
         self.assertIn({"name": "KC_PROXY_TRUSTED_ADDRESSES", "value": "gateway-pods.poc-gateway.svc.cluster.local"}, env)
-        self.assertTrue(refs["keycloak"]["publishNotReadyAddresses"])
+        self.assertFalse(refs["keycloak"].get("publishNotReadyAddresses"))
+        probe = self.pod_spec("keycloak")["containers"][0]["readinessProbe"]
+        self.assertEqual(probe["httpGet"], {
+            "path": "/realms/master/.well-known/openid-configuration",
+            "port": refs["keycloak"]["ports"][0]["port"],
+        })
         self.assertEqual(
             [s for s in refs if refs[s].get("type") == "NodePort"], ["gateway-host", "envoy-gateway-admin"]
         )

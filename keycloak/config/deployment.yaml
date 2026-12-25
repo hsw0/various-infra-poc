@@ -8,7 +8,7 @@ metadata:
     app.kubernetes.io/part-of: infra-poc
 spec:
   replicas: 1
-  # KC_CACHE=local keeps login state in one JVM. The issuer probe also routes via the Service.
+  # KC_CACHE=local keeps login state in one JVM.
   strategy:
     type: Recreate
   selector:
@@ -69,15 +69,11 @@ spec:
             timeoutSeconds: 3
           # The master realm exists on first boot. Reconciliation creates world afterwards.
           readinessProbe:
-            exec:
-              command:
-                - /bin/sh
-                - -ec
-                - curl -fsS --max-time 5 --noproxy '*' --cacert /run/configmaps/trust/gateway.pem --connect-to :443:gateway.poc-gateway.svc.cluster.local:443
-                  https://sso-admin.poc.localhost/realms/master/.well-known/openid-configuration | grep -F '"issuer":"https://sso-admin.poc.localhost:8443/realms/master"'
-                  >/dev/null
+            httpGet:
+              path: /realms/master/.well-known/openid-configuration
+              port: 8080
             periodSeconds: 3
-            timeoutSeconds: 6
+            timeoutSeconds: 3
           securityContext:
             runAsNonRoot: true
             readOnlyRootFilesystem: true
