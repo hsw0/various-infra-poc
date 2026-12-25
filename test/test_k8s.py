@@ -630,6 +630,23 @@ class NodeRuntime(unittest.TestCase):
                     "-n", "envoygateway-system", "scale", "deployment/rls", "--replicas=1",
                 ])
 
+    def test_first_rollout_waits_for_the_real_keytab_version(self):
+        lab = {"target": "sso", "images": image_refs("sso"), "aliases": [], "run_id": "first"}
+        versions = {("keycloak", "ConfigMap", f"keycloak-{key}"): "1" for key in ("clients", "config", "catalog")}
+        versions.update({("keycloak", "Secret", f"keycloak-{key}"): "2" for key in ("env", "vault")})
+        unbound = []
+        self.assertEqual(plan.workload("keycloak", lab, versions, unbound=unbound), {})
+        self.assertEqual(unbound, ["keycloak"])
+
+        versions["keycloak", "Secret", "keycloak-keytab"] = "42"
+        # The keytab persists across a node stop. Only wire_runtime has the new directory inputs.
+        self.assertEqual(plan.workload("keycloak", lab, versions, unbound=[]), {})
+        files = plan.workload("keycloak", lab, versions)
+        _, server = yaml.safe_load_all(files[flux.directory("keycloak") + "/resources.yaml"])
+        stamps = server["spec"]["template"]["metadata"]["annotations"]["poc.localhost/runtime-versions"]
+        self.assertIn("42", stamps.split(","))
+        self.assertNotIn("-", stamps.split(","))
+
     def test_bootstrap_volume_changes_trigger_a_rollout_before_exec(self):
         deployment = manifests.template("grouper-web")
         plan.bind_runtime_volumes(deployment, {

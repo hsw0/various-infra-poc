@@ -145,6 +145,9 @@ jobs:
       - name: Restart with the portal and Gateway test services
         run: |
           ./start.sh all 2>&1 | tee "$RUNNER_TEMP/all.log" | grep --line-buffered -E '^\[|^Ready:|^Startup stopped'
+          # A second rollout with the new keytab interrupts OIDC discovery during OpenBao initialization.
+          ./poc kubectl -n keycloak get deploy/keycloak -o json |
+            jq -e '.metadata.annotations["deployment.kubernetes.io/revision"] == "1"'
           cmp "$RUNNER_TEMP/ca.pem" .local/kind/ca.pem
           ./poc kubectl get pvc -A -l "$STATEFUL_CLAIMS" --no-headers \
             -o custom-columns=CLAIM:.metadata.name,PV:.spec.volumeName | sort | cmp "$RUNNER_TEMP/volumes" -
@@ -229,6 +232,13 @@ jobs:
           print(httpx2.get(url, params={"filter": "ratelimit_cluster.upstream_rq_timeout|ratelimit.error"}, trust_env=False).text)' || true
           ./poc kubectl get pods -A
           ./poc kubectl get jobs -A
+          # Print lifecycle metadata only. OpenBao audit logs can include request data.
+          ./poc kubectl -n keycloak get replicasets -o wide || true
+          ./poc kubectl -n vault get pod vault-0 -o json 2>/dev/null |
+            jq '.status.containerStatuses[] | {name, restartCount, previous: .lastState.terminated |
+              {reason, exitCode, startedAt, finishedAt}}' || true
+          ./poc kubectl -n vault logs vault-0 -c openbao --previous 2>/dev/null |
+            grep -Eo 'self-initialization failed|refusing to unseal|error checking oidc discovery URL' | sort -u || true
           ./poc kubectl -n external-secrets get externalsecrets || true
           ./poc kubectl get -A gitrepositories,artifactgenerators,kustomizations,helmreleases || true
           for service in keycloak grouper-web; do

@@ -85,8 +85,12 @@ def workload(name, lab, versions, *, unbound=None):
             if "dc.directory.poc.test" in alias["hostnames"]:
                 settings["AD_IP"] = alias["ip"]
         configmaps.append(manifests.resource("ConfigMap", "bootstrap-settings", namespace="toolbox", data=settings))
-    if not bind_runtime_volumes(obj, versions) and unbound is not None:
+    # A retained keytab and catalog still describe the previous run. Starting Keycloak with
+    # them can restart it during OpenBao's one-time discovery. Wait for wire_runtime.
+    bound = bind_runtime_volumes(obj, versions)
+    if unbound is not None and (name == "keycloak" or not bound):
         unbound.append(name)
+        return {}
     if name == "keycloak":
         # One readiness boundary for the server and the public world issuer.
         job, = flux.read("keycloak/config/init-realm.yaml")

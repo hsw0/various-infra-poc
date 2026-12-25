@@ -8,7 +8,7 @@ metadata:
     app.kubernetes.io/part-of: infra-poc
 spec:
   replicas: 1
-  # The rollout starts before AD has exported the keytab needed to mount this Pod.
+  # Leave time for schema updates on the shared node.
   progressDeadlineSeconds: 1200
   # KC_CACHE=local keeps login state in one JVM.
   strategy:

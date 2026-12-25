@@ -137,10 +137,9 @@ def prepare(target):
         ready = output([*KUBECTL, "-n", "grouper", "get", "deploy/grouper-worker", "deploy/grouper-web",
                         "--ignore-not-found", "-o", "jsonpath={.items[*].status.readyReplicas}"])
         lab["directory"] = ready != "1 1"
-    # A Pod waiting for a missing Secret will receive its first value from the kubelet.
-    # Do not interrupt first-time initdb or domain creation to label it with that version.
-    lab["unbound"] = []
-    files = plan.applications(lab, config, runtime_versions(), unbound=lab["unbound"])
+    # Publish first-time consumers with their actual input versions in wire_runtime.
+    unbound = []
+    files = plan.applications(lab, config, runtime_versions(), unbound=unbound)
     wait_for = ["toolbox"]
     if target != "toolbox":
         bundles, ca = trust()
@@ -161,7 +160,7 @@ def prepare(target):
             sys.exit("PORTAL_CATALOG_SOURCE must be file or cluster")
     if "relay" in workloads:
         files.update(plan.messaging(lab))
-    lab["groups"] = [Path(path).stem for path in files if path.startswith("sync/") and files[path]]
+    lab["groups"] = unbound + [Path(path).stem for path in files if path.startswith("sync/") and files[path]]
     flux.publish(files, wait_for=wait_for)
     if target != "toolbox":
         (STATE_DIR / "ca.pem").write_text(ca)
@@ -312,9 +311,7 @@ def refresh(lab, names):
     files = {}
     for name in names:
         files.update(plan.workload(name, lab, versions))
-    # The first refresh precedes database initialization and the Keycloak keytab.
-    deferred = flux.WORLD_CLIENTS | {"keycloak", "grouper-worker"}
-    flux.publish(files, wait_for=[name for name in names if name not in deferred])
+    flux.publish(files)
 
 
 def renew_clients(catalog):
@@ -381,7 +378,7 @@ def wire_runtime(*, promoted=False):
     files.update(flux.group("runtime", public, file="catalog"))
     files.update(flux.group("tool-routes", routes))
     flux.publish(files)
-    refresh(lab, [name for name in names if promoted or name not in lab.get("unbound", [])])
+    refresh(lab, names)
 
 
 def enable_provisioning():
@@ -389,7 +386,6 @@ def enable_provisioning():
     lab["directory"] = False
     refresh(lab, ["grouper-worker"])
     save(lab)
-    wait_services("grouper-worker")
 
 
 def wait_services(*names):

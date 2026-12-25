@@ -86,7 +86,6 @@ progress init 'Prepare credentials, approved routes and the Kubernetes API'
 POC_GROUPER=false
 if selected grouper-web; then POC_GROUPER=true; fi
 source ./init-local.sh
-lab wire-runtime
 # The catalog Job has written this run's roster and SCIM credentials to the shared volume.
 jobs=()
 selected postgres && jobs+=(database)
@@ -99,6 +98,8 @@ if selected ad; then
   progress ad 'Delegate directory access and export the Keycloak keytab'
   prepare_directory
 fi
+progress runtime 'Publish the catalog and start services with their credentials'
+lab wire-runtime
 if selected keycloak; then
   progress identity 'Wait for the scheduled AD identity check'
   lab wait grouper-worker

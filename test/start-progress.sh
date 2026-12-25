@@ -149,6 +149,7 @@ start_fixture all >"$fixture/out" 2>"$fixture/err"
 test "$(find "$fixture/.local" -type f ! -name start.lock | wc -l | tr -d ' ')" = 1
 test "$(<"$fixture/.local/demo-accounts")" = $'alice@example.org fixture-user\nadmin@example.org fixture-domain-admin\npoc-admin fixture-keycloak-admin'
 test "$(grep -Fxc wire-runtime "$calls")" = 1
+test "$(grep -n 'create secret generic keycloak-keytab' "$calls" | cut -d: -f1)" -lt "$(grep -n '^wire-runtime$' "$calls" | cut -d: -f1)"
 grep -q 'python -m bootstrap$' "$calls"
 grep -q 'poc-runtime wait-backstage' "$calls"
 

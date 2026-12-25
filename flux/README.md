@@ -19,7 +19,7 @@
 2. `gitops`의 `ArtifactGenerator/workspace`가 `resources/{namespace}/{component}`마다 해당 네임스페이스에 `ExternalArtifact`를 만듭니다. 해당 디렉터리의 내용이 바뀔 때만 아티팩트의 리비전이 달라집니다.
 3. `gitops`의 `Kustomization/workspace`가 `sync/`의 자식 Kustomization을 적용합니다. 각 자식은 같은 네임스페이스의 아티팩트를 읽습니다. HelmRelease는 해당 서비스 네임스페이스에 두고 `gitops/workspace`의 `charts/`를 참조합니다.
 4. 네임스페이스와 Service, 서비스 계정, 접근 권한과 네트워크 정책은 공통으로 배포합니다. `core` 이상의 묶음은 앱별 Secret, 인증서와 공개 CA도 함께 준비합니다. `toolbox`만 시작할 때는 인증서와 Secret을 발급하는 컨트롤러를 설치하지 않습니다.
-5. 선택한 서비스의 워크로드와 PVC만 새로 배포합니다. CRD, 웹훅, 집계 API처럼 먼저 준비할 리소스는 `dependsOn`과 상태 검사로 연결합니다. 앱은 Secret을 기다리거나 DB 준비 중에 재시작할 수 있습니다. 더 작은 묶음을 시작하면 이미 배포한 다른 앱은 그대로 둡니다.
+5. 선택한 서비스의 워크로드와 PVC만 새로 배포합니다. CRD, 웹훅, 집계 API처럼 먼저 준비할 리소스는 `dependsOn`과 상태 검사로 연결합니다. 카탈로그나 키탭이 필요한 앱은 처음 설치할 때 해당 설정을 준비한 뒤 그 버전에 맞춰 배포합니다. 더 작은 묶음을 시작하면 이미 배포한 다른 앱은 그대로 둡니다.
 
 ## 자격 증명과 초기화
 
