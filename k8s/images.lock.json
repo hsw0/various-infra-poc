@@ -37,10 +37,10 @@
       "source": "aa7ed8ef82e3ed0d38545c4b8f37bc76f2d98e7bc7960c9b898e55794a455737"
     },
     "rls": {
-      "digest": "sha256:1d9209ecedf711843ca457e917d85fb4dd0ffcfb869b308d52c057067849cf30",
+      "digest": "sha256:c170b291b53e7fb9130c9c833c792be858f434c220f6993e3bcc71b96c424c1e",
       "package": "ghcr.io/hsw0/various-infra-poc/rls",
-      "revision": "38e437283fa2a59b5e8d9c94eb823245e95a305c",
-      "source": "1117777eb0a66a07e28a01ac05722523ab57e6775dec2d1167cf1ec38e6f2230"
+      "revision": "1dbfeb39de475b0d1fa83af43ccd035ec7094e6a",
+      "source": "dc47c079a805d96825db6f5d92736f774b03dc923398832eeafa073f72545a46"
     },
     "toolbox": {
       "digest": "sha256:29239764798bc97637e32ea041e5c70d5a259673f319971cb6e8a6ea13d30700",
@@ -53,5 +53,5 @@
     "linux/amd64",
     "linux/arm64"
   ],
-  "revision": "133570bff999feb779d56633e3710e5c61dde00e"
+  "revision": "f7786d1eb89fe257a9a9990b1623a3a27634205f"
 }

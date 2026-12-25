@@ -1,0 +1,17 @@
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: valkey
+  namespace: poc-gateway
+spec:
+  secretName: valkey-tls
+  dnsNames:
+    - valkey.poc-gateway.svc.cluster.local
+    - valkey.poc-gateway.svc
+  ipAddresses:
+    - 127.0.0.1
+  privateKey:
+    rotationPolicy: Always
+  issuerRef:
+    name: poc-ca
+    kind: ClusterIssuer

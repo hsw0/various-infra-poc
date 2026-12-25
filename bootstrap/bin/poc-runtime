@@ -108,7 +108,7 @@ case "$1" in
     test -n "$VALKEYCLI_AUTH"
     shift
     export VALKEYCLI_AUTH
-    exec valkey-cli -h valkey.poc-gateway.svc.cluster.local --user "$user" "$@"
+    exec valkey-cli --tls --cacert "$trust/gateway.pem" -h valkey.poc-gateway.svc.cluster.local --user "$user" "$@"
     ;;
   gateway-cert) kubectl -n poc-gateway get secret/cert-1 -o 'jsonpath={.data.tls\.crt}' | base64 -d ;;
   verify-issuers)

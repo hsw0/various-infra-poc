@@ -8,7 +8,7 @@ kv() {
     shift 2
     poc-runtime "valkey-$user" --raw -e "$@"
   else
-    valkey-cli --raw -e -h valkey.poc-gateway.svc.cluster.local "$@"
+    valkey-cli --raw -e --tls --cacert /run/configmaps/trust/gateway.pem -h valkey.poc-gateway.svc.cluster.local "$@"
   fi
 }
 denied() {
