@@ -7,9 +7,18 @@ metadata:
     networking.knative.dev/visibility: cluster-local
 spec:
   template:
+    metadata:
+      annotations:
+        autoscaling.knative.dev/max-scale: "1"
     spec:
       containers:
         - image: gcr.io/knative-releases/knative.dev/eventing/cmd/event_display@sha256:2155202b4cb6574d8e7386a6784b971f68de06effa0515e59ac5edf89feadd6f
+          resources:
+            requests:
+              cpu: 25m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
