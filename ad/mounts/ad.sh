@@ -8,6 +8,7 @@ fi
 base=DC=directory,DC=poc,DC=test
 partitions="CN=Partitions,CN=Configuration,$base"
 db=/var/lib/samba/private/sam.ldb
+samba-tool domain passwordsettings set --complexity=off --min-pwd-length=8 --quiet
 quota=$(/usr/bin/ldbsearch -H "$db" -b "$base" -s base ms-DS-MachineAccountQuota)
 if ! printf '%s\n' "$quota" | grep -Fxq 'ms-DS-MachineAccountQuota: 0'; then
   printf '%s\n' "dn: $base" 'changetype: modify' \

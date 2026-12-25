@@ -29,8 +29,11 @@ config = LoadParm()
 config.load_default()
 db = SamDB(session_info=system_session(), lp=config)
 assert str(db.get_root_basedn()).lower() == "dc=directory,dc=poc,dc=test"
-(domain,) = db.search(base=db.domain_dn(), scope=ldb.SCOPE_BASE, attrs=["ms-DS-MachineAccountQuota"])
+(domain,) = db.search(base=db.domain_dn(), scope=ldb.SCOPE_BASE,
+                     attrs=["ms-DS-MachineAccountQuota", "pwdProperties", "minPwdLength"])
 assert str(domain["ms-DS-MachineAccountQuota"]) == "0"
+assert not int(domain["pwdProperties"][0]) & 1  # DOMAIN_PASSWORD_COMPLEX
+assert int(domain["minPwdLength"][0]) == 8
 partitions = "CN=Partitions," + str(db.get_config_basedn())
 (entry,) = db.search(base=partitions, scope=ldb.SCOPE_BASE, attrs=["uPNSuffixes"])
 assert {b"example.org", b"xwf.example.org"} <= set(entry["uPNSuffixes"])
