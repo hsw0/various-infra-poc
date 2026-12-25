@@ -60,6 +60,15 @@ class NativeResources(unittest.TestCase):
                         self.assertIn(key, container)
                     self.assertEqual(container["startupProbe"]["periodSeconds"], 1)
 
+    def test_rabbitmq_operators_keep_their_cpu_limits_on_a_small_node(self):
+        resources = {obj["metadata"]["name"]: obj["spec"]["template"]["spec"]["containers"][0]["resources"]
+                     for obj in manifests.rabbitmq_operators() if obj["kind"] == "Deployment"}
+        self.assertEqual({name: r["requests"]["cpu"] for name, r in resources.items()}, {
+            "rabbitmq-cluster-operator": "50m", "messaging-topology-operator": "50m",
+        })
+        self.assertEqual(resources["rabbitmq-cluster-operator"]["limits"]["cpu"], "200m")
+        self.assertEqual(resources["messaging-topology-operator"]["limits"]["cpu"], "500m")
+
     def test_grouper_http_probes_check_only_required_dependencies(self):
         for name, readiness_type in (("grouper-web", "db"), ("grouper-worker", "trivial")):
             with self.subTest(workload=name):

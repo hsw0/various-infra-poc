@@ -292,9 +292,7 @@ def install(name, *, standalone=False):
 
 def deploy_rabbitmq():
     apply_bytes((ROOT / "rabbitmq/config/network-policy.yaml").read_bytes())
-    for name in ("rabbitmq-cluster-operator", "rabbitmq-topology-operator"):
-        source = upstream.fetch(name, upstream.ASSETS / (name + ".yaml"))
-        apply_bytes(source.read_bytes())
+    apply(manifests.rabbitmq_operators())
     operators = [*KUBECTL, "-n", "rabbitmq-system"]
     run([
         *operators, "rollout", "status", "deployment/rabbitmq-cluster-operator",
