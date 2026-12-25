@@ -121,8 +121,10 @@ class KeycloakConfig(unittest.TestCase):
     for config in configs:
       self.assertEqual(config["realm"], "world")
       restricted = {c["clientId"] for c in config["clients"]} - {"shedding-client"}
-      self.assertEqual(config.get("roles", {}).get("client", {}),
-                       {name: [{"name": "signin"}] for name in restricted})
+      roles = {name: [{"name": "signin"}] for name in restricted}
+      if "rabbitmq" in roles:
+        roles["rabbitmq"].append({"name": "administrator"})
+      self.assertEqual(config.get("roles", {}).get("client", {}), roles)
       for client in config["clients"]:
         name = client["clientId"]
         self.assertNotIn(name, registered)
@@ -169,7 +171,8 @@ class KeycloakConfig(unittest.TestCase):
       "KC Realm Admin": {"realm-management": ["realm-admin"], "scim-ui": ["signin"]},
     })
     self.assertEqual(group_roles(self.generated), {
-      "Portal-" + name: {app: ["signin"]} for app, name in self.tools.items()
+      **{"Portal-" + name: {app: ["signin"]} for app, name in self.tools.items()},
+      "RabbitMQ Administrators": {"rabbitmq": ["signin", "administrator"]},
     })
 
   def test_signin_policy(self):
@@ -226,6 +229,24 @@ class KeycloakConfig(unittest.TestCase):
     self.assertEqual(generated["groups"], [{"name": "ldap", "subGroups": [
       {"name": "Portal-StaffWiki", "clientRoles": {"staff-wiki": ["signin"]}},
     ]}])
+
+  def test_rabbitmq_maps_client_roles_to_broker_permissions(self):
+    client = next(client for client in self.generated["clients"] if client["clientId"] == "rabbitmq")
+    mapper, = [m for m in client["protocolMappers"] if m["config"].get("claim.name") == "rabbitmq_permissions"]
+    self.assertEqual(mapper["protocolMapper"], "oidc-usermodel-client-role-mapper")
+    self.assertEqual(mapper["config"]["usermodel.clientRoleMapping.clientId"], "rabbitmq")
+    self.assertEqual(mapper["config"]["multivalued"], "true")
+    cluster = yaml.safe_load((ROOT / "rabbitmq/config/cluster.yaml").read_bytes())
+    settings = dict(line.split(" = ", 1) for line in cluster["spec"]["rabbitmq"]["additionalConfig"].splitlines())
+    self.assertEqual(settings["auth_oauth2.additional_scopes_key"], mapper["config"]["claim.name"])
+    aliases = {value: settings[key.removesuffix(".alias") + ".scope"].split()
+               for key, value in settings.items() if key.startswith("auth_oauth2.scope_aliases.") and key.endswith(".alias")}
+    prefix = mapper["config"]["usermodel.clientRoleMapping.rolePrefix"]
+    self.assertEqual(aliases, {
+      prefix + "signin": ["rabbitmq.tag:monitoring"],
+      prefix + "administrator": ["rabbitmq.tag:administrator", "rabbitmq.configure:*/*",
+                                 "rabbitmq.write:*/*/*", "rabbitmq.read:*/*/*"],
+    })
 
   def test_read_only_ldap_groups(self):
     components = settings("federation.yaml")["components"]

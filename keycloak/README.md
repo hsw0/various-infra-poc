@@ -72,6 +72,8 @@ Keycloak은 로그인할 때 **직원이 해당 앱을 열 수 있는지** 확�
 | [사내망 원격 접속](https://vpn.poc.localhost:8443/) | `vpn` | `Portal-VPN` |
 | [경영 지표 열람](https://reporting.poc.localhost:8443/) | `reporting` | `Portal-Reporting` |
 | [데이터 연구 자료 열람](https://data-research.poc.localhost:8443/) | `data-research` | `Portal-DataResearch` |
+| [Vaultwarden 웹 금고](https://vaultwarden.poc.localhost:8443/#/sso?identifier=00000000-01DC-01DC-01DC-000000000000) | `vaultwarden` | `Portal-Vaultwarden` |
+| [RabbitMQ 관리 화면](https://rabbitmq.poc.localhost:8443/) | `rabbitmq` | `Portal-RabbitMQ`, `RabbitMQ Administrators` |
 
 [groups.yaml](mounts/realms/world/groups.yaml)에서 직원과 관리자 그룹에 역할을 연결합니다. 포털에서 신청하는 앱은 [권한 원장](../portal/config/permissions.yaml)에서 설정을 생성합니다. 예를 들어 Bob이 김민지의 VPN 신청을 승인하면 [Grouper가 AD 그룹을 갱신](../docs/grouper-configuration.md#사내-앱-권한을-ad에-반영하는-과정)합니다. 김민지는 다음에 로그인할 때 `/ldap/Portal-VPN` 그룹을 통해 `vpn`의 `signin` 역할을 받습니다.
 

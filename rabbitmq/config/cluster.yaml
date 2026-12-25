@@ -21,6 +21,11 @@ spec:
       auth_oauth2.https.cacertfile = /run/configmaps/trust/gateway.pem
       auth_oauth2.https.hostname_verification = wildcard
       auth_oauth2.additional_scopes_key = rabbitmq_permissions
+      auth_oauth2.scope_aliases.1.alias = rabbitmq.signin
+      auth_oauth2.scope_aliases.1.scope = rabbitmq.tag:monitoring
+      auth_oauth2.scope_aliases.2.alias = rabbitmq.administrator
+      # Topic authorization also matches the routing key in the third segment.
+      auth_oauth2.scope_aliases.2.scope = rabbitmq.tag:administrator rabbitmq.configure:*/* rabbitmq.write:*/*/* rabbitmq.read:*/*/*
       auth_oauth2.preferred_username_claims.1 = preferred_username
       auth_oauth2.preferred_username_claims.2 = email
       management.oauth_enabled = true

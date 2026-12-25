@@ -86,10 +86,11 @@ hana.lee|하나|이|이하나|Technology|Data|Pipelines|Data Engineer|선임|개
 | `OU=Users` | 직원 23명, 외주 인력 5명 | 직원은 `@example.org`, 외주 인력은 `@xwf.example.org`입니다. 외주 계정은 `Employee` 그룹에 추가하지 않습니다. |
 | `OU=Groups` | 본부 3개, 부서 7개, 팀 11개 | 직원 명단의 `division`, `department`, `team`으로 관리합니다. |
 | `OU=Groups` | `Employee`, `KC Realm Admin`, `Grouper Admin` | 직원 로그인과 관리자 역할을 구분합니다. [승인자](../portal/config/permissions.yaml)는 권한별로 정합니다. |
-| `OU=Groups` | `Portal-VPN`, `Portal-Reporting`, `Portal-DataResearch` | Grouper에서 승인한 내역이 기준입니다. AD에서 직접 바꾸면 다음 동기화 때 되돌아갈 수 있습니다. |
+| `OU=Groups` | `RabbitMQ Administrators` | [Keycloak](../bootstrap/tool_clients.py)에서 RabbitMQ의 `signin`과 `administrator` 역할을 받습니다. |
+| `OU=Groups` | `Portal-VPN`, `Portal-Reporting`, `Portal-DataResearch`, `Portal-Vaultwarden`, `Portal-RabbitMQ` | Grouper에서 승인한 내역이 기준입니다. AD에서 직접 바꾸면 다음 동기화 때 되돌아갈 수 있습니다. |
 | `OU=Services` | `svc_keycloak`, `svc_grouper` | 두 서비스가 각자 LDAPS에 연결합니다. UPN은 `@directory.poc.test`로 끝납니다. |
 
-실습용 `POC\admin`이 재직 중이면 `Domain Admins`, `Enterprise Admins`, `KC Realm Admin`, `Grouper Admin`에 추가하고 휴직·퇴사하면 네 그룹에서 뺍니다. Grouper는 `access:org:Grouper-Admin`을 `etc:sysadmingroup`에 연결합니다. 평소 신청과 승인에는 [직원 계정](setup.md#로컬-계정과-tls)을 사용하세요.
+실습용 `POC\admin`이 재직 중이면 `Domain Admins`, `Enterprise Admins`, `KC Realm Admin`, `Grouper Admin`, `RabbitMQ Administrators`에 추가하고 휴직·퇴사하면 다섯 그룹에서 뺍니다. Grouper는 `access:org:Grouper-Admin`을 `etc:sysadmingroup`에 연결합니다. 평소 신청과 승인에는 [직원 계정](setup.md#로컬-계정과-tls)을 사용하세요.
 
 ### 동료의 SID와 GUID
 

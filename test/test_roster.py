@@ -433,6 +433,7 @@ class DirectoryLifecycleTests(RosterFixture):
     def test_retire_only_the_managed_admin_memberships(self):
         self.prepare()
         self.seed()
+        self.assertEqual(self.members("RabbitMQ Administrators"), {"CN=admin," + directory.PEOPLE})
         self.db.modify("CN=Domain Admins," + self.builtin, {"member": [(MODIFY_ADD, [self.alice])]})
         self.staff["admin"]["status"] = "leave"
         self.prepare()
@@ -441,3 +442,4 @@ class DirectoryLifecycleTests(RosterFixture):
         self.assertFalse(self.members("Enterprise Admins", self.builtin))
         self.assertFalse(self.members("KC Realm Admin"))
         self.assertFalse(self.members("Grouper Admin"))
+        self.assertFalse(self.members("RabbitMQ Administrators"))

@@ -21,12 +21,14 @@ protocolMappers:
       included.client.audience: rabbitmq
       access.token.claim: 'true'
       id.token.claim: 'false'
-  - name: RabbitMQ management access
+  - name: RabbitMQ client roles
     protocol: openid-connect
-    protocolMapper: oidc-hardcoded-claim-mapper
+    protocolMapper: oidc-usermodel-client-role-mapper
     config:
+      usermodel.clientRoleMapping.clientId: rabbitmq
+      usermodel.clientRoleMapping.rolePrefix: rabbitmq.
       claim.name: rabbitmq_permissions
-      claim.value: rabbitmq.tag:monitoring
       jsonType.label: String
+      multivalued: 'true'
       access.token.claim: 'true'
       id.token.claim: 'false'
