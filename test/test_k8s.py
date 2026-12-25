@@ -597,9 +597,23 @@ class KubernetesLab(unittest.TestCase):
                     key = volume["hostPath"]["path"].removeprefix("/var/lib/poc/")
                     paths.setdefault(key, set()).add(name)
         self.assertEqual(paths, {
-            "eg-extension-socket": {"toolbox", "envoy-gateway", "custom-extension"},
-            "metrics-data": {"toolbox", "rls", "tests", "mock-metrics"},
+            "eg-extension-socket": {"envoy-gateway", "custom-extension"},
+            "metrics-data": {"rls", "tests", "mock-metrics"},
         })
+
+    def test_socket_writers_prepare_their_own_directory(self):
+        for name, path in (("custom-extension", "/eg-extension"), ("rls", "/metrics")):
+            pod = self.pod_spec(name)
+            setup, = pod["initContainers"]
+            shared, = setup["volumeMounts"]
+            self.assertEqual(shared["mountPath"], path)
+            self.assertIn(shared, pod["containers"][0]["volumeMounts"])
+            self.assertEqual(setup["command"], ["install", "-d", "-m", "0750", "-o", "10001", "-g", "10001", path])
+            self.assertEqual(setup["securityContext"]["capabilities"], {"drop": ["ALL"], "add": ["CHOWN", "FOWNER"]})
+            writer = pod["containers"][0]["securityContext"]
+            self.assertTrue(writer["runAsNonRoot"])
+            self.assertEqual((writer["runAsUser"], writer["runAsGroup"]), (10001, 10001))
+            self.assertEqual(writer["capabilities"], {"drop": ["ALL"]})
 
     def test_toolbox_registers_the_same_fqdn_as_its_ssh_service(self):
         ips = {("toolbox", "toolbox"): "192.0.2.1", ("ad", "ad"): "192.0.2.2", ("poc-gateway", "gateway"): "192.0.2.3"}

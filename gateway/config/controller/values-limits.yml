@@ -31,6 +31,21 @@ config:
                       prometheus.io/port: null
                       prometheus.io/scrape: null
                   spec:
+                    initContainers:
+                      - name: socket-directory
+                        image: docker.io/library/busybox:1.37.0-musl@sha256:ab3c17bffe320906cb217e1ef8d840a2c188a4a133b53216f6f10acb6360981d
+                        imagePullPolicy: IfNotPresent
+                        command: [install, -d, -m, '0750', -o, '10001', -g, '10001', /metrics]
+                        securityContext:
+                          runAsUser: 0
+                          allowPrivilegeEscalation: false
+                          readOnlyRootFilesystem: true
+                          capabilities:
+                            drop: [ALL]
+                            add: [CHOWN, FOWNER]
+                        volumeMounts:
+                          - name: metrics
+                            mountPath: /metrics
                     containers:
                       - name: rls
                         image: *rlsImage
@@ -64,6 +79,11 @@ config:
                             mountPath: /run
                         securityContext:
                           runAsNonRoot: true
+                          runAsUser: 10001
+                          runAsGroup: 10001
+                          allowPrivilegeEscalation: false
+                          capabilities:
+                            drop: [ALL]
                           readOnlyRootFilesystem: true
                         env:
                           - name: CACHE_KEY_PREFIX
@@ -129,6 +149,6 @@ config:
                     enableServiceLinks: false
                     terminationGracePeriodSeconds: 30
                     securityContext:
-                      supplementalGroups:
-                        - 10001
+                      seccompProfile:
+                        type: RuntimeDefault
                     serviceAccountName: cpu-reader

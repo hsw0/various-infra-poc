@@ -124,12 +124,12 @@ Samba는 POSIX ACL을 지원하는 스토리지가 필요합니다. PostgreSQL�
 
 ## 노드에 남은 경로
 
-앱에서 직접 마운트하는 `hostPath`는 아래 두 경로입니다. 파일을 건네기만 하는 용도에는 ConfigMap이나 Secret을 씁니다. 예를 들어 AD가 메모리 볼륨에 내보낸 키탭은 [시작 스크립트](../start.sh)가 표준 입력으로 전달해 `keycloak/keycloak-keytab` Secret에 저장합니다.
+앱은 아래 두 경로를 `hostPath`로 직접 마운트합니다. 소켓을 여는 확장 서버와 RLS는 각각 `initContainer`에서 디렉터리의 소유자를 `10001:10001`로, 권한을 `0750`으로 설정합니다. 파일만 전달할 때는 ConfigMap이나 Secret을 씁니다. 예를 들어 AD가 키탭을 메모리 볼륨에 내보내면 [시작 스크립트](../start.sh)가 키탭을 표준 입력으로 전달해 `keycloak/keycloak-keytab` Secret에 저장합니다.
 
 | 용도 | 경로 | 사용하는 워크로드 |
 | --- | --- | --- |
-| 확장 서버 유닉스 소켓 | `/var/lib/poc/eg-extension-socket` | Envoy Gateway 컨트롤러, 확장 서버, Toolbox |
-| 부하 실험의 실시간 상태 | `/var/lib/poc/metrics-data` | 모의 메트릭 서버, RLS, tests, Toolbox |
+| 확장 서버 유닉스 소켓 | `/var/lib/poc/eg-extension-socket` | Envoy Gateway 컨트롤러, 확장 서버 |
+| 부하 실험의 실시간 상태 | `/var/lib/poc/metrics-data` | 모의 메트릭 서버, RLS, tests |
 
 ## CRD와 Helm 릴리스
 
