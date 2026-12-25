@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/part-of: infra-poc
 spec:
   replicas: 1
-  # The rollout clock includes the wait for the catalog Secret and database Job.
+  # First startup also creates and checks the Grouper schema.
   progressDeadlineSeconds: 1200
   # Do not overlap the directory-only scheduler with the full provisioning job set.
   strategy:

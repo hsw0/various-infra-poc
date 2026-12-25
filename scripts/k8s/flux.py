@@ -20,6 +20,8 @@ ENDPOINTS = yaml.safe_load((ROOT / "k8s/config/endpoints.yaml").read_bytes())
 REPO = ASSETS / "infra.git"
 CONTROLLERS = upstream.PINS["flux"]["controllers"]
 REQUEST = "reconcile.fluxcd.io/requestedAt"
+# Match the worker's rollout deadline and the realm Job's active deadline.
+HEALTH_MINUTES = {"grouper-worker": 20, "keycloak": 30}
 # Keep the same dependency for workloads, operators and standalone chart updates.
 # The Gateway serves discovery and the Grouper worker prepares AD identities first.
 WORLD_CLIENTS = {"aspire-dashboard", "backstage", "grouper-web", "headlamp", "rabbitmq",
@@ -137,7 +139,7 @@ def group(name, objects, *, depends=(), prune=True, wait=False, file="resources"
     if name in WORLD_CLIENTS:
         depends = (*depends, "keycloak")
     spec = {
-        "interval": "10m", "retryInterval": "10s", "timeout": "8m", "prune": prune,
+        "interval": "10m", "retryInterval": "10s", "timeout": f"{HEALTH_MINUTES.get(name, 8)}m", "prune": prune,
         "path": "./", "sourceRef": {"kind": "ExternalArtifact", "name": name}, **options,
     }
     if depends:
@@ -292,11 +294,12 @@ def ready(obj):
     )
 
 
-def reconcile(revision, names, *, timeout=600):
+def reconcile(revision, names):
     # The source-watcher records both the Git origin and the content revision of each directory.
     # Read both before treating an existing Ready condition as a successful rollout.
     origin = "cluster@sha1:" + revision
-    deadline = time.monotonic() + timeout
+    minutes = max((HEALTH_MINUTES.get(name, 8) for name in names), default=8)
+    deadline = time.monotonic() + (minutes + 2) * 60
     previous = None
     while time.monotonic() < deadline:
         state = json.loads(subprocess.check_output([*KUBECTL, "get", "kustomizations,externalartifacts", "-A", "-o", "json"]))

@@ -42,8 +42,13 @@ def workload_kube(name):
 
 def wait_for_workloads(names):
     for namespace, group in manifests.by_namespace(names).items():
+        # A slow JVM can still be making progress after the default eight-minute wait.
+        timeout = 480
+        for name in group:
+            if name in manifests.WORKLOAD_FILES:
+                timeout = max(timeout, manifests.template(name)["spec"].get("progressDeadlineSeconds", 0))
         run([*KUBECTL, "-n", namespace, "rollout", "status",
-             *map(manifests.workload_ref, group), "--timeout=480s"])
+             *map(manifests.workload_ref, group), f"--timeout={timeout}s"])
 
 
 def run(command, **kwargs):
@@ -307,8 +312,9 @@ def refresh(lab, names):
     files = {}
     for name in names:
         files.update(plan.workload(name, lab, versions))
-    # The first refresh can precede creation of the Keycloak keytab.
-    flux.publish(files, wait_for=[name for name in names if name != "keycloak" and name not in flux.WORLD_CLIENTS])
+    # The first refresh precedes database initialization and the Keycloak keytab.
+    deferred = flux.WORLD_CLIENTS | {"keycloak", "grouper-worker"}
+    flux.publish(files, wait_for=[name for name in names if name not in deferred])
 
 
 def renew_clients(catalog):

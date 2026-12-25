@@ -25,7 +25,7 @@
 
 [ESO 생성기](../external-secrets/config/generators.yaml)가 `external-secrets`에 암호와 키를 만듭니다. [application-secrets](sync/application-secrets.yaml)는 `postBuild.substituteFrom`으로 이를 읽고 각 서비스의 `config/credentials.yaml`에 있는 참조를 치환합니다. Git에는 참조만 들어갑니다. [카탈로그](../scripts/k8s/plan.py)에 승인된 앱의 OIDC 비밀값은 앱과 Keycloak에 함께 전달합니다.
 
-Flux는 `toolbox` 네임스페이스에 [카탈로그](../toolbox/config/init-catalog.yaml), [DB](../postgres/config/init-database.yaml), [AD](../ad/config/init-directory.yaml) 초기화 Job을 배포합니다. 카탈로그가 이번 실행의 계정과 SCIM 설정을 기록하면 DB와 AD 초기화 Job을 같은 커밋에 넣습니다. `dependsOn`으로 DB Job은 PostgreSQL만, AD Job은 도메인 컨트롤러만 기다립니다. 각 Job은 같은 네임스페이스의 `bootstrap-settings`에서 실행 이미지와 필요한 설정을 받습니다. 명시적으로 다시 시작하면 새 Job이 이전 Job을 대체합니다. 주기적인 동기화는 완료된 Job을 그대로 둡니다.
+Flux는 `toolbox` 네임스페이스에 [카탈로그](../toolbox/config/init-catalog.yaml), [DB](../postgres/config/init-database.yaml), [AD](../ad/config/init-directory.yaml) 초기화 Job을 배포합니다. 카탈로그가 이번 실행의 계정과 SCIM 설정을 기록하면 DB와 AD 초기화 Job을 같은 커밋에 넣습니다. `dependsOn`으로 DB Job은 PostgreSQL만, AD Job은 도메인 컨트롤러만 기다립니다. Grouper 워커는 첫 DB 접속이 실패하면 Tomcat만 살아 있는 상태로 남기 때문에 DB Job 완료를 기다립니다. 워커가 스키마를 준비하고 시작 검사를 통과하면 웹을 배포할 수 있습니다. 이미 실행 중인 웹은 워커가 재시작돼도 유지됩니다. 각 Job은 같은 네임스페이스의 `bootstrap-settings`에서 실행 이미지와 필요한 설정을 받습니다. 명시적으로 다시 시작하면 새 Job이 이전 Job을 대체합니다. 주기적인 동기화는 완료된 Job을 그대로 둡니다.
 
 Flux의 `keycloak` Kustomization은 서버와 [초기화 Job](../keycloak/config/init-realm.yaml)을 함께 배포합니다. Job은 서버가 응답하면 `world`를 설정하고 공개 OIDC 발급자를 확인합니다. 두 리소스가 모두 준비돼야 `keycloak`이 Ready가 되고 SCIM 관리 UI 등 [로그인 연동 앱](../scripts/k8s/flux.py)이 배포됩니다. 발급자 확인 요청을 전달하는 Gateway와 AD 사용자 식별자를 준비하는 Grouper 워커는 먼저 시작할 수 있습니다.
 

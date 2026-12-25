@@ -284,6 +284,16 @@ class NodeRuntime(unittest.TestCase):
         self.enterContext(patch.object(flux, "REPO", Path(tmp) / "infra.git"))
         self.enterContext(patch.object(flux, "STATE_DIR", Path(tmp)))
 
+    def test_rollout_wait_respects_the_deployment_deadline(self):
+        with patch.object(engine, "run") as run:
+            engine.wait_for_workloads(["grouper-web", "scim-server-impl-go", "scim-server-ui-spring", "vault"])
+        waits = {}
+        for call in run.call_args_list:
+            command, = call.args
+            waits[command[command.index("-n") + 1]] = command[-1]
+        self.assertEqual(waits, {"grouper": "--timeout=1200s", "scimsandbox": "--timeout=1200s",
+                                 "vault": "--timeout=480s"})
+
     def test_local_git_updates_only_the_selected_groups(self):
         subprocess.run(["git", "init", "-q", "--bare", "--initial-branch=cluster", flux.REPO], check=True)
         (flux.STATE_DIR / "demo-accounts").write_text("private")
@@ -466,7 +476,7 @@ class NodeRuntime(unittest.TestCase):
                                              env={**os.environ, **settings["data"], "STAGE": "database"})
             self.assertCountEqual(result.splitlines(), expected, target)
 
-    def test_all_profiles_publish_their_apps_before_database_provisioning(self):
+    def test_profiles_publish_apps_with_their_startup_dependencies(self):
         # The dependency graph must be closed even on a fresh, small Cloud cluster.
         with tempfile.TemporaryDirectory() as tmp:
             config = Path(subprocess.check_output(["python3", "scripts/export_config.py", tmp],
@@ -490,11 +500,20 @@ class NodeRuntime(unittest.TestCase):
                         sync[name] = obj["spec"]
                 for name in lab["images"].keys() & manifests.WORKLOAD_FILES.keys():
                     self.assertNotIn("suspend", sync[name])
-                    if name not in flux.WORLD_CLIENTS:
+                    if name == "grouper-worker":
+                        self.assertEqual(sync[name]["dependsOn"], [{"name": "init-database", "namespace": "toolbox"}])
+                        self.assertEqual(sync[name]["timeout"], "20m")
+                    elif name not in flux.WORLD_CLIENTS:
                         self.assertNotIn("dependsOn", sync[name])
                     self.assertEqual(sync[name].get("wait", False),
-                                     name in {"toolbox", "ad", "postgres", "keycloak", "mock-metrics"})
+                                     name in {"toolbox", "ad", "postgres", "keycloak", "grouper-worker", "mock-metrics"})
+                if "grouper-web" in sync:
+                    self.assertCountEqual(sync["grouper-web"]["dependsOn"], [
+                        {"name": "grouper-worker", "namespace": "grouper"},
+                        {"name": "keycloak", "namespace": "keycloak"},
+                    ])
                 if "keycloak" in sync:
+                    self.assertEqual(sync["keycloak"]["timeout"], "30m")
                     settings = sync["keycloak"]["postBuild"]["substitute"]
                     self.assertEqual(settings["RUN_ID"], "start1")
                     self.assertEqual(settings["KEYCLOAK_IMAGE"], lab["images"]["keycloak"])
@@ -512,10 +531,13 @@ class NodeRuntime(unittest.TestCase):
                                 "vault", "rabbitmq", "aspire-dashboard", "headlamp", "relay"):
                         self.assertIn({"name": "keycloak", "namespace": "keycloak"}, sync[app]["dependsOn"], app)
                     self.assertNotIn("dependsOn", sync["gateway"])
+                shared = {"foundation", "configuration", "controllers", "crds"}
+                if "postgres" in sync:
+                    shared.add("init-database")
                 for name, spec in sync.items():
                     self.assertEqual(spec["sourceRef"], {"name": name, "kind": "ExternalArtifact"})
                     for dep in spec.get("dependsOn", []):
-                        self.assertIn(dep["name"], sync.keys() | {"foundation", "configuration", "controllers", "crds"})
+                        self.assertIn(dep["name"], sync.keys() | shared)
                         self.assertEqual(dep.get("namespace", flux.namespace(name)), flux.namespace(dep["name"]))
                 self.assertEqual("vault" in sync, target == "all")
                 self.assertEqual("keycloak" in sync, target in {"all", "sso"})

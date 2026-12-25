@@ -90,10 +90,15 @@ def workload(name, lab, versions, *, unbound=None):
     if name == "keycloak":
         # One readiness boundary for the server and the public world issuer.
         job, = flux.read("keycloak/config/init-realm.yaml")
-        return flux.group(name, [job, obj], wait=True, timeout="30m", postBuild={"substitute": {
+        return flux.group(name, [job, obj], wait=True, postBuild={"substitute": {
             "KEYCLOAK_IMAGE": lab["images"][name], "RUN_ID": lab["run_id"],
         }})
-    return flux.group(name, [*configmaps, obj], wait=name in {"toolbox", "postgres", "ad", "mock-metrics"})
+    # Let the worker initialize Grouper's schema once before the web JVM opens it.
+    if name == "grouper-worker":
+        return flux.group(name, [obj], depends=("init-database",), wait=True)
+    depends = ("grouper-worker",) if name == "grouper-web" else ()
+    return flux.group(name, [*configmaps, obj], depends=depends,
+                      wait=name in {"toolbox", "postgres", "ad", "mock-metrics"})
 
 
 def bind_runtime_volumes(workload, versions):

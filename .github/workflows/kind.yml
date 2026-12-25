@@ -95,11 +95,16 @@ jobs:
           python3 -m scripts.k8s.images check
           ./start.sh backstage 2>&1 | tee "$RUNNER_TEMP/portal.log" | grep --line-buffered -E '^\[|^Ready:|^Startup stopped|^Creating cluster|^ERROR:'
           grep -Fx '[kind] Using ${{ matrix.runtime }}' "$RUNNER_TEMP/portal.log"
-          # Spring must see a working public issuer even on an empty database.
-          realm_ready=$(./poc kubectl -n keycloak get jobs -o json |
-            jq -er '.items[] | select(.metadata.name | startswith("init-keycloak-")) | .status.completionTime')
-          ./poc kubectl -n scimsandbox get deployment/scim-server-ui-spring -o json |
-            jq -e --arg ready "$realm_ready" '.metadata.creationTimestamp >= $ready'
+          # On a fresh cluster these services cannot recover from a missing DB user or issuer in process.
+          check_start_order() {
+            local completed
+            completed=$(./poc kubectl -n "$1" get jobs -o json |
+              jq -er --arg prefix "$2-" '.items[] | select(.metadata.name | startswith($prefix)) | .status.completionTime')
+            ./poc kubectl -n "$3" get "deployment/$4" -o json |
+              jq -e --arg ready "$completed" '.metadata.creationTimestamp >= $ready'
+          }
+          check_start_order toolbox init-database grouper grouper-worker
+          check_start_order keycloak init-keycloak scimsandbox scim-server-ui-spring
           .local/kind/venv/bin/python3 -c 'import yaml'
           pull_policy='jsonpath={.spec.template.spec.containers[0].imagePullPolicy}'
           ./poc kubectl -n httpbun patch deployment/httpbun --field-manager=kubectl-edit \
