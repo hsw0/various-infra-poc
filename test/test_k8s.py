@@ -1008,7 +1008,8 @@ class KubernetesLab(unittest.TestCase):
         self.assertIn({"clusterTrustBundle": {"name": "gateway", "path": "gateway.pem"}}, projections)
 
     def test_official_charts_use_native_selectors_and_manual_metrics(self):
-        for name in upstream.APP_CHARTS:
+        collector_service = next(s for s in services() if s["metadata"]["name"] == "otel-collector")
+        for name in upstream.APP_CHARTS.keys() & self.lab["images"].keys():
             docs = self.charts[name]
             dep = docs["Deployment", name]
             self.assertEqual(dep["metadata"]["labels"][manifests.MANAGED_BY], "Helm")
@@ -1032,6 +1033,20 @@ class KubernetesLab(unittest.TestCase):
         self.assertFalse(manifests.values_file("envoy-gateway")["crds"]["enabled"])
         self.assertNotIn("deploymentStrategy", manifests.values_file("valkey"))
         self.assertNotIn("extensionManager", manifests.chart_values("envoy-gateway", None)["config"]["envoyGateway"])
+
+    def test_target_allocator_assigns_declared_pod_monitors(self):
+        allocator = self.charts["otel-target-allocator"]
+        name = manifests.workload_ref("otel-target-allocator").split("/")[1]
+        deployment = allocator["Deployment", name]
+        service = allocator["Service", name]
+        self.assertTrue(service["spec"]["selector"].items() <= deployment["spec"]["template"]["metadata"]["labels"].items())
+        allocation = yaml.safe_load(allocator["ConfigMap", name + "-configmap"]["data"]["targetallocator.yaml"])
+        monitor = self.charts["otel-collector"]["PodMonitor", "rabbitmq"]
+        self.assertEqual(monitor["metadata"]["namespace"], "rabbitmq")
+        self.assertEqual(allocation["prometheus_cr"]["pod_monitor_selector"], {})
+        receiver = manifests.chart_values("otel-collector", self.lab)["alternateConfig"]["receivers"]["prometheus"]
+        self.assertEqual(receiver["target_allocator"]["endpoint"], f"http://{name}.observability.svc.cluster.local")
+        self.assertFalse(manifests.chart_values("otel-collector", {"images": {}}).get("extraManifests"))
 
     def test_disallow_paths_outside_config_and_data(self):
         for path in (

@@ -8,6 +8,11 @@ receivers:
         endpoint: 0.0.0.0:4317
       http:
         endpoint: 0.0.0.0:4318
+  prometheus:
+    target_allocator:
+      endpoint: http://otel-ta.observability.svc.cluster.local
+      interval: 30s
+      collector_id: ${env:OTEL_K8S_POD_NAME}
 processors:
   memory_limiter:
     check_interval: 1s
@@ -45,11 +50,14 @@ exporters:
 service:
   extensions: [health_check]
   pipelines:
-    traces: &pipeline
+    traces:
       receivers: [otlp]
-      processors: [memory_limiter, k8s_attributes]
-      exporters: [otlp_grpc/aspire]
-    metrics: *pipeline
+      processors: &processors [memory_limiter, k8s_attributes]
+      exporters: &exporters [otlp_grpc/aspire]
+    metrics:
+      receivers: [otlp, prometheus]
+      processors: *processors
+      exporters: *exporters
     logs:
       receivers: [otlp]
       processors: [memory_limiter, filter/envoy_static, k8s_attributes]

@@ -19,10 +19,10 @@
       "source": "24e99f50fb82abae3d4f8de98c32bdb66412b6bd9c7e47270d211f5df3187da3"
     },
     "keycloak": {
-      "digest": "sha256:8a35acf8c0fc46be57ddfd4702b32ad77624b8b1858bde29af6f912838288f17",
+      "digest": "sha256:17777d8a51e045a54a912ddef40dcd593af9f2f5c85121eb6360ab1b8bfa3ff0",
       "package": "ghcr.io/hsw0/various-infra-poc/keycloak",
-      "revision": "df83b88489d7b077d5ec20a3da490f06d5d4376e",
-      "source": "9416995458889349749ca13bbbbe7484b2563ba0d8f89b127658e113ad5c71a1"
+      "revision": "1dbfeb39de475b0d1fa83af43ccd035ec7094e6a",
+      "source": "83c1e0c2a4edb9510d1f3d42bb9d0642f1e6f057597bfe64901f774619dceb11"
     },
     "mock-metrics": {
       "digest": "sha256:9150ab86e3f03417795bfdea613b6f51733451427edc52c213777b8c706e1fe7",

@@ -24,7 +24,7 @@ from scripts.k8s.runtime import EXEC, KUBECONFIG, NAME, NODE, STATE, node_arch
 KUBECTL = [*NODE, "kubectl", f"--kubeconfig={KUBECONFIG}"]
 GATEWAY = [*KUBECTL, "-n", upstream.GATEWAY_NAMESPACE]
 TOOLBOX = [*KUBECTL, "-n", "toolbox", "exec", "deployment/toolbox", "--"]
-WORKLOADS = {*manifests.GROUPS["all"], "envoy"}
+WORKLOADS = {*manifests.GROUPS["all"], "envoy", "otel-target-allocator"}
 
 
 def workload_kube(name):
@@ -205,7 +205,12 @@ def install_chart(name):
         if not output([*GATEWAY, "get", "secret/valkey-users", "--ignore-not-found", "-o", "name"]):
             sys.exit("Missing valkey-users. Initialize the lab with ./poc up limits first.")
         issue_certificate("valkey/config/certificate.yaml")
+    if name == "otel-target-allocator":
+        crd = upstream.fetch("podmonitor-crds", upstream.ASSETS / "podmonitors.yaml")
+        install_crds("podmonitor-crds", crd.read_bytes())
     if name == "otel-collector":
+        install_chart("otel-target-allocator")
+        lab = json.loads(STATE.read_bytes()) if STATE.is_file() else None
         values = manifests.chart_values(name, lab, config=config_root())
     else:
         values = manifests.chart_values(name, lab)

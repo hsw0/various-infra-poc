@@ -18,7 +18,7 @@ EG_NAMESPACE = "envoygateway-system"
 GATEWAY_NAMESPACE = "poc-gateway"
 APP_CHARTS = {
     "envoy-gateway": EG_NAMESPACE, "headlamp": "headlamp", "valkey": GATEWAY_NAMESPACE,
-    "otel-collector": "observability",
+    "otel-collector": "observability", "otel-target-allocator": "observability",
 }
 CHARTS = {
     **APP_CHARTS, "cert-manager": "cert-manager", "external-secrets": "external-secrets",

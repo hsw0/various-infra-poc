@@ -110,6 +110,10 @@ spec:
               value: jdbc:postgresql://postgres.poc-datastore.svc.cluster.local:5432/keycloak?currentSchema=keycloak
             - name: KC_DB_USERNAME
               value: svc_keycloak
+            - name: KC_DB_POOL_MAX_SIZE
+              value: "16"
+            - name: KC_HTTP_MAX_QUEUED_REQUESTS
+              value: "64"
             - name: KC_HOSTNAME
               value: https://sso-admin.poc.localhost:8443
             - name: KC_HOSTNAME_ADMIN

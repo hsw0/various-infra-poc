@@ -1,0 +1,23 @@
+mode: deployment
+fullnameOverride: otel
+targetAllocator:
+  image:
+    tag: 0.165.0@sha256:a1a5ff1354191e90ac49f418e641245dd5410d1a7bb32d7053a7a7d2772b6fe6
+  serviceAccount:
+    create: false
+    name: otel-target-allocator
+  config:
+    collector_namespace: observability
+    collector_selector:
+      matchLabels:
+        app.kubernetes.io/name: otel-collector
+    prometheus_cr:
+      deny_fs_access_through_sms: true
+      pod_monitor_namespace_selector: {}
+      pod_monitor_selector: {}
+  resources:
+    requests:
+      cpu: 20m
+      memory: 48Mi
+    limits:
+      memory: 128Mi

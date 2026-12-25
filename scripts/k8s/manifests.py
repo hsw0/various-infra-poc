@@ -77,6 +77,7 @@ VALUES = {
     "external-secrets": ROOT / "external-secrets/config/values.yaml",
     "knative-operator": ROOT / "knative/config/values.yaml",
     "otel-collector": ROOT / "otel-collector/config/values.yaml",
+    "otel-target-allocator": ROOT / "otel-collector/config/target-allocator-values.yaml",
 }
 # Publish exported files selected by the volume's items or a client directory below.
 # A ConfigMap supplied independently (e.g. backstage-catalog) has no entry here.
@@ -121,6 +122,8 @@ def workload_kind(name):
 
 
 def workload_ref(name):
+    if name == "otel-target-allocator":
+        return "deployment/otel-ta"
     return f"{workload_kind(name).lower()}/{name}"
 
 
@@ -210,6 +213,12 @@ def chart_values(name, lab, *, config=ROOT):
     values = values_file(name)
     if name == "otel-collector":
         values["alternateConfig"] = yaml.safe_load((config / "otel-collector/mounts/collector.yaml").read_bytes())
+        if lab and "relay" in lab.get("images", {}):
+            monitor = ROOT / "rabbitmq/config/pod-monitor.yaml"
+            values["extraManifests"] = [yaml.safe_load(monitor.read_bytes())]
+    if name == "otel-target-allocator":
+        access = ROOT / "otel-collector/config/target-allocator-access.yaml"
+        values["extraObjects"] = list(yaml.safe_load_all(access.read_bytes()))
     if name == "headlamp":
         values["hostAliases"] = lab["aliases"]
         # Keep the cross-namespace route and its optional Service in the same release.
@@ -307,6 +316,15 @@ def workload(name, lab, config, *, credentials, directory=False):
     obj = template(name)
     tpl = obj["spec"]["template"]
     pod = tpl["spec"]
+    if name == "keycloak":
+        env = pod["containers"][0]["env"]
+        if "otel-collector" in lab["images"]:
+            env.extend([
+                {"name": "KC_TELEMETRY_ENDPOINT", "value": "http://otel-collector.observability.svc.cluster.local:4317"},
+                {"name": "KC_TELEMETRY_LOGS_LEVEL", "value": "INFO"},
+            ])
+        else:
+            env.append({"name": "QUARKUS_OTEL_SDK_DISABLED", "value": "true"})
     if name == "grouper-worker":
         worker = pod["containers"][0]
         if not directory and lab.get("target") in {"knative", "all"}:
