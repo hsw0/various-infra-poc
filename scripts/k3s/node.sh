@@ -14,6 +14,8 @@ auth=/var/lib/poc/node/authentication.json
 if [ ! -f "$auth" ]; then
     printf '%s\n' '{"apiVersion":"apiserver.config.k8s.io/v1","kind":"AuthenticationConfiguration","jwt":[]}' > "$auth"
 fi
+# Docker regenerates /etc/hosts when the node starts.
+sh /opt/poc/issuer.sh --restore
 # This Codex Cloud node bypasses dockerd-entrypoint.sh. Use the image's legacy
 # tools because iptables-nft fails on kube-proxy's full ruleset (EMSGSIZE).
 export PATH="/usr/local/sbin/.iptables-legacy:$PATH"

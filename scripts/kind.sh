@@ -82,6 +82,7 @@ start_node() {
             "$runtime" start "$node"
         fi
         ensure_node_pids
+        "$runtime" exec "$node" sh /opt/poc/issuer.sh --restore
     else
         # The API must start before cert-manager can issue the Keycloak CA.
         install -d -m 700 "$state/auth"

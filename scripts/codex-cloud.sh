@@ -40,18 +40,18 @@ download() {
 
 start_node() {
     local retries restarted=false
+    install -d -m 755 "$assets"
+    install -m 755 scripts/k3s/{node,crun}.sh scripts/k8s/issuer.sh "$assets"
     if outer container inspect "$node" >/dev/null 2>&1; then
         if [[ $(outer inspect -f '{{range .Mounts}}{{if eq .Destination "/var/lib/poc"}}{{.Name}}{{end}}{{end}}' "$node") != "$volume" ]]; then
             echo "Stop the previous node with POC_PROVIDER=codex-cloud ./poc down before starting the new volume." >&2
             exit 1
         fi
     else
-        install -d -m 755 "$assets"
         download k3s ad6b0a993104a25431e33689048daa021c446e0dbe084da22ab3efe4cea65107 \
             https://github.com/k3s-io/k3s/releases/download/v1.37.4%2Bk3s1/k3s
         download crun 5774caf8c8829ddd80581b8cb43b49ead741bc07d647c80b857d66674764bae7 \
             https://github.com/containers/crun/releases/download/1.32/crun-1.32-linux-amd64
-        install -m 755 scripts/k3s/{node,crun}.sh scripts/k8s/issuer.sh "$assets"
         install -m 644 scripts/k3s/containerd.toml "$assets"
         run_cloud_container "$node" \
             -p 127.0.0.1:8443:30443/tcp -p 127.0.0.1:8443:30443/udp \
