@@ -16,8 +16,8 @@ fi
 export GROUPER_EXTRA_CATALINA_OPTS="${GROUPER_EXTRA_CATALINA_OPTS:-} -Dgrouper.proxyHost=${BASH_REMATCH[1]} -Dgrouper.proxyPort=${BASH_REMATCH[3]:-443}"
 umask 077
 runtime=/tmp/grouper-runtime
-mkdir -m 700 "$runtime"
-mkdir "$runtime"/{work,temp,logs,instrumentation,ddlScripts}
+# The Pod's emptyDir survives container restarts, including partial initialization.
+mkdir -p -m 700 "$runtime" "$runtime"/{work,temp,logs,instrumentation,ddlScripts}
 cp "$JAVA_HOME/lib/security/cacerts" "$runtime/cacerts"
 chmod 600 "$runtime/cacerts"
 for cert in /run/configmaps/trust/*.pem; do
