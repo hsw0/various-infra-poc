@@ -63,7 +63,8 @@ spec:
             periodSeconds: 1
             failureThreshold: 60
           livenessProbe:
-            httpGet: *http-check
+            tcpSocket:
+              port: http
             periodSeconds: 10
           readinessProbe:
             httpGet: *http-check
