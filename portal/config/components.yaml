@@ -151,7 +151,7 @@ spec:
   owner: employees
   description: 실습 계정에 로그인 항목과 보안 메모를 저장합니다.
   icon: database
-  url: 'https://vaultwarden.poc.localhost:8443/#/sso?identifier=vaultwarden'
+  url: 'https://vaultwarden.poc.localhost:8443/#/sso?identifier=00000000-01DC-01DC-01DC-000000000000'
   keywords: [금고, 비밀번호, Bitwarden]
 ---
 apiVersion: portal.syscall.io/v1alpha1

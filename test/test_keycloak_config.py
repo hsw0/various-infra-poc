@@ -68,6 +68,14 @@ class KeycloakConfig(unittest.TestCase):
     self.assertNotIn("kind: SecurityPolicy", route)
     self.assertNotIn("Cookie", route)
 
+  def test_vaultwarden_links_use_personal_sso(self):
+    client = next(c for c in self.generated["clients"] if c["clientId"] == "vaultwarden")
+    components = yaml.safe_load_all((ROOT / "portal/config/components.yaml").read_text())
+    component = next(c for c in components if c["metadata"]["name"] == "vaultwarden")
+    self.assertEqual(client["baseUrl"], component["spec"]["url"])
+    self.assertEqual(urlsplit(client["baseUrl"]).fragment,
+                     "/sso?identifier=00000000-01DC-01DC-01DC-000000000000")
+
   def test_service_account_and_client_assertion_bindings(self):
     providers = settings("identity-providers.yaml")["identityProviders"]
     (idp,) = (p for p in providers if p["providerId"] == "kubernetes")

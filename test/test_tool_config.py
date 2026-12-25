@@ -72,7 +72,7 @@ class ToolConfig(unittest.TestCase):
         self.assertEqual(self.keycloak["roles"]["client"][app], [{"name": "signin"}])
         client = clients[app]
         self.assertEqual(name, client["name"])
-        self.assertEqual(client["baseUrl"], f"https://{app}.poc.localhost:8443/")
+        self.assertEqual(client["baseUrl"], spec["url"])
         home = urlsplit(client["baseUrl"])
         route = "tool-" + app
         if app in {"rabbitmq", "vaultwarden"}:
