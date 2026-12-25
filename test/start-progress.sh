@@ -223,7 +223,7 @@ no_worker=true candidate=true run_group backstage
 if grep -q -- '--init-grouper' "$calls"; then exit 1; fi
 test "$(grep -c -- '--promote' "$calls")" = 1
 test "$(grep -Fxc 'provision promote' "$calls")" = 1
-test "$(grep -Fxc 'wire-runtime --catalog-only' "$calls")" = 1
+test "$(grep -Fxc 'wire-runtime' "$calls")" = 2
 if grep -Fxq 'provision scim' "$calls"; then exit 1; fi
 test "$(grep -Fxc 'exec -T toolbox poc-runtime verify-issuers' "$calls")" = 1
 test "$(grep -Fxc 'exec -T keycloak bash /run/configmaps/keycloak/reconcile.sh --integrations-only' "$calls")" = 1

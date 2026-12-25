@@ -146,7 +146,7 @@ Flux는 `gateway`에서 정적 리소스를 관리하고 `tool-routes`에서는 
 
 ### PodMetrics
 
-`limits`, `gateway-tests`와 `all`에서만 테스트용 서버를 등록합니다. 실행기는 `origin-a`와 `origin-b`의 실제 UID와 집계 프록시 CA를 테스트 서버에 전달합니다. 서버가 준비되면 `APIService`를 등록합니다. [CPU 수집기](../loadshed/image/metrics.go)는 EndpointSlice, Pod와 PodMetrics를 대조합니다. 표본의 CPU 값은 [실험용](load-shedding.md#kubernetes-pod-cpu로-차단하기)입니다.
+`limits`, `gateway-tests`와 `all`은 `origin-a`와 `origin-b`를 별도 Deployment로 배포합니다. 복제본은 각각 하나입니다. 모의 메트릭 서버는 시작할 때 집계 프록시의 CA와 허용 이름을 읽습니다. 표본을 요청받을 때마다 라벨로 현재 Pod의 이름과 UID를 조회하므로 Pod가 교체돼도 `./start.sh`를 다시 실행할 필요가 없습니다. 두 Deployment와 서버가 준비되면 Flux가 `APIService`를 등록합니다. [CPU 수집기](../loadshed/image/metrics.go)는 EndpointSlice, Pod와 PodMetrics를 대조합니다. 표본의 CPU 값은 [실험용](load-shedding.md#kubernetes-pod-cpu로-차단하기)입니다.
 
 ```sh
 ./poc kubectl get apiservice v1beta1.metrics.k8s.io

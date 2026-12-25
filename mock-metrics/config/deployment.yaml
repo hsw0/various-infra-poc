@@ -49,9 +49,6 @@ spec:
             - name: metrics-tls
               mountPath: /run/secrets/mock-metrics
               readOnly: true
-            - name: proxy-ca
-              mountPath: /run/configmaps/metrics-proxy
-              readOnly: true
           securityContext:
             runAsNonRoot: true
             readOnlyRootFilesystem: true
@@ -63,9 +60,7 @@ spec:
         - name: metrics-tls
           secret:
             secretName: mock-metrics-tls
-        - name: proxy-ca
-          configMap:
-            name: metrics-proxy-ca
-      automountServiceAccountToken: false
+      serviceAccountName: mock-metrics
+      automountServiceAccountToken: true
       enableServiceLinks: false
       terminationGracePeriodSeconds: 30

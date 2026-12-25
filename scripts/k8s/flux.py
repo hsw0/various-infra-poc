@@ -20,6 +20,7 @@ ENDPOINTS = yaml.safe_load((ROOT / "k8s/config/endpoints.yaml").read_bytes())
 REPO = ASSETS / "infra.git"
 CONTROLLERS = upstream.PINS["flux"]["controllers"]
 REQUEST = "reconcile.fluxcd.io/requestedAt"
+ORIGIN_BUDGETS = {"origin-a": "500m", "origin-b": "1000m"}
 # Match the worker's rollout deadline and the realm Job's active deadline.
 HEALTH_MINUTES = {"init-grouper": 20, "grouper-worker": 20, "keycloak": 30}
 # Keep the same dependency for workloads, operators and standalone chart updates.
@@ -40,7 +41,7 @@ def namespace(name):
         return "cert-manager"
     if name in {"gateway", "tool-routes"}:
         return upstream.GATEWAY_NAMESPACE
-    if name in {"origins", "metrics-api"}:
+    if name in ORIGIN_BUDGETS or name == "metrics-api":
         return "mock-metrics"
     if name in {"catalog", "slack-notifications", "portal-notifications", "runtime"}:
         return "portal"
@@ -231,7 +232,7 @@ def replicas(names, count):
         groups.append(name)
         files[path] = manifests(objects)
     if not count and "mock-metrics" in names:
-        files.update(remove(["metrics-api", "origins"]))
+        files.update(remove(["metrics-api", *ORIGIN_BUDGETS]))
     if not count and "relay" in names:
         files.update(remove(["slack-notifications", "portal-notifications"]))
     elif not count and "backstage" in names:

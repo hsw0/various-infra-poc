@@ -242,7 +242,7 @@ def install(name):
 def remove_workloads():
     # Keep the issuer, CRDs, generated credentials and persistent storage across node restarts.
     if (flux.REPO / "HEAD").is_file():
-        groups = [*manifests.WORKLOAD_FILES, *upstream.APP_CHARTS, "origins", "metrics-api", "init-grouper",
+        groups = [*manifests.WORKLOAD_FILES, *upstream.APP_CHARTS, *flux.ORIGIN_BUDGETS, "metrics-api", "init-grouper",
                   "slack-notifications", "portal-notifications", *("init-" + stage for stage in JOBS)]
         files = flux.remove(groups)
         if files:
@@ -274,27 +274,6 @@ def configure_api(aliases, ca):
     host = urlsplit(issuer["url"]).hostname
     ip = next(alias["ip"] for alias in aliases if host in alias["hostnames"])
     run([*EXEC, "sh", "/opt/poc/issuer.sh", ip, host], input=json.dumps(auth).encode())
-
-
-def configure_metrics():
-    flux.wait("origins")
-    metrics = workload_kube("mock-metrics")
-    run([*metrics, "wait", "--for=condition=Ready", "pod/origin-a", "pod/origin-b", "--timeout=90s"])
-    pool = {
-        pod["metadata"]["name"]: pod["metadata"]["uid"]
-        for pod in json.loads(
-            output([*metrics, "get", "pods", "-l", "app.kubernetes.io/name=shedding-origin", "-o", "json"])
-        )["items"]
-    }
-    data = json.loads(
-        output([*KUBECTL, "-n", "kube-system", "get", "configmap", "extension-apiserver-authentication", "-o", "json"])
-    )["data"]
-    data = {
-        "ca.crt": data["requestheader-client-ca-file"],
-        "allowed-names.json": data["requestheader-allowed-names"],
-        "pool.json": json.dumps(pool),
-    }
-    return manifests.resource("ConfigMap", "metrics-proxy-ca", namespace="mock-metrics", data=data)
 
 
 def runtime_versions():
@@ -362,12 +341,9 @@ def provision(*stages):
         renew_clients(catalog)
 
 
-def wire_runtime(*, promoted=False, initialize_grouper=False):
+def wire_runtime(*, initialize_grouper=False):
     lab = json.loads(STATE.read_text())
     names = [name for name in manifests.GROUPS[lab["target"]] if name in manifests.WORKLOAD_FILES]
-    files = {}
-    if not promoted and "mock-metrics" in names:
-        files.update(flux.group("runtime", [configure_metrics()], file="metrics"))
     # Only read the named public outputs. The same volume also contains private keys.
     path = "/var/lib/poc/kube/"
     maps = {"keycloak-catalog": "keycloak", "grouper-catalog": "grouper",
@@ -382,7 +358,7 @@ def wire_runtime(*, promoted=False, initialize_grouper=False):
     for obj in routes:
         if obj["kind"] not in {"HTTPRoute", "SecurityPolicy", "EnvoyExtensionPolicy"} or obj["metadata"]["namespace"] != "poc-gateway":
             raise ValueError("Unexpected generated Gateway policy")
-    files.update(flux.group("runtime", public, file="catalog"))
+    files = flux.group("runtime", public, file="catalog")
     files.update(flux.group("tool-routes", routes))
     flux.publish(files)
     refresh(lab, names, initialize_grouper=initialize_grouper)
@@ -529,7 +505,7 @@ def main(action, *args):
     elif action == "helm":
         helm(*args, *(["--all-namespaces"] if args == ("list",) else []))
     elif action == "wire-runtime":
-        wire_runtime(promoted=args == ("--catalog-only",), initialize_grouper=args == ("--init-grouper",))
+        wire_runtime(initialize_grouper=args == ("--init-grouper",))
     elif action == "running":
         name = manifests.workload_name(args[0])
         if output([*workload_kube(name), "get", manifests.workload_ref(name),

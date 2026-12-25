@@ -23,7 +23,7 @@
 | 앱별 저장소 | [PVC 목록](#영속-데이터) · [AD](../ad/config/storage.yaml) · [PostgreSQL](../postgres/config/storage.yaml) · [Valkey](../valkey/config/storage.yaml) · [Toolbox](../toolbox/config/storage.yaml) |
 | Valkey와 사용자별 ACL | [Valkey values](../valkey/config/values.yaml) |
 | 포털의 앱 목록과 권한 | [CRD](../portal/config/crds/) · [Component](../portal/config/components.yaml) · [AccessPolicy](../portal/config/permissions.yaml) · [앱별 라우트 규칙](../portal/config/tool-routes.yaml) |
-| 부하 실험 | [실험용 Pod](../mock-metrics/config/origins.yaml) · [집계 API](../mock-metrics/config/api.yaml) · [모의 메트릭 서버](../mock-metrics/config/deployment.yaml) |
+| 부하 실험 | [실험용 Deployment](../mock-metrics/config/origins.yaml) · [집계 API](../mock-metrics/config/api.yaml) · [모의 메트릭 서버](../mock-metrics/config/deployment.yaml) |
 
 ## 접근 권한
 
@@ -56,6 +56,7 @@
 | Keycloak | `KC_CACHE=local`이므로 로그인 도중 다른 Pod로 연결되면 진행 상태를 공유하지 못합니다. |
 | Grouper 워커 | [디렉터리 초기화](../grouper/mounts/connections/directory-loader.properties)가 끝나면 모든 예약 작업을 실행하는 워커로 교체합니다. 이때 두 워커가 동시에 실행되지 않도록 합니다. |
 | [Vaultwarden](../vaultwarden/config/deployment.yaml) | 한 인스턴스만 첨부 파일과 서버 서명 키가 든 `/data`에 씁니다. |
+| [부하 실험용 서버](../mock-metrics/config/origins.yaml) | `origin-a`와 `origin-b`마다 Pod 하나를 기준으로 CPU 사용량을 계산합니다. |
 
 Valkey는 공식 차트의 단일 노드 기본값을 따릅니다.
 

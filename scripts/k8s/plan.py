@@ -159,8 +159,18 @@ def applications(lab, config, versions, *, unbound=None):
     files.update(gateway(workloads, config))
     files.update(charts(lab, config))
     if "mock-metrics" in workloads:
-        files.update(flux.group("origins", flux.read("mock-metrics/config/origins.yaml"), wait=True))
-        files.update(flux.group("metrics-api", flux.read("mock-metrics/config/api.yaml"), depends=("mock-metrics",)))
+        files.update(metrics())
+    return files
+
+
+def metrics():
+    files = flux.group("metrics-api", flux.read("mock-metrics/config/api.yaml"),
+                       depends=("mock-metrics", *flux.ORIGIN_BUDGETS))
+    origin = manifests.read(ROOT / "mock-metrics/config/origins.yaml")
+    for name, budget in flux.ORIGIN_BUDGETS.items():
+        files.update(flux.group(name, [origin], wait=True, postBuild={"substitute": {
+            "ORIGIN_NAME": name, "CPU_BUDGET": budget,
+        }}))
     return files
 
 

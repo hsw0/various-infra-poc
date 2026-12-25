@@ -25,10 +25,10 @@
       "source": "83c1e0c2a4edb9510d1f3d42bb9d0642f1e6f057597bfe64901f774619dceb11"
     },
     "mock-metrics": {
-      "digest": "sha256:a04f43df492f572e72a684b04a56e0693910d2b9d7a59fd892fe09413d769683",
+      "digest": "sha256:7f52a04dbbc4de3d2d96b5c7af65540e61da5009429a11de219f2637ff24691a",
       "package": "ghcr.io/hsw0/various-infra-poc/mock-metrics",
-      "revision": "c00c9781ecac67741b09904c33da710ea9aeb8b5",
-      "source": "5a9d12e485d19de6447ae9f83e48b5555a05b40695ab30650af09a989f0886f4"
+      "revision": "0dd20b98752b1c220b08f127d1a7cb0190ea14c9",
+      "source": "9269c5c855234ae10cd8ddc41d33c65bb9aa9822d274392eeb162ed24970d53c"
     },
     "relay": {
       "digest": "sha256:408500272d4e07136cbd1a45234cc6ec413021dbb3703379b6d9706df121d10c",

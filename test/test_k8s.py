@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from string import Template
 from unittest.mock import patch
 
 import yaml
@@ -922,7 +923,7 @@ class KubernetesLab(unittest.TestCase):
                 pod = self.pod_spec(name)
                 self.assertEqual(
                     pod.get("automountServiceAccountToken", name == "otel-collector"),
-                    name in {"envoy-gateway", "custom-extension", "rls", "toolbox", "otel-collector"},
+                    name in {"envoy-gateway", "custom-extension", "rls", "toolbox", "otel-collector", "mock-metrics"},
                 )
                 volumes = {v["name"]: v for v in pod["volumes"]}
                 self.assertEqual(len(volumes), len(pod["volumes"]))
@@ -1187,15 +1188,23 @@ class KubernetesLab(unittest.TestCase):
                 self.assertFalse({r for r in rule["resources"] if "/" in r and r != "pods/log"})
 
     def test_real_endpoints_and_authenticated_metrics(self):
-        resources = yaml.safe_load((ROOT / "mock-metrics/config/origins.yaml").read_bytes())
-        service, *pods = resources["items"]
+        service = next(s for s in services() if s["metadata"]["name"] == "shedding-origin")
         self.assertEqual(service["spec"]["ports"], [{"name": "http", "port": 80}])
-        self.assertCountEqual([p["metadata"]["name"] for p in pods], ["origin-a", "origin-b"])
-        for pod in pods:
+        files = plan.metrics()
+        for name, budget in (("origin-a", "500m"), ("origin-b", "1000m")):
+            sync = json.loads(files[f"sync/{name}.yaml"])["spec"]
+            template = Template(files[flux.directory(name) + "/resources.yaml"].decode())
+            deployment = json.loads(template.substitute(sync["postBuild"]["substitute"]))
+            self.assertEqual((deployment["kind"], deployment["metadata"]["name"]), ("Deployment", name))
+            self.assertEqual(deployment["spec"]["replicas"], 1)
+            selector = deployment["spec"]["selector"]["matchLabels"]
+            self.assertEqual(selector["app.kubernetes.io/instance"], name)
+            pod = deployment["spec"]["template"]
+            self.assertTrue(selector.items() <= pod["metadata"]["labels"].items())
             self.assertTrue(service["spec"]["selector"].items() <= pod["metadata"]["labels"].items())
+            self.assertEqual(pod["metadata"]["annotations"]["poc.localhost/cpu-budget"], budget)
             self.assertEqual(pod["spec"]["containers"][0]["name"], "app")
             self.assertEqual(pod["spec"]["containers"][0]["image"], self.lab["images"]["httpbun"])
-        self.assertEqual([p["metadata"]["annotations"]["poc.localhost/cpu-budget"] for p in pods], ["500m", "1"])
         api = yaml.safe_load((ROOT / "mock-metrics/config/api.yaml").read_bytes())
         self.assertEqual(api["metadata"]["annotations"]["cert-manager.io/inject-ca-from"], "mock-metrics/mock-metrics")
         self.assertNotIn("caBundle", api["spec"])

@@ -59,6 +59,7 @@ PC에서 실행할 테스트 명령 앞에 `./poc run`을 붙이세요. 실행�
 
 - **멤버십 이벤트**는 GSH로 임시 그룹에 Alice를 추가한 뒤 Knative의 `grouper-event-display` 로그에서 같은 그룹 이름을 찾습니다. 이 단계에서는 RabbitMQ를 거쳐 이벤트가 도착했는지 확인합니다. 포털 화면의 알림은 [신청과 결재](#신청과-결재)에서 따로 검사합니다.
 - **Knative 상태 검사**는 Operator가 실제로 배포한 컨테이너를 기준으로 합니다. liveness 제한 시간이 5초 이상인지, 초기화가 느린 네 컨테이너가 30초 뒤에 첫 검사를 받는지 확인합니다. 브로커 필터와 Operator 웹훅의 readiness 제한 시간은 1초입니다.
+- **Pod 교체**는 AMD64에서 `origin-a` Pod를 삭제한 뒤 새 Pod의 메트릭이 조회되는지 확인합니다.
 
 로컬에서 `./poc test`를 실행하려면 `curl -V`의 Features에 `HTTP2`와 `HTTP3`가 모두 있어야 합니다.
 

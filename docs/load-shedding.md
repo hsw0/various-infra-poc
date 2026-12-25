@@ -100,7 +100,7 @@ API 서버가 메트릭 요청을 전달할 때 쓰는 클라이언트 인증서
   ./poc kubectl -n tests exec -i deployment/tests -- python -m tests.verify_metrics
 ```
 
-첫 번째 명령이 반환한 목록에서 `origin-a`와 `origin-b`를 찾습니다. 목록이 없다면 [메트릭 API 등록](poc-infra.md#podmetrics)을 확인합니다. 두 번째 명령으로 [Pod CPU 테스트](../tests/verify_metrics.py)를 실행하면 아래 표의 시나리오를 검증합니다.
+첫 번째 명령이 반환한 목록에서 이름이 `origin-a-`, `origin-b-`로 시작하는 Pod를 찾습니다. 목록이 없다면 [메트릭 API 등록](poc-infra.md#podmetrics)을 확인합니다. 두 번째 명령으로 [Pod CPU 테스트](../tests/verify_metrics.py)를 실행하면 아래 표의 시나리오를 검증합니다.
 
 | 시나리오 | 표본 | 예상 결과 |
 | --- | --- | --- |

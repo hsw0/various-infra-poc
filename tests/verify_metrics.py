@@ -26,8 +26,16 @@ def api_client(stack):
 def verify():
     with ExitStack() as stack:
         reader = api_client(stack)
+        pods = reader.get("/api/v1/namespaces/mock-metrics/pods", params={
+            "labelSelector": "app.kubernetes.io/name=shedding-origin",
+        }).raise_for_status().json()["items"]
+        origins = {p["metadata"]["labels"]["app.kubernetes.io/instance"]: p["metadata"]
+                   for p in pods if not p["metadata"].get("deletionTimestamp")}
+        assert set(origins) == {"origin-a", "origin-b"}
         metrics = reader.get(METRICS).raise_for_status().json()
-        assert {m["metadata"]["name"] for m in metrics["items"]} == {"origin-a", "origin-b"}
+        assert {m["metadata"]["name"]: m["metadata"]["uid"] for m in metrics["items"]} == {
+            pod["name"]: pod["uid"] for pod in origins.values()
+        }
 
         # Select a scenario without granting write access to the Metrics API.
         load = Path("/metrics/load")
@@ -38,7 +46,7 @@ def verify():
             pending.write_text(mode)
             pending.replace(load)
 
-        assert reader.patch(METRICS + "/origin-a", json={},
+        assert reader.patch(METRICS + "/" + origins["origin-a"]["name"], json={},
                             headers={"Content-Type": "application/merge-patch+json"}).status_code == 403
         start_origin(stack)
         _, snapshot = start_experiment(stack, "pod-cpu")

@@ -176,7 +176,7 @@ if selected grouper-web; then
     if [[ $scim_revision != "$promoted_scim_revision" ]]; then
       lab provision scim
     fi
-    lab wire-runtime --catalog-only
+    lab wire-runtime
     lab wait keycloak grouper-web
     lab exec -T keycloak bash /run/configmaps/keycloak/reconcile.sh --catalog-only
   fi

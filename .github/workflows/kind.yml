@@ -203,6 +203,11 @@ jobs:
           done
           ./poc kubectl -n rabbitmq get rabbitmqsource,ksvc -o wide
           exit 1
+      - name: Replace one origin before checking live PodMetrics
+        if: matrix.arch == 'amd64'
+        run: |
+          ./poc kubectl -n mock-metrics delete pod -l app.kubernetes.io/instance=origin-a --timeout=90s
+          ./poc kubectl -n mock-metrics rollout status deployment/origin-a --timeout=90s
       - name: Test Gateway, metrics and login
         run: |
           ./poc test 2>&1 | tee "$RUNNER_TEMP/test.log" | grep --line-buffered -E '^HTTP/[23] 200$|^GatewayErrorPolicy:|^Ready:'

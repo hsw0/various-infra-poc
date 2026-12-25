@@ -9,7 +9,7 @@ expected = {
   "envoy-gateway": {"/config", "/certs", "/eg-extension"},
   "envoy": {"/certs"},
   "rls": {"/run/secrets/rls", "/run/secrets/valkey"},
-  "mock-metrics": {"/run/secrets/mock-metrics", "/run/configmaps/metrics-proxy"},
+  "mock-metrics": {"/run/secrets/mock-metrics", "/var/run/secrets/kubernetes.io/serviceaccount", "/metrics"},
   "headlamp": {"/run/secrets/kubernetes.io/serviceaccount", "/run/configmaps/trust", "/headlamp/plugins"},
   "tests": {"/run/configmaps/trust", "/run/secrets/tests", "/run/secrets/keycloak"},
   "aspire-dashboard": {"/run/configmaps/trust"},
