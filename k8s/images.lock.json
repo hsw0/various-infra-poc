@@ -1,10 +1,10 @@
 {
   "images": {
     "backstage": {
-      "digest": "sha256:eb0dceea0afe25ac5af981b081c2616fe546cc8575346596b0bf6160f323b571",
+      "digest": "sha256:67a7023c13e080fe51860110135e513bbb90b6e742a758da87cc359bce99f7c9",
       "package": "ghcr.io/hsw0/various-infra-poc/backstage",
-      "revision": "133570bff999feb779d56633e3710e5c61dde00e",
-      "source": "80bd98dd3419c80732bdbbe72e08703dbfd263822b47c96a20daa5dbd358f6a7"
+      "revision": "cf48af2672661f77a6b137556c7d43d5f3810097",
+      "source": "536bb1a767fbde1f9ae485f8c77b6cf302f6ca8f2a33cc50be7f532d14e1b03d"
     },
     "eg-extension": {
       "digest": "sha256:15a86c91972887d904c9ff87ad079fae22d7deb6c2d2643dcc31fd4ca83daf47",
@@ -53,5 +53,5 @@
     "linux/amd64",
     "linux/arm64"
   ],
-  "revision": "f7786d1eb89fe257a9a9990b1623a3a27634205f"
+  "revision": "cf48af2672661f77a6b137556c7d43d5f3810097"
 }
