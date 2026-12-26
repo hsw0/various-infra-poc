@@ -31,7 +31,7 @@ spec:
   lifecycle: experimental
   title: Figma
   owner: employees
-  description: 좌석을 선택하고, 함께 작업할 팀에 참여하세요.
+  description: 좌석을 선택하고 함께 작업할 팀에 참여하세요.
   icon: figma
   keywords: [피그마, 디자인, 뷰어, 협업, 개발자, 팀 권한]
   placeholder: 예) 앱 개편 작업에 필요한 디자인 사양을 확인합니다.
