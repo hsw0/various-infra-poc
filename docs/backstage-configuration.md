@@ -18,7 +18,7 @@ Backstage는 [실행 명령](../backstage/image/Dockerfile)에 지정된 순서�
 | 순서와 원본 | 설정하는 내용 | 반영 방법 |
 | --- | --- | --- |
 | 1. [공통 설정](../backstage/image/src/app-config.yaml) | 포털·회사 이름, 메뉴와 탭, 바로가기, 인증 환경, 프런트엔드 플러그인 자동 등록 | 프런트엔드 빌드에도 사용하므로 이미지를 다시 만듭니다. |
-| 2. [백엔드 설정](../backstage/mounts/app-config.backend.yaml) | 8080 포트, CORS, PostgreSQL 연결과 스키마, 로그인 세션, 이벤트 전달, 권한 검사 | 실행 시 `/run/configmaps/backstage/app-config.backend.yaml`을 읽습니다. |
+| 2. [백엔드 설정](../backstage/mounts/app-config.backend.yaml) | 80번 포트, CORS, PostgreSQL 연결과 스키마, 로그인 세션, 이벤트 전달, 권한 검사 | 실행 시 `/run/configmaps/backstage/app-config.backend.yaml`을 읽습니다. |
 | 3. [외부 연동 설정](../backstage/mounts/app-config.integrations.yaml) | Keycloak OIDC 공급자, Grouper 토큰 교환·웹 서비스 주소, 카탈로그 위치와 허용 유형 | 실행 시 `/run/configmaps/backstage/app-config.integrations.yaml`을 읽습니다. |
 
 [Backstage Deployment](../backstage/config/deployment.yaml)는 [설정 디렉터리](../backstage/mounts/)에서 백엔드 설정, 외부 연동 설정과 API 목록을 골라 `/run/configmaps/backstage`에 읽기 전용으로 마운트합니다. Backstage는 마운트한 디렉터리에서 `examples/catalog.yaml`을 읽고 이미지의 `/app/examples/api/`에서 API 명세 파일을 읽습니다.

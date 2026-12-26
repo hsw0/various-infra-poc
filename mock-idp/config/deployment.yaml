@@ -18,6 +18,9 @@ spec:
         app.kubernetes.io/part-of: infra-poc
     spec:
       securityContext:
+        sysctls:
+          - name: net.ipv4.ip_unprivileged_port_start
+            value: "80"
         seccompProfile:
           type: RuntimeDefault
       containers:
@@ -27,7 +30,7 @@ spec:
           startupProbe:
             httpGet: &idp-health
               path: /isalive
-              port: 8080
+              port: 80
             initialDelaySeconds: 1
             periodSeconds: 1
             failureThreshold: 120
@@ -38,7 +41,7 @@ spec:
           readinessProbe:
             httpGet:
               path: /default/.well-known/openid-configuration
-              port: 8080
+              port: 80
             periodSeconds: 5
             timeoutSeconds: 2
           volumeMounts:
@@ -73,6 +76,8 @@ spec:
               value: C
             - name: LC_CTYPE
               value: C.UTF8
+            - name: SERVER_PORT
+              value: '80'
             - name: TZ
               value: :/etc/localtime
       volumes:

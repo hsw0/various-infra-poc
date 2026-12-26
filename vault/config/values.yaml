@@ -26,6 +26,7 @@ server:
   ha:
     apiAddr: https://openbao.poc.localhost:8443
   service:
+    port: 443
     publishNotReadyAddresses: false
   serviceAccount:
     create: false

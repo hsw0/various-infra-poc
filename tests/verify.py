@@ -121,7 +121,7 @@ def start_origin(stack):
                 p.wait()
     stack.callback(stop)
     with httpx2.Client(trust_env=False, timeout=2) as probe:
-        eventually(lambda: probe.get("http://127.0.0.1:19181/").status_code == 200, 20)
+        eventually(lambda: probe.get("http://127.0.0.1/").status_code == 200, 20)
 
 
 def start_experiment(stack, mode):
@@ -363,7 +363,7 @@ if __name__ == "__main__":
         app = Starlette(middleware=[Middleware(OriginLoadReport)],
                         routes=[Route("/ingest/work", cpu_work),
                                 Route("/{path:path}", echo, methods=["GET", "POST"])])
-        uvicorn.run(app, host="0.0.0.0", port=19181, access_log=False, log_level="warning")
+        uvicorn.run(app, host="0.0.0.0", port=80, access_log=False, log_level="warning")
     else:
         logging.basicConfig(level=logging.INFO)
         verify()

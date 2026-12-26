@@ -1,6 +1,6 @@
 #!/bin/bash
 set -eu
-export KEYCLOAK_URL=http://keycloak:8080
+export KEYCLOAK_URL=http://keycloak
 export KEYCLOAK_USER="$KC_BOOTSTRAP_ADMIN_USERNAME"
 export KEYCLOAK_PASSWORD="$KC_BOOTSTRAP_ADMIN_PASSWORD"
 export IMPORT_CACHE_ENABLED=false

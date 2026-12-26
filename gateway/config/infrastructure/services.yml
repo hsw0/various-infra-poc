@@ -75,8 +75,9 @@ spec:
     control-plane: envoy-gateway
     app.kubernetes.io/instance: envoy-gateway
   ports:
-    - name: http-admin
-      port: 19000
+    - name: http
+      port: 80
+      targetPort: 19000
       nodePort: 31000
 ---
 # Keycloak and Backstage trust the actual proxy Pod address.

@@ -10,5 +10,5 @@ spec:
     app.kubernetes.io/name: mock-metrics
   ports:
     - name: https
-      port: 19081
+      port: 443
       protocol: TCP

@@ -62,6 +62,8 @@ class NativeResources(unittest.TestCase):
         server = next(obj for obj in chart if obj["kind"] == "StatefulSet")
         service = next(obj for obj in chart if obj["kind"] == "Service" and obj["metadata"]["name"] == "vault")
         self.assertEqual(server["metadata"]["name"], "vault")
+        https = next(p for p in service["spec"]["ports"] if p["name"] == "https")
+        self.assertEqual((https["port"], https["targetPort"]), (443, 8200))
         self.assertEqual(server["metadata"]["labels"]["app.kubernetes.io/instance"], "vault")
         labels = server["spec"]["template"]["metadata"]["labels"]
         for key, value in service["spec"]["selector"].items():
@@ -184,9 +186,11 @@ class NativeResources(unittest.TestCase):
             (svc["metadata"]["namespace"], svc["metadata"]["name"]): {p["port"] for p in svc["spec"].get("ports", [])}
             for svc in services()
         }
-        self.assertEqual(ports["observability", "aspire"], {8080})
+        self.assertEqual(ports["observability", "aspire"], {80})
         self.assertEqual(ports["observability", "otel-collector"], {4317, 4318})
         self.assertEqual(ports["observability", "aspire-otlp"], {4317})
+        self.assertEqual(ports["scimsandbox", "scim"], {80})
+        self.assertEqual(ports["scimsandbox", "scim-ui"], {80})
         broker = yaml.safe_load((ROOT / "rabbitmq/config/cluster.yaml").read_bytes())
         ports["rabbitmq", "rabbitmq"] = {p["port"] for p in broker["spec"]["override"]["service"]["spec"]["ports"]}
         broker_pod = broker["spec"]["override"]["statefulSet"]["spec"]["template"]["spec"]
@@ -623,7 +627,7 @@ class KubernetesLab(unittest.TestCase):
             self.assertCountEqual(expected, [builds[name] for name in CONTEXTS if name in builds])
 
     def test_workload_scopes(self):
-        restricted = {"aspire-dashboard", "backstage", "grouper-web", "grouper-worker", "keycloak",
+        restricted = {"aspire-dashboard", "backstage", "grouper-web", "grouper-worker", "keycloak", "mailpit",
                       "mock-idp", "relay", "scim-server-impl-go", "scim-server-ui-spring", "vaultwarden"}
         for name in GROUPS["all"]:
             with self.subTest(name=name):
@@ -853,9 +857,9 @@ class KubernetesLab(unittest.TestCase):
             entries = svc["spec"].get("ports", [])
             self.assertEqual(len(entries), len({p["name"] for p in entries}), name)
             ports[name] = {(p["port"], p.get("protocol", "TCP")): p["name"] for p in entries}
-            for number in (80, 8080):
-                if (number, "TCP") in ports[name]:
-                    self.assertEqual(ports[name][number, "TCP"], "http", name)
+            for number, protocol in ((80, "http"), (443, "https")):
+                if (number, "TCP") in ports[name] or protocol in ports[name].values():
+                    self.assertEqual(ports[name].get((number, "TCP")), protocol, name)
         self.assertEqual(ports["ad"][53, "UDP"], "dns")
         self.assertEqual(ports["ad"][53, "TCP"], "dns-tcp")
         for protocol in ("UDP", "TCP"):

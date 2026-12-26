@@ -470,7 +470,7 @@ def deploy_notification_sources():
         # Wait for the new destination to take effect on a warm start as well.
         run([
             *KUBECTL, "-n", "rabbitmq", "wait", "--timeout=120s",
-            f"--for=jsonpath={{.status.sinkUri}}=http://relay.portal.svc.cluster.local:8080/{'grouper' if stream == 'slack' else 'workflow'}",
+            f"--for=jsonpath={{.status.sinkUri}}=http://relay.portal.svc.cluster.local/{'grouper' if stream == 'slack' else 'workflow'}",
             f"rabbitmqsource/{name}",
         ])
         run([*wait, f"rabbitmqsource/{name}"])

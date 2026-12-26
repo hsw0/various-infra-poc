@@ -17,4 +17,4 @@ spec:
     backoffPolicy: exponential
     backoffDelay: PT2S
   sink:
-    uri: http://relay.portal.svc.cluster.local:8080/grouper
+    uri: http://relay.portal.svc.cluster.local/grouper

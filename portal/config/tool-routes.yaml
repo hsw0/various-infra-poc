@@ -38,7 +38,7 @@ scim:
                   value: SAMEORIGIN
                 - name: Referrer-Policy
                   value: same-origin
-        backendRefs: [{name: scim, namespace: scimsandbox, port: 8080}]
+        backendRefs: [{name: scim, namespace: scimsandbox, port: 80}]
       - matches:
           - path: {type: PathPrefix, value: /ws}
         filters:

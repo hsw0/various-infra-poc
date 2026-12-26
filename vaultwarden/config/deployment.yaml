@@ -22,6 +22,9 @@ spec:
       automountServiceAccountToken: false
       enableServiceLinks: false
       securityContext:
+        sysctls:
+          - name: net.ipv4.ip_unprivileged_port_start
+            value: "80"
         runAsNonRoot: true
         runAsUser: 10001
         runAsGroup: 10001
@@ -39,7 +42,7 @@ spec:
             - name: ENV_FILE
               value: /run/configmaps/vaultwarden/vaultwarden.env
             - name: ROCKET_PORT
-              value: "8080"
+              value: "80"
             - name: VAULTWARDEN_DB_PASSWORD
               valueFrom:
                 secretKeyRef:
@@ -55,7 +58,7 @@ spec:
               value: /etc/ssl/certs
           ports:
             - name: http
-              containerPort: 8080
+              containerPort: 80
           startupProbe:
             httpGet: &http-check
               path: /alive

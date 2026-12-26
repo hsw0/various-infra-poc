@@ -3,7 +3,7 @@ apiTest:
   trustedProxy: gateway-pods.poc-gateway.svc.cluster.local
 grouper:
   tokenEndpoint: https://sso.poc.localhost:8443/realms/world/protocol/openid-connect/token
-  wsUrl: http://grouper-web.grouper.svc.cluster.local:8080/grouper/servicesRest/v7_10_001
+  wsUrl: http://grouper-web.grouper.svc.cluster.local/grouper/servicesRest/v7_10_001
 auth:
   providers:
     oidc:

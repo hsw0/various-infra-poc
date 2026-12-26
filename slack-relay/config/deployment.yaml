@@ -17,6 +17,10 @@ spec:
         app.kubernetes.io/name: relay
         app.kubernetes.io/part-of: infra-poc
     spec:
+      securityContext:
+        sysctls:
+          - name: net.ipv4.ip_unprivileged_port_start
+            value: "80"
       serviceAccountName: relay
       containers:
         - name: relay
@@ -44,7 +48,7 @@ spec:
           startupProbe:
             httpGet: &relay-health
               path: /healthz
-              port: 8080
+              port: 80
             periodSeconds: 1
             failureThreshold: 60
           livenessProbe:

@@ -18,6 +18,9 @@ spec:
         app.kubernetes.io/part-of: infra-poc
     spec:
       securityContext:
+        sysctls:
+          - name: net.ipv4.ip_unprivileged_port_start
+            value: "80"
         seccompProfile:
           type: RuntimeDefault
       containers:
@@ -74,6 +77,8 @@ spec:
               value: jdbc:postgresql://postgres.poc-datastore.svc.cluster.local:5432/scim?search_path=scim&connect_timeout=2&idle_session_timeout=55s
             - name: GO_DATASOURCE_USERNAME
               value: svc_scim
+            - name: GO_SERVER_PORT
+              value: '80'
             - name: GO_SERVER_BASE_URL
               value: https://scim.poc.localhost:8443
             - name: LANG

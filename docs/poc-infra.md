@@ -271,7 +271,7 @@ sh test/valkey-acl.sh
 
 인증 없이 `PING`을 보내면 `NOAUTH`가 반환됩니다. 차트의 상태 검사는 `PING`만 허용한 `default` 계정으로 실행됩니다. RLS용 Secret에는 `poc:rls:*`를 쓰는 `rls`와 `poc:quota:*`를 쓰는 `quota`의 암호만 전달합니다. 장애 실험용 `fault`는 `CLIENT PAUSE`만 실행할 수 있고 `admin`은 모든 명령을 쓸 수 있습니다. [ACL 테스트](../test/valkey-acl.sh)로 권한을 확인하세요.
 
-RLS는 `envoy-gateway.envoygateway-system.svc.cluster.local:18001`에서 mTLS로 설정을 받으며 서버 이름을 `envoy-gateway`로 검증합니다. Envoy는 `envoy-ratelimit` Service의 EndpointSlice를 통해 RLS의 gRPC 포트 8081로 접속합니다. 진단용 `rls` Service는 포트 6070을 사용합니다.
+RLS는 `envoy-gateway.envoygateway-system.svc.cluster.local:18001`에서 mTLS로 설정을 받으며 서버 이름을 `envoy-gateway`로 검증합니다. Envoy는 `envoy-ratelimit` Service의 EndpointSlice를 통해 RLS의 gRPC 포트 8081로 접속합니다. [진단용 `rls` Service](../loadshed/config/service.yaml)는 80번 포트로 받은 요청을 컨테이너의 6070번 포트에 전달합니다. RLS는 Valkey의 서버 인증서를 검증하고 계정별 암호로 로그인합니다.
 
 ## Aspire 대시보드
 
@@ -307,7 +307,7 @@ RLS는 `envoy-gateway.envoygateway-system.svc.cluster.local:18001`에서 mTLS로
 
 ### 로그나 메트릭이 보이지 않을 때
 
-[Aspire UI 경로](../gateway/config/observability/aspire.yml)는 `observability` 네임스페이스의 `aspire` Service 8080번 포트로 연결됩니다. Envoy는 [OTLP Backend](../aspire/config/otlp.yaml)를 통해 로그·트레이스·메트릭을 Collector로 보냅니다. Knative Serving과 Eventing은 메트릭과 트레이스를 같은 Collector로 보냅니다.
+[Aspire UI 경로](../gateway/config/observability/aspire.yml)는 `observability` 네임스페이스의 `aspire` Service의 80번 포트로 연결됩니다. Envoy는 [OTLP Backend](../aspire/config/otlp.yaml)를 통해 로그·트레이스·메트릭을 Collector로 보냅니다. Knative Serving과 Eventing은 메트릭과 트레이스를 같은 Collector로 보냅니다.
 
 [`otel-collector` Helm 릴리스](../otel-collector/config/values.yaml)는 Deployment 모드에서 gRPC 4317번과 HTTP 4318번으로 OTLP를 수신합니다. [`k8s_attributes` 프로세서](../otel-collector/mounts/collector.yaml)는 연결의 출발지 IP를 Kubernetes API의 Pod IP와 대조하여 Pod 이름·UID, 네임스페이스, 노드와 워크로드 정보를 붙입니다. Collector는 세 신호를 배치로 묶어 `aspire-otlp.observability.svc.cluster.local:4317`로 내보냅니다.
 

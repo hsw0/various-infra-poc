@@ -46,7 +46,8 @@ def verify_dashboard(ctx):
     with browser(ctx) as client:
         page = client.get(ASPIRE + "/structuredlogs")
         # Aspire uses pushed authorization requests when Keycloak advertises PAR.
-        auth = next(r.url for r in [*page.history, page] if r.url.path.endswith("/openid-connect/auth"))
+        auth = next((r.url for r in [*page.history, page] if r.url.path.endswith("/openid-connect/auth")), None)
+        assert auth is not None, f"Aspire did not redirect to Keycloak (HTTP {page.status_code})"
         assert auth.host == "sso.poc.localhost" and auth.params["client_id"] == "aspire-dashboard"
         if "request_uri" not in auth.params:
             assert auth.params["redirect_uri"] == ASPIRE + "/"
@@ -254,7 +255,7 @@ def verify_login():
     ctx = ssl.create_default_context(cafile=GATEWAY_CA)
     with ExitStack() as stack:
         a = stack.enter_context(browser(ctx))
-        rls_admin = stack.enter_context(httpx2.Client(base_url="http://rls.envoygateway-system.svc.cluster.local:6070", trust_env=False, timeout=2))
+        rls_admin = stack.enter_context(httpx2.Client(base_url="http://rls.envoygateway-system.svc.cluster.local", trust_env=False, timeout=2))
         def ready():
             healthy = rls_admin.get("http://gateway.poc-gateway.svc.cluster.local:19001/stats?filter=ratelimit_cluster.membership_healthy").text
             if "ratelimit_cluster.membership_healthy: 1" not in healthy:

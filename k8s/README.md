@@ -39,8 +39,9 @@
 [HTTPRoute](../gateway/config/routes/)와 라우트 정책은 `poc-gateway`에 둡니다. 각 백엔드의 `config/reference-grant.yaml`에서 라우트가 참조할 수 있는 Service를 지정합니다. [HTTPbun의 공통 한도](../httpbun/config/traffic-policy.yaml)는 Service를 직접 가리키므로 `httpbun`에 둡니다. 이 정책을 라우트별로 나누면 여러 라우트의 동시 요청을 합쳐 총 64개로 제한할 수 없습니다.
 
 - 앱은 `app.kubernetes.io/name`으로 선택합니다. Grouper는 [웹과 WS](../grouper/config/deployment-web.yaml)에 `app.kubernetes.io/component: ws`, [백그라운드 작업](../grouper/config/deployment-worker.yaml)에 `daemon`을 지정합니다. [Service](../grouper/config/service.yaml)는 `ws`만 선택합니다.
-- 실행기가 직접 정리할 리소스에는 `app.kubernetes.io/part-of: infra-poc`를 붙입니다. Helm과 Envoy Gateway가 관리하는 리소스에는 각 도구가 지정한 레이블을 유지합니다.
-- HTTP는 TCP 80과 8080 모두 `http`입니다. [Gateway](../gateway/config/infrastructure/services.yml)는 TCP 443을 `https`, UDP 443을 `quic`으로 구분합니다. [AD](../ad/config/service.yaml)는 CoreDNS처럼 UDP 53에 `dns`, TCP 53에 `dns-tcp`를 씁니다. 88번 포트는 UDP면 `kerberos-udp`, TCP면 `kerberos-tcp`입니다.
+- 실행기가 직접 정리할 리소스에는 `app.kubernetes.io/part-of: infra-poc`를 붙입니다. Helm이나 Envoy Gateway가 리소스를 관리하면 각 도구가 지정한 레이블을 유지합니다.
+- 웹 Service의 기본 포트는 HTTP가 TCP 80(`http`), HTTPS가 TCP 443(`https`)입니다. 일반 사용자가 Pod에서 낮은 번호의 포트를 직접 열어야 할 때는 `net.ipv4.ip_unprivileged_port_start`로 허용할 포트의 하한을 정합니다. 차트에서 내부 포트를 고정한 경우에는 Service의 `targetPort`로 해당 포트에 연결합니다.
+- [Gateway](../gateway/config/infrastructure/services.yml)는 TCP 443을 `https`, UDP 443을 `quic`으로 구분합니다. [AD](../ad/config/service.yaml)는 CoreDNS처럼 UDP 53에 `dns`, TCP 53에 `dns-tcp`를 씁니다. 88번 포트는 UDP면 `kerberos-udp`, TCP면 `kerberos-tcp`입니다.
 
 ## Pod 교체 방식
 

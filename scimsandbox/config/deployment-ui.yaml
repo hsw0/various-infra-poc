@@ -18,6 +18,9 @@ spec:
         app.kubernetes.io/part-of: infra-poc
     spec:
       securityContext:
+        sysctls:
+          - name: net.ipv4.ip_unprivileged_port_start
+            value: "80"
         seccompProfile:
           type: RuntimeDefault
         runAsNonRoot: true
@@ -29,7 +32,7 @@ spec:
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
-              containerPort: 8080
+              containerPort: 80
           startupProbe:
             httpGet: &actuator-live
               path: /actuator/health/liveness
@@ -98,7 +101,7 @@ spec:
             - name: MANAGEMENT_ENDPOINT_HEALTH_GROUP_READINESS_INCLUDE
               value: readinessState,db
             - name: SERVER_PORT
-              value: '8080'
+              value: '80'
             - name: SERVER_SERVLET_SESSION_COOKIE_SECURE
               value: 'true'
             - name: SPRING_DATASOURCE_HIKARI_CONNECTIONTIMEOUT

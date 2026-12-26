@@ -22,6 +22,9 @@ spec:
     spec:
       serviceAccountName: keycloak
       securityContext:
+        sysctls:
+          - name: net.ipv4.ip_unprivileged_port_start
+            value: "80"
         seccompProfile:
           type: RuntimeDefault
       containers:
@@ -74,7 +77,7 @@ spec:
           readinessProbe:
             httpGet:
               path: /realms/master/.well-known/openid-configuration
-              port: 8080
+              port: 80
             periodSeconds: 3
             timeoutSeconds: 3
           securityContext:
@@ -126,6 +129,8 @@ spec:
               value: https://sso-admin.poc.localhost:8443
             - name: KC_HTTP_ENABLED
               value: 'true'
+            - name: KC_HTTP_PORT
+              value: '80'
             - name: KC_PROXY_HEADERS
               value: xforwarded
             - name: KC_PROXY_TRUSTED_ADDRESSES

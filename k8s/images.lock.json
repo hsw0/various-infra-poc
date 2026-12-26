@@ -1,10 +1,10 @@
 {
   "images": {
     "backstage": {
-      "digest": "sha256:76e8b5581af1683d6ef111950ce980a02cac35b6a4abfff3e10673a7ec5b7762",
+      "digest": "sha256:ae107bdaf3f2b7ae4bc6ac973f3e3eed3379057df22c1973bb79c374defbec81",
       "package": "ghcr.io/hsw0/various-infra-poc/backstage",
-      "revision": "7cc86d79d5dee2d7767eb33467a2ba6705b3d87f",
-      "source": "831b10691312940a30b9d0058fb081dfde7cc12c8bc465753f51a9525a2eb16c"
+      "revision": "c00c9781ecac67741b09904c33da710ea9aeb8b5",
+      "source": "cc986bd4de712baba397aea1d2dea2e6dd8fd011d974f21fe20144463082de1c"
     },
     "eg-extension": {
       "digest": "sha256:15a86c91972887d904c9ff87ad079fae22d7deb6c2d2643dcc31fd4ca83daf47",
@@ -25,16 +25,16 @@
       "source": "83c1e0c2a4edb9510d1f3d42bb9d0642f1e6f057597bfe64901f774619dceb11"
     },
     "mock-metrics": {
-      "digest": "sha256:9150ab86e3f03417795bfdea613b6f51733451427edc52c213777b8c706e1fe7",
+      "digest": "sha256:a04f43df492f572e72a684b04a56e0693910d2b9d7a59fd892fe09413d769683",
       "package": "ghcr.io/hsw0/various-infra-poc/mock-metrics",
-      "revision": "3d91e43deffeac5ed61131d939454ae22dae0a1b",
-      "source": "b2403b3e2d8e9e625bf268f956d20e7f439a71d06720ff4232c52671fd5f2a7f"
+      "revision": "c00c9781ecac67741b09904c33da710ea9aeb8b5",
+      "source": "5a9d12e485d19de6447ae9f83e48b5555a05b40695ab30650af09a989f0886f4"
     },
     "relay": {
-      "digest": "sha256:81758c70091e85a3dc04f66a529f96285cac9f415cfd2163456c90e711fa02c7",
+      "digest": "sha256:26aa60fb16ab80e901e89c8d6d5465566a160406dbe131a7179c17b95fb77925",
       "package": "ghcr.io/hsw0/various-infra-poc/relay",
-      "revision": "a0609fd86ff1f1a906afe7fd1a0706101686c7df",
-      "source": "5ab8d9a7bb85f6c865fe6ec2abbb32e968aad51dacf4d767b603244487cdcde6"
+      "revision": "c00c9781ecac67741b09904c33da710ea9aeb8b5",
+      "source": "93c2a12f4b557234f3af4ce4502519e2d5168f69e153bed41e298306d32a9b0b"
     },
     "rls": {
       "digest": "sha256:c170b291b53e7fb9130c9c833c792be858f434c220f6993e3bcc71b96c424c1e",

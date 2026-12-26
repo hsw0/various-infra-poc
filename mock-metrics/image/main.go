@@ -109,7 +109,7 @@ func main() {
 		log.Fatal("expected the API server's requestheader-allowed-names")
 	}
 	server := http.Server{
-		Addr: ":19081", Handler: handler("/metrics", "/run/configmaps/metrics-proxy/pool.json"), ReadHeaderTimeout: 3 * time.Second,
+		Addr: ":443", Handler: handler("/metrics", "/run/configmaps/metrics-proxy/pool.json"), ReadHeaderTimeout: 3 * time.Second,
 		TLSConfig: &tls.Config{
 			ClientCAs: pool, ClientAuth: tls.RequireAndVerifyClientCert, MinVersion: tls.VersionTLS12,
 			// Kubelet updates the mounted Secret when cert-manager renews it.

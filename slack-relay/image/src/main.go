@@ -299,6 +299,6 @@ func main() {
   http.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
     w.WriteHeader(http.StatusOK)
   })
-  server := &http.Server{Addr: ":8080", ReadHeaderTimeout: 5 * time.Second}
+  server := &http.Server{Addr: ":80", ReadHeaderTimeout: 5 * time.Second}
   log.Fatal(server.ListenAndServe())
 }
