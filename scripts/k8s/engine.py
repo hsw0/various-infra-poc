@@ -167,11 +167,13 @@ def save(lab):
 
 
 def crds(name):
-    if name == "external-secrets-crds":
-        content = upstream.generator_crds()
+    path = upstream.fetch(name)
+    if include := upstream.PINS[name].get("include"):
+        definitions = {obj["metadata"]["name"]: obj for obj in manifests.documents(path)}
+        content = [definitions[key] for key in include]
     else:
-        content = upstream.fetch(name).read_bytes()
-    # Keep the verified upstream YAML intact, including Gateway admission policies.
+        # Keep the verified upstream YAML intact, including Gateway admission policies.
+        content = path.read_bytes()
     return flux.group("crds", content, prune=False, file=name)
 
 

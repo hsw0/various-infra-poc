@@ -55,6 +55,13 @@ cert-manager:
   url: https://charts.jetstack.io/charts/cert-manager-v1.22.0.tgz
   version: v1.22.0
   sha256: 32282a777ad6a5719960dc9792877520bfa209dd5344e27f642860f28bd19301
+external-secrets-crds:
+  url: https://raw.githubusercontent.com/external-secrets/external-secrets/v3.0.0/deploy/crds/bundle.yaml
+  sha256: 006bc6feedb21c95b75e83f5548f9977d4db7f9537a50945c2d9ac429944697b
+  include:
+    - externalsecrets.external-secrets.io
+    - passwords.generators.external-secrets.io
+    - generatorstates.generators.external-secrets.io
 external-secrets:
   namespace: external-secrets
   url: https://github.com/external-secrets/external-secrets/releases/download/helm-chart-3.0.0/external-secrets-3.0.0.tgz

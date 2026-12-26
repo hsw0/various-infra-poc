@@ -83,12 +83,3 @@ def helm(target=None):
             tmp.chmod(0o755)
             tmp.replace(binary)
     return binary
-
-
-def generator_crds():
-    """Use only the CRDs required by ESO's namespaced Password generator."""
-    name = "external-secrets"
-    args = [helm(), "template", name, fetch(name), "--namespace", CHARTS[name]]
-    for resource in ("externalsecret", "password", "generatorstate"):
-        args.extend(["--show-only", f"templates/crds/{resource}.yaml"])
-    return subprocess.check_output(args, env=helm_env())

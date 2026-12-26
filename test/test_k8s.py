@@ -1366,7 +1366,8 @@ class KubernetesLab(unittest.TestCase):
                 self.assertEqual(svc["metadata"]["namespace"], ns)
 
     def test_external_secrets_watches_all_namespaces_and_uses_separate_crds(self):
-        crds = list(yaml.safe_load_all(upstream.generator_crds()))
+        files = engine.crds("external-secrets-crds")
+        crds = list(yaml.safe_load_all(files[flux.directory("crds") + "/external-secrets-crds.yaml"]))
         self.assertCountEqual([o["metadata"]["name"] for o in crds], [
             "externalsecrets.external-secrets.io", "passwords.generators.external-secrets.io",
             "generatorstates.generators.external-secrets.io",
