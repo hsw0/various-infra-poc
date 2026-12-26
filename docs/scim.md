@@ -32,7 +32,7 @@ AWS를 사용한 적이 없는 직원 계정으로 시작합니다. [권한별 �
 
 | 직원이 한 일 | [IAM Identity Center](https://scim.poc.localhost:8443/workspaces/c3c2b806-418b-4e41-8643-02427334327c)에서 확인할 결과 |
 | --- | --- |
-| 첫 신청이 승인되기 전 | **Users**에 사용자가 없습니다. |
+| 첫 신청이 승인되기 전 | **Users**에서 신청자의 아이디를 검색해도 나오지 않습니다. 기본 관리자 `admin`은 이미 등록돼 있습니다. |
 | **운영 환경 조회** 승인 | 사용자 계정이 생성됩니다. `id`를 복사한 뒤 `access:aws:Operations`의 `members[].value`에서 같은 값을 찾습니다. |
 | **개발 환경 관리** 추가 승인 | `access:aws:Development`의 `members[].value`에도 같은 ID가 있습니다. |
 | **운영 환경 조회**만 반납 | 개발 환경 관리 권한은 유지됩니다. |
@@ -349,7 +349,7 @@ ScimConnection의 `spec.provisioner`에 적은 연결 ID로 [Grouper 예약 작�
 
 ### 추가·회수 테스트
 
-[테스트 가이드](testing.md)에 따라 환경을 준비합니다. `python3 -B test/scim-org.py`는 워크스페이스가 서로 격리됐는지 확인하고 직원 프로필을 조회합니다. 처음 설치해 아직 아무도 신청하지 않았다면 `--fresh`로 Slack을 제외한 모든 디렉터리에 사용자가 없는지도 확인합니다.
+[테스트 가이드](testing.md)에 따라 환경을 준비합니다. [`python3 -B test/scim-org.py`](../test/scim-org.py)로 워크스페이스가 서로 격리됐는지 확인하고 직원 프로필을 조회합니다. **처음 설치한 뒤 첫 신청 전**에는 `--fresh`를 붙여 관리자에게 기본으로 부여한 권한만 있는지 확인하세요. 기본 명단이라면 Slack에 직원 23명, AWS와 Figma에 각각 `admin` 한 명이 있고 ChatGPT Enterprise에는 아직 사용자가 없습니다.
 
 이 검사는 전체 직원을 Slack에 동기화하는 기본 정책을 기준으로 합니다. 사용자와 그룹은 100건씩 마지막 페이지까지 조회합니다. Slack 동기화 대상을 특정 부서로 한정했다면 검사에서 기대하는 직원 명단도 달라집니다.
 

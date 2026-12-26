@@ -100,13 +100,20 @@ def access_groups(policy):
   return expected
 
 
-def check_access(connection, expected, roster):
+def check_access(connection, expected, roster, admin_grants):
   groups = rows(connection, "Groups", "displayName")
   assert groups.keys() == expected, "Unexpected access groups"
   assert len({UUID(group["externalId"]) for group in groups.values()}) == len(expected)
   members = {item["value"] for group in groups.values() for item in group.get("members") or []}
   users = rows(connection, "Users", "userName")
   assert members <= {user["id"] for user in users.values()}, "Dangling access membership"
+  if admin_grants is not None:
+    # seed.gsh grants every requestable permission to admin. Paid seats are separate.
+    granted = expected & admin_grants
+    assert users.keys() == ({"admin"} if granted else set()), f"Unexpected initial users for {expected}"
+    for name, group in groups.items():
+      actual = {m["value"] for m in group.get("members") or []}
+      assert actual == ({users["admin"]["id"]} if name in granted else set()), f"Unexpected initial members of {name}"
   # A user may have no memberships after returning their last grant. The ID must still be local.
   for login, user in users.items():
     assert login in roster, f"Missing Slack profile for {login}"
@@ -123,7 +130,7 @@ def check_access(connection, expected, roster):
 
 def main():
   parser = argparse.ArgumentParser(description=__doc__)
-  parser.add_argument("--fresh", action="store_true", help="Require zero app accounts before any grants")
+  parser.add_argument("--fresh", action="store_true", help="Check only the initial admin grants are present")
   args = parser.parse_args()
   policy = json.loads(runtime("permissions"))
   connections = {directory["service"]: connect(directory) for directory in policy["directories"].values()}
@@ -137,19 +144,20 @@ def main():
       raise AssertionError(f"{base} accepted the other workspace's token")
 
   expected = access_groups(policy)
+  admin_grants = None
+  if args.fresh:
+    admin_grants = set(policy["requests"]) if staff().get("admin", {}).get("status") == "active" else set()
   deadline = time.monotonic() + 420
   while True:
     try:
       roster = check_slack(connections["slack"])
-      accounts = {name: check_access(connections[name], groups, roster) for name, groups in expected.items()}
+      accounts = {name: check_access(connections[name], groups, roster, admin_grants) for name, groups in expected.items()}
       break
     except AssertionError:
       if time.monotonic() >= deadline:
         raise
       time.sleep(5)
   assert len(set().union(*accounts.values())) == sum(map(len, accounts.values())), "Shared SCIM user ID"
-  if args.fresh:
-    assert not any(accounts.values()), "Expected zero app users before the first grant"
   counts = ", ".join(f"{name}: {len(ids)}" for name, ids in accounts.items())
   print(f"Verified workspace isolation, {len(roster)} Slack accounts and app account counts ({counts})")
 

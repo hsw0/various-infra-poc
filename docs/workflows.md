@@ -37,7 +37,7 @@
 | --- | --- | --- |
 | ChatGPT Enterprise 신청·변경·반납 승인 | `app:approvers:chatgptSeats` | `maya.patel`, `bob` |
 | Figma 좌석 신청·변경·반납 승인 | `app:approvers:figmaSeats` | `ella.shin`, `bob` |
-| Figma 일괄 배정과 서비스별 예산 원장 관리 | `app:license:operators` | `bob`, `jisoo.han` |
+| Figma 일괄 배정과 서비스별 예산 원장 관리 | `app:license:operators` | `bob`, `jisoo.han`, `admin` |
 
 신서연(`ella.shin`)은 Figma 좌석 신청과 제품 디자인 팀 참여 신청을 각각 승인합니다. 한지수(`jisoo.han`)는 Figma 좌석을 일괄 배정할 수 있지만 좌석 신청을 결재할 권한은 없습니다. Bob은 좌석 신청을 승인하고 배정도 맡습니다. 좌석 운영자 권한만으로는 AWS나 Figma 팀 신청을 결재할 수 없습니다.
 
