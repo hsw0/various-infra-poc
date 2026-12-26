@@ -15,6 +15,9 @@ WORKLOAD_NAMES = {
     "eg-extension": "custom-extension",
     "scim": "scim-server-impl-go",
     "scim-ui": "scim-server-ui-spring",
+    "openbao": "vault",
+    "opentelemetry-collector": "otel-collector",
+    "targetallocator": "otel-target-allocator",
 }
 
 

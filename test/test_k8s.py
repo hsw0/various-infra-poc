@@ -558,6 +558,24 @@ class KubernetesLab(unittest.TestCase):
         resources = workload(name, self.lab, ROOT, credentials=credentials_for(name))
         return resources[-1]["spec"]["template"]["spec"]
 
+    def test_recovery_recognizes_chart_containers(self):
+        import recovery
+
+        items = []
+        for name in ("vault", "otel-collector", "otel-target-allocator"):
+            ref = manifests.workload_ref(name).split("/")[1]
+            controller = self.charts[name][manifests.workload_kind(name), ref]
+            pod = controller["spec"]["template"]["spec"]
+            items.append({
+                "metadata": {"namespace": manifests.namespace_for(name), "uid": name},
+                "spec": pod,
+                "status": {"phase": "Running", "containerStatuses": [{"ready": True, "restartCount": 0}]},
+            })
+        for extra in ({"namespace": "other"}, {"ownerReferences": [{"kind": "Job"}]}, {"deletionTimestamp": "now"}):
+            items.append({**items[0], "metadata": {"namespace": "vault", "uid": "wrong", **extra}})
+        with patch.object(recovery, "read", return_value=json.dumps({"items": items})):
+            self.assertEqual(recovery.pods(), {n: (n, 0) for n in ("vault", "otel-collector", "otel-target-allocator")})
+
     def test_grouper_worker_loads_the_directory_only_during_initialization(self):
         name = "grouper-worker"
         loader = workload(name, self.lab, ROOT, credentials=credentials_for(name), directory=True)[-1]

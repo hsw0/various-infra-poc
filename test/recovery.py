@@ -61,17 +61,19 @@ def pods():
     result = {}
     for item in items:
         meta, status = item["metadata"], item["status"]
-        # The primary container matches the workload name, including both Grouper components.
-        name = item["spec"]["containers"][0]["name"]
         if (
-            meta["namespace"] != NAMESPACES.get(name)
-            or "deletionTimestamp" in meta
+            "deletionTimestamp" in meta
+            or any(ref["kind"] == "Job" for ref in meta.get("ownerReferences", []))
             or status["phase"] != "Running"
         ):
             continue
         containers = status.get("containerStatuses", [])
         if containers and all(c["ready"] for c in containers):
-            result[name] = (meta["uid"], sum(c["restartCount"] for c in containers))
+            for container in item["spec"]["containers"]:
+                name = workload_name(container["name"])
+                if name in WORKLOADS and meta["namespace"] == NAMESPACES[name]:
+                    result[name] = (meta["uid"], sum(c["restartCount"] for c in containers))
+                    break
     return result
 
 

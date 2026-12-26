@@ -4,7 +4,7 @@ cd "$(dirname "$0")/.."
 engine=${CONTAINER_ENGINE:-$PWD/scripts/k8s/engine.py}
 "$engine" kubectl get pods -A -o json | python3 -c '
 import json, sys
-from scripts.k8s.manifests import GROUPS, by_namespace, check_host_path, claims
+from scripts.k8s.manifests import GROUPS, by_namespace, check_host_path, claims, workload_name
 expected = {
   "envoy-gateway": {"/config", "/certs", "/eg-extension"},
   "envoy": {"/certs"},
@@ -24,6 +24,8 @@ expected = {
   "mock-idp": {"/run/configmaps/mock-idp"},
   "postgres": {"/docker-entrypoint-initdb.d"},
   "relay": {"/run/configmaps/notifications"},
+  "vaultwarden": {"/run/configmaps/vaultwarden", "/run/configmaps/trust"},
+  "vault": {"/openbao/plugins", "/openbao/tls", "/openbao/ca", "/openbao/seal", "/openbao/oidc"},
   "mailpit": {"/run/secrets/smtp", "/run/secrets/tls"},
   "backstage": {"/run/configmaps/backstage", "/run/configmaps/catalog", "/run/secrets"},
 }
@@ -44,7 +46,7 @@ for pod in json.load(sys.stdin)["items"]:
     if "persistentVolumeClaim" in volume:
       mounted_claims.add((pod["metadata"]["namespace"], volume["persistentVolumeClaim"]["claimName"]))
   for container in pod["spec"]["containers"]:
-    service = container["name"]
+    service = workload_name(container["name"])
     observed.add(service)
     security = container["securityContext"]
     assert security["readOnlyRootFilesystem"], service
@@ -60,7 +62,9 @@ for pod in json.load(sys.stdin)["items"]:
       assert {"/tmp", "/var/lib/eg/wasm"} <= tmpfs, tmpfs
     elif service == "shutdown-manager":
       assert "emptyDir" in volumes[mounts["/tmp"]["name"]]
-    elif service not in {"custom-extension", "headlamp", "mock-metrics", "envoy"}:
+    elif service in {"vault", "vaultwarden"}:
+      assert "/tmp" in tmpfs, (service, tmpfs)
+    elif service not in {"custom-extension", "headlamp", "mock-metrics", "envoy", "otel-collector", "otel-target-allocator"}:
       assert {"/tmp", "/run"} <= tmpfs, (service, tmpfs)
     if service == "toolbox":
       assert "/var/lib/sss" in tmpfs, tmpfs
@@ -80,8 +84,8 @@ for pod in json.load(sys.stdin)["items"]:
 expected_claims = {(o["metadata"]["namespace"], o["metadata"]["name"]) for o in claims("all")}
 assert mounted_claims == expected_claims, mounted_claims ^ expected_claims
 assert len(shared) == 2, shared
-print("All six claims mounted. Direct node paths:", *sorted(shared))
-required = set(GROUPS["all"]) | {"envoy", "shutdown-manager"}
+print("Direct node paths:", *sorted(shared))
+required = set(GROUPS["all"]) | {"otel-target-allocator", "envoy", "shutdown-manager"}
 assert not required - observed, required - observed
 '
 "$engine" exec toolbox sh -es <<'TOOLBOX'
