@@ -8,6 +8,8 @@
 
 [Serving과 Eventing 설정](config/components.yaml)은 공식 매니페스트의 CPU 요청량을 총 600m 줄여 단일 노드에서 새 Pod를 배치할 여유를 확보합니다. CPU 제한과 메모리 요청은 업스트림 값을 사용합니다.
 
+단일 노드에서 여러 앱이 동시에 시작하면 정상적인 컨트롤러도 1초 안에 응답하지 못해 재시작될 수 있습니다. Serving과 Eventing의 liveness 제한 시간은 5초로 설정합니다. readiness와 검사 주기, 연속 실패 기준은 업스트림 설정을 유지합니다.
+
 Knative Serving은 `secure-pod-defaults`를 사용합니다. 이벤트 처리 컨테이너에는 비루트 실행, 권한 상승 금지, 모든 Linux capability 제거와 `RuntimeDefault` seccomp 프로필을 명시합니다.
 
 ## 멤버십 이벤트를 받는 서비스
