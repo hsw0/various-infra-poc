@@ -16,7 +16,7 @@ def foundation(target):
     for claim in manifests.claims(target):
         files[f"{flux.directory('foundation')}/{claim['metadata']['name']}.yaml"] = flux.manifests([claim])
     if target != "toolbox":
-        files.update(certificates())
+        files.update(flux.bundle("certificates"))
         generators = manifests.documents("external-secrets/config/generators.yaml", *sorted(ROOT.glob("*/config/external-secrets.yaml")))
         files.update(flux.group("generators", generators, depends=("controllers",), wait=True, prune=False))
         files.update(flux.application_secrets())
@@ -42,12 +42,6 @@ def configuration(config):
             raise ValueError(f"Invalid public config: {path}")
         files[f"{flux.directory('configuration')}/{path}"] = source.read_bytes()
     return files
-
-
-def certificates():
-    paths = ["cert-manager/config/ca.yaml", "ad/config/issuer.yaml",
-             "gateway/config/infrastructure/certificate.yml", *sorted(ROOT.glob("*/config/certificate.yaml"))]
-    return flux.group("certificates", manifests.documents(*paths), depends=("controllers",), wait=True)
 
 
 def gateway(workloads, config):
@@ -152,18 +146,9 @@ def applications(lab, config, versions, *, unbound=None):
     if "otel-collector" in workloads:
         files.update(flux.release("otel-target-allocator"))
     if "mock-metrics" in workloads:
-        files.update(metrics())
-    return files
-
-
-def metrics():
-    files = flux.group("metrics-api", manifests.documents("mock-metrics/config/api.yaml"),
-                       depends=("mock-metrics", *flux.ORIGIN_BUDGETS))
-    origin, = manifests.documents(ROOT / "mock-metrics/config/origins.yaml")
-    for name, budget in flux.ORIGIN_BUDGETS.items():
-        files.update(flux.group(name, [origin], wait=True, postBuild={"substitute": {
-            "ORIGIN_NAME": name, "CPU_BUDGET": budget,
-        }}))
+        for name in flux.ORIGINS:
+            files.update(flux.bundle(name, manifests.documents("mock-metrics/config/origins.yaml")))
+        files.update(flux.bundle("metrics-api", manifests.documents("mock-metrics/config/api.yaml")))
     return files
 
 

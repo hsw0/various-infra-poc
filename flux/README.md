@@ -13,7 +13,9 @@
 
 ## 컴포넌트별 동기화
 
-차트의 네임스페이스와 버전은 [배포본 목록](../k8s/upstream.yaml)에 둡니다. `values` 경로를 생략하면 `<릴리스 이름>/config/values.yaml`을 읽습니다. [Headlamp](releases/headlamp.yaml)처럼 부가 리소스가 있으면 같은 Kustomization의 `resources`에 HelmRelease와 매니페스트를 나란히 등록합니다. Flux가 두 리소스를 함께 동기화하고 Helm은 차트에서 나온 리소스만 관리합니다.
+[인증서 묶음](resources/certificates.yaml)은 [cert-manager 설치가 끝난 뒤](sync/certificates.yaml) 적용합니다. 새 인증서를 추가하면 이 목록에도 등록하세요. [모의 메트릭 설정](sync/metrics.yaml)에는 `origin-a`와 `origin-b`의 CPU 예산과 집계 API를 시작할 조건을 지정합니다.
+
+차트의 네임스페이스와 버전은 [배포본 목록](../k8s/upstream.yaml)에 둡니다. `values` 경로를 생략하면 `<릴리스 이름>/config/values.yaml`을 읽습니다. [Headlamp](resources/headlamp.yaml)처럼 부가 리소스가 있으면 같은 Kustomization의 `resources`에 HelmRelease와 매니페스트를 나란히 등록합니다. Flux가 두 리소스를 함께 동기화하고 Helm은 차트에서 나온 리소스만 관리합니다.
 
 ### 배포용 Git 커밋이 앱에 반영되는 순서
 

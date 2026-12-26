@@ -1,0 +1,54 @@
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: origin-a
+  namespace: mock-metrics
+spec:
+  interval: 10m
+  retryInterval: 10s
+  timeout: 8m
+  sourceRef:
+    kind: ExternalArtifact
+    name: origin-a
+  prune: true
+  wait: true
+  postBuild:
+    substitute:
+      ORIGIN_NAME: origin-a
+      CPU_BUDGET: 500m
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: origin-b
+  namespace: mock-metrics
+spec:
+  interval: 10m
+  retryInterval: 10s
+  timeout: 8m
+  sourceRef:
+    kind: ExternalArtifact
+    name: origin-b
+  prune: true
+  wait: true
+  postBuild:
+    substitute:
+      ORIGIN_NAME: origin-b
+      CPU_BUDGET: 1000m
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: metrics-api
+  namespace: mock-metrics
+spec:
+  interval: 10m
+  retryInterval: 10s
+  sourceRef:
+    kind: ExternalArtifact
+    name: metrics-api
+  prune: true
+  dependsOn:
+    - name: mock-metrics
+    - name: origin-a
+    - name: origin-b

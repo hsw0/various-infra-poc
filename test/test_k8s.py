@@ -14,6 +14,7 @@ from unittest.mock import patch
 
 import yaml
 
+from scripts.export_config import snapshot
 from scripts.k8s import engine, flux, images, manifests, plan, upstream
 from scripts.k3s.build import CONTEXTS, build
 from scripts.k8s.manifests import GROUPS, image_refs, services, workload
@@ -759,8 +760,10 @@ class NodeRuntime(unittest.TestCase):
         objects = list(yaml.safe_load_all(small[resources]))
         self.assertFalse({"Deployment", "StatefulSet", "PersistentVolumeClaim"} & {o["kind"] for o in objects})
         self.assertIn(("ServiceAccount", "vault"), {(o["kind"], o["metadata"].get("namespace")) for o in objects})
-        certificates = plan.certificates()["resources/cert-manager/certificates/resources.yaml"]
-        namespaces = {obj["metadata"]["namespace"] for obj in yaml.safe_load_all(certificates)
+        prefix = flux.directory("certificates") + "/"
+        certificates = {p.removeprefix(prefix): data for p, data in small.items() if p.startswith(prefix)}
+        self.assertFalse({str(p.relative_to(ROOT)) for p in ROOT.glob("*/config/certificate.yaml")} - certificates.keys())
+        namespaces = {obj["metadata"]["namespace"] for data in certificates.values() for obj in yaml.safe_load_all(data)
                       if obj["kind"] == "Certificate"}
         self.assertTrue({"ad", "rabbitmq", "vault", "poc-gateway"} <= namespaces)
 
@@ -1251,7 +1254,9 @@ class KubernetesLab(unittest.TestCase):
     def test_real_endpoints_and_authenticated_metrics(self):
         service = next(s for s in services() if s["metadata"]["name"] == "shedding-origin")
         self.assertEqual(service["spec"]["ports"], [{"name": "http", "port": 80}])
-        files = plan.metrics()
+        with tempfile.TemporaryDirectory() as tmp:
+            files = plan.applications(dict(self.lab, target="limits", images=image_refs("limits")),
+                                      snapshot(Path(tmp)), {})
         for name, budget in (("origin-a", "500m"), ("origin-b", "1000m")):
             sync = json.loads(files[f"sync/{name}.yaml"])["spec"]
             template = Template(files[flux.directory(name) + "/resources.yaml"].decode())

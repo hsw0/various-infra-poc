@@ -21,7 +21,7 @@ ENDPOINTS = yaml.safe_load((ROOT / "k8s/config/endpoints.yaml").read_bytes())
 REPO = ASSETS / "infra.git"
 CONTROLLERS = upstream.PINS["flux"]["controllers"]
 REQUEST = "reconcile.fluxcd.io/requestedAt"
-ORIGIN_BUDGETS = {"origin-a": "500m", "origin-b": "1000m"}
+ORIGINS = ("origin-a", "origin-b")
 # Match the worker's rollout deadline and the realm Job's active deadline.
 HEALTH_MINUTES = {"init-grouper": 20, "grouper-worker": 20, "keycloak": 30}
 # Keep the same dependency for workloads, operators and standalone chart updates.
@@ -32,9 +32,8 @@ SYNC = {obj["metadata"]["name"]: obj for obj in inputs.documents(*ROOT.glob("flu
 NAMESPACES = {
     **inputs.NAMESPACES,
     "flux-system": "flux-system", "knative": "knative-operator", "init-grouper": "grouper",
-    "trust": "cert-manager", "certificates": "cert-manager",
+    "trust": "cert-manager",
     "gateway": upstream.GATEWAY_NAMESPACE, "tool-routes": upstream.GATEWAY_NAMESPACE,
-    **dict.fromkeys((*ORIGIN_BUDGETS, "metrics-api"), "mock-metrics"),
     **dict.fromkeys(("catalog", "slack-notifications", "portal-notifications", "runtime"), "portal"),
     **dict.fromkeys(("generators", "catalog-generators", "catalog-secrets"), "external-secrets"),
     **dict.fromkeys(("rabbitmq-topology", "rabbitmq-portal", "rabbitmq-slack", "rabbitmq-memberships", "event-display"), "rabbitmq"),
@@ -132,19 +131,31 @@ def group(name, objects, *, depends=(), prune=True, wait=False, file="resources"
     return bundle(name, objects, file=file, spec=spec)
 
 
-def bundle(name, objects, *, file="resources", spec=None):
+def bundle(name, objects=None, *, file="resources", spec=None):
     policy = deepcopy(SYNC[name]) if spec is None else resource("Kustomization", name, spec)
+    folder = directory(name)
+    files = {}
     if isinstance(objects, bytes) and name != "crds":
         raise ValueError("Only verified CRD bundles may skip manifest validation")
-    data = objects if isinstance(objects, bytes) else manifests(objects)
+    if objects is not None:
+        files[f"{folder}/{file}.yaml"] = objects if isinstance(objects, bytes) else manifests(objects)
+    overlay = ROOT / "flux/resources" / f"{name}.yaml"
+    if overlay.is_file():
+        files[f"{folder}/kustomization.yaml"] = overlay.read_bytes()
+        declaration, = inputs.documents(overlay)
+        for path in declaration["resources"]:
+            if f"{folder}/{path}" in files:
+                continue
+            source = ROOT / path
+            if not re.fullmatch(r"[a-z0-9-]+/config/[a-z0-9./_-]+\.ya?ml", path) or source.resolve() != source:
+                raise ValueError(f"Invalid public manifest: {path}")
+            files[f"{folder}/{path}"] = manifests(inputs.documents(source))
     # Only a consumer of a changed address needs a new Flux generation.
-    addresses = {k: v for k, v in ENDPOINTS.items() if ("${" + k + "}").encode() in data}
+    addresses = {k: v for k, v in ENDPOINTS.items() if any(("${" + k + "}").encode() in data for data in files.values())}
     if addresses:
         policy["spec"].setdefault("postBuild", {}).setdefault("substitute", {}).update(addresses)
-    return {
-        f"sync/{name}.yaml": manifests([policy]),
-        f"{directory(name)}/{file}.yaml": data,
-    }
+    files[f"sync/{name}.yaml"] = manifests([policy])
+    return files
 
 
 def release(name, lab=None):
@@ -169,18 +180,6 @@ def release(name, lab=None):
     controller = name in {"cert-manager", "external-secrets"}
     files = group("controllers" if controller else name, [resource("HelmRelease", name, spec)],
                   depends=("crds",) if controller else (), wait=controller or name == "knative-operator", file=name)
-    overlay = ROOT / "flux/releases" / f"{name}.yaml"
-    if overlay.is_file():
-        folder = directory(name)
-        files[f"{folder}/kustomization.yaml"] = overlay.read_bytes()
-        declaration, = inputs.documents(overlay)
-        for path in declaration["resources"]:
-            if f"{folder}/{path}" in files:
-                continue
-            source = ROOT / path
-            if not source.is_relative_to(ROOT) or source.resolve() != source or "config" not in source.parts:
-                raise ValueError(f"Invalid release manifest: {path}")
-            files[f"{folder}/{path}"] = manifests(inputs.documents(source))
     files["charts/" + archive.name] = archive.read_bytes()
     return files
 
@@ -218,7 +217,7 @@ def replicas(names, count):
         groups.append(name)
         files[path] = manifests(objects)
     if not count and "mock-metrics" in names:
-        files.update(remove(["metrics-api", *ORIGIN_BUDGETS]))
+        files.update(remove(["metrics-api", *ORIGINS]))
     if not count and "relay" in names:
         files.update(remove(["slack-notifications", "portal-notifications"]))
     elif not count and "backstage" in names:

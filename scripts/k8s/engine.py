@@ -216,7 +216,7 @@ def install(name):
     flux.publish(flux.release(name, lab))
     flux.reconcile_now("HelmRelease", [name], 360)
     if name == "cert-manager":
-        flux.publish(plan.certificates())
+        flux.publish(flux.bundle("certificates"))
         bundles, _ = trust()
         flux.publish(bundles)
 
@@ -224,7 +224,7 @@ def install(name):
 def remove_workloads():
     # Keep the issuer, CRDs, generated credentials and persistent storage across node restarts.
     if (flux.REPO / "HEAD").is_file():
-        groups = [*manifests.TEMPLATES, *upstream.APP_CHARTS, *flux.ORIGIN_BUDGETS, "metrics-api", "init-grouper",
+        groups = [*manifests.TEMPLATES, *upstream.APP_CHARTS, *flux.ORIGINS, "metrics-api", "init-grouper",
                   "slack-notifications", "portal-notifications", *("init-" + stage for stage in JOBS)]
         files = flux.remove(groups)
         if files:

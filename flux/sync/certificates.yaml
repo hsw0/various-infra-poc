@@ -1,0 +1,17 @@
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: certificates
+  namespace: cert-manager
+spec:
+  interval: 10m
+  retryInterval: 10s
+  timeout: 8m
+  sourceRef:
+    kind: ExternalArtifact
+    name: certificates
+  dependsOn:
+    - name: controllers
+      namespace: gitops
+  prune: true
+  wait: true
