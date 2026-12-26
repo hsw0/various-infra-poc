@@ -14,6 +14,8 @@ spec:
       app.kubernetes.io/name: backstage
   template:
     metadata:
+      annotations:
+        poc.localhost/image-id: ${BACKSTAGE_IMAGE_ID}
       labels:
         app.kubernetes.io/name: backstage
         app.kubernetes.io/part-of: infra-poc
@@ -26,8 +28,8 @@ spec:
           type: RuntimeDefault
       containers:
         - name: backstage
-          image: localhost/envoygateway-poc-backstage:0.1.0
-          imagePullPolicy: Never
+          image: ${BACKSTAGE_IMAGE}
+          imagePullPolicy: ${BACKSTAGE_PULL_POLICY}
           ports:
             - name: http
               containerPort: 80

@@ -15,35 +15,38 @@ import yaml
 
 from scripts.export_config import snapshot
 from scripts.k8s import engine, flux, images, manifests, plan, upstream
-from scripts.k3s.build import CONTEXTS, build
+from scripts.k3s.build import build
 from scripts.k8s.manifests import GROUPS, image_refs, services, workload
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def applied(files, filename="resources"):
+    policy, = (json.loads(files[p]) for p in files if p.startswith("sync/"))
+    variables = policy["spec"].get("postBuild", {}).get("substitute", {})
+    raw = files[f"{flux.directory(policy['metadata']['name'])}/{filename}.yaml"]
+    return list(yaml.safe_load_all(Template(raw.decode()).safe_substitute(variables)))
+
+
 def release_values(name, lab):
-    files = flux.release(name, lab)
-    path = next(p for p in files if p.startswith("resources/") and p.endswith(f"/{name}.yaml"))
-    return json.loads(files[path])["spec"]["values"]
+    release, = (o for o in applied(flux.release(name, lab), name) if o["kind"] == "HelmRelease")
+    return release["spec"]["values"]
 
 
-def helm_resources(name, values):
-    content = subprocess.check_output(
-        [
-            upstream.helm(),
-            "template",
-            name,
-            upstream.fetch(name),
-            "--namespace",
-            upstream.CHARTS[name],
-            "--skip-tests",
-            "--skip-crds",
-            "--values",
-            "-",
-        ],
-        input=yaml.safe_dump(values).encode(),
-        env=upstream.helm_env(),
-    )
+def helm_resources(name, lab):
+    resources = applied(flux.release(name, lab), name)
+    release, = (o for o in resources if o["kind"] == "HelmRelease")
+    spec = release["spec"]
+    with tempfile.TemporaryDirectory() as tmp:
+        args = [upstream.helm(), "template", name, upstream.fetch(name), "--namespace", upstream.CHARTS[name],
+                "--skip-tests", "--skip-crds"]
+        for source in spec.get("valuesFrom", []):
+            obj, = (o for o in resources if (o["kind"], o["metadata"]["name"]) == (source["kind"], source["name"]))
+            path = Path(tmp) / source["name"]
+            path.write_text(obj["data"][source.get("valuesKey", "values.yaml")])
+            args.extend(["--values", path])
+        content = subprocess.check_output([*args, "--values", "-"], input=yaml.safe_dump(spec["values"]).encode(),
+                                          env=upstream.helm_env())
     return [obj for obj in yaml.safe_load_all(content) if obj]
 
 
@@ -53,7 +56,7 @@ class NativeResources(unittest.TestCase):
         namespace = "vault"
         self.assertIn("vault", GROUPS[target])
         self.assertEqual(manifests.NAMESPACES["vault"], namespace)
-        chart = helm_resources("vault", release_values("vault", {"aliases": []}))
+        chart = helm_resources("vault", {"aliases": []})
         server = next(obj for obj in chart if obj["kind"] == "StatefulSet")
         service = next(obj for obj in chart if obj["kind"] == "Service" and obj["metadata"]["name"] == "vault")
         self.assertEqual(server["metadata"]["name"], "vault")
@@ -239,7 +242,7 @@ class NativeResources(unittest.TestCase):
         self.assertIn({"name": management_port, "containerPort": 80}, broker_container["ports"])
         self.assertEqual(broker_container["startupProbe"]["periodSeconds"], 1)
         for chart in ("headlamp", "vault"):
-            for obj in helm_resources(chart, release_values(chart, {"aliases": []})):
+            for obj in helm_resources(chart, {"aliases": []}):
                 if obj["kind"] == "Service":
                     ports[upstream.CHARTS[chart], obj["metadata"]["name"]] = {p["port"] for p in obj["spec"]["ports"]}
         grants = set()
@@ -774,8 +777,10 @@ class NodeRuntime(unittest.TestCase):
             refs, revisions = engine.prepare_images("toolbox")
             self.assertEqual(revisions, {ref: "new-image"})
             lab = {"target": "toolbox", "images": refs, "aliases": [], "revisions": revisions}
-            tpl = workload("toolbox", lab)["spec"]["template"]
-            self.assertEqual(tpl["metadata"]["annotations"]["poc.localhost/toolbox-image"], "new-image")
+            _, deployment = applied(plan.workload("toolbox", lab, {}))
+            tpl = deployment["spec"]["template"]
+            self.assertEqual(tpl["metadata"]["annotations"]["poc.localhost/image-id"], "new-image")
+            self.assertEqual(tpl["spec"]["containers"][0]["image"], ref)
             self.assertEqual(tpl["spec"]["containers"][0]["imagePullPolicy"], "Never")
             with self.assertRaisesRegex(SystemExit, "Missing local image"):
                 engine.prepare_images("all")
@@ -792,15 +797,14 @@ class NodeRuntime(unittest.TestCase):
 
     def test_builds_in_the_runtime_store_and_preserves_cache_by_default(self):
         calls = self.builds("all")
-        refs = manifests.build_refs("all")
-        self.assertEqual(len(calls), 2 * len(CONTEXTS))
-        for name, compile_cmd, pin in zip(CONTEXTS, calls[::2], calls[1::2], strict=True):
+        self.assertEqual(len(calls), 2 * len(images.BUILDS))
+        for spec, compile_cmd, pin in zip(images.BUILDS.values(), calls[::2], calls[1::2], strict=True):
             self.assertIn("docker-container://node", compile_cmd)
-            self.assertIn(f"type=image,name={refs[name]},unpack=true", compile_cmd)
-            self.assertIn(f"context={CONTEXTS[name]}", compile_cmd)
-            self.assertEqual(pin[-3:], ["label", refs[name], "io.cri-containerd.pinned=pinned"])
-            if name in images.DOCKERFILES:
-                self.assertIn("filename=" + images.DOCKERFILES[name], compile_cmd)
+            self.assertIn(f"type=image,name={spec['tag']},unpack=true", compile_cmd)
+            self.assertIn(f"context={spec['context']}", compile_cmd)
+            self.assertEqual(pin[-3:], ["label", spec["tag"], "io.cri-containerd.pinned=pinned"])
+            if "dockerfile" in spec:
+                self.assertIn("filename=" + spec["dockerfile"], compile_cmd)
         self.assertGreater(len(self.builds("backstage")), 2)
 
     def test_compact_build_prunes_only_after_pinning(self):
@@ -880,8 +884,7 @@ class KubernetesLab(unittest.TestCase):
         k8s = eg["config"]["envoyGateway"]["provider"]["kubernetes"]
         self.assertTrue(k8s["leaderElection"]["disable"])
         self.assertEqual(eg["deployment"]["envoyGateway"]["strategy"], {"type": "Recreate"})
-        limits = yaml.safe_load(manifests.RLS.read_bytes())["config"]["envoyGateway"]["provider"]["kubernetes"]
-        self.assertEqual(limits["rateLimitDeployment"]["strategy"], {"type": "Recreate"})
+        self.assertEqual(self.rate_limit["strategy"], {"type": "Recreate"})
         svc = {manifests.workload_name(s["metadata"]["name"]): s["spec"] for s in services()}
         for name in specs.keys() - exclusive - {"ad", "postgres"}:
             self.assertFalse(svc[name].get("publishNotReadyAddresses"), name)
@@ -904,17 +907,17 @@ class KubernetesLab(unittest.TestCase):
         cls.lab = {"target": "all", "images": image_refs("all"), "aliases": [], "portal": True}
         cls.charts = {}
         for name in upstream.CHARTS:
-            rendered = helm_resources(name, release_values(name, cls.lab))
+            rendered = helm_resources(name, cls.lab)
             cls.charts[name] = {(o["kind"], o["metadata"]["name"]): o for o in rendered}
+        config = cls.charts["envoy-gateway"]["ConfigMap", "envoy-gateway-config"]
+        cls.rate_limit = yaml.safe_load(config["data"]["envoy-gateway.yaml"])["provider"]["kubernetes"]["rateLimitDeployment"]
 
     def pod_spec(self, name):
         if name in upstream.CHARTS:
             return self.charts[name][manifests.workload_kind(name), name]["spec"]["template"]["spec"]
         if name == "rls":
-            values = release_values("envoy-gateway", self.lab)
-            rls = values["config"]["envoyGateway"]["provider"]["kubernetes"]["rateLimitDeployment"]
-            return rls["patch"]["value"]["spec"]["template"]["spec"]
-        return workload(name, self.lab)["spec"]["template"]["spec"]
+            return self.rate_limit["patch"]["value"]["spec"]["template"]["spec"]
+        return applied(plan.workload(name, self.lab, {}))[-1]["spec"]["template"]["spec"]
 
     def test_recovery_recognizes_chart_containers(self):
         import recovery
@@ -952,14 +955,21 @@ class KubernetesLab(unittest.TestCase):
     def test_controller_uses_registry_image_for_rls(self):
         refs = images.resolve(manifests.image_refs("limits"))
         lab = {"images": refs, "target": "limits", "aliases": []}
-        values = release_values("envoy-gateway", lab)
-        config = next(o for o in helm_resources("envoy-gateway", values) if o["kind"] == "ConfigMap")
+        config = next(o for o in helm_resources("envoy-gateway", lab) if o["kind"] == "ConfigMap")
         provider = yaml.safe_load(config["data"]["envoy-gateway.yaml"])["provider"]["kubernetes"]
         rls = provider["rateLimitDeployment"]
         pod = rls["patch"]["value"]["spec"]["template"]["spec"]
         self.assertEqual(rls["container"]["image"], refs["rls"])
         self.assertEqual(pod["containers"][0]["image"], refs["rls"])
         self.assertEqual(pod["containers"][0]["imagePullPolicy"], "IfNotPresent")
+
+    def test_controller_reloads_when_only_the_rls_image_registry_changes(self):
+        def revision(registry):
+            image = f"{registry}/rls@sha256:" + "a" * 64
+            values = release_values("envoy-gateway", {"images": {"rls": image}})
+            return values["deployment"]["pod"]["annotations"]["poc.localhost/controller-config"]
+
+        self.assertNotEqual(revision("a.example.org"), revision("b.example.org"))
 
     def test_build_covers_every_local_image_once(self):
         self.assertSetEqual(set(GROUPS["all"]) - upstream.APP_CHARTS.keys() - {"rls"}, set(manifests.TEMPLATES))
@@ -976,8 +986,7 @@ class KubernetesLab(unittest.TestCase):
                     expected.add(ref)
                 else:
                     self.assertRegex(ref, r"@sha256:[0-9a-f]{64}$")
-            builds = manifests.build_refs(group)
-            self.assertCountEqual(expected, [builds[name] for name in CONTEXTS if name in builds])
+            self.assertCountEqual(expected, [build["tag"] for build in manifests.builds(group).values()])
 
     def test_workload_scopes(self):
         restricted = {"aspire-dashboard", "backstage", "grouper-web", "grouper-worker", "keycloak", "mailpit",
@@ -1207,7 +1216,7 @@ class KubernetesLab(unittest.TestCase):
         self.assertEqual(refs["gateway-pods"]["clusterIP"], "None")
         self.assertEqual(refs["gateway-pods"]["selector"], refs["gateway"]["selector"])
         env = self.pod_spec("keycloak")["containers"][0]["env"]
-        self.assertIn({"name": "KC_PROXY_TRUSTED_ADDRESSES", "value": "${GATEWAY_PODS}"}, env)
+        self.assertIn({"name": "KC_PROXY_TRUSTED_ADDRESSES", "value": flux.ENDPOINTS["GATEWAY_PODS"]}, env)
         variables = {entry["name"]: entry.get("value") for entry in env}
         self.assertLess(list(variables).index("KC_HOSTNAME"), list(variables).index("KC_HOSTNAME_ADMIN"))
         self.assertEqual(variables["KC_HOSTNAME_ADMIN"], "$(KC_HOSTNAME)")
@@ -1288,8 +1297,7 @@ class KubernetesLab(unittest.TestCase):
             self.assertNotIn("gateway.envoyproxy.io/owning-gateway-name", resource["metadata"]["labels"])
         for target in ("core", "limits", "all"):
             lab = dict(self.lab, target=target, images=image_refs(target))
-            values = release_values("envoy-gateway", lab)
-            config = next(o for o in helm_resources("envoy-gateway", values) if o["kind"] == "ConfigMap")
+            config = next(o for o in helm_resources("envoy-gateway", lab) if o["kind"] == "ConfigMap")
             settings = yaml.safe_load(config["data"]["envoy-gateway.yaml"])
             self.assertEqual(settings["provider"]["type"], "Kubernetes")
             provider = settings["provider"]["kubernetes"]

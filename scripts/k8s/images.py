@@ -5,28 +5,19 @@ import json
 import re
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
-# Backstage checks its mounted settings during the build. Toolbox uses the root uv.lock.
 ROOT = Path(__file__).resolve().parents[2]
-CONTEXTS = {
-    "backstage": "backstage",
-    "relay": "slack-relay/image",
-    "toolbox": ".",
-    "eg-extension": "eg-extension/image",
-    "mock-metrics": "mock-metrics/image",
-    "rls": "loadshed/image",
-    "keycloak": "keycloak/image",
-    "grouper-worker": "grouper/image",
-}
-DOCKERFILES = {"backstage": "image/Dockerfile", "toolbox": "toolbox/image/Dockerfile"}
+BUILDS = tomllib.loads((ROOT / "k8s/images.toml").read_text())
+BUILD_FOR = {app: name for name, build in BUILDS.items() for app in (name, *build.get("aliases", []))}
 
 LOCK = ROOT / "k8s/images.lock.json"
 PLATFORMS = ["linux/amd64", "linux/arm64"]
 
 
 def package(repository, name):
-    service = {"eg-extension": "envoygateway-extension", "grouper-worker": "grouper"}.get(name, name)
+    service = BUILDS[name].get("package", name)
     return f"ghcr.io/{repository.lower()}/{service}"
 
 
@@ -36,10 +27,10 @@ def matrix(repository, reuse=()):
             {
                 "name": name,
                 "package": package(repository, name),
-                "context": context,
-                "file": str(Path(context) / DOCKERFILES.get(name, "Dockerfile")),
+                "context": build["context"],
+                "file": str(Path(build["context"]) / build.get("dockerfile", "Dockerfile")),
             }
-            for name, context in CONTEXTS.items()
+            for name, build in BUILDS.items()
             if name not in reuse
         ]
     }
@@ -47,14 +38,8 @@ def matrix(repository, reuse=()):
 
 def source_id(name):
     """Include tracked paths, executable bits and bytes, excluding local secrets and caches."""
-    paths = {
-        "toolbox": ["uv.lock", "toolbox/image/"],
-        "backstage": [
-            "backstage/image/",
-            "backstage/mounts/app-config.backend.yaml",
-            "backstage/mounts/app-config.integrations.yaml",
-        ],
-    }.get(name, [CONTEXTS[name] + "/"])
+    build = BUILDS[name]
+    paths = build.get("sources", [build["context"] + "/"])
     tracked = subprocess.check_output(["git", "ls-files", "-z", "--", *paths]).split(b"\0")
     if not tracked[0]:
         raise SystemExit(f"No tracked build inputs for {name}")
@@ -74,7 +59,7 @@ def reusable(repository, event, path=LOCK):
     if event != "push" or not path.is_file():
         return {}
     old = json.loads(path.read_bytes())
-    if old.get("platforms") != PLATFORMS or set(old["images"]) != set(CONTEXTS):
+    if old.get("platforms") != PLATFORMS or set(old["images"]) != set(BUILDS):
         return {}
     validate(old)
     return {
@@ -97,7 +82,7 @@ def lock(repository, revision, directory, reuse):
                 "source": source_id(name),
                 "revision": revision,
             }
-            for name in CONTEXTS
+            for name in BUILDS
         },
     }
     validate(result)
@@ -105,7 +90,7 @@ def lock(repository, revision, directory, reuse):
 
 
 def validate(data):
-    if data.get("platforms") != PLATFORMS or set(data["images"]) != set(CONTEXTS):
+    if data.get("platforms") != PLATFORMS or set(data["images"]) != set(BUILDS):
         raise SystemExit("Unexpected image set or platform")
     if not re.fullmatch(r"[0-9a-f]{40}", data["revision"]):
         raise SystemExit("Invalid image revision")
@@ -121,18 +106,13 @@ def validate(data):
             raise SystemExit(f"Invalid digest for {name}")
 
 
-def image_key(workload):
-    aliases = {"tests": "toolbox", "grouper-web": "grouper-worker", "custom-extension": "eg-extension"}
-    return aliases.get(workload, workload)
-
-
 def resolve(refs, path=LOCK):
     data = json.loads(path.read_bytes())
     validate(data)
     images = {}
     for name, ref in refs.items():
         if ref.startswith("localhost/"):
-            item = data["images"][image_key(name)]
+            item = data["images"][BUILD_FOR[name]]
             ref = item["package"] + "@" + item["digest"]
         images[name] = ref
     return images

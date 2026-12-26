@@ -12,6 +12,7 @@
 | 네임스페이스 | 각 컴포넌트의 `config/000-namespace.yaml` |
 | API 서버 인증 | [OIDC 설정](config/authentication.yaml) |
 | 버전과 다이제스트 | [공식 차트와 CRD](upstream.yaml) · [프로젝트 이미지](images.lock.json) |
+| 로컬 태그, 빌드 경로와 공유 이미지 | [빌드 목록](images.toml) |
 | Envoy Gateway와 요청 제한 서버 | [컨트롤러 values](../gateway/config/controller/values.yml) · [RLS 추가 설정](../gateway/config/controller/values-limits.yml) |
 | GatewayClass, EnvoyProxy와 진입점 | [기반 리소스](../gateway/config/infrastructure/system.yml) · [Service](../gateway/config/infrastructure/services.yml) · [Gateway](../gateway/config/routes/example-gateway.yml) |
 | 라우팅과 정책 | [라우트](../gateway/config/routes/) · [로그인](../gateway/config/identity/) · [요청 제한](../gateway/config/limits/) · [관측](../gateway/config/observability/) |
@@ -174,7 +175,7 @@ Samba에는 POSIX ACL을 지원하는 스토리지가 필요합니다. PostgreSQ
 
 ## 프로젝트 이미지 갱신
 
-[이미지 빌드 워크플로](../.github/workflows/build-image.yml)는 [빌드 입력](../scripts/k8s/images.py)이 바뀐 서비스만 빌드합니다. 수동으로 실행하면 8종을 모두 빌드합니다. Linux AMD64와 ARM64 러너에서 각각 만든 이미지를 하나의 OCI 인덱스로 묶어 `ghcr.io/<소유자>/<저장소>/<서비스>:<커밋>`으로 게시합니다. 예를 들어 `ghcr.io/hsw0/various-infra-poc/envoygateway-extension`은 Gateway 오류 응답을 처리하는 확장 서버입니다. Grouper 웹과 워커는 `grouper`를, Toolbox와 테스트 Pod는 `toolbox`를 함께 사용합니다.
+[이미지 빌드 워크플로](../.github/workflows/build-image.yml)는 [빌드 입력](images.toml)이 바뀐 서비스만 빌드합니다. 수동으로 실행하면 8종을 모두 빌드합니다. Linux AMD64와 ARM64 러너에서 각각 만든 이미지를 하나의 OCI 인덱스로 묶어 `ghcr.io/<소유자>/<저장소>/<서비스>:<커밋>`으로 게시합니다. 예를 들어 `ghcr.io/hsw0/various-infra-poc/envoygateway-extension`은 Gateway 오류 응답을 처리하는 확장 서버입니다. Grouper 웹과 워커는 `grouper`를, Toolbox와 테스트 Pod는 `toolbox`를 함께 사용합니다.
 
 배포할 때는 [잠금 파일](images.lock.json)에 적힌 인덱스 다이제스트로 노드에 맞는 이미지를 내려받습니다. 게시 후에는 워크플로가 두 아키텍처의 새 러너에서 각각 로그인 없이 이미지를 받을 수 있는지 확인합니다. 포크에서 처음 게시하면 패키지별 공개 범위를 확인하세요.
 

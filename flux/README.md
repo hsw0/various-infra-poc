@@ -17,6 +17,8 @@
 
 차트의 네임스페이스와 버전은 [배포본 목록](../k8s/upstream.yaml)에 둡니다. `values` 경로를 생략하면 `<릴리스 이름>/config/values.yaml`을 읽습니다. [Headlamp](resources/headlamp.yaml)처럼 부가 리소스가 있으면 같은 Kustomization의 `resources`에 HelmRelease와 매니페스트를 나란히 등록합니다. Flux가 두 리소스를 함께 동기화하고 Helm은 차트에서 나온 리소스만 관리합니다.
 
+`limits`, `gateway-tests`, `all`에서는 Envoy Gateway가 [요청 제한 설정](../gateway/config/controller/values-limits.yml)을 담은 ConfigMap을 `valuesFrom`으로 읽습니다. 이 설정이나 RLS 이미지가 바뀌면 컨트롤러의 Pod도 교체합니다. 요청 제한이 없는 묶음으로 전환하면 해당 참조와 ConfigMap을 함께 제거합니다.
+
 ### 배포용 Git 커밋이 앱에 반영되는 순서
 
 1. 초기 설치 후 `flux-system`의 `Kustomization/flux-system`이 Flux 컨트롤러와 CRD를 같은 배포본으로 계속 관리합니다. Git 서버와 동기화 원본은 실행기가 준비합니다. `gitops`의 `GitRepository/workspace`가 노드 안의 Git 서버에서 배포 커밋을 읽습니다. 시작할 때 바로 동기화를 요청하고 이후에는 1분마다 확인합니다.

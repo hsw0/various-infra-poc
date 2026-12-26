@@ -1,7 +1,5 @@
 """Bind Kubernetes manifests and Helm values to the running node."""
 
-import hashlib
-import json
 import os
 from copy import deepcopy
 from functools import cache
@@ -11,7 +9,7 @@ from urllib.parse import urlsplit
 import yaml
 
 from . import upstream
-from .images import image_key
+from .images import BUILD_FOR, BUILDS
 from .runtime import GROUPS, ROOT
 
 WORKLOAD_NAMES = {
@@ -48,7 +46,6 @@ NAMESPACES = {
     **upstream.CHARTS, "envoy": upstream.GATEWAY_NAMESPACE, "rls": upstream.EG_NAMESPACE,
     **{name: obj["metadata"]["namespace"] for name, obj in TEMPLATES.items()},
 }
-RLS = GATEWAY / "controller/values-limits.yml"
 
 
 def workload_kind(name):
@@ -75,52 +72,23 @@ def claims(target):
     return documents(*(p for p in paths if p.is_file()))
 
 
+def builds(target):
+    if target not in GROUPS:
+        name = target.partition(":")[0]
+        return {name: BUILDS[name]}
+    selected = {BUILD_FOR.get(name) for name in GROUPS[target]}
+    return {name: build for name, build in BUILDS.items() if name in selected}
+
+
 def image_refs(target):
-    """Resolve our own Pod templates. Helm owns its chart images."""
-    names = GROUPS[target]
-    refs = {name: TEMPLATES[name]["spec"]["template"]["spec"]["containers"][0]["image"]
-            for name in names if name in TEMPLATES}
-    if "rls" in names:
-        rls, = documents(RLS)
-        refs["rls"] = rls["global"]["images"]["ratelimit"]["image"]
+    """The chart owns its images, except the optional project-built RLS."""
+    refs = {}
+    for name in GROUPS[target]:
+        if name in BUILD_FOR:
+            refs[name] = BUILDS[BUILD_FOR[name]]["tag"]
+        elif name in TEMPLATES:
+            refs[name] = TEMPLATES[name]["spec"]["template"]["spec"]["containers"][0]["image"]
     return refs
-
-
-def build_refs(target):
-    """Local builds only need project images, even if the target includes Helm releases."""
-    return {
-        image_key(name): ref
-        for name, ref in image_refs(target).items()
-        if ref.startswith("localhost/")
-    }
-
-
-def bind_images(template, lab):
-    for container in template["spec"]["containers"]:
-        name = container["name"]
-        image = lab["images"][name]
-        container["image"] = image
-        container["imagePullPolicy"] = "IfNotPresent" if "@sha256:" in image else "Never"
-        if revision := lab.get("revisions", {}).get(image):
-            template["metadata"].setdefault("annotations", {})[f"poc.localhost/{name}-image"] = revision
-
-
-def configure_gateway(values, lab):
-    settings = values["config"]["envoyGateway"]
-    if lab is None:
-        # Install the controller on its own before eg-extension is deployed.
-        settings.pop("extensionManager")
-    elif "rls" in lab["images"]:
-        limits, = documents(RLS)
-        overlay = limits["config"]["envoyGateway"]
-        rls = overlay["provider"]["kubernetes"]["rateLimitDeployment"]
-        bind_images(rls["patch"]["value"]["spec"]["template"], lab)
-        values["global"]["images"]["ratelimit"]["image"] = lab["images"]["rls"]
-        settings["rateLimit"] = overlay["rateLimit"]
-        settings["provider"]["kubernetes"]["rateLimitDeployment"] = rls
-    # The chart mounts its ConfigMap but does not restart the controller on changes.
-    checksum = hashlib.sha256(json.dumps(values, sort_keys=True).encode()).hexdigest()
-    values["deployment"]["pod"]["annotations"]["poc.localhost/controller-config"] = checksum
 
 
 def host_aliases(ips):
@@ -200,5 +168,4 @@ def workload(name, lab, *, directory=False):
             # Recreate it with required projections before running bootstrap.
             for source in volume["projected"]["sources"]:
                 source["clusterTrustBundle"].pop("optional", None)
-    bind_images(tpl, lab)
     return obj

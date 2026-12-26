@@ -5,11 +5,12 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from string import Template
 from unittest.mock import patch
 
 import yaml
 
-from scripts.k8s import engine, images, manifests
+from scripts.k8s import engine, images, manifests, plan
 
 ROOT = images.ROOT
 
@@ -17,12 +18,12 @@ ROOT = images.ROOT
 class PublishedImages(unittest.TestCase):
     def test_build_matrix_uses_the_local_dockerfiles(self):
         jobs = images.matrix("owner/project")["include"]
-        self.assertCountEqual((j["name"] for j in jobs), images.CONTEXTS)
+        self.assertCountEqual((j["name"] for j in jobs), images.BUILDS)
         packages = {j["name"]: j["package"] for j in jobs}
         self.assertEqual(packages["eg-extension"], "ghcr.io/owner/project/envoygateway-extension")
         self.assertEqual(packages["grouper-worker"], "ghcr.io/owner/project/grouper")
         for job in jobs:
-            self.assertEqual(job["context"], images.CONTEXTS[job["name"]])
+            self.assertEqual(job["context"], images.BUILDS[job["name"]]["context"])
             self.assertEqual(Path(job["file"]).parts[-2:], ("image", "Dockerfile"))
             self.assertTrue((ROOT / job["file"]).is_file(), job)
             self.assertTrue((ROOT / job["file"]).is_relative_to(ROOT / job["context"]))
@@ -30,7 +31,7 @@ class PublishedImages(unittest.TestCase):
             context = ROOT / job["context"]
             ignore = ".dockerignore" if dockerfile.parent == context else "Dockerfile.dockerignore"
             self.assertTrue(dockerfile.with_name(ignore).is_file(), job)
-        self.assertFalse({"envoy", "envoy-gateway"} & set(images.CONTEXTS))
+        self.assertFalse({"envoy", "envoy-gateway"} & set(images.BUILDS))
 
     def test_incremental_matrix_and_lock_keep_unchanged_digests(self):
         old = json.loads(images.LOCK.read_bytes())
@@ -110,7 +111,7 @@ class PublishedImages(unittest.TestCase):
                 else:
                     self.assertEqual(published[name], ref)
             self.assertEqual(len({value.split("@")[0] for value in by_tag.values()}), len(by_tag))
-            self.assertEqual(len(by_tag), len(set(map(images.image_key, local)) & set(images.CONTEXTS)))
+            self.assertCountEqual(by_tag, [build["tag"] for build in manifests.builds(group).values()])
 
     def test_prefetch_skips_cached_digests_and_shared_images(self):
         postgres = manifests.image_refs("all")["postgres"]
@@ -133,8 +134,12 @@ class PublishedImages(unittest.TestCase):
         for name, ref in refs.items():
             self.assertRegex(ref, r"@sha256:[0-9a-f]{64}$")
             if name in manifests.TEMPLATES:
-                pod = manifests.workload(name, lab)["spec"]["template"]["spec"]
-                self.assertEqual(pod["containers"][0]["imagePullPolicy"], "IfNotPresent")
+                files = plan.workload(name, lab, {})
+                spec = json.loads(files[f"sync/{name}.yaml"])["spec"]
+                values = spec.get("postBuild", {}).get("substitute", {})
+                container = manifests.TEMPLATES[name]["spec"]["template"]["spec"]["containers"][0]
+                self.assertEqual(Template(container["image"]).substitute(values), ref)
+                self.assertEqual(Template(container["imagePullPolicy"]).substitute(values), "IfNotPresent")
 
     def test_cached_toolbox_does_not_pull_other_profiles(self):
         ref = images.resolve(manifests.image_refs("toolbox"))["toolbox"]

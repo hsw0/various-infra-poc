@@ -14,6 +14,8 @@ spec:
       app.kubernetes.io/name: tests
   template:
     metadata:
+      annotations:
+        poc.localhost/image-id: ${TOOLBOX_IMAGE_ID}
       labels:
         app.kubernetes.io/name: tests
         app.kubernetes.io/part-of: infra-poc
@@ -25,8 +27,8 @@ spec:
       serviceAccountName: workload-probe
       containers:
         - name: tests
-          image: localhost/envoygateway-poc-toolbox:0.1.0
-          imagePullPolicy: Never
+          image: ${TOOLBOX_IMAGE}
+          imagePullPolicy: ${TOOLBOX_PULL_POLICY}
           volumeMounts:
             - name: poc-tests
               mountPath: /poc/tests

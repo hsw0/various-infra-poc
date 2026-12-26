@@ -21,6 +21,8 @@ spec:
       app.kubernetes.io/component: daemon
   template:
     metadata:
+      annotations:
+        poc.localhost/image-id: ${GROUPER_WORKER_IMAGE_ID}
       labels:
         app.kubernetes.io/name: grouper
         app.kubernetes.io/component: daemon
@@ -34,8 +36,8 @@ spec:
           type: RuntimeDefault
       containers:
         - name: grouper-worker
-          image: localhost/envoygateway-poc-grouper:7.10.1
-          imagePullPolicy: Never
+          image: ${GROUPER_WORKER_IMAGE}
+          imagePullPolicy: ${GROUPER_WORKER_PULL_POLICY}
           volumeMounts:
             - name: run-secrets
               mountPath: /run/secrets

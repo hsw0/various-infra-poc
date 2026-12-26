@@ -70,8 +70,7 @@ def grouper_init(lab):
         "metadata": {"name": "init-grouper-${RUN_ID}", "namespace": "grouper"},
         "spec": {"backoffLimit": 0, "activeDeadlineSeconds": 1200, "template": {"spec": pod}},
     }
-    return flux.group("init-grouper", [job], wait=True, depends=("init-database", "init-directory", "runtime"),
-                      postBuild={"substitute": {"RUN_ID": lab["run_id"]}})
+    return flux.group("init-grouper", [job], lab=lab, wait=True, depends=("init-database", "init-directory", "runtime"))
 
 
 def workload(name, lab, versions, *, unbound=None):
@@ -96,14 +95,12 @@ def workload(name, lab, versions, *, unbound=None):
     if name == "keycloak":
         # One readiness boundary for the server and the public world issuer.
         job, = manifests.documents("keycloak/config/init-realm.yaml")
-        return flux.group(name, [job, obj], wait=True, postBuild={"substitute": {
-            "KEYCLOAK_IMAGE": lab["images"][name], "RUN_ID": lab["run_id"],
-        }})
+        return flux.group(name, [job, obj], lab=lab, wait=True)
     # Let the worker initialize Grouper's schema once before the web JVM opens it.
     if name == "grouper-worker":
-        return flux.group(name, [obj], depends=("init-database",), wait=True)
+        return flux.group(name, [obj], lab=lab, depends=("init-database",), wait=True)
     depends = ("grouper-worker",) if name == "grouper-web" else ()
-    return flux.group(name, [*configmaps, obj], depends=depends,
+    return flux.group(name, [*configmaps, obj], lab=lab, depends=depends,
                       wait=name in {"toolbox", "postgres", "ad", "mock-metrics"})
 
 

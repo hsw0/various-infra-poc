@@ -5,8 +5,7 @@ import socket
 import subprocess
 import sys
 
-from scripts.k8s.images import CONTEXTS, DOCKERFILES
-from scripts.k8s.manifests import GROUPS, build_refs
+from scripts.k8s.manifests import builds
 
 
 def build(node, target):
@@ -18,15 +17,10 @@ def build(node, target):
     if any(os.getenv(k, "").startswith("http://proxy:") for k in ("HTTP_PROXY", "HTTPS_PROXY")):
         opts.extend(["--opt", "add-hosts=proxy=" + socket.gethostbyname("proxy")])
     ca = os.getenv("CODEX_BUILD_CA", "/etc/ssl/certs/ca-certificates.crt")
-    workload, _, stage = target.partition(":")
-    if target in GROUPS:
-        images = build_refs(target)
-    else:
-        images = {workload: build_refs("all")[workload]}
-    for name, context in CONTEXTS.items():
-        if name not in images:
-            continue
-        print(f"[build] {name} -> {stage or images[name]}", flush=True)
+    stage = target.partition(":")[2]
+    for name, spec in builds(target).items():
+        context, tag = spec["context"], spec["tag"]
+        print(f"[build] {name} -> {stage or tag}", flush=True)
         args = [
             *ctl,
             "build",
@@ -41,9 +35,9 @@ def build(node, target):
         if stage:
             args.extend(["--opt", f"target={stage}"])
         else:
-            args.extend(["--output", f"type=image,name={images[name]},unpack=true"])
-        if name in DOCKERFILES:
-            args.extend(["--opt", f"filename={DOCKERFILES[name]}"])
+            args.extend(["--output", f"type=image,name={tag},unpack=true"])
+        if "dockerfile" in spec:
+            args.extend(["--opt", "filename=" + spec["dockerfile"]])
         if name != "relay":
             args.extend(["--secret", f"id=build_ca,src={ca}"])
         # Do not print the command line on failure. Proxy URLs may be private.
@@ -55,7 +49,7 @@ def build(node, target):
         # Kubelet may GC an early build while later groups are still compiling.
         # Only local tags need protection. Pinned registry digests can be pulled again.
         subprocess.run(
-            ["docker", "exec", node, "k3s", "ctr", "images", "label", images[name], "io.cri-containerd.pinned=pinned"],
+            ["docker", "exec", node, "k3s", "ctr", "images", "label", tag, "io.cri-containerd.pinned=pinned"],
             check=True,
             stdout=subprocess.DEVNULL,
         )

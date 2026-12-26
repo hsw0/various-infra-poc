@@ -2,7 +2,7 @@
 global:
   images:
     ratelimit:
-      image: &rlsImage localhost/envoygateway-poc-rls:0.1.0
+      image: &rlsImage ${RLS_IMAGE}
 config:
   envoyGateway:
     rateLimit:
@@ -28,6 +28,7 @@ config:
                 template:
                   metadata:
                     annotations:
+                      poc.localhost/image-id: ${RLS_IMAGE_ID}
                       prometheus.io/path: null
                       prometheus.io/port: null
                       prometheus.io/scrape: null
@@ -50,7 +51,7 @@ config:
                     containers:
                       - name: rls
                         image: *rlsImage
-                        imagePullPolicy: Never
+                        imagePullPolicy: ${RLS_PULL_POLICY}
                         startupProbe:
                           httpGet: &rls-ready
                             path: /healthcheck

@@ -19,6 +19,8 @@ spec:
       app.kubernetes.io/name: keycloak
   template:
     metadata:
+      annotations:
+        poc.localhost/image-id: ${KEYCLOAK_IMAGE_ID}
       labels:
         app.kubernetes.io/name: keycloak
         app.kubernetes.io/part-of: infra-poc
@@ -32,8 +34,8 @@ spec:
           type: RuntimeDefault
       containers:
         - name: keycloak
-          image: localhost/envoygateway-poc-keycloak:0.1.0
-          imagePullPolicy: Never
+          image: ${KEYCLOAK_IMAGE}
+          imagePullPolicy: ${KEYCLOAK_PULL_POLICY}
           volumeMounts:
             - name: run-configmaps-keycloak
               mountPath: /run/configmaps/keycloak

@@ -1,6 +1,7 @@
 """Publish this checkout's public deployment inputs to the node's read-only Git server."""
 
 import fcntl
+import hashlib
 import json
 import os
 import re
@@ -14,6 +15,7 @@ import yaml
 
 from scripts.export_config import tracked
 from . import manifests as inputs, upstream
+from .images import BUILD_FOR
 from .runtime import ASSETS, KUBECTL, ROOT, STATE_DIR
 
 CONFIG = ROOT / "flux/config"
@@ -116,7 +118,7 @@ def application_secrets():
     return bundle("application-secrets", inputs.documents(*tracked(":(glob)*/config/credentials.yaml")))
 
 
-def group(name, objects, *, depends=(), prune=True, wait=False, file="resources", **options):
+def group(name, objects, *, depends=(), prune=True, wait=False, file="resources", lab=None, **options):
     """The root Kustomization owns these child Kustomizations, including their dependency edges."""
     if name in WORLD_CLIENTS:
         depends = (*depends, "keycloak")
@@ -128,10 +130,10 @@ def group(name, objects, *, depends=(), prune=True, wait=False, file="resources"
         spec["dependsOn"] = [{"name": dep, "namespace": namespace(dep)} for dep in depends]
     if wait:
         spec["wait"] = True
-    return bundle(name, objects, file=file, spec=spec)
+    return bundle(name, objects, file=file, spec=spec, lab=lab)
 
 
-def bundle(name, objects=None, *, file="resources", spec=None):
+def bundle(name, objects=None, *, file="resources", spec=None, lab=None):
     policy = deepcopy(SYNC[name]) if spec is None else resource("Kustomization", name, spec)
     folder = directory(name)
     files = {}
@@ -150,10 +152,20 @@ def bundle(name, objects=None, *, file="resources", spec=None):
             if not re.fullmatch(r"[a-z0-9-]+/config/[a-z0-9./_-]+\.ya?ml", path) or source.resolve() != source:
                 raise ValueError(f"Invalid public manifest: {path}")
             files[f"{folder}/{path}"] = manifests(inputs.documents(source))
-    # Only a consumer of a changed address needs a new Flux generation.
-    addresses = {k: v for k, v in ENDPOINTS.items() if any(("${" + k + "}").encode() in data for data in files.values())}
-    if addresses:
-        policy["spec"].setdefault("postBuild", {}).setdefault("substitute", {}).update(addresses)
+    # Only publish variables this component consumes. Keep unrelated generations stable.
+    variables = ENDPOINTS.copy()
+    if lab:
+        if "run_id" in lab:
+            variables["RUN_ID"] = lab["run_id"]
+        for app, image in lab.get("images", {}).items():
+            if key := BUILD_FOR.get(app):
+                prefix = key.upper().replace("-", "_")
+                variables[prefix + "_IMAGE"] = image
+                variables[prefix + "_IMAGE_ID"] = lab.get("revisions", {}).get(image, image.split("@")[-1])
+                variables[prefix + "_PULL_POLICY"] = "Never" if image.startswith("localhost/") else "IfNotPresent"
+    refs = {k: v for k, v in variables.items() if any(("${" + k + "}").encode() in data for data in files.values())}
+    if refs:
+        policy["spec"].setdefault("postBuild", {}).setdefault("substitute", {}).update(refs)
     files[f"sync/{name}.yaml"] = manifests([policy])
     return files
 
@@ -161,15 +173,31 @@ def bundle(name, objects=None, *, file="resources", spec=None):
 def release(name, lab=None):
     """Use the same verified chart bytes, release name and Helm storage on first install and adoption."""
     archive = upstream.fetch(name)
-    spec, values = inputs.documents(CONFIG / "helm-release.yaml", upstream.PINS[name].get("values", f"{name}/config/values.yaml"))
+    pin = upstream.PINS[name]
+    spec, values = inputs.documents(CONFIG / "helm-release.yaml", pin.get("values", f"{name}/config/values.yaml"))
     spec["chart"]["spec"]["chart"] = "./charts/" + archive.name
     spec["values"] = values
-    if name == "envoy-gateway":
-        inputs.configure_gateway(values, lab)
-    if renderer := upstream.PINS[name].get("postRenderers"):
+    if renderer := pin.get("postRenderers"):
         extra, = inputs.documents(renderer)
         spec["postRenderers"].extend(extra)
-    if name == "otel-collector":
+    objects = []
+    if name == "envoy-gateway":
+        if lab is None:
+            del values["config"]["envoyGateway"]["extensionManager"]
+        elif "rls" in lab["images"]:
+            limits = (inputs.GATEWAY / "controller/values-limits.yml").read_text()
+            config = inputs.resource("ConfigMap", "envoy-gateway-limits", namespace=pin["namespace"],
+                                     data={"values.yaml": limits})
+            config["metadata"]["labels"] = {"reconcile.fluxcd.io/watch": "Enabled"}
+            objects.append(config)
+            spec["valuesFrom"] = [{"kind": "ConfigMap", "name": "envoy-gateway-limits"}]
+        # The chart doesn't restart the controller when only its mounted ConfigMap changes.
+        # Two registries may serve the same digest with different image references.
+        settings = [values, objects, lab["images"]["rls"] if objects else None]
+        digest = hashlib.sha256(json.dumps(settings, sort_keys=True).encode()).hexdigest()
+        values["deployment"]["pod"]["annotations"]["poc.localhost/controller-config"] = (
+            digest + "-${RLS_IMAGE_ID}" if objects else digest)
+    elif name == "otel-collector":
         spec["dependsOn"] = [{"name": "otel-target-allocator"}]
     elif name == "headlamp":
         values["hostAliases"] = lab["aliases"]
@@ -178,8 +206,9 @@ def release(name, lab=None):
         server["hostAliases"] = [a for a in lab["aliases"] if "sso.poc.localhost" in a["hostnames"]]
         server["standalone"]["config"] = (ROOT / "vault/config/server.hcl").read_text()
     controller = name in {"cert-manager", "external-secrets"}
-    files = group("controllers" if controller else name, [resource("HelmRelease", name, spec)],
-                  depends=("crds",) if controller else (), wait=controller or name == "knative-operator", file=name)
+    objects.append(resource("HelmRelease", name, spec))
+    files = group("controllers" if controller else name, objects, lab=lab, file=name,
+                  depends=("crds",) if controller else (), wait=controller or name == "knative-operator")
     files["charts/" + archive.name] = archive.read_bytes()
     return files
 
@@ -207,7 +236,7 @@ def replicas(names, count):
             continue
         objects = list(yaml.safe_load_all(git("show", "HEAD:" + path)))
         if helm:
-            release, = objects
+            release = objects[-1]
             if count:
                 release["spec"].pop("suspend", None)
             else:

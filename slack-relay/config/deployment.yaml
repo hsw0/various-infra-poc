@@ -14,6 +14,8 @@ spec:
       app.kubernetes.io/name: relay
   template:
     metadata:
+      annotations:
+        poc.localhost/image-id: ${RELAY_IMAGE_ID}
       labels:
         app.kubernetes.io/name: relay
         app.kubernetes.io/part-of: infra-poc
@@ -25,8 +27,8 @@ spec:
       serviceAccountName: relay
       containers:
         - name: relay
-          image: localhost/envoygateway-poc-relay:0.1.0
-          imagePullPolicy: Never
+          image: ${RELAY_IMAGE}
+          imagePullPolicy: ${RELAY_PULL_POLICY}
           args:
             - --portal
           envFrom:

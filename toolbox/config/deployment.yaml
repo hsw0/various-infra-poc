@@ -14,14 +14,16 @@ spec:
       app.kubernetes.io/name: toolbox
   template:
     metadata:
+      annotations:
+        poc.localhost/image-id: ${TOOLBOX_IMAGE_ID}
       labels:
         app.kubernetes.io/name: toolbox
         app.kubernetes.io/part-of: infra-poc
     spec:
       containers:
         - name: toolbox
-          image: localhost/envoygateway-poc-toolbox:0.1.0
-          imagePullPolicy: Never
+          image: ${TOOLBOX_IMAGE}
+          imagePullPolicy: ${TOOLBOX_PULL_POLICY}
           volumeMounts:
             - name: home
               mountPath: /home

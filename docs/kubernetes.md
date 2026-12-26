@@ -11,7 +11,7 @@
 로컬 PC에서 `./start.sh`는 현재 저장소에 연결된 [kind 클러스터](../k8s/kind.yaml)를 사용합니다. 현재 kubectl 컨텍스트는 바꾸지 않습니다. 별도 Kubernetes 클러스터에 배포할 때는 아래 항목을 먼저 확인하세요.
 
 - `ClusterTrustBundle` API를 지원하고 공개 인증서를 Pod의 볼륨에 투영할 수 있는지 확인합니다. [인증 설정](../k8s/config/authentication.yaml)에 지정한 Keycloak 발급자 주소와 CA를 API 서버에 등록하고 Keycloak에서 ServiceAccount 토큰 발급자의 JWKS에 접근할 수 있도록 설정해야 합니다.
-- Flux가 컴포넌트별 `kustomization.yaml`에서 공개 설정을 ConfigMap으로 만듭니다. 실행기는 앱 이미지의 `localhost/` 참조를 [GHCR 다이제스트](../k8s/images.lock.json)로 바꿉니다. 앱별 Secret은 [ESO와 Flux](../flux/README.md#자격-증명과-초기화)가 준비합니다.
+- 로컬에서는 Flux가 컴포넌트별 `kustomization.yaml`에서 공개 설정을 ConfigMap으로 만듭니다. 앱별 `postBuild`에서 [GHCR 다이제스트](../k8s/images.lock.json) 또는 [로컬 빌드 태그](../k8s/images.toml)와 이미지 ID를 치환합니다. 앱별 Secret은 [External Secrets Operator(ESO)와 Flux](../flux/README.md#자격-증명과-초기화)가 준비합니다.
 - 실습과 같은 키 발급 과정을 쓰려면 [External Secrets Operator의 CRD 세 개와 컨트롤러](../k8s/README.md#공유-키와-인증-정보)를 먼저 설치합니다. 실습용 ESO는 `kube-system`을 포함한 모든 네임스페이스의 Secret을 읽고 쓸 수 있습니다. 공유 클러스터에서는 감시 대상과 권한을 제한하세요. 기존 비밀 관리 시스템이 있다면 각 앱이 참조하는 Secret을 해당 앱의 네임스페이스에 만듭니다.
 - `kubectl get storageclass`로 기본 StorageClass를 확인합니다. [앱별 PVC 목록](../k8s/README.md#영속-데이터)을 보고 용량과 보존 정책을 정합니다. Samba용 볼륨은 POSIX ACL을 지원해야 합니다.
 - [노드 경로](../k8s/README.md#노드에-남은-경로)는 확장 소켓과 메트릭 실험의 실시간 공유 파일에만 씁니다. 노드가 여러 대라면 그 경로를 공유하는 Pod를 한 노드에 배치하세요.

@@ -17,6 +17,8 @@ spec:
       app.kubernetes.io/name: custom-extension
   template:
     metadata:
+      annotations:
+        poc.localhost/image-id: ${EG_EXTENSION_IMAGE_ID}
       labels:
         app.kubernetes.io/name: custom-extension
         app.kubernetes.io/part-of: infra-poc
@@ -41,8 +43,8 @@ spec:
               mountPath: /eg-extension
       containers:
         - name: custom-extension
-          image: localhost/envoygateway-poc-gateway-errors:0.1.0
-          imagePullPolicy: Never
+          image: ${EG_EXTENSION_IMAGE}
+          imagePullPolicy: ${EG_EXTENSION_PULL_POLICY}
           volumeMounts:
             - name: eg-extension
               mountPath: /eg-extension

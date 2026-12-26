@@ -14,6 +14,8 @@ spec:
       app.kubernetes.io/name: mock-metrics
   template:
     metadata:
+      annotations:
+        poc.localhost/image-id: ${MOCK_METRICS_IMAGE_ID}
       labels:
         app.kubernetes.io/name: mock-metrics
         app.kubernetes.io/part-of: infra-poc
@@ -24,8 +26,8 @@ spec:
             value: "443"
       containers:
         - name: mock-metrics
-          image: localhost/envoygateway-poc-mock-metrics:0.1.0
-          imagePullPolicy: Never
+          image: ${MOCK_METRICS_IMAGE}
+          imagePullPolicy: ${MOCK_METRICS_PULL_POLICY}
           # The metrics API requires the aggregation proxy's client certificate.
           startupProbe:
             httpGet: &metrics-live
