@@ -178,7 +178,7 @@ def crds(name):
     if name == "external-secrets-crds":
         content = upstream.generator_crds()
     else:
-        content = upstream.fetch(name, upstream.ASSETS / upstream.crd_filename(name)).read_bytes()
+        content = upstream.fetch(name).read_bytes()
     # Keep the verified upstream YAML intact, including Gateway admission policies.
     return flux.group("crds", content, prune=False, file=name)
 

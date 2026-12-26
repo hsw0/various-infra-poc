@@ -255,12 +255,11 @@ def notification_consumer(queue):
 
 def messaging(lab):
     workloads = manifests.GROUPS[lab["target"]]
-    checks = [{"apiVersion": "apps/v1", "kind": "Deployment", "namespace": "rabbitmq-system", "name": n}
-              for n in ("rabbitmq-cluster-operator", "messaging-topology-operator")]
-    checks.append({"apiVersion": "cert-manager.io/v1", "kind": "Certificate", "namespace": "rabbitmq-system",
-                   "name": "messaging-topology-serving-cert"})
-    files = flux.group("rabbitmq-operators", manifests.rabbitmq_operators(), depends=("controllers",),
-                       prune=False, healthChecks=checks)
+    # Both releases include the Namespace already owned by 000-namespace.yaml.
+    operators = flux.read(upstream.fetch("rabbitmq-cluster-operator"), upstream.fetch("rabbitmq-topology-operator"))
+    files = flux.group("rabbitmq-operators", (o for o in operators if o["kind"] != "Namespace"),
+                       depends=("controllers",), prune=False, wait=True,
+                       patches=manifests.read(ROOT / "rabbitmq/config/operator-patches.yaml"))
     cluster, = flux.read("rabbitmq/config/cluster.yaml")
     pod = cluster["spec"]["override"]["statefulSet"]["spec"]["template"]["spec"]
     pod["hostAliases"] = [alias for alias in lab["aliases"] if "sso.poc.localhost" in alias["hostnames"]]

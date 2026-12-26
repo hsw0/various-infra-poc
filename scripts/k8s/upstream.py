@@ -33,8 +33,10 @@ def matches(path, digest):
         return hashlib.file_digest(stream, "sha256").hexdigest() == digest
 
 
-def fetch(key, path):
+def fetch(key, path=None):
     pin = PINS[key]
+    if path is None:
+        path = ASSETS / (key.removesuffix("-crds") + ".yaml")
     if matches(path, pin["sha256"]):
         return path
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -70,10 +72,6 @@ def fetch(key, path):
             raise SystemExit("SHA-256 mismatch for " + key)
         tmp.replace(path)
     return path
-
-
-def crd_filename(key):
-    return key.removesuffix("-crds") + ".yaml"
 
 
 def helm_env():

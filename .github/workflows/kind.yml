@@ -105,6 +105,9 @@ jobs:
           }
           check_start_order toolbox init-workflows grouper grouper-worker
           check_start_order keycloak init-keycloak scimsandbox scim-server-ui-spring
+          ./poc kubectl -n rabbitmq-system get deployment rabbitmq-cluster-operator messaging-topology-operator -o json |
+            jq -e '[.items[].spec.template.spec.containers[0].resources] |
+              all(.requests.cpu == "50m") and (map(.limits.cpu) | sort == ["200m", "500m"])'
           .local/kind/venv/bin/python3 -c 'import yaml'
           pull_policy='jsonpath={.spec.template.spec.containers[0].imagePullPolicy}'
           ./poc kubectl -n httpbun patch deployment/httpbun --field-manager=kubectl-edit \

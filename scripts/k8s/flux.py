@@ -64,8 +64,7 @@ def directory(name):
 
 def controllers():
     """Keep just the controllers used here from the pinned upstream distribution."""
-    release = upstream.fetch("flux", ASSETS / "flux.yaml")
-    for obj in yaml.load_all(release.read_bytes(), Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader)):
+    for obj in read(upstream.fetch("flux")):
         meta = obj["metadata"]
         component = meta["labels"].get("app.kubernetes.io/component")
         if component and component not in CONTROLLERS:
@@ -125,7 +124,8 @@ def manifests(objects):
 
 def read(*paths):
     for path in paths:
-        yield from yaml.load_all((ROOT / path).read_bytes(), Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader))
+        docs = yaml.load_all((ROOT / path).read_bytes(), Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader))
+        yield from filter(None, docs)
 
 
 def application_secrets():

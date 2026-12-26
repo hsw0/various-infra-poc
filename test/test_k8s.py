@@ -107,15 +107,6 @@ class NativeResources(unittest.TestCase):
                         self.assertIn(key, container)
                     self.assertEqual(container["startupProbe"]["periodSeconds"], 1)
 
-    def test_rabbitmq_operators_keep_their_cpu_limits_on_a_small_node(self):
-        resources = {obj["metadata"]["name"]: obj["spec"]["template"]["spec"]["containers"][0]["resources"]
-                     for obj in manifests.rabbitmq_operators() if obj["kind"] == "Deployment"}
-        self.assertEqual({name: r["requests"]["cpu"] for name, r in resources.items()}, {
-            "rabbitmq-cluster-operator": "50m", "messaging-topology-operator": "50m",
-        })
-        self.assertEqual(resources["rabbitmq-cluster-operator"]["limits"]["cpu"], "200m")
-        self.assertEqual(resources["messaging-topology-operator"]["limits"]["cpu"], "500m")
-
     def test_grouper_ddl_metadata_uses_the_database_schema(self):
         mounts = ROOT / "grouper/mounts"
         schema = (mounts / "postgres/init.sql").read_text()
@@ -594,12 +585,15 @@ class NodeRuntime(unittest.TestCase):
         controllers = [obj for obj in flux.controllers() if obj["kind"] == "Deployment"]
         server, = [obj for obj in flux.read("flux/config/git.yaml") if obj["kind"] == "Deployment"]
         files = plan.messaging({"target": "all", "images": image_refs("all"), "aliases": [], "portal": True})
-        operators = [obj for obj in yaml.safe_load_all(files["resources/rabbitmq-system/rabbitmq-operators/resources.yaml"])
-                     if obj["kind"] == "Deployment"]
+        objects = list(yaml.safe_load_all(files[flux.directory("rabbitmq-operators") + "/resources.yaml"]))
+        self.assertNotIn("Namespace", {obj["kind"] for obj in objects})
+        operators = [obj for obj in objects if obj["kind"] == "Deployment"]
+        self.assertCountEqual(list(map(cpu, operators)), [200, 300])
+        patch, = json.loads(files["sync/rabbitmq-operators.yaml"])["spec"]["patches"]
+        request, = yaml.safe_load(patch["patch"])
         self.assertEqual(len(controllers), 4)
-        self.assertEqual(len(operators), 2)
         # The existing 4-vCPU deployment can have just 100m left before Flux starts.
-        self.assertLessEqual(cpu(server) + sum(map(cpu, controllers)) + max(map(cpu, operators)), 100)
+        self.assertLessEqual(cpu(server) + sum(map(cpu, controllers)) + int(request["value"].removesuffix("m")), 100)
 
     def test_flux_keeps_chart_bytes_and_helm_release_identity(self):
         files = flux.release("cert-manager", manifests.chart_values("cert-manager", None))

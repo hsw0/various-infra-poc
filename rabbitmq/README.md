@@ -2,7 +2,7 @@
 
 `./start.sh rabbitmq`는 [RabbitMQ Cluster Operator](https://www.rabbitmq.com/kubernetes/operator/operator-overview)와 [Messaging Topology Operator](https://www.rabbitmq.com/kubernetes/operator/using-topology-operator)를 설치합니다. 브로커에는 4 GiB PVC를 요청합니다. `local-path`를 쓰면 RabbitMQ는 노드 파일시스템에 실제로 남은 공간을 기준으로 디스크 알람을 울리고 발행을 제한합니다.
 
-4 vCPU 단일 노드에서 Pod를 교체할 여유를 확보하기 위해 두 Operator의 CPU 요청을 각각 50m로 설정합니다. CPU 상한과 메모리 설정은 공식 배포본을 따릅니다. 브로커의 자원 설정은 [RabbitmqCluster](config/cluster.yaml)에서 별도로 관리합니다.
+4 vCPU 단일 노드에서 Pod를 교체할 여유를 확보하기 위해 Flux가 [Kustomization 패치](config/operator-patches.yaml)로 두 Operator의 CPU 요청을 각각 50m로 설정합니다. CPU 상한과 메모리 설정은 공식 배포본을 따릅니다. 브로커의 자원 설정은 [RabbitmqCluster](config/cluster.yaml)에서 별도로 관리합니다.
 
 ```sh
 ./poc kubectl -n rabbitmq get rabbitmqcluster/rabbitmq

@@ -90,20 +90,6 @@ def claims(target):
             yield from yaml.safe_load_all(path.read_bytes())
 
 
-def rabbitmq_operators():
-    for name in ("rabbitmq-cluster-operator", "rabbitmq-topology-operator"):
-        source = upstream.fetch(name, upstream.ASSETS / (name + ".yaml"))
-        for obj in yaml.load_all(source.read_bytes(), Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader)):
-            # The component already owns the shared rabbitmq-system Namespace.
-            if not obj or obj["kind"] == "Namespace":
-                continue
-            if obj["kind"] == "Deployment":
-                # The two upstream controllers reserve 500m together for a single broker.
-                controller, = obj["spec"]["template"]["spec"]["containers"]
-                controller["resources"]["requests"]["cpu"] = "50m"
-            yield obj
-
-
 def template(name):
     if name not in WORKLOAD_FILES:
         raise ValueError(f"Unknown workload: {name}")
