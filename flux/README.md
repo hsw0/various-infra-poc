@@ -8,6 +8,7 @@
 
 - kind에서 `./start.sh`의 기본값은 `all`입니다. 자원이 제한된 Codex Cloud에서는 `POC_PROVIDER=codex-cloud ./start.sh`로 `core`를 시작합니다. 두 환경 모두 [서비스 묶음](../docs/setup.md#서비스-묶음)을 명시하면 해당 서비스와 의존성을 선택합니다.
 - 매니페스트나 설정을 편집한 뒤 같은 명령을 다시 실행하세요. Git이 추적하는 파일은 커밋하지 않은 변경도 반영합니다. 새 파일은 먼저 `git add`로 등록하세요. 실행기는 [공개 설정](../scripts/export_config.py), 현재 노드의 Service IP, 이미지 다이제스트, 검증한 Helm 차트로 배포용 트리를 만듭니다. 앱 소스나 Dockerfile을 고쳤다면 [이미지를 다시 빌드](../k8s/README.md#프로젝트-이미지-갱신)해야 합니다.
+- 실행할 때 선택한 리소스가 원본과 일치하는지도 확인합니다. 매니페스트나 동기화 정책이 바뀌면 Flux가 변경을 감지합니다. 바뀌지 않은 대상에도 `reconcile.fluxcd.io/requestedAt`으로 동기화를 요청해 `kubectl edit`으로 수정한 값을 바로 되돌립니다. 선택하지 않은 묶음은 원래 주기에 맞춰 동기화합니다.
 - 배포 저장소의 `cluster` 브랜치는 kind에서 `.local/kind/assets/infra.git`, Cloud에서 `.local/codex-cloud/k3s/infra.git`에 있습니다. 소스 저장소의 브랜치와 스테이징 영역은 그대로 유지합니다. 배포 커밋 메시지에는 어느 소스 커밋에서 작업했는지 기록합니다.
 - 클러스터 안에서는 source-controller만 Git 서버로 연결할 수 있도록 NetworkPolicy를 선언합니다. 이 정책의 적용 여부는 클러스터의 네트워크 플러그인에 달려 있습니다. 서버에는 배포 저장소만 읽기 전용으로 마운트합니다. 사용자 Git 이력, kubeconfig 자격 증명, `.local/demo-accounts`, 생성한 Secret은 공개하지 않습니다.
 

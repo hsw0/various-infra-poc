@@ -345,15 +345,13 @@ class NodeRuntime(unittest.TestCase):
         self.enterContext(patch.object(flux, "STATE_DIR", Path(tmp)))
         self.enterContext(patch.object(engine, "STATE", Path(tmp) / "lab.json"))
 
-    def test_rollout_wait_respects_the_deployment_deadline(self):
-        with patch.object(engine, "run") as run:
-            engine.wait_for_workloads(["grouper-web", "scim-server-impl-go", "scim-server-ui-spring", "vault"])
-        waits = {}
-        for call in run.call_args_list:
-            command, = call.args
-            waits[command[command.index("-n") + 1]] = command[-1]
-        self.assertEqual(waits, {"grouper": "--timeout=1200s", "scimsandbox": "--timeout=1200s",
-                                 "vault": "--timeout=480s"})
+    def test_flux_wait_respects_the_deployment_deadline(self):
+        lab = {"target": "scim", "images": image_refs("scim"), "aliases": ALIASES, "run_id": "start1"}
+        for name, minutes in [("grouper-web", 20), ("scim-server-ui-spring", 20), ("keycloak", 30), ("httpbun", 8)]:
+            files = plan.workload(name, lab, {})
+            spec = json.loads(files[f"sync/{name}.yaml"])["spec"]
+            self.assertTrue(spec["wait"])
+            self.assertEqual(spec["timeout"], f"{minutes}m")
 
     def test_local_git_updates_only_the_selected_groups(self):
         subprocess.run(["git", "init", "-q", "--bare", "--initial-branch=cluster", flux.REPO], check=True)
@@ -368,6 +366,24 @@ class NodeRuntime(unittest.TestCase):
         self.assertEqual(tracked, set(core) | set(sso))
         flux.commit(flux.remove(["keycloak"]))
         self.assertEqual(flux.git("rev-parse", "HEAD^{tree}"), flux.git("rev-parse", first + "^{tree}"))
+
+    def test_publish_refreshes_only_selected_unchanged_components(self):
+        subprocess.run(["git", "init", "-q", "--bare", "--initial-branch=cluster", flux.REPO], check=True)
+
+        def app(name, value="a", **opts):
+            config = manifests.resource("ConfigMap", name, namespace="gitops", data={"key": value})
+            return flux.group(name, [config], **opts)
+
+        flux.commit({**app("same"), **app("content"), **app("policy"), **app("outside")}, reset=True)
+        files = {**app("same"), **app("content", "b"), **app("policy", wait=True)}
+        with patch.object(flux, "request_source") as source, patch.object(flux, "reconcile") as sync:
+            flux.publish(files)
+            self.assertEqual(sync.call_args.kwargs["refresh"], {"same"})
+            flux.publish(files)
+            self.assertEqual(sync.call_args.kwargs["refresh"], {"same", "content", "policy"})
+            flux.publish(files, resync=())
+            self.assertFalse(sync.call_args.kwargs["refresh"])
+            source.assert_called_once()
 
     def test_stop_and_resume_leave_jobs_and_chart_values_untouched(self):
         subprocess.run(["git", "init", "-q", "--bare", "--initial-branch=cluster", flux.REPO], check=True)
@@ -388,6 +404,29 @@ class NodeRuntime(unittest.TestCase):
             self.assertEqual(flux.git("rev-parse", "HEAD"), stopped)
             flux.scale(names, stop=False)
             self.assertEqual(flux.git("rev-parse", "HEAD^{tree}"), flux.git("rev-parse", first + "^{tree}"))
+
+    def test_runtime_refresh_only_repairs_newly_bound_workloads(self):
+        subprocess.run(["git", "init", "-q", "--bare", "--initial-branch=cluster", flux.REPO], check=True)
+        lab = {"target": "sso", "images": image_refs("sso"), "aliases": ALIASES, "run_id": "start1",
+               "groups": ["toolbox", "httpbun"]}
+        names = ["toolbox", "httpbun", "keycloak"]
+        files = {}
+        for name in names:
+            files.update(plan.workload(name, lab, {}))
+        flux.commit(files, reset=True)
+        with (
+            patch.object(engine, "runtime_versions", return_value={}) as versions,
+            patch.object(flux, "request_source") as source,
+            patch.object(flux, "reconcile") as sync,
+        ):
+            engine.refresh(lab, names)
+            self.assertEqual(sync.call_args.kwargs["refresh"], {"keycloak"})
+            source.assert_not_called()
+            versions.return_value = {("keycloak", "Secret", "keycloak-keytab"): "2"}
+            engine.refresh(lab, names)
+            self.assertFalse(sync.call_args.kwargs["refresh"])
+            source.assert_called_once()
+            self.assertCountEqual(lab["groups"], names)
 
     def test_smaller_start_keeps_notifications_until_backstage_stops(self):
         subprocess.run(["git", "init", "-q", "--bare", "--initial-branch=cluster", flux.REPO], check=True)
@@ -425,13 +464,14 @@ class NodeRuntime(unittest.TestCase):
 
     def test_wait_rejects_previous_git_origins_and_stale_ready_conditions(self):
         origin = "cluster@sha1:abc"
-        def state(source, applied, generation=1):
+
+        def state(source, applied, generation=1, handled="requested"):
             def group(name, revision):
                 return {
                     "kind": "Kustomization", "metadata": {"name": name, "namespace": "gitops", "generation": 2},
                     "status": {"observedGeneration": 2 if name == "workspace" else generation,
                                "conditions": [{"type": "Ready", "status": "True"}],
-                               "lastAppliedRevision": revision},
+                               "lastAppliedRevision": revision, "lastHandledReconcileAt": handled},
                 }
             artifact = {"revision": "new", "metadata": {"org.opencontainers.image.revision": source}}
             return json.dumps({"items": [
@@ -441,12 +481,15 @@ class NodeRuntime(unittest.TestCase):
             ]})
         with (
             patch.object(flux.subprocess, "check_output", side_effect=[
-                state("old", "new", 2), state(origin, "old", 2), state(origin, "new"), state(origin, "new", 2),
+                state("old", "new", 2), state(origin, "old", 2), state(origin, "new"),
+                state(origin, "new", 2, "old"), state(origin, "new", 2),
             ]) as read,
+            patch.object(flux, "reconcile_now", return_value="requested") as request,
             patch.object(flux.time, "sleep"),
         ):
-            flux.reconcile(["app"], "abc")
-            self.assertEqual(read.call_count, 4)
+            flux.reconcile(["app"], "abc", refresh={"app"})
+            request.assert_called_once_with("Kustomization", ["app"])
+            self.assertEqual(read.call_count, 5)
 
     def test_macos_and_linux_helm_binaries_do_not_share_a_cache_entry(self):
         engine.node_arch.cache_clear()
@@ -625,7 +668,8 @@ class NodeRuntime(unittest.TestCase):
             self.assertCountEqual(result.splitlines(), expected, target)
 
     def test_initial_grouper_seed_runs_without_tomcat_or_a_competing_scheduler(self):
-        lab = {"images": image_refs("grouper"), "aliases": ALIASES, "target": "grouper", "run_id": "start1", "directory": True}
+        lab = {"images": image_refs("grouper"), "aliases": ALIASES, "target": "grouper", "run_id": "start1",
+               "directory": True, "groups": []}
         with patch.object(engine, "runtime_versions", return_value={}), patch.object(flux, "publish") as publish:
             engine.refresh(lab, ["grouper-worker", "grouper-web", "keycloak"], initialize_grouper=True)
         files, = publish.call_args.args
@@ -677,8 +721,7 @@ class NodeRuntime(unittest.TestCase):
                         self.assertEqual(sync[name]["timeout"], "20m")
                     elif name not in flux.WORLD_CLIENTS:
                         self.assertNotIn("dependsOn", sync[name])
-                    self.assertEqual(sync[name].get("wait", False),
-                                     name in {"toolbox", "ad", "postgres", "keycloak", "grouper-worker", "mock-metrics"})
+                    self.assertTrue(sync[name]["wait"], name)
                 if "grouper-web" in sync:
                     self.assertCountEqual(sync["grouper-web"]["dependsOn"], [
                         {"name": "grouper-worker", "namespace": "grouper"},
@@ -819,18 +862,24 @@ class NodeRuntime(unittest.TestCase):
         lab = {"target": "sso", "images": image_refs("sso"), "aliases": ALIASES, "run_id": "first"}
         versions = {("keycloak", "ConfigMap", f"keycloak-{key}"): "1" for key in ("clients", "config", "catalog")}
         versions.update({("keycloak", "Secret", f"keycloak-{key}"): "2" for key in ("env", "vault")})
-        unbound = []
-        self.assertEqual(plan.workload("keycloak", lab, versions, unbound=unbound), {})
-        self.assertEqual(unbound, ["keycloak"])
+        self.assertEqual(plan.workload("keycloak", lab, versions, defer=True), {})
 
         versions["keycloak", "Secret", "keycloak-keytab"] = "42"
         # The keytab persists across a node stop. Only wire_runtime has the new directory inputs.
-        self.assertEqual(plan.workload("keycloak", lab, versions, unbound=[]), {})
+        self.assertEqual(plan.workload("keycloak", lab, versions, defer=True), {})
         files = plan.workload("keycloak", lab, versions)
         _, server = yaml.safe_load_all(files[flux.directory("keycloak") + "/resources.yaml"])
         stamps = server["spec"]["template"]["metadata"]["annotations"]["poc.localhost/runtime-versions"]
         self.assertIn("42", stamps.split(","))
         self.assertNotIn("-", stamps.split(","))
+
+    def test_existing_secrets_do_not_start_scim_before_database_setup(self):
+        lab = {"target": "scim", "images": image_refs("scim"), "aliases": ALIASES, "run_id": "second"}
+        for name in ("scim-server-impl-go", "scim-server-ui-spring"):
+            # A previous gateway-tests run already issued these Secrets and initialized world.
+            versions = {("scimsandbox", "Secret", f"{name}-env"): "42"}
+            self.assertEqual(plan.workload(name, lab, versions, defer=True), {}, name)
+            self.assertIn(f"sync/{name}.yaml", plan.workload(name, lab, versions))
 
     def test_bootstrap_volume_changes_trigger_a_rollout_before_exec(self):
         deployment = deepcopy(manifests.TEMPLATES["grouper-web"])

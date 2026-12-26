@@ -42,17 +42,6 @@ def workload_kube(name):
     return [*KUBECTL, "-n", manifests.NAMESPACES[name]]
 
 
-def wait_for_workloads(names):
-    for namespace, group in manifests.by_namespace(names).items():
-        # A slow JVM can still be making progress after the default eight-minute wait.
-        timeout = 480
-        for name in group:
-            if name in manifests.TEMPLATES:
-                timeout = max(timeout, manifests.TEMPLATES[name]["spec"].get("progressDeadlineSeconds", 0))
-        run([*KUBECTL, "-n", namespace, "rollout", "status",
-             *map(manifests.workload_ref, group), f"--timeout={timeout}s"])
-
-
 def prepare_images(target):
     refs = manifests.image_refs(target)
     if os.environ.get("POC_IMAGES") == "registry":
@@ -129,10 +118,9 @@ def prepare(target):
                         "--ignore-not-found", "-o", "jsonpath={.items[*].status.readyReplicas}"])
         lab["directory"] = ready != "1 1"
     # Publish first-time consumers with their actual input versions in wire_runtime.
-    unbound = []
-    files = plan.applications(lab, config, runtime_versions(), unbound=unbound)
+    files = plan.applications(lab, config, runtime_versions(), defer=True)
     # Each published workload replaces its whole directory, including deleted overlays.
-    bound = (name for name in workloads if name in manifests.TEMPLATES and name not in unbound)
+    bound = (name for name in workloads if name in manifests.TEMPLATES and f"sync/{name}.yaml" in files)
     files = {**flux.remove(bound), **files}
     wait_for = ["toolbox"]
     if target != "toolbox":
@@ -154,8 +142,7 @@ def prepare(target):
             sys.exit("PORTAL_CATALOG_SOURCE must be file or cluster")
     if "relay" in workloads:
         files.update(plan.messaging(lab))
-    lab["groups"] = unbound + [Path(path).stem for path in files if path.startswith("sync/") and files[path]]
-    flux.publish(files, wait_for=wait_for)
+    lab["groups"] = flux.publish(files, wait_for=wait_for)
     if target != "toolbox":
         (STATE_DIR / "ca.pem").write_text(ca)
         configure_api(lab["aliases"]["gateway"]["ip"], ca)
@@ -277,7 +264,11 @@ def refresh(lab, names, *, initialize_grouper=False):
         if initialize_grouper and name in ("grouper-worker", "grouper-web"):
             continue
         files.update(plan.workload(name, lab, versions))
-    flux.publish(files, wait_for=["init-grouper"] if initialize_grouper else None)
+    # A changed artifact triggers Flux itself. Only deferred workloads still
+    # need the explicit drift check the first pass requested for everyone else.
+    deferred = [name for name in names if name not in lab["groups"] and f"sync/{name}.yaml" in files]
+    flux.publish(files, wait_for=["init-grouper"] if initialize_grouper else None, resync=deferred)
+    lab["groups"].extend(deferred)
 
 
 def renew_clients(catalog):
@@ -337,8 +328,11 @@ def wire_runtime(*, initialize_grouper=False):
             raise ValueError("Unexpected generated Gateway policy")
     files = flux.group("runtime", public, file="catalog")
     files.update(flux.group("tool-routes", routes))
-    flux.publish(files)
+    new = [name for name in ("runtime", "tool-routes") if name not in lab["groups"]]
+    flux.publish(files, resync=new)
+    lab["groups"].extend(new)
     refresh(lab, names, initialize_grouper=initialize_grouper)
+    save(lab)
 
 
 def enable_provisioning():
@@ -346,12 +340,6 @@ def enable_provisioning():
     lab["directory"] = False
     refresh(lab, ["grouper-worker", "grouper-web"])
     save(lab)
-
-
-def wait_services(*names):
-    names = [manifests.workload_name(name) for name in names]
-    flux.reconcile(names)
-    wait_for_workloads(names)
 
 
 def verify():
@@ -364,14 +352,16 @@ def verify():
     charts = [name for name in lab["groups"] if name in upstream.CHARTS]
     if charts:
         flux.reconcile_now("HelmRelease", charts, 360)
+    # The Gateway controller creates these outside Flux's workload inventory.
     for name in ("envoy", "rls"):
         if name in required:
-            run([*workload_kube(name), "wait", "--for=create", manifests.workload_ref(name), "--timeout=180s"])
-    if "rls" in required:
-        # Envoy Gateway doesn't restore a replica count set by ./stop.sh limits.
-        scale("start", ["rls"])
-    wait_for_workloads(required)
-    # rollout status also succeeds for a scaled-down Deployment. Read only the
+            kube, ref = workload_kube(name), manifests.workload_ref(name)
+            run([*kube, "wait", "--for=create", ref, "--timeout=180s"])
+            if name == "rls":
+                # Envoy Gateway preserves zero replicas after ./stop.sh limits.
+                scale("start", [name])
+            run([*kube, "rollout", "status", ref, "--timeout=480s"])
+    # A scaled-down Deployment can be healthy. Read only the
     # desired image and readiness columns, without pulling container env data.
     columns = ("custom-columns=NS:.metadata.namespace,NAME:.metadata.name,READY:.status.readyReplicas,"
                "IMAGE:.spec.template.spec.containers[0].image")
@@ -469,12 +459,14 @@ def scale(action, names):
 
 def main(action, *args):
     operations = {
-        "prepare": prepare, "provision": provision, "install": install, "wait": wait_services,
+        "prepare": prepare, "provision": provision, "install": install,
         "verify": verify,
         "enable-provisioning": enable_provisioning, "remove-workloads": remove_workloads,
     }
     if action in operations:
         operations[action](*args)
+    elif action == "wait":
+        flux.reconcile([manifests.workload_name(name) for name in args])
     elif action == "exec":
         execute(list(args))
     elif action == "kubectl":

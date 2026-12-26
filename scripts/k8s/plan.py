@@ -92,25 +92,24 @@ def grouper_init(lab):
     return flux.group("init-grouper", [bind_job(job, lab)], wait=True, depends=("init-database", "init-directory", "runtime"))
 
 
-def workload(name, lab, versions, *, unbound=None):
-    obj = manifests.workload(name, lab, directory=lab.get("directory", False))
-    # A retained keytab and catalog still describe the previous run. Starting Keycloak with
-    # them can restart it during OpenBao's one-time discovery. Wait for wire_runtime.
-    initializing = name == "keycloak" or (name in ("grouper-worker", "grouper-web") and lab.get("directory", False))
-    bound = bind_runtime_volumes(obj, versions)
-    if unbound is not None and (initializing or not bound):
-        unbound.append(name)
+def workload(name, lab, versions, *, defer=False):
+    # The previous profile can leave world Ready and all Secrets bound before
+    # this run creates the new database roles and refreshes the keytab.
+    if defer and (name in flux.WORLD_CLIENTS or name in ("keycloak", "scim-server-impl-go")
+                  or (name == "grouper-worker" and lab.get("directory"))):
         return {}
+    obj = manifests.workload(name, lab, directory=lab.get("directory", False))
+    bound = bind_runtime_volumes(obj, versions)
+    if defer and not bound:
+        return {}
+    objects = [obj]
     if name == "keycloak":
         # One readiness boundary for the server and the public world issuer.
         job, = manifests.documents("keycloak/config/init-realm.yaml")
-        return flux.group(name, [bind_job(job, lab), obj], lab=lab, wait=True)
-    # Let the worker initialize Grouper's schema once before the web JVM opens it.
-    if name == "grouper-worker":
-        return flux.group(name, [obj], lab=lab, depends=("init-database",), wait=True)
-    depends = ("grouper-worker",) if name == "grouper-web" else ()
-    return flux.group(name, [obj], lab=lab, depends=depends,
-                      wait=name in {"toolbox", "postgres", "ad", "mock-metrics"})
+        objects.insert(0, bind_job(job, lab))
+    # Only the worker may initialize the schema before the web JVM opens it.
+    dependencies = {"grouper-worker": ("init-database",), "grouper-web": ("grouper-worker",)}
+    return flux.group(name, objects, lab=lab, depends=dependencies.get(name, ()), wait=True)
 
 
 def bind_runtime_volumes(workload, versions):
@@ -138,14 +137,14 @@ def bind_runtime_volumes(workload, versions):
     return "-" not in current
 
 
-def applications(lab, config, versions, *, unbound=None):
+def applications(lab, config, versions, *, defer=False):
     workloads = manifests.GROUPS[lab["target"]]
     files = {}
     for name in workloads:
         if name in upstream.APP_CHARTS:
             files.update(flux.release(name, lab))
         elif name in manifests.TEMPLATES:
-            files.update(workload(name, lab, versions, unbound=unbound))
+            files.update(workload(name, lab, versions, defer=defer))
     if lab["target"] == "toolbox":
         return files
     files.update(gateway(workloads, config))

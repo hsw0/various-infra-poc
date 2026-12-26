@@ -3,6 +3,7 @@
 import fcntl
 import hashlib
 import json
+import math
 import os
 import re
 import subprocess
@@ -26,8 +27,10 @@ REPO = ASSETS / "infra.git"
 CONTROLLERS = upstream.PINS["flux"]["controllers"]
 REQUEST = "reconcile.fluxcd.io/requestedAt"
 ORIGINS = ("origin-a", "origin-b")
-# Match the worker's rollout deadline and the realm Job's active deadline.
-HEALTH_MINUTES = {"init-grouper": 20, "grouper-worker": 20, "keycloak": 30}
+# Do not time out a JVM that is still making progress. Include the initialization Jobs.
+HEALTH_MINUTES = {name: math.ceil(obj["spec"].get("progressDeadlineSeconds", 480) / 60)
+                  for name, obj in inputs.TEMPLATES.items()}
+HEALTH_MINUTES.update({"init-grouper": 20, "keycloak": 30})
 # Keep the same dependency for workloads, operators and standalone chart updates.
 # The Gateway serves discovery and the Grouper worker prepares AD identities first.
 WORLD_CLIENTS = {"aspire-dashboard", "backstage", "grouper-web", "headlamp",
@@ -292,13 +295,15 @@ def targets(kind, names):
     return manifests(resource(kind, name, {}) for name in names)
 
 
-def reconcile_now(kind, names, timeout):
+def reconcile_now(kind, names, timeout=None):
     stamp = str(time.time_ns())
     refs = targets(kind, names)
     # The parent may reapply the object before the child controller handles this request.
     subprocess.run([*KUBECTL, "annotate", "--field-manager=flux-client-side-apply", "--overwrite",
                     "-f", "-", f"{REQUEST}={stamp}"],
                    input=refs, check=True, stdout=subprocess.DEVNULL)
+    if timeout is None:
+        return stamp
     subprocess.run([*KUBECTL, "wait", "-f", "-", "--for=jsonpath={.status.lastHandledReconcileAt}=" + stamp,
                     "--for=condition=Ready", f"--timeout={timeout}s"], input=refs, check=True,
                    stdout=subprocess.DEVNULL)
@@ -311,25 +316,29 @@ def ready(obj):
     )
 
 
-def reconcile(names, revision=None):
+def reconcile(names, revision=None, *, refresh=()):
     # The source-watcher records both the Git origin and the content revision of each directory.
     # Read both before treating an existing Ready condition as a successful rollout.
     revision = revision or git("rev-parse", "HEAD")
     origin = "cluster@sha1:" + revision
     minutes = max((HEALTH_MINUTES.get(name, 8) for name in names), default=8)
     deadline = time.monotonic() + (minutes + 2) * 60
-    previous = None
+    previous = stamp = None
     while time.monotonic() < deadline:
         state = json.loads(subprocess.check_output([*KUBECTL, "get", "kustomizations,externalartifacts", "-A", "-o", "json"]))
         index = {(obj["kind"], obj["metadata"]["name"]): obj for obj in state["items"]
                  if obj["metadata"]["namespace"] == namespace(obj["metadata"]["name"])}
         root = index.get(("Kustomization", "workspace"), {})
         if ready(root) and root["status"].get("lastAppliedRevision") == origin:
+            if refresh and stamp is None:
+                stamp = reconcile_now("Kustomization", sorted(refresh))
             pending = []
             for name in names:
                 obj = index.get(("Kustomization", name), {})
                 art = index.get(("ExternalArtifact", name), {}).get("status", {}).get("artifact", {})
                 if art.get("metadata", {}).get("org.opencontainers.image.revision") != origin:
+                    pending.append(name)
+                elif name in refresh and obj.get("status", {}).get("lastHandledReconcileAt") != stamp:
                     pending.append(name)
                 elif (name.startswith("init-") or name == "keycloak") and (
                     obj.get("status", {}).get("lastAttemptedRevision") == art["revision"] and any(
@@ -353,7 +362,7 @@ def reconcile(names, revision=None):
     raise SystemExit(f"Flux did not reconcile {origin}: {', '.join(names)}")
 
 
-def publish(files, *, wait_for=None, resync=True):
+def publish(files, *, wait_for=None, resync=None):
     # Serialize ref updates so a later commit can't overtake a wait for an exact revision.
     names = [Path(path).stem for path in files if path.startswith("sync/") and files[path]]
     wanted = names if wait_for is None else list(wait_for)
@@ -365,11 +374,17 @@ def publish(files, *, wait_for=None, resync=True):
         finally:
             os.umask(old)
         print(f"[flux] {revision[:10]} {' '.join(names)}", flush=True)
+        # Flux watches each artifact and policy separately. A change to one sibling
+        # does not trigger drift correction for the others selected by this command.
+        refresh = set(names if resync is None else resync)
         if changed:
             request_source()
-        reconcile(wanted, revision)
-        if not changed and wanted and resync:
-            reconcile_now("Kustomization", wanted, 600)
+            if refresh:
+                paths = git("diff", "--no-renames", "--name-only", revision + "^", revision, "--", "sync", "resources")
+                for path in paths.splitlines():
+                    refresh.discard(Path(path).stem if path.startswith("sync/") else path.split("/")[2])
+        reconcile(wanted, revision, refresh=refresh)
+    return names
 
 
 def bootstrap():
@@ -404,7 +419,7 @@ def bootstrap():
     if reset:
         reconcile(["flux-system", "namespaces"])
     else:
-        publish(files, resync=False)
+        publish(files, resync=())
     marker.write_bytes(cluster)
 
 
