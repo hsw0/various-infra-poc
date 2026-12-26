@@ -6,7 +6,7 @@ export KEYCLOAK_PASSWORD="$KC_BOOTSTRAP_ADMIN_PASSWORD"
 export IMPORT_CACHE_ENABLED=false
 export IMPORT_VARSUBSTITUTION_ENABLED=true
 
-# 파일을 차례로 읽을 때 앞선 파일에서 설정한 항목이나 AD에서 동기화한 그룹이 삭제되지 않도록 한다.
+# 여러 파일을 차례로 적용해도 앞선 파일의 설정과 AD에서 동기화한 그룹은 유지한다.
 export IMPORT_MANAGED_GROUP=no-delete IMPORT_MANAGED_SUBGROUP=no-delete
 export IMPORT_MANAGED_COMPONENT=no-delete
 export IMPORT_MANAGED_ROLE=no-delete
