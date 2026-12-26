@@ -242,13 +242,9 @@ def trust():
     # cert-manager owns private keys. Only the public part can be published after issuance.
     ca = public_ca("poc-ca", "gateway")
     pem = ca["spec"]["trustBundle"]
-    return flux.group("trust", [
-        ca, public_ca("ad-dc", "ad-dc"),
-        manifests.resource("ConfigMap", "local-idp-ca", namespace="poc-gateway", data={"ca.crt": pem}),
-        manifests.resource("ConfigMap", "vault-ca", namespace="vault", data={"ca.crt": pem}),
-        # The RabbitMQ operator expects the public CA in a Secret, separate from the broker key.
-        manifests.resource("Secret", "rabbitmq-ca", namespace="rabbitmq", data={"ca.crt": "${GATEWAY_CA}"}),
-    ], postBuild={"substitute": {"GATEWAY_CA": base64.b64encode(pem.encode()).decode()}}), pem
+    files = flux.group("trust", [ca, public_ca("ad-dc", "ad-dc")])
+    files[f"{flux.directory('trust')}/gateway.pem"] = pem.encode()
+    return files, pem
 
 
 def configure_api(aliases, ca):

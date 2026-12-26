@@ -1,6 +1,5 @@
 """Check native Kubernetes resources, official Helm charts and their runtime bindings."""
 
-import base64
 import io
 import json
 import os
@@ -462,12 +461,13 @@ class NodeRuntime(unittest.TestCase):
             "kind": "ClusterTrustBundle", "spec": {"trustBundle": cert},
         }):
             files, _ = engine.trust()
-        sync = yaml.safe_load(files["sync/trust.yaml"])["spec"]
-        bundle = sync["postBuild"]["substitute"]["GATEWAY_CA"]
-        *_, ca = yaml.safe_load_all(files["resources/cert-manager/trust/resources.yaml"])
-        self.assertEqual(ca["metadata"], {"name": "rabbitmq-ca", "namespace": "rabbitmq"})
-        self.assertEqual(ca["data"], {"ca.crt": "${GATEWAY_CA}"})
-        self.assertEqual(base64.b64decode(bundle).decode(), cert)
+        folder = flux.directory("trust")
+        self.assertEqual(files[f"{folder}/gateway.pem"], cert.encode())
+        overlay = yaml.safe_load(files[f"{folder}/kustomization.yaml"])
+        self.assertTrue(overlay["generatorOptions"]["disableNameSuffixHash"])
+        self.assertEqual(overlay["secretGenerator"], [
+            {"name": "rabbitmq-ca", "namespace": "rabbitmq", "files": ["ca.crt=gateway.pem"]},
+        ])
 
     def test_removed_templates_disappear_from_the_next_artifact(self):
         files = flux.application_secrets()

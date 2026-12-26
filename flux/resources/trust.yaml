@@ -1,0 +1,21 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - resources.yaml
+generatorOptions:
+  disableNameSuffixHash: true
+configMapGenerator:
+  - name: local-idp-ca
+    namespace: poc-gateway
+    files:
+      - ca.crt=gateway.pem
+  - name: vault-ca
+    namespace: vault
+    files:
+      - ca.crt=gateway.pem
+# RabbitMQ expects a Secret containing only the public CA, separate from its TLS key.
+secretGenerator:
+  - name: rabbitmq-ca
+    namespace: rabbitmq
+    files:
+      - ca.crt=gateway.pem
