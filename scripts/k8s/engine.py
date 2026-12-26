@@ -21,7 +21,7 @@ if not __package__:
 
 from bootstrap import permissions
 from scripts.k8s import flux, images, manifests, plan, upstream
-from scripts.k8s.runtime import EXEC, KUBECONFIG, KUBECTL, NODE, STATE, node_arch
+from scripts.k8s.runtime import EXEC, KUBECONFIG, KUBECTL, NODE, STATE, STATE_DIR, node_arch
 
 GATEWAY = [*KUBECTL, "-n", upstream.GATEWAY_NAMESPACE]
 TOOLBOX = [*KUBECTL, "-n", "toolbox", "exec", "deployment/toolbox", "--"]
@@ -106,12 +106,12 @@ def prepare(target):
         files.update(flux.group("crds", flux.read(*paths), prune=False, file="portal-and-gateway"))
         for name in ("cert-manager", "external-secrets"):
             files.update(flux.release(name, manifests.chart_values(name, None)))
-    # The node needs the Service addresses for hostAliases. Wait for the shared APIs once
-    # here too, since Flux also queues dependsOn parents on each new child revision.
+    # Resolve the first Secret versions before stamping Pod templates. Otherwise a
+    # second start needlessly restarts Postgres and AD as their inputs go from "-" to present.
     prerequisites = ["foundation", "configuration"]
     if target != "toolbox":
-        prerequisites.append("crds")
-    flux.publish(files, wait_for=prerequisites, resync=False)
+        prerequisites.extend(["certificates", "application-secrets"])
+    flux.publish(files, wait_for=prerequisites)
     selector = "app.kubernetes.io/part-of=infra-poc"
     ips = {
         (s["metadata"]["namespace"], s["metadata"]["name"]): s["spec"]["clusterIP"]
@@ -135,7 +135,11 @@ def prepare(target):
     # Do not interrupt first-time initdb or domain creation to label it with that version.
     lab["unbound"] = []
     files = plan.applications(lab, config, runtime_versions(), unbound=lab["unbound"])
+    wait_for = ["toolbox"]
     if target != "toolbox":
+        bundles, ca = trust()
+        files.update(bundles)
+        wait_for.append("trust")
         source = os.environ.get("PORTAL_CATALOG_SOURCE", "file")
         if source == "file":
             # Reject duplicate keys before the YAML-to-JSON conversion.
@@ -143,6 +147,7 @@ def prepare(target):
             catalog = flux.read(*(config / f"portal/config/{name}.yaml"
                                   for name in ("components", "permissions", "scim-connections")))
             files.update(flux.group("catalog", catalog, prune=False))
+            wait_for.append("catalog")
         elif source == "cluster":
             # Stop managing the editable input CRs. The approved output still belongs to Flux.
             files.update(flux.remove(["catalog"]))
@@ -151,16 +156,10 @@ def prepare(target):
     if "relay" in workloads:
         files.update(plan.messaging(lab))
     lab["groups"] = [Path(path).stem for path in files if path.startswith("sync/") and files[path]]
-    # Do not wait for applications that need the credentials about to be provisioned.
-    wait_for = ["toolbox"] if target == "toolbox" else ["certificates", "application-secrets"]
-    if "catalog" in lab["groups"]:
-        wait_for.append("catalog")
     flux.publish(files, wait_for=wait_for)
     if target != "toolbox":
-        bundles, ca = trust()
-        flux.publish(bundles, wait_for=["trust", "toolbox"])
+        (STATE_DIR / "ca.pem").write_text(ca)
         configure_api(lab["aliases"], ca)
-    wait_for_workloads(["toolbox"])
     save(lab)
 
 
@@ -220,8 +219,11 @@ def install(name):
     lab = json.loads(STATE.read_bytes()) if STATE.is_file() else None
     if name == "headlamp" and not lab:
         sys.exit("Initialize the lab with ./poc up dashboards first.")
-    if name == "valkey" and not output([*GATEWAY, "get", "secret/valkey-users", "--ignore-not-found", "-o", "name"]):
-        sys.exit("Missing valkey-users. Initialize the lab with ./poc up limits first.")
+    if name == "valkey":
+        required = ("secret/valkey-users", "persistentvolumeclaim/valkey-data")
+        found = output([*GATEWAY, "get", *required, "--ignore-not-found", "-o", "name"]).splitlines()
+        if missing := set(required) - set(found):
+            sys.exit(f"Missing {', '.join(sorted(missing))}. Run ./start.sh limits first.")
     if name == "envoy-gateway" and lab and "custom-extension" not in lab["images"]:
         lab = None
     flux.publish(flux.release(name, manifests.chart_values(name, lab)))
@@ -327,22 +329,24 @@ def renew_clients(catalog):
     sys.exit("ESO did not renew all requested OIDC credentials")
 
 
-def provision(stage):
+def provision(*stages):
     files = {}
-    catalog_job = stage in {"catalog", "promote"}
-    if catalog_job:
-        catalog = json.loads(output([*TOOLBOX, "poc-runtime", "permissions"]))
-        files.update(plan.catalog_secrets(catalog))
-    # Only catalog jobs depend on credentials published in the same revision.
-    # A fresh name reruns the Job on explicit start, not on periodic reconciliation.
-    files.update(flux.group("init-" + stage, flux.read(JOBS[stage]), wait=True,
-                            depends=("catalog-secrets",) if catalog_job else (),
-                            postBuild={
-                                "substituteFrom": [{"kind": "ConfigMap", "name": "bootstrap-settings"}],
-                                "substitute": {"STAGE": stage, "RUN_ID": secrets.token_hex(5)},
-                            }))
+    for stage in stages:
+        if stage in {"catalog", "promote"}:
+            catalog = json.loads(output([*TOOLBOX, "poc-runtime", "permissions"]))
+            files.update(plan.catalog_secrets(catalog))
+            dependency = "catalog-secrets"
+        else:
+            dependency = "ad" if stage == "directory" else "postgres"
+        # A new name reruns the Job only on explicit startup.
+        files.update(flux.group("init-" + stage, flux.read(JOBS[stage]), wait=True,
+                                depends=(dependency,),
+                                postBuild={
+                                    "substituteFrom": [{"kind": "ConfigMap", "name": "bootstrap-settings"}],
+                                    "substitute": {"STAGE": stage, "RUN_ID": secrets.token_hex(5)},
+                                }))
     flux.publish(files)
-    if stage == "catalog" and os.getenv("RENEW_POC_KEYS") == "1":
+    if "catalog" in stages and os.getenv("RENEW_POC_KEYS") == "1":
         renew_clients(catalog)
 
 

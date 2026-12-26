@@ -65,9 +65,9 @@ case "$*" in
     grep -q '/run/grouper/scripts/seed.gsh' "$calls" || exit 49
     ;;
   'wait grouper-worker')
-    grep -Fxq 'provision directory' "$calls" || exit 44
+    if grep -Eq '^wait (postgres|ad)$' "$calls"; then exit 44; fi
     grep -q 'exec -T -e PORTAL_GROUPS=.* ad sh -eu$' "$calls" || exit 45
-    grep -Fxq 'provision database' "$calls" || exit 52
+    grep -Fxq 'provision database directory' "$calls" || exit 52
     grep -Fxq 'provision catalog' "$calls" || exit 53
     ;;
   *'job=OTHER_JOB_adConsistencyGuidInitializer')
@@ -86,7 +86,7 @@ case "$*" in
   'wait scim grouper-web scim-ui') exit "${grouper_status:-0}" ;;
   'wait backstage')
     grep -q '/run/grouper/scripts/seed.gsh' "$calls" || exit 55
-    grep -Fxq 'provision database' "$calls" || exit 56
+    grep -Fxq 'provision database directory' "$calls" || exit 56
     ;;
 esac
 ENGINE
@@ -169,6 +169,9 @@ run_group
 check_bootstrap false
 test "$(grep -c 'python -m bootstrap$' "$calls")" = 1
 if grep -Ev 'poc-runtime' "$calls" | grep -Eq 'valkey|rls|keycloak|postgres|backstage'; then exit 1; fi
+run_group ad
+grep -Fxq 'provision directory' "$calls"
+if grep -Eq 'wait postgres|provision database' "$calls"; then exit 1; fi
 run_group limits
 check_bootstrap false
 if grep -Eq 'postgres|mock-idp|backstage' "$calls"; then exit 1; fi
@@ -182,7 +185,7 @@ grep -Fxq 'provision workflows' "$calls"
 if grep -Eq 'valkey|rls|backstage' "$calls"; then exit 1; fi
 run_group backstage
 check_bootstrap true
-test "$(grep -Fxc 'provision database' "$calls")" = 1
+test "$(grep -Fxc 'provision database directory' "$calls")" = 1
 test "$(grep -Fxc 'wait scim grouper-web scim-ui' "$calls")" = 1
 if grep -Eq 'employment.gsh|scim-accounts.gsh' "$calls"; then exit 1; fi
 run_group openbao
@@ -206,7 +209,7 @@ test "$(grep -Fxc 'exec -T keycloak bash /run/configmaps/keycloak/reconcile.sh' 
 test "$(grep -Fxc 'exec -T keycloak bash /run/configmaps/keycloak/reconcile.sh --catalog-only' "$calls")" = 1
 scim_token_changes=true candidate=true run_group backstage
 test "$(grep -Fxc 'provision scim' "$calls")" = 1
-awk '/--promote/ {published=1} /provision (database|scim)$/ {if (published) after++; else before++}
+awk '/--promote/ {published=1} /provision (database directory|scim)$/ {if (published) after++; else before++}
      END {exit !(before == 1 && after == 1)}' "$calls"
 test "$(grep -c 'keycloak/reconcile.sh' "$calls")" = 2
 : >"$calls"
@@ -236,7 +239,7 @@ run_group all
 check_bootstrap true
 grep -Fqx 'wait keycloak' "$calls"
 grep -Fqx 'wait backstage' "$calls"
-test "$(grep -Fxc 'provision database' "$calls")" = 1
+test "$(grep -Fxc 'provision database directory' "$calls")" = 1
 test "$(grep -Fxc 'enable-provisioning' "$calls")" = 1
 : >"$calls"
 status=0

@@ -15,6 +15,11 @@ def foundation(target):
     # WaitForFirstConsumer claims need a Pod. Keep earlier profiles' claims on disk.
     for claim in manifests.claims(target):
         files[f"{flux.directory('foundation')}/{claim['metadata']['name']}.yaml"] = flux.manifests([claim])
+    if target != "toolbox":
+        files.update(certificates())
+        generators = flux.read("external-secrets/config/generators.yaml", *sorted(ROOT.glob("*/config/external-secrets.yaml")))
+        files.update(flux.group("generators", generators, depends=("controllers",), wait=True, prune=False))
+        files.update(flux.application_secrets())
     return files
 
 
@@ -82,9 +87,7 @@ def workload(name, lab, versions, *, unbound=None):
         configmaps.append(manifests.resource("ConfigMap", "bootstrap-settings", namespace="toolbox", data=settings))
     if not bind_runtime_volumes(obj, versions) and unbound is not None:
         unbound.append(name)
-    # Readiness is checked separately, after credential and database provisioning.
-    # Only the aggregated metrics API requires a healthy backend before registration.
-    return flux.group(name, [*configmaps, obj], wait=name == "mock-metrics")
+    return flux.group(name, [*configmaps, obj], wait=name in {"toolbox", "postgres", "ad", "mock-metrics"})
 
 
 def bind_runtime_volumes(workload, versions):
@@ -120,10 +123,6 @@ def applications(lab, config, versions, *, unbound=None):
             files.update(workload(name, lab, versions, unbound=unbound))
     if lab["target"] == "toolbox":
         return files
-    files.update(certificates())
-    generators = flux.read("external-secrets/config/generators.yaml", *sorted(ROOT.glob("*/config/external-secrets.yaml")))
-    files.update(flux.group("generators", generators, depends=("controllers",), wait=True, prune=False))
-    files.update(flux.application_secrets())
     files.update(gateway(workloads, config))
     files.update(charts(lab, config))
     if "mock-metrics" in workloads:

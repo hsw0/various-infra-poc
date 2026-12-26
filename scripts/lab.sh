@@ -33,9 +33,6 @@ start_lab() {
     "$CONTAINER_ENGINE" prepare "$target"
     printf '%s\n' "$POC_CONFIG_ROOT" >"$state/config-root"
     ./start.sh "$workloads"
-    if [[ $target != toolbox ]]; then
-        toolbox poc-runtime gateway-ca >"$state/ca.pem"
-    fi
     "$CONTAINER_ENGINE" verify
 }
 

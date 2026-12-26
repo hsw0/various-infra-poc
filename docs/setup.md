@@ -76,7 +76,7 @@ kind version
 | `./start.sh knative` | `grouper`에 [Knative Serving과 멤버십 이벤트 실습](../knative/README.md), OpenTelemetry Collector, Aspire를 추가합니다. |
 | `./start.sh all` | 위 서비스를 모두 시작합니다. [통합 테스트](testing.md)는 별도로 실행합니다. |
 
-Flux는 앱을 병렬로 배포합니다. 처음에는 Pod가 Secret을 기다리거나 DB 계정이 만들어질 때까지 재시작할 수 있습니다. 시작 스크립트는 DB와 AD 등 설정 작업에 필요한 서비스가 준비되면 해당 작업을 실행합니다. 선택한 서비스와 Helm 릴리스 확인이 끝나면 `Ready`가 표시됩니다.
+Flux는 앱을 병렬로 배포합니다. 처음에는 Pod가 Secret을 기다리거나 DB 계정이 만들어질 때까지 재시작할 수 있습니다. 카탈로그를 만든 뒤에는 PostgreSQL과 AD가 각각 준비되는 대로 Flux가 해당 초기화 Job을 시작합니다. 선택한 서비스와 Helm 릴리스 확인이 끝나면 `Ready`가 표시됩니다.
 
 ### 종료와 재시작
 

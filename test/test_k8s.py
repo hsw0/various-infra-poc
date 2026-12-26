@@ -418,7 +418,7 @@ class NodeRuntime(unittest.TestCase):
         self.assertEqual(updated.keys(), files.keys())
         self.assertEqual(list(yaml.safe_load_all(updated[path])), list(flux.read("postgres/config/credentials.yaml")))
 
-    def test_only_catalog_jobs_wait_for_credentials_in_the_same_revision(self):
+    def test_initialization_jobs_wait_for_their_own_service(self):
         for stage in engine.JOBS:
             with (
                 self.subTest(stage=stage),
@@ -432,7 +432,18 @@ class NodeRuntime(unittest.TestCase):
                 if stage in {"catalog", "promote"}:
                     self.assertEqual(spec["dependsOn"], [{"name": "catalog-secrets", "namespace": "external-secrets"}])
                 else:
-                    self.assertNotIn("dependsOn", spec)
+                    name = "ad" if stage == "directory" else "postgres"
+                    self.assertEqual(spec["dependsOn"], [{"name": name, "namespace": manifests.namespace_for(name)}])
+
+    def test_database_and_directory_jobs_share_one_revision(self):
+        with patch.object(flux, "publish") as publish:
+            engine.provision("database", "directory")
+        publish.assert_called_once()
+        files, = publish.call_args.args
+        for stage in ("database", "directory"):
+            spec = yaml.safe_load(files[f"sync/init-{stage}.yaml"])["spec"]
+            self.assertEqual(spec["postBuild"]["substitute"]["STAGE"], stage)
+            self.assertTrue(spec["wait"])
 
     def test_database_job_selects_only_schemas_for_the_requested_apps(self):
         job, = flux.read(engine.JOBS["database"])
@@ -462,7 +473,9 @@ class NodeRuntime(unittest.TestCase):
                                                   text=True, cwd=ROOT).strip())
             for target in ("toolbox", "core", "sso", "all"):
                 lab = {"images": image_refs(target), "aliases": [], "target": target, "portal": target == "all"}
-                files = plan.applications(lab, config, {})
+                files = plan.foundation(target)
+                self.assertEqual("sync/application-secrets.yaml" in files, target != "toolbox")
+                files.update(plan.applications(lab, config, {}))
                 if "relay" in GROUPS[target]:
                     files.update(plan.messaging(lab))
                 sync = {}
@@ -477,7 +490,8 @@ class NodeRuntime(unittest.TestCase):
                 for name in lab["images"].keys() & manifests.WORKLOAD_FILES.keys():
                     self.assertNotIn("suspend", sync[name])
                     self.assertNotIn("dependsOn", sync[name])
-                    self.assertEqual(sync[name].get("wait", False), name == "mock-metrics")
+                    self.assertEqual(sync[name].get("wait", False),
+                                     name in {"toolbox", "ad", "postgres", "mock-metrics"})
                 for name, spec in sync.items():
                     self.assertEqual(spec["sourceRef"], {"name": name, "kind": "ExternalArtifact"})
                     for dep in spec.get("dependsOn", []):
@@ -519,6 +533,23 @@ class NodeRuntime(unittest.TestCase):
         spec = json.loads(collector[flux.directory("otel-collector") + "/otel-collector.yaml"])["spec"]
         for action in ("install", "upgrade"):
             self.assertTrue(spec[action]["disableTakeOwnership"])
+
+    def test_valkey_reapply_requires_credentials_and_storage(self):
+        secret = "secret/valkey-users"
+        volume = "persistentvolumeclaim/valkey-data"
+        with (
+            patch.object(engine, "output") as get,
+            patch.object(flux, "publish") as publish,
+            patch.object(flux, "wait_releases"),
+        ):
+            for found, missing in ((secret, volume), (volume, secret)):
+                get.return_value = found
+                with self.assertRaisesRegex(SystemExit, missing + r".*\./start.sh limits"):
+                    engine.install("valkey")
+            publish.assert_not_called()
+            get.return_value = f"{secret}\n{volume}\n"
+            engine.install("valkey")
+            publish.assert_called_once()
 
     def test_shutdown_stops_gateway_controller_first_and_preserves_other_dependencies(self):
         obj = {"spec": {"selector": {"matchLabels": {"app.kubernetes.io/name": "example"}}}}

@@ -65,8 +65,6 @@ report_exit() {
 }
 prepare_directory() {
   local portal_groups
-  lab wait ad
-  lab provision directory
   portal_groups=$(toolbox application-groups)
   lab exec -T -e "PORTAL_GROUPS=$portal_groups" ad sh -eu < "${POC_CONFIG_ROOT:-.}/ad/mounts/service-access.sh"
   if ! selected keycloak; then return; fi
@@ -89,13 +87,16 @@ POC_GROUPER=false
 if selected grouper-web; then POC_GROUPER=true; fi
 source ./init-local.sh
 lab wire-runtime
-if selected postgres; then
-  progress database 'Initialize application roles and databases'
-  lab wait postgres
-  lab provision database
+# The catalog Job has written this run's roster and SCIM credentials to the shared volume.
+jobs=()
+selected postgres && jobs+=(database)
+selected ad && jobs+=(directory)
+if ((${#jobs[@]})); then
+  progress data "Start initialization jobs for ${jobs[*]}"
+  lab provision "${jobs[@]}"
 fi
 if selected ad; then
-  progress ad 'Provision directory users and groups over LDAPS'
+  progress ad 'Delegate directory access and export the Keycloak keytab'
   prepare_directory
 fi
 if selected keycloak; then
