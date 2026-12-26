@@ -74,19 +74,12 @@ spec:
               drop:
                 - ALL
             allowPrivilegeEscalation: false
+          envFrom:
+            - secretRef:
+                name: backstage-env
           env:
             - name: BACKSTAGE_BASE_URL
               value: https://backstage.poc.localhost:8443
-            - name: BACKSTAGE_DB
-              valueFrom:
-                secretKeyRef:
-                  name: backstage-env
-                  key: BACKSTAGE_DB
-            - name: BACKSTAGE_SESSION
-              valueFrom:
-                secretKeyRef:
-                  name: backstage-env
-                  key: BACKSTAGE_SESSION
             - name: NODE_EXTRA_CA_CERTS
               value: /run/configmaps/trust/gateway.pem
       volumes:

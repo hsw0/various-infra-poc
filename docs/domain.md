@@ -123,7 +123,7 @@ hana.lee|하나|이|이하나|Technology|Data|Pipelines|Data Engineer|선임|개
 
 ### 암호 정책
 
-[도메인 시작 설정](../ad/mounts/ad.sh)은 암호를 8자 이상으로 제한하고 문자 종류 조합은 강제하지 않습니다. 기존 사용자 암호는 바꾸지 않습니다.
+[도메인 시작 설정](../ad/mounts/ad.sh)은 암호의 최소 길이를 8자로 정하고 문자 종류를 섞도록 강제하지 않습니다. [ESO](../external-secrets/config/generators.yaml)가 발급하는 초기 암호는 12자입니다. Samba는 도메인 정책을 적용하기 전에 최초 `Administrator` 암호를 별도로 검사하므로 생성기가 영문자, 숫자와 기호를 무작위 위치에 넣습니다. 서비스를 다시 시작해도 기존 사용자 암호는 바꾸지 않습니다.
 
 ### 기본 그룹과 조회 권한
 

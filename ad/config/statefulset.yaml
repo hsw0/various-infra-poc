@@ -89,12 +89,10 @@ spec:
             timeoutSeconds: 4
           securityContext:
             readOnlyRootFilesystem: true
+          envFrom:
+            - secretRef:
+                name: ad-env
           env:
-            - name: ADMINPASS
-              valueFrom:
-                secretKeyRef:
-                  name: ad-env
-                  key: ADMINPASS
             - name: DOMAIN
               value: POC
             - name: LANG

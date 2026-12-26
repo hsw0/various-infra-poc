@@ -22,7 +22,7 @@
 
 ### 설정을 바꿨을 때
 
-[허용 목록](../scripts/export-config.sh)에 있는 파일만 복사합니다. 실행기는 복사할 파일 묶음의 해시로 디렉터리 이름을 정합니다. 이미지를 바꾸지 않고 설정만 수정했다면 `./start.sh all`로 ConfigMap을 갱신합니다. 실제로 마운트하는 파일은 각 Pod 템플릿의 `configMap.items`에 선언합니다.
+[공개 설정 내보내기](../scripts/export_config.py)는 컴포넌트별 `kustomization.yaml`의 `configMapGenerator`에 등록된 파일과 라우트 등 지정된 입력을 모읍니다. 설정만 바꿨다면 같은 서비스 묶음으로 다시 시작하세요. 포털만 쓰고 있었다면 `./start.sh backstage`를 실행합니다. Flux는 바뀐 ConfigMap을 배포하고 새 설정이 필요한 Pod를 교체합니다.
 
 ### 빌드가 느리거나 공간이 부족할 때
 
@@ -89,7 +89,7 @@ curl --noproxy '*' --http3-only --cacert .local/kind/ca.pem \
 
 ## Kubernetes API
 
-노드가 [RBAC](../k8s/README.md#접근-권한), [포털 CRD](../portal/config/crds/), [오류 정책 CRD](../gateway/config/crds/)와 [인프라 설정](../gateway/config/infrastructure/)을 설치합니다. [Toolbox](../bootstrap/policies.sh)는 `cluster-admin` 권한을 부여한 실습용 서비스 계정으로 앱 정책을 적용합니다. 서비스 계정 토큰은 Pod에 투영되며 Kubernetes가 갱신합니다. Gateway의 테스트 컨테이너에는 컨트롤러 토큰이 마운트되지 않습니다.
+[Flux](../flux/README.md)가 [RBAC](../k8s/README.md#접근-권한), [포털 CRD](../portal/config/crds/), [오류 정책 CRD](../gateway/config/crds/)와 [인프라 설정](../gateway/config/infrastructure/)을 적용합니다. [정책 검증](../bootstrap/sync_access.py)은 Toolbox에서 실행합니다. [앱의 인증 정보](../k8s/README.md#공유-키와-인증-정보)는 External Secrets Operator(ESO)와 Flux가 준비합니다. Kubernetes는 각 Pod에 필요한 서비스 계정 토큰을 마운트하고 갱신합니다. 테스트 Pod에는 컨트롤러 토큰을 마운트하지 않습니다.
 
 ```sh
 ./poc exec toolbox kubectl -n poc-gateway get gateway,httproute
@@ -132,14 +132,15 @@ curl --noproxy '*' --http3-only --cacert .local/kind/ca.pem \
 ./poc exec toolbox kubectl -n portal get components.portal.syscall.io,accesspolicies.portal.syscall.io,scimconnections.portal.syscall.io
 ```
 
-**정적 [Gateway 매니페스트](../gateway/config/)만 수정했다면** 해당 YAML을 표준 입력으로 전달해 바로 적용할 수 있습니다. 아래는 HTTPbun의 라우트와 재시도 정책을 적용하는 예입니다. Toolbox에 마운트한 ConfigMap과 전체 리소스 목록은 다음 기동 시 갱신됩니다.
+**정적 [Gateway 매니페스트](../gateway/config/)만 수정했다면** 사용 중인 서비스 묶음을 다시 실행합니다. 아래는 기본 게이트웨이의 라우트와 재시도 정책을 반영하는 예입니다.
 
 ```sh
-./poc kubectl apply --server-side -f - < gateway/config/routes/example-httpbun.yml
+./start.sh core
+./poc kubectl -n poc-gateway get kustomizations gateway tool-routes
 ./poc exec toolbox kubectl -n poc-gateway get httproute
 ```
 
-`kubectl apply`만으로는 파일에서 지운 리소스가 클러스터에서 삭제되지 않습니다. [시작 시 정리하는 목록](../bootstrap/policies.sh)에는 `poc-gateway`의 HTTPRoute, Backend, BackendTrafficPolicy, EnvoyExtensionPolicy, 이름이 `tool-`로 시작하는 SecurityPolicy가 포함됩니다. 시작 스크립트는 직전 목록과 현재 목록을 비교해 빠진 항목을 정리합니다.
+Flux는 `gateway`에서 정적 리소스를 관리하고 `tool-routes`에서는 승인한 앱의 라우트와 정책을 관리합니다. 이 두 묶음에서 뺀 리소스는 다음 동기화 때 삭제합니다.
 
 [오류 페이지](gateway-errors.md)용 ConfigMap은 `gateway/mounts/errors.lua`에서 따로 만듭니다. 이 파일을 바꾸면 시작 스크립트로 다시 적용하거나 [재시작 없이 Lua를 갱신](gateway-errors.md#재시작-없이-lua-변경하기)할 수 있습니다. 매니페스트와 [현재 Envoy 설정](#호스트에서-관리-화면-보기)을 비교한 뒤 실제 URL도 호출해 보세요.
 
@@ -192,13 +193,13 @@ diff -u .local/before .local/after
 ./poc exec toolbox poc-runtime gateway-cert | openssl x509 -noout -dates
 ```
 
-[실행기](../scripts/k8s/engine.py)는 기동할 때 두 CA의 공개 인증서만 Kubernetes 1.37의 `ClusterTrustBundle`에 게시합니다. 각 Pod는 `trust` 볼륨을 통해 `/run/configmaps/trust/` 아래에 `gateway.pem`과 `ad-dc.pem` 중 필요한 파일만 마운트합니다. [SCIM UI](../scimsandbox/config/deployment-ui.yaml)의 초기화 컨테이너는 `gateway.pem`을 메모리 볼륨의 PKCS#12 신뢰 저장소로 변환합니다.
+[실행기](../scripts/k8s/engine.py)는 기동할 때 두 CA의 공개 인증서만 읽습니다. Flux가 `gateway`와 `ad-dc`라는 이름으로 `ClusterTrustBundle`을 게시합니다. 각 Pod는 `ca-trust` 볼륨으로 `/run/configmaps/trust/` 아래에 `gateway.pem`과 `ad-dc.pem` 중 필요한 파일만 마운트합니다. [SCIM UI](../scimsandbox/config/deployment-ui.yaml)의 초기화 컨테이너는 `gateway.pem`을 메모리 볼륨의 PKCS#12 신뢰 저장소로 변환합니다.
 
 **CA를 교체할 때는** 해당 CA가 발급한 서버 인증서도 새로 발급하세요. `./stop.sh`에 이어 `./start.sh all`을 실행하면 실행기가 새 CA 번들을 게시합니다. Pod를 시작할 때 SCIM UI의 초기화 컨테이너가 새 CA 인증서로 PKCS#12 신뢰 저장소를 다시 만듭니다. 다른 앱도 이때 새 CA를 읽습니다. 새 클러스터에서 시작하거나 `poc-ca` 자체를 교체했을 때는 브라우저에도 [공개 CA를 다시 등록](setup.md#로컬-계정과-tls)하세요. 같은 CA로 서버 인증서만 갱신했다면 브라우저 설정은 그대로 둡니다.
 
 EG 내부 인증서와 OIDC 쿠키용 HMAC 키는 [공식 차트의 certgen Job](../gateway/config/controller/values.yml)이 관리합니다. GatewayNamespace 모드의 Envoy는 EG의 서버 인증서를 검증하고 전용 ServiceAccount 토큰으로 xDS에 인증합니다. RLS와 EG 간 연결에는 mTLS를 사용합니다.
 
-Gateway가 사용할 OIDC 클라이언트 비밀값과 테스트용 JWT 서명 키를 교체하려면 먼저 백업하고 다음 명령을 한 번만 실행하세요. [Toolbox](../bootstrap/kube.py)가 앱별 ExternalSecret에 갱신을 요청하고 새 값이 발급된 뒤 Gateway와 Keycloak에 같은 비밀값을 배포합니다. [공유 키](../k8s/README.md#공유-키와-인증-정보), TLS 인증서, AD와 PostgreSQL의 관리자 암호는 그대로 유지합니다.
+Gateway가 사용할 OIDC 클라이언트 비밀값과 테스트용 JWT 서명 키를 교체하려면 먼저 백업하고 다음 명령을 한 번만 실행하세요. [실행기](../scripts/k8s/engine.py)가 앱별 ExternalSecret에 갱신을 요청합니다. 새 값이 발급되면 Flux가 Gateway와 Vaultwarden에 각각 새 비밀값을 배포하고 Keycloak에도 클라이언트별로 같은 값을 배포합니다. OpenBao는 초기화 때 저장한 비밀값을 유지합니다. [공유 키](../k8s/README.md#공유-키와-인증-정보), TLS 인증서, AD와 PostgreSQL의 관리자 암호는 그대로 유지합니다.
 
 ```sh
 ./stop.sh
@@ -267,9 +268,9 @@ curl -sS --noproxy '*' --cacert .local/kind/ca.pem -o /dev/null -w '%{http_code}
 sh test/valkey-acl.sh
 ```
 
-[공식 차트의 `auth.aclUsers`](../valkey/config/values.yaml)에 명령과 키 범위를 지정합니다. [ESO](../external-secrets/config/generators.yaml)가 발급한 계정별 암호를 [Toolbox](../bootstrap/kube.py)가 `poc-gateway/valkey-users`에 전달합니다. 차트는 `auth.usersExistingSecret`으로 이 Secret을 참조하고 초기화 컨테이너가 메모리 볼륨에 암호 해시가 담긴 ACL을 만듭니다.
+[공식 차트의 `auth.aclUsers`](../valkey/config/values.yaml)에 명령과 키 범위를 지정합니다. [ESO](../external-secrets/config/generators.yaml)가 계정별 암호를 발급하면 Flux가 [`poc-gateway/valkey-users`](../valkey/config/credentials.yaml)에 넣습니다. 차트는 `auth.usersExistingSecret`으로 이 Secret을 참조합니다. 초기화 컨테이너는 메모리 볼륨에 ACL을 만들고 암호 해시를 기록합니다.
 
-인증 없이 `PING`을 보내면 `NOAUTH`가 반환됩니다. 차트의 상태 검사는 `PING`만 허용한 `default` 계정으로 실행됩니다. RLS용 Secret에는 `poc:rls:*`를 쓰는 `rls`와 `poc:quota:*`를 쓰는 `quota`의 암호만 전달합니다. 장애 실험용 `fault`는 `CLIENT PAUSE`만 실행할 수 있고 `admin`은 모든 명령을 쓸 수 있습니다. [ACL 테스트](../test/valkey-acl.sh)로 권한을 확인하세요.
+인증 없이 `PING`을 보내면 Valkey가 `NOAUTH`를 반환합니다. 차트는 상태 검사에 `PING`만 허용한 `default` 계정을 사용합니다. [RLS용 Secret](../gateway/config/credentials.yaml)에는 `poc:rls:*`를 쓰는 `rls`와 `poc:quota:*`를 쓰는 `quota`의 암호만 전달합니다. 장애 실험용 `fault`는 `CLIENT PAUSE`만 실행할 수 있고 `admin`은 모든 명령을 쓸 수 있습니다. [ACL 테스트](../test/valkey-acl.sh)로 권한을 확인하세요.
 
 RLS는 `envoy-gateway.envoygateway-system.svc.cluster.local:18001`에서 mTLS로 설정을 받으며 서버 이름을 `envoy-gateway`로 검증합니다. Envoy는 `envoy-ratelimit` Service의 EndpointSlice를 통해 RLS의 gRPC 포트 8081로 접속합니다. [진단용 `rls` Service](../loadshed/config/service.yaml)는 80번 포트로 받은 요청을 컨테이너의 6070번 포트에 전달합니다. RLS는 Valkey의 서버 인증서를 검증하고 계정별 암호로 로그인합니다.
 

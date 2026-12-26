@@ -13,29 +13,12 @@ touch "$fixture/ad/mounts/service-access.sh"
 cat <<'ENGINE' >"$fixture/bin/engine"
 #!/bin/sh
 printf '%s\n' "$*" >>"$calls"
-require_overlap() {
-  [ "${parallel_probe:-false}" = true ] || return 0
-  touch "$calls.$1"
-  attempts=0
-  while [ "$attempts" -lt 50 ]; do
-    [ ! -f "$calls.$2" ] || return 0
-    sleep 0.1
-    attempts=$((attempts + 1))
-  done
-  exit 61
-}
 case "$*" in
-  'deploy --wait --timeout 240 toolbox')
-    exit "${init_status:-0}"
-    ;;
-  'install envoy-gateway')
-    grep -Fxq configure-api "$calls" || exit 46
-    grep -Fxq 'install envoy-gateway-crds' "$calls" || exit 45
-    require_overlap gateway directory
-    exit "${controller_status:-0}"
-    ;;
-  'exec -T toolbox poc-runtime env')
-    printf 'POSTGRES_PASSWORD=fixture-password\n'
+  install*|deploy*) echo 'Workloads must be owned by Flux' >&2; exit 59 ;;
+  *'python -m bootstrap') exit "${init_status:-0}" ;;
+  wire-runtime)
+    grep -Fxq 'provision catalog' "$calls" || exit 46
+    exit "${runtime_status:-0}"
     ;;
   'exec -T toolbox poc-runtime demo-accounts')
     printf 'alice@example.org fixture-user\n'
@@ -73,62 +56,37 @@ case "$*" in
     grep -qx 'stop grouper-worker' "$calls" || exit 50
     ;;
   *'/run/grouper/scripts/scim-accounts.gsh'*)
-    [ "$(grep -Fxc 'deploy --wait --timeout 300 grouper-worker' "$calls")" -eq 2 ] || exit 51
+    grep -Fxq enable-provisioning "$calls" || exit 51
     ;;
   *'/run/grouper/scripts/seed.gsh'*)
     exit "${seed_status:-0}"
     ;;
-  *'/poc/bootstrap/policies.sh --promote')
+  *'bootstrap.sync_access --promote')
     grep -q '/run/grouper/scripts/seed.gsh' "$calls" || exit 49
     ;;
-  'deploy --wait --timeout 240 eg-extension httpbun'*)
-    test "$POC_POSTGRES_PASSWORD" = fixture-password
+  'wait grouper-worker')
+    grep -Fxq 'provision directory' "$calls" || exit 44
+    grep -q 'exec -T -e PORTAL_GROUPS=.* ad sh -eu$' "$calls" || exit 45
+    grep -Fxq 'provision database' "$calls" || exit 52
+    grep -Fxq 'provision catalog' "$calls" || exit 53
     ;;
-  'exec -T toolbox /poc/.venv/bin/python -m bootstrap.directory')
-    require_overlap directory gateway
-    ;;
-  'deploy --wait --timeout 300 grouper-worker')
-    if [ "${POC_GROUPER_LOADER:-}" = directory ]; then
-      grep -q 'python -m bootstrap.directory$' "$calls" || exit 44
-      grep -q 'exec -T -e PORTAL_GROUPS=.* ad sh -eu$' "$calls" || exit 45
-      grep -Fxq 'exec -T toolbox poc-runtime psql -f grouper/init.sql' "$calls" || exit 52
-      grep -Fxq 'exec -T toolbox poc-runtime psql -f keycloak/init.sql' "$calls" || exit 53
-    elif [ "${parallel_probe:-false}" = true ]; then
-      [ -f "$calls.knative-ready" ] || exit 63
-    fi
-    ;;
-  'exec -T toolbox poc-runtime psql -qAt -d grouper -v since='*)
-    grep -q 'OTHER_JOB_adConsistencyGuidInitializer'
+  *'job=OTHER_JOB_adConsistencyGuidInitializer')
+    grep -Fq "job_name = :'job'"
     printf '%s\n' "${identity_status:-SUCCESS}"
     ;;
-  'deploy --wait --timeout 420 keycloak mock-idp')
-    grep -q 'deploy --wait --timeout 300 grouper-worker' "$calls" || exit 54
+  *'job=OTHER_JOB_directoryGroups')
+    grep -Fxq enable-provisioning "$calls" || exit 51
+    grep -Fq "job_name = :'job'"
+    printf '%s\n' "${access_status:-SUCCESS}"
+    ;;
+  'wait keycloak')
     grep -q -- '-v since=' "$calls" || exit 57
     exit "${kc_status:-0}"
     ;;
-  'deploy-rabbitmq')
-    require_overlap rabbitmq grouper
-    touch "$calls.rabbitmq-ready"
-    ;;
-  'deploy-knative')
-    [ -f "$calls.rabbitmq-ready" ] || exit 62
-    [ "${knative_status:-0}" -eq 0 ] || exit "$knative_status"
-    touch "$calls.knative-ready"
-    ;;
-  'deploy --wait --timeout 300 scim grouper-web scim-ui')
-    require_overlap grouper rabbitmq
-    ;;
-  'deploy --wait relay')
-    [ -f "$calls.knative-ready" ] || exit 65
-    ;;
-  'deploy-notification-sources')
-    grep -Fxq 'deploy --wait relay' "$calls" || exit 66
-    ;;
-  'exec -T toolbox poc-runtime wait-grouper')
-    grep -Fxq 'deploy --wait --timeout 300 scim grouper-web scim-ui' "$calls" || exit 58
-    ;;
-  'exec -T toolbox poc-runtime wait-scim-ui')
-    grep -q '/run/grouper/scripts/seed.gsh' "$calls"
+  'wait scim grouper-web scim-ui') exit "${grouper_status:-0}" ;;
+  'wait backstage')
+    grep -q '/run/grouper/scripts/seed.gsh' "$calls" || exit 55
+    grep -Fxq 'provision database' "$calls" || exit 56
     ;;
 esac
 ENGINE
@@ -148,82 +106,89 @@ mkdir -p "$fixture/.local"
   done
 )
 
+start_fixture() {
+  local workloads
+  workloads=$(python3 -m scripts.k8s.runtime "${1:-core}")
+  "$fixture/start.sh" "$workloads"
+}
 export init_status=42
 status=0
-"$fixture/start.sh" >"$fixture/out" 2>"$fixture/err" || status=$?
+start_fixture >"$fixture/out" 2>"$fixture/err" || status=$?
 test "$status" = 42
 grep -Fx 'Startup stopped at [init] (exit 42)' "$fixture/err"
 if grep -q 'Ready:' "$fixture/out" "$fixture/err"; then exit 1; fi
 
 export init_status=0
 status=0
-controller_status=47 "$fixture/start.sh" >"$fixture/out" 2>"$fixture/err" || status=$?
+runtime_status=47 start_fixture >"$fixture/out" 2>"$fixture/err" || status=$?
 test "$status" = 47
 
 : >"$calls"
 status=0
-identity_status=ERROR "$fixture/start.sh" sso >"$fixture/out" 2>"$fixture/err" || status=$?
+identity_status=ERROR start_fixture sso >"$fixture/out" 2>"$fixture/err" || status=$?
 test "$status" = 1
-if grep -q 'keycloak mock-idp' "$calls"; then exit 1; fi
+if grep -q 'keycloak/reconcile.sh' "$calls"; then exit 1; fi
 grep -Fx 'Startup stopped at [identity] (exit 1)' "$fixture/err"
+
+: >"$calls"
+status=0
+access_status=ERROR start_fixture vaultwarden >"$fixture/out" 2>"$fixture/err" || status=$?
+test "$status" = 1
+grep -Fx 'Startup stopped at [access] (exit 1)' "$fixture/err"
 
 export kc_status=43
 status=0
-"$fixture/start.sh" sso >"$fixture/out" 2>"$fixture/err" || status=$?
+start_fixture sso >"$fixture/out" 2>"$fixture/err" || status=$?
 test "$status" = 43
-test "$(tail -1 "$calls")" = 'deploy --wait --timeout 420 keycloak mock-idp'
+test "$(tail -1 "$calls")" = 'wait keycloak'
 grep -Fx 'Startup stopped at [sso] (exit 43)' "$fixture/err"
 
 export kc_status=0
 : >"$calls"
-"$fixture/start.sh" all >"$fixture/out" 2>"$fixture/err"
+start_fixture all >"$fixture/out" 2>"$fixture/err"
 test "$(find "$fixture/.local" -type f ! -name start.lock | wc -l | tr -d ' ')" = 1
 test "$(<"$fixture/.local/demo-accounts")" = $'alice@example.org fixture-user\nadmin@example.org fixture-domain-admin\npoc-admin fixture-keycloak-admin'
-grep -Fx 'Ready: all' "$fixture/err"
+test "$(grep -Fxc wire-runtime "$calls")" = 1
 grep -q 'python -m bootstrap$' "$calls"
 grep -q 'poc-runtime wait-backstage' "$calls"
 
 run_group() {
   : >"$calls"
-  "$fixture/start.sh" "$@" >"$fixture/out" 2>"$fixture/err" || {
+  start_fixture "$@" >"$fixture/out" 2>"$fixture/err" || {
     cat "$fixture/err" >&2
     return 1
   }
 }
 check_bootstrap() {
-  grep 'python -m bootstrap$' "$calls" | grep -Fq " -e POC_LIMITS=$1 -e POC_GROUPER=$2 "
+  grep 'python -m bootstrap$' "$calls" | grep -Fq " -e POC_GROUPER=$1 "
+  test "$(grep -Fxc 'provision catalog' "$calls")" = 1
 }
 run_group toolbox
-test "$(wc -l <"$calls")" -eq 1
+test ! -s "$calls"
 run_group
-check_bootstrap false false
-test "$(grep -E '^(install .*crds|install cert-manager|install external-secrets|init-api)$' "$calls")" = $'install gateway-api-crds\ninstall envoy-gateway-crds\ninstall cert-manager-crds\ninstall cert-manager\ninstall external-secrets-crds\ninstall external-secrets\ninit-api'
-grep -q 'eg-extension httpbun$' "$calls"
+check_bootstrap false
+test "$(grep -c 'python -m bootstrap$' "$calls")" = 1
 if grep -Ev 'poc-runtime' "$calls" | grep -Eq 'valkey|rls|keycloak|postgres|backstage'; then exit 1; fi
 run_group limits
-check_bootstrap true false
-grep -q 'eg-extension httpbun tests$' "$calls"
-grep -q 'mock-metrics rls$' "$calls"
+check_bootstrap false
 if grep -Eq 'postgres|mock-idp|backstage' "$calls"; then exit 1; fi
 run_group grouper
-check_bootstrap false true
-test "$(grep -Fxc 'deploy --wait --timeout 300 grouper-worker' "$calls")" = 2
-test "$(grep -c '^deploy .*scim-ui$' "$calls")" = 1
+check_bootstrap true
+test "$(grep -Fxc 'enable-provisioning' "$calls")" = 1
+test "$(grep -Fxc 'wait scim grouper-web scim-ui' "$calls")" = 1
 if grep -qE 'run .*grouper-web|ad-consistency-guid[.]gsh' "$calls"; then exit 1; fi
 grep -q 'gsh.sh -lightWeightProfile -runarg .*scripts/bootstrap.gsh.*scripts/seed.gsh' "$calls"
-grep -Fxq 'exec -T toolbox poc-runtime psql -f grouper/licenses.sql' "$calls"
+grep -Fxq 'provision workflows' "$calls"
 if grep -Eq 'valkey|rls|backstage' "$calls"; then exit 1; fi
 run_group backstage
-check_bootstrap false true
-grep -Fxq 'exec -T toolbox poc-runtime psql -f backstage/init.sql' "$calls"
-test "$(grep -Fxc 'deploy-notification-sources' "$calls")" = 1
+check_bootstrap true
+test "$(grep -Fxc 'provision database' "$calls")" = 1
+test "$(grep -Fxc 'wait scim grouper-web scim-ui' "$calls")" = 1
 if grep -Eq 'employment.gsh|scim-accounts.gsh' "$calls"; then exit 1; fi
 run_group openbao
-check_bootstrap false true
-awk '/^exec -T toolbox poc-runtime verify-issuers$/ { verified=NR }
-     /^install vault$/ { openbao=NR }
-     END { exit !(verified && verified < openbao) }' "$calls"
-if grep -Fxq 'deploy backstage' "$calls"; then exit 1; fi
+check_bootstrap true
+grep -Fxq 'exec -T toolbox poc-runtime verify-issuers' "$calls"
+if grep -Fxq 'wait backstage' "$calls"; then exit 1; fi
 inactive_status=true run_group backstage
 grep -q 'employment.gsh' "$calls"
 grep -q 'scim-accounts.gsh' "$calls"
@@ -233,27 +198,28 @@ grep -q 'scim-accounts.gsh' "$calls"
 if grep -q -- '--promote' "$calls"; then exit 1; fi
 candidate=true run_group backstage
 test "$(grep -c -- '--promote' "$calls")" = 1
-test "$(grep -Fxc 'exec -T toolbox poc-init --catalog-only' "$calls")" = 1
-test "$(grep -Fxc 'exec -T toolbox poc-runtime psql -f scim/init.sql' "$calls")" = 1
+test "$(grep -Fxc 'provision promote' "$calls")" = 1
+test "$(grep -Fxc 'wire-runtime --catalog-only' "$calls")" = 1
+if grep -Fxq 'provision scim' "$calls"; then exit 1; fi
 test "$(grep -Fxc 'exec -T toolbox poc-runtime verify-issuers' "$calls")" = 1
 test "$(grep -Fxc 'exec -T keycloak bash /run/configmaps/keycloak/reconcile.sh' "$calls")" = 1
 test "$(grep -Fxc 'exec -T keycloak bash /run/configmaps/keycloak/reconcile.sh --catalog-only' "$calls")" = 1
 scim_token_changes=true candidate=true run_group backstage
-test "$(grep -Fxc 'exec -T toolbox poc-runtime psql -f scim/init.sql' "$calls")" = 2
-awk '/--promote/ {published=1} /psql -f scim\/init.sql/ {if (published) after++; else before++}
+test "$(grep -Fxc 'provision scim' "$calls")" = 1
+awk '/--promote/ {published=1} /provision (database|scim)$/ {if (published) after++; else before++}
      END {exit !(before == 1 && after == 1)}' "$calls"
 test "$(grep -c 'keycloak/reconcile.sh' "$calls")" = 2
 : >"$calls"
 status=0
-candidate=true seed_status=45 "$fixture/start.sh" backstage >"$fixture/out" 2>"$fixture/err" || status=$?
+candidate=true seed_status=45 start_fixture backstage >"$fixture/out" 2>"$fixture/err" || status=$?
 test "$status" = 45
-test "$(grep -Fxc 'exec -T toolbox poc-runtime psql -f scim/init.sql' "$calls")" = 1
+if grep -Fxq 'provision scim' "$calls"; then exit 1; fi
 if grep -q -- '--promote' "$calls"; then exit 1; fi
 test "$(grep -c 'keycloak/reconcile.sh' "$calls")" = 1
 for installed in t f; do
   : >"$calls"
   status=0
-  candidate=true installed="$installed" inactive_status=true seed_status=45 "$fixture/start.sh" backstage \
+  candidate=true installed="$installed" inactive_status=true seed_status=45 start_fixture backstage \
     >"$fixture/out" 2>"$fixture/err" || status=$?
   test "$status" = 45
   if grep -q -- '--promote' "$calls"; then exit 1; fi
@@ -264,32 +230,20 @@ for installed in t f; do
   fi
 done
 run_group gateway-tests
-check_bootstrap true false
-grep -qx 'install headlamp' "$calls"
-awk '/^deploy --wait aspire$/ { dashboard=NR }
-     /^install otel-collector$/ { collector=NR }
-     END { exit !(dashboard && dashboard < collector) }' "$calls"
-grep -q 'mock-metrics rls$' "$calls"
+check_bootstrap false
 if grep -Eq 'seed.gsh|backstage' "$calls"; then exit 1; fi
-POC_PREBUILT=1 run_group all
-check_bootstrap true true
-grep -qx 'install valkey' "$calls"
-grep -qx 'install envoy-gateway' "$calls"
-grep -q 'deploy --wait --timeout 240 toolbox$' "$calls"
-grep -Fxq 'deploy --wait --timeout 420 keycloak mock-idp' "$calls"
-grep -q 'deploy backstage$' "$calls"
-rm -f "$calls.rabbitmq-ready" "$calls.knative-ready"
-parallel_probe=true run_group all
-test -f "$calls.knative-ready"
-grep -Fx 'Ready: all' "$fixture/err"
-
+run_group all
+check_bootstrap true
+grep -Fqx 'wait keycloak' "$calls"
+grep -Fqx 'wait backstage' "$calls"
+test "$(grep -Fxc 'provision database' "$calls")" = 1
+test "$(grep -Fxc 'enable-provisioning' "$calls")" = 1
 : >"$calls"
 status=0
-knative_status=64 "$fixture/start.sh" knative >"$fixture/out" 2>"$fixture/err" || status=$?
+grouper_status=64 start_fixture knative >"$fixture/out" 2>"$fixture/err" || status=$?
 test "$status" = 64
-grep -Fx 'Startup stopped at [knative] (exit 64)' "$fixture/err"
-if grep -Eq 'Ready:|Startup stopped at \[(core|sso|grouper)\]' "$fixture/err" ||
-  [[ $(grep -Fxc 'deploy --wait --timeout 300 grouper-worker' "$calls") != 1 ]]; then exit 1; fi
+grep -Fx 'Startup stopped at [grouper] (exit 64)' "$fixture/err"
+if grep -q 'enable-provisioning' "$calls"; then exit 1; fi
 
 "$fixture/stop.sh" limits
 test "$(tail -1 "$calls")" = 'stop tests rls mock-metrics valkey'

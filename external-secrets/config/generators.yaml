@@ -1,76 +1,93 @@
 apiVersion: generators.external-secrets.io/v1alpha1
 kind: Password
 metadata:
-  name: runtime-keys
+  name: passwords
   namespace: external-secrets
 spec:
-  # Each entry gets a separate random password. Hex also works in env files and Valkey ACLs.
-  length: 32
-  digits: 8
-  symbols: 0
+  # Samba checks the first Administrator password before the domain policy exists.
+  # The URL-safe alphabet also works in connection strings and Valkey ACLs.
+  length: 12
+  digits: 2
+  symbols: 1
+  symbolCharacters: "._"
   allowRepeat: true
-  encoding: hex
+  # Flux substitutes into Secret.data. No quoting or fixed password prefix is needed.
+  encoding: base64
   secretKeys:
-    - backstage-oidc
-    - backstage-session
-    - grouper-oidc
-    - scim-cursor
-    - valkey-admin
-    - valkey-default
-    - valkey-fault
-    - valkey-quota
-    - valkey-rls
----
-apiVersion: external-secrets.io/v1
-kind: ExternalSecret
-metadata:
-  name: runtime-keys
-  namespace: external-secrets
-spec:
-  refreshPolicy: CreatedOnce
-  dataFrom:
-    - sourceRef:
-        generatorRef:
-          apiVersion: generators.external-secrets.io/v1alpha1
-          kind: Password
-          name: runtime-keys
+    - ADMINPASS
+    - DOMAIN_ADMIN_PASSWORD
+    - DEMO_PASSWORD
+    - KEYCLOAK_LDAP_PASSWORD
+    - GROUPER_LDAP_PASSWORD
+    - POSTGRES_PASSWORD
+    - TOOLBOX_DB_PASSWORD
+    - GROUPER_DATABASE_PASSWORD
+    - LICENSE_DATABASE_PASSWORD
+    - KC_DB_PASSWORD
+    - KC_BOOTSTRAP_ADMIN_PASSWORD
+    - GO_DATASOURCE_PASSWORD
+    - SPRING_DATASOURCE_PASSWORD
+    - BACKSTAGE_DB
+    - VAULTWARDEN_DB_PASSWORD
+    - RELAY_DB_PASSWORD
+    - VALKEY_ADMIN
+    - VALKEY_DEFAULT
+    - VALKEY_FAULT
+    - VALKEY_QUOTA
+    - VALKEY_RLS
+    - KEYCLOAK_SMTP
+    - GROUPER_SMTP
 ---
 apiVersion: generators.external-secrets.io/v1alpha1
 kind: Password
 metadata:
-  name: smtp
+  name: runtime-keys
   namespace: external-secrets
 spec:
   length: 32
   digits: 8
   symbols: 0
   allowRepeat: true
-  encoding: hex
+  encoding: base64
   secretKeys:
-    - keycloak
-    - grouper
+    - GROUPER_MORPHSTRING_ENCRYPT_KEY
+    - GO_CURSOR_SECRET
+    - BACKSTAGE_SESSION
+    - NOTIFICATION_SIGNING_KEY
+    - BACKSTAGE_OIDC
+    - GROUPER_OIDC
 ---
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
 metadata:
-  name: smtp
+  name: runtime-keys
   namespace: external-secrets
 spec:
   refreshPolicy: CreatedOnce
   target:
     template:
-      # Keep the two passwords for their senders. Mailpit gets only the htpasswd file.
       mergePolicy: Merge
+      metadata:
+        labels:
+          reconcile.fluxcd.io/watch: Enabled
       data:
-        users: |
-          {{ htpasswd "svc_keycloak" .keycloak "bcrypt" }}
-          {{ htpasswd "svc_grouper" .grouper "bcrypt" }}
+        # Grouper and the relay both expect the same 32 bytes as hex.
+        NOTIFICATION_SIGNING_KEY: '{{ .NOTIFICATION_SIGNING_KEY | b64dec | printf "%x" | b64enc }}'
+        RLS_AUTH: '{{ .VALKEY_RLS | b64dec | printf "rls:%s" | b64enc }}'
+        MAILPIT_USERS: >-
+          {{ printf "%s\n%s\n" (htpasswd "svc_keycloak" (.KEYCLOAK_SMTP | b64dec) "bcrypt")
+          (htpasswd "svc_grouper" (.GROUPER_SMTP | b64dec) "bcrypt") | b64enc }}
   dataFrom:
     - sourceRef:
         generatorRef:
           apiVersion: generators.external-secrets.io/v1alpha1
           kind: Password
-          name: smtp
+          name: passwords
+    - sourceRef:
+        generatorRef:
+          apiVersion: generators.external-secrets.io/v1alpha1
+          kind: Password
+          name: runtime-keys
 ---
 # Each catalog client has its own ExternalSecret with explicit renewal.
 apiVersion: generators.external-secrets.io/v1alpha1
@@ -83,7 +100,7 @@ spec:
   digits: 8
   symbols: 0
   allowRepeat: true
-  encoding: hex
+  encoding: base64
   secretKeys:
     - client-secret
 ---

@@ -525,9 +525,7 @@ class Permissions(unittest.TestCase):
             self.assertEqual(applied["systems"]["aws"]["spec"]["title"], self.systems["aws"]["spec"]["title"])
             self.assertEqual(applied["licenseOperators"], ["hana.lee"])
             self.assertIn("TestForecast", sync_access.read_components("cluster")["applications"])
-            commands.run.assert_called_once()
-            for name in ("components.yaml", "permissions.yaml", "scim-connections.yaml"):
-                self.assertIn(CONFIG / name, commands.run.call_args.args[0])
+            commands.run.assert_not_called()
             self.assertEqual(commands.check_output.call_count, 2)
             for call in commands.check_output.call_args_list:
                 for resource in ("components.portal.syscall.io", "accesspolicies.portal.syscall.io",
@@ -546,7 +544,6 @@ class PublishedAccess(unittest.TestCase):
         validate = partial(sync_access.roster.validate_catalog, source=ROOT / "ad/mounts", state=state)
         self.enterContext(patch.object(sync_access.roster, "validate_catalog", validate))
         self.env = self.enterContext(patch.dict(sync_access.os.environ, POC_GROUPER="true"))
-        self.secrets = self.enterContext(patch.object(sync_access, "oidc_secret"))
         self.scim_token = self.enterContext(patch.object(sync_access.scim, "bearer_token"))
         self.validate_routes = self.enterContext(patch.object(sync_access.subprocess, "run"))
         self.read = self.enterContext(patch.object(sync_access, "read_components"))
@@ -593,10 +590,9 @@ class PublishedAccess(unittest.TestCase):
         # A refused seed never calls --promote. Core must not retry it or switch clients.
         self.env["POC_GROUPER"] = "false"
         self.read.reset_mock()
-        self.secrets.reset_mock()
         sync_access.sync()
         self.read.assert_not_called()
-        self.assertIn("vpn", {call.args[0] for call in self.secrets.call_args_list})
+        self.assertIn('"vpn"', (self.kube / "permissions.json").read_text())
         self.assertFalse(self.candidate.exists())
         self.assertEqual(self.files(self.kube), self.deployed)
 
@@ -612,11 +608,10 @@ class PublishedAccess(unittest.TestCase):
 
         self.env["POC_GROUPER"] = "false"
         self.read.reset_mock()
-        self.secrets.reset_mock()
         sync_access.sync()
 
         self.read.assert_not_called()
-        self.assertNotIn("office-vpn", {call.args[0] for call in self.secrets.call_args_list})
+        self.assertNotIn("office-vpn", (self.kube / "permissions.json").read_text())
         self.assertFalse(self.candidate.exists())
         self.assertEqual(self.files(self.kube), self.deployed)
 

@@ -1,0 +1,48 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+generatorOptions:
+  disableNameSuffixHash: true
+configMapGenerator:
+  - name: grouper-connections
+    namespace: grouper
+    files:
+      - mounts/connections/ad.properties
+      - mounts/connections/directory-loader.properties
+      - mounts/connections/grouper-loader.properties
+      - mounts/connections/grouper-ui.properties
+      - mounts/connections/grouper.properties
+      - mounts/connections/subject.properties
+  - name: grouper-events
+    namespace: grouper
+    files:
+      - mounts/events/grouper-loader.properties
+      - mounts/events/grouper.client.properties
+  - name: grouper-scripts
+    namespace: grouper
+    files:
+      - mounts/scripts/ad-consistency-guid.gsh
+      - mounts/scripts/bootstrap.gsh
+      - mounts/scripts/directory-groups.gsh
+      - mounts/scripts/employment.gsh
+      - mounts/scripts/forms/licenseDesk.gsh
+      - mounts/scripts/organization.gsh
+      - mounts/scripts/portal-licenses.gsh
+      - mounts/scripts/portal-workflow.gsh
+      - mounts/scripts/scim-accounts.gsh
+      - mounts/scripts/seed.gsh
+  - name: grouper-sql
+    namespace: toolbox
+    files:
+      - mounts/postgres/init.sql
+      - mounts/postgres/employment.sql
+      - mounts/postgres/licenses.sql
+      - mounts/postgres/relay.sql
+      - mounts/postgres/seat-requests.sql
+      - mounts/postgres/workflow-notifications.sql
+  - name: grouper-templates
+    namespace: toolbox
+    files:
+      - templates/scim-generic.properties
+      - templates/scim-jobs.properties
+      - templates/scim-provisioner.properties
+      - templates/scim-targets.properties

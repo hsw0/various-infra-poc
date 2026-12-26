@@ -21,7 +21,11 @@ flowchart LR
     S -->|"CloudEvent"| K["Knative Serving · grouper-event-display"]
 ```
 
-Grouper는 사내 로그인 앱의 접근 그룹과 `app:` 아래 그룹에서 AD 사용자의 유효 멤버십이 추가되거나 삭제되면 `grouper-memberships` exchange에 발행합니다. 발행 계정에는 해당 exchange의 쓰기 권한을 부여합니다. `RabbitmqSource`가 메시지를 CloudEvent로 전달하면 처리 서비스가 이벤트를 로그에 기록합니다. 재전달을 처리하는 소비자는 Grouper 본문의 `sequenceNumber`로 중복 여부를 판단할 수 있습니다.
+Grouper는 사내 로그인 앱의 접근 그룹과 `app:` 아래 그룹에서 AD 사용자의 유효 멤버십을 추적합니다. 멤버십이 추가되거나 삭제되면 `grouper-memberships` exchange에 이벤트를 발행합니다. 발행 계정에는 해당 exchange의 쓰기 권한을 부여합니다. `RabbitmqSource`는 전용 `grouper-memberships-consumer` 계정으로 `grouper-memberships` 큐를 읽습니다. 메시지를 CloudEvent로 바꿔 보내면 [grouper-event-display](config/grouper-events.yaml)가 이벤트를 로그에 기록합니다. 이 예제에는 권한을 변경하거나 알림을 보내는 코드가 없습니다. 재전달을 처리하는 소비자는 Grouper 본문의 `sequenceNumber`로 중복 여부를 판단할 수 있습니다.
+
+[Grouper에서 앱 그룹 멤버를 변경](../docs/grouper.md)한 뒤 아래 명령을 실행하세요. 포털까지 실행한 `all` 환경이라면 [보고서 앱 권한을 신청하고 승인](../README.md#경영-지표-열람을-신청하고-승인해-보세요)해도 됩니다.
+
+`MEMBERSHIP_ADD` 또는 `MEMBERSHIP_DELETE`와 방금 바꾼 그룹 이름을 확인합니다. 처리 서비스는 클러스터 내부 주소를 사용하고 유휴 상태에서는 Pod가 0개까지 줄어듭니다. 처음에는 `No resources found`가 나올 수 있습니다. 요청을 받아 Pod가 생성되면 종료되기 전에 로그를 확인하세요.
 
 ```sh
 ./poc kubectl -n rabbitmq get rabbitmqsource,ksvc

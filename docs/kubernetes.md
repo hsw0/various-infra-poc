@@ -11,7 +11,7 @@
 로컬 PC에서 `./start.sh`는 현재 저장소에 연결된 [kind 클러스터](../k8s/kind.yaml)를 사용합니다. 현재 kubectl 컨텍스트는 바꾸지 않습니다. 별도 Kubernetes 클러스터에 배포할 때는 아래 항목을 먼저 확인하세요.
 
 - `ClusterTrustBundle` API를 지원하고 공개 인증서를 Pod의 볼륨에 투영할 수 있는지 확인합니다. [인증 설정](../k8s/config/authentication.yaml)에 지정한 Keycloak 발급자 주소와 CA를 API 서버에 등록하고 Keycloak에서 ServiceAccount 토큰 발급자의 JWKS에 접근할 수 있도록 설정해야 합니다.
-- [공개 파일 목록](../scripts/export-config.sh)을 기준으로 Pod 템플릿의 `configMap.items`에 맞춰 설정을 준비합니다. 앱 이미지의 `localhost/` 참조에는 [GHCR 다이제스트](../k8s/images.lock.json)를 적용합니다. 서비스에 필요한 계정과 Secret도 준비합니다.
+- Flux가 컴포넌트별 `kustomization.yaml`에서 공개 설정을 ConfigMap으로 만듭니다. 실행기는 앱 이미지의 `localhost/` 참조를 [GHCR 다이제스트](../k8s/images.lock.json)로 바꿉니다. 앱별 Secret은 [ESO와 Flux](../flux/README.md#자격-증명과-초기화)가 준비합니다.
 - 실습과 같은 키 발급 과정을 쓰려면 [External Secrets Operator의 CRD 세 개와 컨트롤러](../k8s/README.md#공유-키와-인증-정보)를 먼저 설치합니다. 실습용 ESO는 `kube-system`을 포함한 모든 네임스페이스의 Secret을 읽고 쓸 수 있습니다. 공유 클러스터에서는 감시 대상과 권한을 제한하세요. 기존 비밀 관리 시스템이 있다면 각 앱이 참조하는 Secret을 해당 앱의 네임스페이스에 만듭니다.
 - `kubectl get storageclass`로 기본 StorageClass를 확인합니다. [앱별 PVC 목록](../k8s/README.md#영속-데이터)을 보고 용량과 보존 정책을 정합니다. Samba용 볼륨은 POSIX ACL을 지원해야 합니다.
 - [노드 경로](../k8s/README.md#노드에-남은-경로)는 확장 소켓과 메트릭 실험의 실시간 공유 파일에만 씁니다. 노드가 여러 대라면 그 경로를 공유하는 Pod를 한 노드에 배치하세요.
@@ -61,7 +61,7 @@ done
 
 ## 배포 순서와 확인 기준
 
-[시작 스크립트](../start.sh)가 로컬에서 실행하던 작업을 아래 순서로 나눕니다. 초기화 작업은 별도 Job으로 분리해 Pod를 재시작할 때마다 계정을 다시 만들거나 예제 신청서를 등록하지 않도록 합니다. 같은 초기화 작업이 동시에 실행되지 않도록 하고 중간에 멈췄을 때 어느 단계부터 다시 실행할 수 있는지 확인하세요.
+아래 표는 다른 클러스터에서 단계별로 확인할 기준입니다. 로컬에서는 [시작 스크립트](../start.sh)와 [Flux](../flux/README.md)가 준비된 작업부터 병렬로 실행합니다. 초기화 Job이 중간에 멈췄을 때 어느 단계부터 다시 실행할 수 있는지 확인하세요. 앱이 재시작될 때마다 예제 데이터가 다시 들어가지 않도록 합니다.
 
 | 순서 | 준비할 작업 | 다음 단계로 넘어갈 기준 |
 | --- | --- | --- |
@@ -75,8 +75,8 @@ done
 
 [직원 명단 등록 코드](../bootstrap/directory.py)와 [예제 데이터](../grouper/mounts/scripts/seed.gsh)는 실습 전용입니다. 별도 실습 클러스터에서 재현할 때는 다음 순서를 따릅니다.
 
-1. Toolbox에 초기화 코드, 명단, 실습용 자격 증명과 도메인 컨트롤러(DC)의 CA를 제공합니다. Toolbox가 앱별 AD 그룹 목록을 읽을 수 있도록 미리 생성한 `/var/lib/poc/kube/permissions.json`도 준비합니다. 명단 변경 이력을 기록하는 `/var/lib/poc`에는 쓰기 권한이 필요합니다.
-2. DC가 준비되면 `python -m bootstrap.directory`로 계정과 그룹을 만듭니다. [시작 스크립트](../start.sh)처럼 `poc-runtime application-groups`의 출력을 `PORTAL_GROUPS`로 DC에 전달합니다. 이어서 [그룹 권한 위임과 keytab 내보내기](../ad/mounts/service-access.sh)를 실행하고 [서비스 계정별 권한](domain.md#서비스-계정이-읽고-쓰는-정보)을 확인합니다.
+1. [카탈로그 초기화 Job](../toolbox/config/init-catalog.yaml)과 Toolbox가 `/var/lib/poc`을 공유합니다. 여기에 명단 변경 이력과 앱별 AD 그룹을 조회할 때 쓰는 `kube/permissions.json`을 보관합니다.
+2. 도메인 컨트롤러(DC)가 준비되면 [디렉터리 초기화 Job](../ad/config/init-directory.yaml)이 계정과 그룹을 만듭니다. [시작 스크립트](../start.sh)처럼 `poc-runtime application-groups`의 출력을 `PORTAL_GROUPS`로 DC에 전달합니다. 이어서 [그룹 권한 위임과 keytab 내보내기](../ad/mounts/service-access.sh)를 실행하고 [서비스 계정별 권한](domain.md#서비스-계정이-읽고-쓰는-정보)을 확인합니다.
 3. Grouper를 초기화하고 예제를 등록할 때는 실행 중인 Grouper 웹과 같은 버전의 GSH를 사용합니다.
 
 ## 라우팅과 이름 해석

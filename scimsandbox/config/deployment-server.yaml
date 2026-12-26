@@ -58,21 +58,14 @@ spec:
             runAsUser: 65532
             runAsGroup: 65532
             readOnlyRootFilesystem: true
+          envFrom:
+            - secretRef:
+                name: scim-server-impl-go-env
           env:
-            - name: GO_CURSOR_SECRET
-              valueFrom:
-                secretKeyRef:
-                  name: scim-server-impl-go-env
-                  key: GO_CURSOR_SECRET
             - name: GO_DATASOURCE_MAX_CONNS
               value: '5'
             - name: GO_DATASOURCE_MIN_CONNS
               value: '0'
-            - name: GO_DATASOURCE_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: scim-server-impl-go-env
-                  key: GO_DATASOURCE_PASSWORD
             - name: GO_DATASOURCE_URL
               value: jdbc:postgresql://postgres.poc-datastore.svc.cluster.local:5432/scim?search_path=scim&connect_timeout=2&idle_session_timeout=55s
             - name: GO_DATASOURCE_USERNAME

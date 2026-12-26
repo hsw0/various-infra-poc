@@ -52,7 +52,7 @@ SCIM 실행 시각은 [ScimConnection](../portal/config/scim-connections.yaml)�
 
 **권한 정책을 바꿨다면 `./start.sh backstage`를 실행합니다.** 앱 소개는 [components.yaml](../portal/config/components.yaml)에 적고 신청 자격과 승인자는 [permissions.yaml](../portal/config/permissions.yaml)에 지정합니다. SCIM 연결은 [scim-connections.yaml](../portal/config/scim-connections.yaml)에 설정합니다. `AccessPolicy`와 `ScimConnection`의 `spec.targetRef`는 같은 네임스페이스의 `Component`를 가리킵니다. [새 서비스 추가](scim.md#새-서비스-추가하기) 예시를 참고하세요.
 
-1. [Toolbox](../bootstrap/policies.sh)가 클러스터에 세 파일을 적용합니다. [설정 생성기](../bootstrap/sync_access.py)가 `portal` 네임스페이스에서 리소스를 다시 읽고 정책과 직원 명단을 대조합니다. `PORTAL_CATALOG_SOURCE=cluster ./start.sh backstage`를 실행하면 파일을 적용하는 단계는 건너뛰고 이미 등록된 Component, AccessPolicy, ScimConnection을 모두 읽습니다.
+1. [Flux](../flux/README.md)가 카탈로그 파일을 적용합니다. [설정 생성기](../bootstrap/sync_access.py)가 `portal` 네임스페이스에서 리소스를 다시 읽고 정책과 직원 명단을 대조합니다. `PORTAL_CATALOG_SOURCE=cluster ./start.sh backstage`를 실행하면 Flux가 입력 카탈로그 관리를 중단하고 이미 등록된 Component, AccessPolicy와 ScimConnection을 사용합니다.
 2. [시작 스크립트](../start.sh)는 AD 계정을 준비한 뒤 예약된 식별자 작업이 성공할 때까지 기다립니다. 처음 시작할 때는 워커가 [디렉터리 전용 설정](../grouper/mounts/connections/directory-loader.properties)으로 먼저 실행됩니다. `./start.sh sso`만 실행했다면 워커가 동작해도 포털의 신청과 전송 작업은 아직 등록되지 않습니다.
 3. `[seed]` 단계에서 [조직 가져오기](../grouper/mounts/scripts/bootstrap.gsh)가 직원·관리자 그룹을 확인합니다. [신청서 등록](../grouper/mounts/scripts/seed.gsh) 단계에서는 새 설정이 현재 설정과 다를 때 `/run/configmaps/catalog/permissions.candidate.json`을 검사합니다. 검사를 통과하면 신청서와 승인자 그룹, 서비스 속성, `portal.syscall.catalog`를 한 트랜잭션에서 갱신합니다. 포털은 Grouper가 저장한 목록과 현재 승인자 그룹을 읽습니다.
 4. 게시할 변경이 있으면 `[publish]` 단계에서 검사를 통과한 설정을 Gateway와 Keycloak, Backstage 카탈로그와 SCIM 디렉터리에 반영합니다. [일반 워커 설정](../grouper/mounts/connections/grouper-loader.properties)에서 `/run/configmaps/catalog/provisioning.properties`를 읽어 서비스별 동기화 작업을 실행합니다. `core`나 `sso`만 다시 시작하면 이전에 적용한 정책이 유지됩니다.
@@ -195,7 +195,7 @@ SQL
 
 ### 원장 연결과 쓰기 권한
 
-좌석 신청을 승인했는데 [변경표](licenses.md#grouper에서-변경표-조회와-재시도)를 만들 수 없다면 원장 전용 연결을 확인합니다. [GrouperDataSource](../grouper/image/src/java/io/syscall/identity/grouper/GrouperDataSource.java)는 `GROUPER_DATABASE_URL`에 지정한 Grouper DB에 `svc_license`로 접속합니다. [Toolbox](../bootstrap/bin/poc-init)가 만든 `LICENSE_DATABASE_PASSWORD`는 [Grouper DB 초기화](../grouper/mounts/postgres/init.sql)와 Grouper 웹·워커에서 함께 사용합니다. [연결 풀 검사](setup.md#postgresql과-연결-풀)로 두 역할의 연결이 분리됐는지 확인할 수 있습니다.
+좌석 신청을 승인했는데 [변경표](licenses.md#grouper에서-변경표-조회와-재시도)를 만들 수 없다면 원장 전용 연결을 확인합니다. [GrouperDataSource](../grouper/image/src/java/io/syscall/identity/grouper/GrouperDataSource.java)는 `GROUPER_DATABASE_URL`에 지정한 Grouper DB에 `svc_license`로 접속합니다. [External Secrets](../external-secrets/config/generators.yaml)가 `LICENSE_DATABASE_PASSWORD`를 생성합니다. Flux가 [DB 초기화](../grouper/mounts/postgres/init.sql)에 쓰는 [Toolbox Secret](../toolbox/config/credentials.yaml)과 [Grouper 웹·워커의 Secret](../grouper/config/credentials.yaml)에 같은 값을 넣습니다. [연결 풀 검사](setup.md#postgresql과-연결-풀)로 두 역할의 연결이 분리됐는지 확인할 수 있습니다.
 
 | [DB 역할](../grouper/mounts/postgres/licenses.sql) | 권한 범위 |
 | --- | --- |

@@ -8,6 +8,8 @@ metadata:
     app.kubernetes.io/part-of: infra-poc
 spec:
   replicas: 1
+  # The rollout starts before AD has exported the keytab needed to mount this Pod.
+  progressDeadlineSeconds: 1200
   # KC_CACHE=local keeps login state in one JVM.
   strategy:
     type: Recreate
@@ -34,6 +36,9 @@ spec:
           volumeMounts:
             - name: run-configmaps-keycloak
               mountPath: /run/configmaps/keycloak
+              readOnly: true
+            - name: clients
+              mountPath: /run/configmaps/clients
               readOnly: true
             - name: kubernetes
               mountPath: /run/secrets/kubernetes.io/serviceaccount
@@ -93,6 +98,9 @@ spec:
             limits:
               # Also covers the transient config CLI and its native allocations.
               memory: 1536Mi
+          envFrom:
+            - secretRef:
+                name: keycloak-env
           env:
             - name: JAVA_OPTS_KC_HEAP
               value: -Xms128m -Xmx384m
@@ -101,18 +109,8 @@ spec:
               value: >-
                 -XX:-UseG1GC -XX:+UseZGC -XX:ZUncommitDelay=60 -XX:+AlwaysPreTouch -XX:ActiveProcessorCount=2
                 -Djava.security.krb5.conf=/run/configmaps/keycloak/krb5.conf
-            - name: KC_BOOTSTRAP_ADMIN_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: keycloak-env
-                  key: KC_BOOTSTRAP_ADMIN_PASSWORD
             - name: KC_BOOTSTRAP_ADMIN_USERNAME
               value: poc-admin
-            - name: KC_DB_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: keycloak-env
-                  key: KC_DB_PASSWORD
             - name: KC_DB_SCHEMA
               value: keycloak
             - name: KC_DB_URL
@@ -123,10 +121,11 @@ spec:
               value: "16"
             - name: KC_HTTP_MAX_QUEUED_REQUESTS
               value: "64"
+            # world overrides the frontend URL. Its admin console must still use the master host.
             - name: KC_HOSTNAME
               value: https://sso-admin.poc.localhost:8443
             - name: KC_HOSTNAME_ADMIN
-              value: https://sso-admin.poc.localhost:8443
+              value: $(KC_HOSTNAME)
             - name: KC_HTTP_ENABLED
               value: 'true'
             - name: KC_HTTP_PORT
@@ -135,6 +134,10 @@ spec:
               value: xforwarded
             - name: KC_PROXY_TRUSTED_ADDRESSES
               value: gateway-pods.poc-gateway.svc.cluster.local
+            - name: KC_TELEMETRY_ENDPOINT
+              value: http://otel-collector.observability.svc.cluster.local:4317
+            - name: KC_TELEMETRY_LOGS_LEVEL
+              value: INFO
             - name: KC_TRUSTSTORE_PATHS
               value: /run/configmaps/trust/ad-dc.pem,/run/configmaps/trust/gateway.pem
             - name: KC_VAULT_DIR
@@ -152,6 +155,9 @@ spec:
                   items:
                     - key: ca.crt
                       path: ca.crt
+        - name: clients
+          configMap:
+            name: keycloak-clients
         - name: run-configmaps-keycloak
           configMap:
             name: keycloak-config

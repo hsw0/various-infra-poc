@@ -16,16 +16,15 @@ start_lab() {
     local target=$2
     echo "[node] Start $node"
     start_node
-    if [[ $1 == install && $target == flux ]]; then
+    if [[ $1 != build ]]; then
         command -v git >/dev/null || { echo 'Install Git to publish the local Flux source.' >&2; return 1; }
         python3 -m scripts.k8s.flux
-        return
     fi
     if [[ $1 == install ]]; then
-        "$CONTAINER_ENGINE" install --standalone "$target"
+        if [[ $target != flux ]]; then "$CONTAINER_ENGINE" install "$target"; fi
         return
     fi
-    POC_CONFIG_ROOT=$(prepare_config)
+    POC_CONFIG_ROOT=$(python3 scripts/export_config.py "$state/configs")
     export POC_CONFIG_ROOT
     if [[ $1 == build || ( $POC_IMAGES == local && ${POC_PREBUILT:-0} != 1 ) ]]; then
         build_images "$target"
@@ -33,7 +32,7 @@ start_lab() {
     if [[ $1 == build ]]; then return; fi
     "$CONTAINER_ENGINE" prepare "$target"
     printf '%s\n' "$POC_CONFIG_ROOT" >"$state/config-root"
-    ./start.sh "$target"
+    ./start.sh "$workloads"
     if [[ $target != toolbox ]]; then
         toolbox poc-runtime gateway-ca >"$state/ca.pem"
     fi
@@ -41,38 +40,17 @@ start_lab() {
 }
 
 stop_workloads() {
-    # Leave the CA and PVCs in place. On the next boot, start.sh brings up
-    # the database and identity services before Grouper and Backstage.
+    # Stop the owners first so Envoy Gateway cannot recreate its workloads.
     if [[ -n $(kube get ns poc-gateway --ignore-not-found -o name) ]]; then
-        kube delete apiservice -l app.kubernetes.io/part-of=infra-poc --ignore-not-found
-        "$CONTAINER_ENGINE" uninstall-charts
-        kube delete deployments,statefulsets -A -l app.kubernetes.io/part-of=infra-poc --timeout=120s
+        "$CONTAINER_ENGINE" remove-workloads
         kube -n envoygateway-system wait --for=delete pods -l control-plane=envoy-gateway --timeout=120s
         kube -n envoygateway-system delete deployment rls --ignore-not-found --timeout=120s
         kube -n envoygateway-system wait --for=delete pods -l app.kubernetes.io/name=envoy-ratelimit --timeout=120s
         kube -n poc-gateway delete deployment envoy --ignore-not-found --timeout=120s
         kube -n poc-gateway wait --for=delete pods -l gateway.networking.k8s.io/gateway-name=example --timeout=120s
-        kube -n mock-metrics delete pods -l app.kubernetes.io/name=shedding-origin --timeout=120s
         kube wait --for=delete pods -A -l app.kubernetes.io/part-of=infra-poc --timeout=120s
     fi
 }
-
-prepare_config() (
-    mkdir -p "$state/configs"
-    archive=$(mktemp "$state/configs/.archive.XXXXXXXX")
-    staging=
-    trap 'rm -f -- "$archive"; if [[ -n $staging ]]; then rm -rf -- "$staging"; fi' EXIT
-    bash scripts/export-config.sh >"$archive"
-    key=$(sha256sum "$archive" | cut -c1-24)
-    root="$state/configs/$key"
-    if [[ ! -d $root ]]; then
-        staging=$(mktemp -d "$state/configs/.config.XXXXXXXX")
-        tar -xf "$archive" -C "$staging"
-        chmod -R a+rX "$staging"
-        mv "$staging" "$root"
-    fi
-    printf '%s\n' "$root"
-)
 
 read_config() {
     if [[ ! -r "$state/config-root" ]]; then
@@ -140,6 +118,7 @@ PY
         ;;
     up|build|install)
         target=${2:-core}
+        if [[ $1 == up && $# == 1 && $POC_PROVIDER == kind ]]; then target=all; fi
         if [[ $1 != install ]]; then
             if [[ $1 == build || ${POC_PREBUILT:-0} == 1 ]]; then
                 POC_IMAGES=local
@@ -155,10 +134,9 @@ PY
                 *) echo "Use POC_IMAGES=registry or POC_IMAGES=local" >&2; exit 2 ;;
             esac
             case $target in
-                toolbox|core|ad|sso|limits|dashboards|gateway-tests|grouper|backstage|vaultwarden|openbao|rabbitmq|knative|all) ;;
                 eg-extension|mock-metrics|rls|relay|grouper-worker|keycloak|backstage:check|backstage:config-check)
                     [[ $1 == build ]] || { echo "Unknown workload group: $target" >&2; exit 2; } ;;
-                *) echo "Unknown workload group or build target: $target" >&2; exit 2 ;;
+                *) workloads=$(python3 -m scripts.k8s.runtime "$target") ;;
             esac
         else
             case $target in
@@ -196,7 +174,10 @@ PY
     kubectl) shift; kube "$@" ;;
     exec) shift; exec "$CONTAINER_ENGINE" exec "$@" ;;
     run) read_config; shift; exec -- "$@" ;;
-    stop) shift; exec ./stop.sh "$@" ;;
+    stop)
+        shift
+        if [[ $# == 0 || $* == all ]]; then with_lab_lock down; else with_lab_lock ./stop.sh "$@"; fi
+        ;;
     down) with_lab_lock down ;;
     *)
         echo "Usage: ./poc {images RUN_ID|install COMPONENT|up [group]|build [group|image]|test|storage|helm ...|kubectl ...|exec ...|run ...|stop ...|down}" >&2

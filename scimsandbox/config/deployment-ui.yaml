@@ -8,6 +8,9 @@ metadata:
     app.kubernetes.io/part-of: infra-poc
 spec:
   replicas: 1
+  # Flux submits Spring before the first AD sync and Keycloak realm setup.
+  # Leave room for the kubelet's next retry after OIDC discovery becomes available.
+  progressDeadlineSeconds: 1200
   selector:
     matchLabels:
       app.kubernetes.io/name: scim-server-ui-spring
@@ -71,11 +74,14 @@ spec:
               memory: 128Mi
             limits:
               memory: 512Mi
+          envFrom:
+            - secretRef:
+                name: scim-server-ui-spring-env
           env:
-            - name: APP_SCIM_API_BASE_URL
-              value: https://scim.poc.localhost:8443
             - name: APP_WEBSITE_URL
               value: https://scim.poc.localhost:8443
+            - name: APP_SCIM_API_BASE_URL
+              value: $(APP_WEBSITE_URL)
             - name: AUTH0_CLIENT_ID
               value: scim-ui
             - name: AUTH0_CLIENT_SECRET
@@ -83,7 +89,7 @@ spec:
             - name: AUTH0_ISSUER_URI
               value: https://sso.poc.localhost:8443/realms/world
             - name: AUTH0_REDIRECT_URI
-              value: https://scim.poc.localhost:8443/login/oauth2/code/auth0
+              value: $(APP_WEBSITE_URL)/login/oauth2/code/auth0
             - name: JAVA_TOOL_OPTIONS
               value: >-
                 -Xms64m -Xmx256m -XX:+UseZGC -XX:ZUncommitDelay=60 -XX:+AlwaysPreTouch
@@ -114,11 +120,6 @@ spec:
               value: '5'
             - name: SPRING_DATASOURCE_HIKARI_MINIMUMIDLE
               value: '0'
-            - name: SPRING_DATASOURCE_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: scim-server-ui-spring-env
-                  key: SPRING_DATASOURCE_PASSWORD
             - name: SPRING_DATASOURCE_URL
               value: jdbc:postgresql://postgres.poc-datastore.svc.cluster.local:5432/scim?currentSchema=scim&connectTimeout=2
             - name: SPRING_DATASOURCE_USERNAME

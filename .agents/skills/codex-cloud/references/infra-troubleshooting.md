@@ -29,7 +29,7 @@ Codex Cloud 셸과 노드 컨테이너는 서로 다른 `/dev`를 볼 수 있다
 - 여러 레이어를 포함한 빌드 단계 전체를 `RUN --mount=type=bind,from=...`으로 마운트하면 FUSE 스냅샷을 쓰더라도 BuildKit이 커널에 `overlay` 마운트를 요청할 수 있다. `mount overlay ... No such device` 오류가 나면 [Grouper 예제](../../../../grouper/image/Dockerfile)처럼 필요한 파일만 `COPY --from`으로 가져오거나 마운트할 하위 경로를 지정한다.
 - `./poc storage`에서 containerd의 콘텐츠, 스냅샷과 앱 데이터를 구분한다. `ErrImageNeverPull`이면 로컬 이미지의 태그를 확인하고 해당 이미지를 다시 빌드한다. 외부 이미지는 다이제스트로 고정한다.
 - 빌드에서 인증서 오류가 발생하면 [CA와 프록시 설정](../../../../docs/codex-cloud-k3s.md#회사-프록시-뒤에서-이미지-빌드)을 확인한다. CA 번들에는 공개 인증서만 넣는다.
-- 설정을 바꿨다면 [내보내기 목록](../../../../scripts/export-config.sh)을 확인하고 같은 서비스 묶음을 다시 기동한다. 이전 설정 사본이나 실행 중인 Pod를 직접 수정해도 다음 기동에 반영되지 않는다.
+- 설정을 바꿨다면 [내보내기 대상](../../../../scripts/export_config.py)을 확인하고 같은 서비스 묶음을 다시 기동한다. 이전 설정 사본이나 실행 중인 Pod를 직접 수정해도 다음 기동에 반영되지 않는다.
 - `./poc kubectl get events -A --sort-by=.lastTimestamp`에서 마운트와 readiness 오류를 확인한다. [시작 단계별 진단](../../../../docs/setup.md#시작-로그로-원인-찾기)에 따라 원인을 바로잡는다.
 
 ## API와 응답

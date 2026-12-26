@@ -9,7 +9,6 @@ import subprocess
 import yaml
 
 from . import permissions, roster, scim, tool_clients, tool_routes
-from .kube import oidc_secret
 
 CONFIG = Path("/run/configmaps/portal")
 STATE = Path("/var/lib/poc/kube")
@@ -22,11 +21,9 @@ OUTPUTS = ("applications.yaml", "tools.yaml", "components.yaml", "notifications.
 def read_components(source: str):
     manifest = CONFIG / "permissions.yaml"
     if source == "file":
-        # Fail on duplicate YAML keys before kubectl converts the manifests to JSON.
+        # Match only the inputs synchronized by Flux, in the order declared in the files.
         expected = permissions.load(manifest)
         roster.validate_catalog(expected)
-        subprocess.run(["kubectl", "apply", "--server-side", "--validate=strict",
-                        "-f", CONFIG / "components.yaml", "-f", CONFIG / "scim-connections.yaml", "-f", manifest], check=True)
     elif source != "cluster":
         raise ValueError("PORTAL_CATALOG_SOURCE must be file or cluster")
     response = subprocess.check_output([
@@ -153,12 +150,9 @@ def sync():
     deployed = STATE / "permissions.json"
     active = json.loads(deployed.read_bytes()) if deployed.exists() else None
     approved_apps = {row["name"]: row for row in active["requests"].values() if "client" in row} if active else {}
-    clients = {app["client"] for app in approved_apps.values()}
     if active is not None and os.environ.get("POC_GROUPER") != "true":
         # A core or SSO restart cannot check pending requests or unreturned grants.
         roster.validate_catalog(active)
-        for client in clients - {"rabbitmq"}:
-            oidc_secret(client)
         # Update client settings for approved apps while keeping their role and group bindings.
         path = STATE / "applications.yaml"
         document = yaml.safe_load(path.read_text(encoding="utf-8"))
@@ -178,10 +172,8 @@ def sync():
     files = render(data)
     # Reject invalid routes before they can become the active catalog on disk.
     if active is None or (STATE / "tools.yaml").read_text(encoding="utf-8") != files["tools.yaml"]:
-        subprocess.run(["kubectl", "apply", "--server-side", "--dry-run=server", "--validate=strict", "-f", "-"],
+        subprocess.run(["kubectl", "apply", "--server-side", "--force-conflicts", "--dry-run=server", "--validate=strict", "-f", "-"],
                        input=files["tools.yaml"].encode(), stdout=subprocess.DEVNULL, check=True)
-    for client in (clients | {app["client"] for app in data["applications"].values()}) - {"rabbitmq"}:
-        oidc_secret(client)
     if active is None:
         # An initial installation has no existing grants or routes to preserve.
         for name, contents in files.items():

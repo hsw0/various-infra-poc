@@ -4,8 +4,8 @@ cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 
 fixture=$(mktemp -d)
 trap 'rm -rf "$fixture"' EXIT
-mkdir "$fixture/full" "$fixture/roundtrip"
-bash scripts/export-config.sh "$fixture/full"
+snapshot=$(python3 scripts/export_config.py "$fixture/source")
+mv "$snapshot" "$fixture/full"
 test -x "$fixture/full/bootstrap/bin/poc-init"
 test -x "$fixture/full/bootstrap/bin/poc-runtime"
 
@@ -16,8 +16,8 @@ from pathlib import Path
 from scripts.k8s import manifests
 
 config = Path(sys.argv[1]).resolve()
-# Toolbox applies every exported gateway policy recursively. Never send it controller
-# values, CRDs, RBAC or certificates. Catch a missing allowlist entry for a new route.
+# Flux manages the exported Gateway policies separately from controller values,
+# CRDs, RBAC and certificates. Catch a missing allowlist entry for a new route.
 gateway = Path("gateway/config")
 policies = {p for p in gateway.glob("*/*.yml") if p.parent.name not in {"controller", "crds", "infrastructure"}}
 policies.remove(gateway / "observability/headlamp.yml")  # Released with the Headlamp Service by Helm.
@@ -34,59 +34,70 @@ settings = config / "backstage/mounts"
 assert {str(p.relative_to(settings)) for p in settings.rglob("*") if p.is_file()} == {
     "app-config.backend.yaml", "app-config.integrations.yaml", "examples/catalog.yaml", "postgres/init.sql"
 }
-checked = set()
+import yaml
+maps = {}
+for path in config.glob("*/kustomization.yaml"):
+    for generator in yaml.safe_load(path.read_bytes())["configMapGenerator"]:
+        files = {}
+        for entry in generator["files"]:
+            key, _, filename = entry.rpartition("=")
+            files[key or Path(filename).name] = path.parent / filename
+        assert len(files) == len(generator["files"]) and all(p.is_file() for p in files.values())
+        maps[generator["namespace"], generator["name"]] = files
 for name in manifests.WORKLOAD_FILES:
     spec = manifests.template(name)["spec"]["template"]["spec"]
-    namespace = manifests.namespace_for(name)
-    maps = {cm["metadata"]["name"]: cm["data"] for cm in manifests.public_configmaps(spec, namespace, config)}
-    checked.update(maps)
     for volume in spec["volumes"]:
-        if "hostPath" in volume:
-            assert volume["hostPath"]["path"].startswith("/var/lib/poc/")
         ref = volume.get("configMap", {})
-        if ref.get("name") in maps:
-            assert maps[ref["name"]].keys() == {item["key"] for item in ref["items"]}
+        files = maps.get((manifests.namespace_for(name), ref.get("name")))
+        if files and "items" in ref:
+            assert files.keys() == {item["key"] for item in ref["items"]}, name
         if ref.get("name") == "scim-sql":
-            init = maps["scim-sql"]["init.sql"]
-            includes = {line.split()[1] for line in init.splitlines() if line.startswith("\\ir ")}
+            includes = {line.split()[1] for line in files["init.sql"].read_text().splitlines() if line.startswith("\\ir ")}
             mounted = {item["path"] for item in ref["items"] if item["path"].startswith("schema/")}
             assert includes == mounted, includes ^ mounted
-assert checked == manifests.CONFIG_SOURCES.keys()
 PY
 
 mkdir "$fixture/full/scripts" "$fixture/full/.local"
-cp scripts/export-config.sh "$fixture/full/scripts/"
+cp scripts/export_config.py "$fixture/full/scripts/"
+git -C "$fixture/full" init -q
+git -C "$fixture/full" add .
 printf 'local scratch\n' >"$fixture/full/.local/demo-accounts"
 printf 'private scratch\n' >"$fixture/full/ad/mounts/private.key"
 printf 'private scratch\n' >"$fixture/full/backstage/mounts/app-config.local.yaml"
-bash "$fixture/full/scripts/export-config.sh" "$fixture/roundtrip"
+snapshot=$(cd "$fixture/full" && python3 scripts/export_config.py "$fixture/archive")
+mv "$snapshot" "$fixture/roundtrip"
 test ! -e "$fixture/roundtrip/.local"
 test ! -e "$fixture/roundtrip/ad/mounts/private.key"
 test ! -e "$fixture/roundtrip/backstage/mounts/app-config.local.yaml"
 
 keycloak_clients=keycloak/mounts/realms/world/clients
-mkdir "$fixture/client-deploy"
-git -C "$fixture/full" init -q
 printf 'realm: world\nclients: []\n' >"$fixture/full/$keycloak_clients/new-app.yaml"
 git -C "$fixture/full" add -- "$keycloak_clients"
 printf 'private scratch\n' >"$fixture/full/$keycloak_clients/local-only.yaml"
-bash "$fixture/full/scripts/export-config.sh" "$fixture/client-deploy"
+snapshot=$(cd "$fixture/full" && python3 scripts/export_config.py "$fixture/archive")
+mv "$snapshot" "$fixture/client-deploy"
 test -f "$fixture/client-deploy/$keycloak_clients/new-app.yaml"
 test ! -e "$fixture/client-deploy/$keycloak_clients/local-only.yaml"
-python3 - "$fixture/client-deploy" <<'PY'
+ln -s client-deploy "$fixture/snapshot-link"
+python3 - "$fixture/snapshot-link" <<'PY'
 import sys
+import yaml
 from pathlib import Path
+from scripts.k8s import flux, plan
 
-from scripts.k8s import manifests
-
-config = Path(sys.argv[1]).resolve()
-pod = manifests.template("keycloak")["spec"]["template"]["spec"]
-configmap, = manifests.public_configmaps(pod, "keycloak", config)
-volume = next(v["configMap"] for v in pod["volumes"] if v["name"] == "run-configmaps-keycloak")
-path = "realms/world/clients/new-app.yaml"
-assert {"key": "client.new-app.yaml", "path": path} in volume["items"]
-assert configmap["data"]["client.new-app.yaml"] == (config / "keycloak/mounts" / path).read_text()
-assert "client.local-only.yaml" not in configmap["data"]
+files = plan.configuration(Path(sys.argv[1]))
+root = yaml.safe_load(files[flux.directory("configuration") + "/kustomization.yaml"])
+names = {Path(p).name for p in root["configMapGenerator"][0]["files"]}
+assert "new-app.yaml" in names and "local-only.yaml" not in names
+client = Path(sys.argv[1]) / "keycloak/mounts/realms/world/clients/new-app.yaml"
+client.unlink()
+client.symlink_to("local-only.yaml")
+try:
+    plan.configuration(Path(sys.argv[1]))
+except ValueError as exc:
+    assert "Invalid public config" in str(exc)
+else:
+    raise AssertionError("published an untracked file through a symlink")
 PY
 
 (
@@ -141,7 +152,7 @@ PY
 
 mv "$fixture/full/ad/mounts/staff.psv" "$fixture/full/ad/mounts/staff.original.psv"
 ln -s ../../.local/demo-accounts "$fixture/full/ad/mounts/staff.psv"
-if bash "$fixture/full/scripts/export-config.sh" >"$fixture/blocked.tar" 2>"$fixture/blocked.log"; then
+if (cd "$fixture/full" && python3 scripts/export_config.py "$fixture/archive") >"$fixture/blocked.tar" 2>"$fixture/blocked.log"; then
   printf 'Export followed a symlink in place of an allowlisted file.\n' >&2
   exit 1
 fi

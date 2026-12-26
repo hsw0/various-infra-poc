@@ -7,14 +7,15 @@ import sys
 
 from ldap3 import BASE, MODIFY_REPLACE, NONE, Connection, Server
 
-from bootstrap.directory import ACCOUNT_DISABLED, GROUPS, NORMAL_ACCOUNT, PEOPLE, SECRETS, directory_tls
+from bootstrap.directory import ACCOUNT_DISABLED, GROUPS, NORMAL_ACCOUNT, PEOPLE, directory_tls
+from bootstrap.kube import generated
 
 label, = sys.argv[1:]
 base = "OU=World,DC=directory,DC=poc,DC=test"
 if not re.fullmatch(r"guid[0-9a-f]{12}", label) or (PEOPLE, GROUPS) != ("OU=Users," + base, "OU=Groups," + base):
     sys.exit("Expected a temporary account in the demo directory")
 
-settings = dict(line.split("=", 1) for line in (SECRETS / "ad.env").read_text().splitlines())
+settings = generated("directory-init", "toolbox")
 tls = directory_tls()
 server = Server("dc.directory.poc.test", use_ssl=True, tls=tls, get_info=NONE, connect_timeout=10)
 dns = {"user": f"CN={label},{PEOPLE}", "group": f"CN=g{label},{GROUPS}"}
@@ -35,7 +36,7 @@ def remove(kind):
     db.delete(dns[kind])
 
 
-with Connection(server, "Administrator@directory.poc.test", settings["ADMINPASS"], auto_bind=True,
+with Connection(server, "Administrator@directory.poc.test", settings["ADMINPASS"].decode(), auto_bind=True,
                 raise_exceptions=True, auto_referrals=False, check_names=False) as db, ExitStack() as cleanup:
     # No password, no login and no application role. The only membership is a temporary distribution group.
     email = label + "@xwf.example.org"

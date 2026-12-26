@@ -7,13 +7,12 @@ import os
 import subprocess
 import tempfile
 import unittest
-from argparse import Namespace
 from pathlib import Path
 from unittest.mock import patch
 
 import yaml
 
-from scripts.k8s import engine, flux, images, manifests, upstream
+from scripts.k8s import engine, flux, images, manifests, plan, upstream
 from scripts.k3s.build import CONTEXTS, build
 from scripts.k8s.manifests import GROUPS, image_refs, services, workload
 
@@ -31,7 +30,6 @@ def helm_resources(name, values):
             upstream.CHARTS[name],
             "--skip-tests",
             "--skip-crds",
-            *upstream.chart_flags(name),
             "--values",
             "-",
         ],
@@ -41,23 +39,12 @@ def helm_resources(name, values):
     return [obj for obj in yaml.safe_load_all(content) if obj]
 
 
-def credentials_for(name):
-    containers = manifests.template(name)["spec"]["template"]["spec"]["containers"]
-    return {
-        "POC_" + var["valueFrom"]["secretKeyRef"]["key"]: "test-sentinel"
-        for container in containers
-        for var in container.get("env", [])
-        if "secretKeyRef" in var.get("valueFrom", {})
-    }
-
-
 class NativeResources(unittest.TestCase):
     def test_openbao_chart_renders_vault_names(self):
         target = "openbao"
         namespace = "vault"
         self.assertIn("vault", GROUPS[target])
         self.assertEqual(manifests.namespace_for("vault"), namespace)
-        self.assertIn("quay.io/openbao/openbao:", image_refs(target)["vault"])
         chart = helm_resources("vault", manifests.chart_values("vault", {"aliases": []}))
         server = next(obj for obj in chart if obj["kind"] == "StatefulSet")
         service = next(obj for obj in chart if obj["kind"] == "Service" and obj["metadata"]["name"] == "vault")
@@ -73,6 +60,7 @@ class NativeResources(unittest.TestCase):
         self.assertIn(tls["spec"]["validation"]["hostname"], cert["spec"]["dnsNames"])
         pod = server["spec"]["template"]["spec"]
         installer, = pod["initContainers"]
+        self.assertIn("quay.io/openbao/openbao:", installer["image"])
         self.assertEqual(installer["image"], pod["containers"][0]["image"])
         config = next(o for o in chart if o["kind"] == "ConfigMap" and o["metadata"]["name"] == "vault-config")
         hcl = config["data"]["extraconfig-from-values.hcl"]
@@ -99,7 +87,11 @@ class NativeResources(unittest.TestCase):
                         continue
                     spec = obj["spec"]
                     if obj["kind"] == "RabbitmqSource":
+                        self.assertEqual(spec["rabbitmqClusterReference"],
+                                         {"namespace": obj["metadata"]["namespace"],
+                                          "connectionSecret": {"name": obj["metadata"]["name"] + "-consumer"}})
                         spec = spec["rabbitmqResourcesConfig"]
+                        self.assertTrue(spec["predeclared"])
                     elif obj["kind"] not in {"Binding", "Exchange", "Permission", "Queue"}:
                         continue
                     self.assertEqual(spec["vhost"], "world", obj["metadata"])
@@ -133,7 +125,9 @@ class NativeResources(unittest.TestCase):
     def test_grouper_http_probes_check_only_required_dependencies(self):
         for name, readiness_type in (("grouper-web", "db"), ("grouper-worker", "trivial")):
             with self.subTest(workload=name):
-                container, = manifests.template(name)["spec"]["template"]["spec"]["containers"]
+                spec = manifests.template(name)["spec"]
+                self.assertGreater(spec["progressDeadlineSeconds"], 600)
+                container, = spec["template"]["spec"]["containers"]
                 self.assertEqual(container["startupProbe"]["httpGet"]["path"], "/grouper/status?diagnosticType=db")
                 self.assertEqual(container["livenessProbe"]["httpGet"]["path"], "/grouper/status?diagnosticType=trivial")
                 self.assertEqual(container["readinessProbe"]["httpGet"]["path"],
@@ -146,11 +140,20 @@ class NativeResources(unittest.TestCase):
                 if not doc or "kind" not in doc:
                     continue
                 for obj in doc["items"] if doc["kind"] == "List" else [doc]:
-                    self.assertNotIn(obj["kind"], {"Secret", "EndpointSlice"}, path)
+                    self.assertNotEqual(obj["kind"], "EndpointSlice", path)
+                    if obj["kind"] == "Secret":
+                        for value in obj.get("data", {}).values():
+                            self.assertRegex(value, r"^\${[A-Z][A-Z0-9_]*}$", path)
+                        self.assertFalse(obj.get("stringData", {}).keys() - {"username", "uri", "port", "caSecretName"}, path)
                     if "metadata" not in obj:
                         continue
                     meta = obj["metadata"]
-                    key = obj["kind"], meta.get("namespace"), meta["name"]
+                    name = meta["name"]
+                    if obj["kind"] == "Job":
+                        stage = path.stem.removeprefix("init-")
+                        self.assertEqual(engine.JOBS[stage], str(path.relative_to(ROOT)))
+                        name = name.replace("${STAGE}", stage)
+                    key = obj["kind"], meta.get("namespace"), name
                     self.assertNotIn(key, keys, path)
                     keys.add(key)
         self.assertEqual(upstream.CRDS, ("gateway-api-crds", "envoy-gateway-crds", "cert-manager-crds", "external-secrets-crds"))
@@ -264,15 +267,12 @@ class NativeResources(unittest.TestCase):
         self.assertEqual(aliases[ips["ad"]], ["dc.directory.poc.test"])
         self.assertEqual(aliases[ips["toolbox"]], ["toolbox.directory.poc.test"])
         self.assertIn("sso.poc.localhost", aliases[ips["gateway"]])
-        with (
-            patch.object(engine, "STATE", unittest.mock.Mock(read_text=lambda: json.dumps(lab))),
-            patch.object(engine, "output", return_value="public-ca"),
-            patch.object(engine, "run") as run,
-        ):
-            engine.configure_api()
+        with patch.object(engine, "run") as run:
+            engine.configure_api(lab["aliases"], "public-ca\n")
         self.assertEqual(run.call_args.args[0][-2:], [ips["gateway"], "sso.poc.localhost"])
         (rule,) = json.loads(run.call_args.kwargs["input"])["jwt"]
         self.assertEqual(rule["issuer"]["certificateAuthority"], "public-ca\n")
+        self.assertEqual(rule["issuer"]["url"], "https://sso.poc.localhost:8443/realms/world")
         self.assertEqual(rule["issuer"]["audiences"], ["kubernetes"])
         self.assertEqual(rule["claimMappings"]["username"]["prefix"], "idp:")
 
@@ -297,6 +297,38 @@ class NodeRuntime(unittest.TestCase):
         self.assertEqual(tracked, set(core) | set(sso))
         flux.commit(flux.remove(["keycloak"]))
         self.assertEqual(flux.git("rev-parse", "HEAD^{tree}"), flux.git("rev-parse", first + "^{tree}"))
+
+    def test_smaller_start_keeps_notifications_until_backstage_stops(self):
+        subprocess.run(["git", "init", "-q", "--bare", "--initial-branch=cluster", flux.REPO], check=True)
+
+        def start(target, *, reset=False):
+            images = image_refs(target)
+            lab = {"target": target, "images": images, "aliases": [], "portal": engine.portal_notifications(images)}
+            files = plan.messaging(lab)
+            for name in ("backstage", "relay"):
+                if name in images:
+                    files.update(plan.workload(name, lab, {}))
+            flux.commit(files, reset=reset)
+            return files[flux.directory("relay") + "/resources.yaml"]
+
+        start("backstage", reset=True)
+        relay = start("rabbitmq")
+        self.assertIn(b"--portal", relay)
+        self.assertIn(b"serviceAccountToken", relay)
+        self.assertIn(b"portal-notifications-user-credentials", relay)
+        sources = flux.git("show", "HEAD:resources/portal/portal-notifications/resources.yaml")
+        self.assertCountEqual([obj["kind"] for obj in yaml.safe_load_all(sources)], ["RabbitmqSource", "PingSource"])
+        self.assertTrue(json.loads(flux.git("show", "HEAD:sync/portal-notifications.yaml"))["spec"]["prune"])
+        self.assertFalse(json.loads(flux.git("show", "HEAD:sync/rabbitmq-topology.yaml"))["spec"]["prune"])
+        with patch.object(flux, "publish", side_effect=lambda files, **_: flux.commit(files)):
+            flux.replicas(["backstage"], 0)
+        tracked = flux.git("ls-tree", "-r", "--name-only", "HEAD")
+        self.assertNotIn("portal-notifications", tracked)
+        self.assertIn("sync/slack-notifications.yaml", tracked)
+        self.assertIn("grouper-portal", flux.git("show", "HEAD:resources/rabbitmq/rabbitmq-topology/resources.yaml"))
+        relay = start("rabbitmq")
+        self.assertNotIn(b"--portal", relay)
+        self.assertNotIn(b"serviceAccountToken", relay)
 
     def test_wait_rejects_previous_git_origins_and_stale_ready_conditions(self):
         origin = "cluster@sha1:abc"
@@ -323,28 +355,6 @@ class NodeRuntime(unittest.TestCase):
             flux.reconcile("abc", ["app"])
             self.assertEqual(read.call_count, 4)
 
-    def test_runtime_secrets_cannot_be_published_even_inside_a_list(self):
-        secret = manifests.resource("Secret", "private", namespace="tests", data={"key": "sensitive"})
-        plaintext = manifests.resource("Secret", "private", namespace="tests", stringData={"password": "sensitive"})
-        for obj in (secret, plaintext, {"kind": "List", "items": [secret]}):
-            with self.assertRaisesRegex(ValueError, "Secrets"):
-                flux.group("tests", [obj])
-        with self.assertRaisesRegex(ValueError, "CRD"):
-            flux.group("tests", json.dumps(plaintext).encode())
-
-    def test_flux_bootstrap_leaves_room_for_an_operator_rollout(self):
-        def cpu(deployment):
-            container, = deployment["spec"]["template"]["spec"]["containers"]
-            return int(container["resources"]["requests"]["cpu"].removesuffix("m"))
-
-        controllers = [obj for obj in flux.controllers() if obj["kind"] == "Deployment"]
-        server, = [obj for obj in flux.read("flux/config/git.yaml") if obj["kind"] == "Deployment"]
-        operators = [obj for obj in manifests.rabbitmq_operators() if obj["kind"] == "Deployment"]
-        self.assertEqual(len(controllers), 4)
-        self.assertEqual(len(operators), 2)
-        # The existing 4-vCPU deployment can have just 100m left before Flux starts.
-        self.assertLessEqual(cpu(server) + sum(map(cpu, controllers)) + max(map(cpu, operators)), 100)
-
     def test_macos_and_linux_helm_binaries_do_not_share_a_cache_entry(self):
         engine.node_arch.cache_clear()
         self.addCleanup(engine.node_arch.cache_clear)
@@ -363,62 +373,149 @@ class NodeRuntime(unittest.TestCase):
     def test_prepare_blocks_a_second_writer_before_applying_manifests(self):
         with (
             patch.object(engine, "output", side_effect=["", "deployment.apps/postgres"]) as get,
-            patch.object(engine, "apply") as apply,
+            patch.object(flux, "publish") as apply,
             self.assertRaisesRegex(SystemExit, r"postgres.*\./stop\.sh"),
         ):
             engine.prepare("sso")
         self.assertIn("deployment/postgres", get.call_args.args[0])
         apply.assert_not_called()
 
-    def test_deploy_takes_ownership_only_of_declared_workloads(self):
-        config = {"kind": "ConfigMap", "metadata": {"name": "keycloak-config"}}
-        workload = {"kind": "Deployment", "metadata": {"name": "keycloak"}}
-        with (
-            patch.object(engine, "STATE") as state,
-            patch.object(engine, "config_root", return_value=ROOT),
-            patch.object(manifests, "workload", return_value=[config, workload]),
-            patch.object(engine, "bind_runtime_volumes"),
-            patch.object(engine, "run") as run,
-        ):
-            state.read_text.return_value = "{}"
-            engine.deploy(Namespace(names=["keycloak"], wait=False, timeout=90))
-        config_call, workload_call = run.call_args_list
-        self.assertEqual(json.loads(config_call.kwargs["input"])["items"], [config])
-        self.assertEqual(json.loads(workload_call.kwargs["input"])["items"], [workload])
-        self.assertNotIn("--force-conflicts", config_call.args[0])
-        self.assertIn("--force-conflicts", workload_call.args[0])
+    def test_runtime_secrets_cannot_be_published_even_inside_a_list(self):
+        secret = manifests.resource("Secret", "private", namespace="tests", data={"key": "sensitive"})
+        plaintext = manifests.resource("Secret", "private", namespace="tests", stringData={"password": "sensitive"})
+        for obj in (secret, plaintext, {"kind": "List", "items": [secret]}):
+            with self.assertRaisesRegex(ValueError, "Secrets"):
+                flux.group("tests", [obj])
+        with self.assertRaisesRegex(ValueError, "CRD"):
+            flux.group("tests", json.dumps(plaintext).encode())
 
-    def test_chart_install_only_prepares_namespaces_when_called_standalone(self):
-        for args, expected in (
-            (("cert-manager",), set()),
-            (("--standalone", "cert-manager"), {"cert-manager"}),
-            (("--standalone", "headlamp"), {"headlamp", "poc-gateway"}),
-        ):
+    def test_openbao_does_not_replace_a_lost_seal_on_a_populated_volume(self):
+        with (patch.object(engine, "output", side_effect=["", "persistentvolumeclaim/data-vault-0"]),
+              patch.object(engine, "run") as create, self.assertRaisesRegex(SystemExit, "Restore.*vault-seal")):
+            engine.prepare_openbao()
+        create.assert_not_called()
+
+    def test_rabbitmq_gets_only_the_public_root_from_flux(self):
+        cert = "-----BEGIN CERTIFICATE-----\nYWJj\n-----END CERTIFICATE-----\n"
+        with patch.object(engine, "public_ca", return_value={
+            "kind": "ClusterTrustBundle", "spec": {"trustBundle": cert},
+        }):
+            files, _ = engine.trust()
+        sync = yaml.safe_load(files["sync/trust.yaml"])["spec"]
+        bundle = sync["postBuild"]["substitute"]["GATEWAY_CA"]
+        *_, ca = yaml.safe_load_all(files["resources/cert-manager/trust/resources.yaml"])
+        self.assertEqual(ca["metadata"], {"name": "rabbitmq-ca", "namespace": "rabbitmq"})
+        self.assertEqual(ca["data"], {"ca.crt": "${GATEWAY_CA}"})
+        self.assertEqual(base64.b64decode(bundle).decode(), cert)
+
+    def test_removed_templates_disappear_from_the_next_artifact(self):
+        files = flux.application_secrets()
+        paths = [path for path in files if path.startswith("resources/")]
+        path, = paths
+        self.assertIn("ad-env", {obj["metadata"]["name"] for obj in yaml.safe_load_all(files[path])})
+        with patch.object(flux.subprocess, "check_output", return_value="postgres/config/credentials.yaml\n"):
+            updated = flux.application_secrets()
+        self.assertEqual(updated.keys(), files.keys())
+        self.assertEqual(list(yaml.safe_load_all(updated[path])), list(flux.read("postgres/config/credentials.yaml")))
+
+    def test_only_catalog_jobs_wait_for_credentials_in_the_same_revision(self):
+        for stage in engine.JOBS:
             with (
-                self.subTest(args=args),
-                patch.object(engine, "apply") as apply,
-                patch.object(engine, "install_chart") as chart,
+                self.subTest(stage=stage),
+                patch.dict(os.environ, {"RENEW_POC_KEYS": "0"}),
+                patch.object(engine, "output", return_value='{"directories": {}, "requests": {}}'),
+                patch.object(flux, "publish") as publish,
             ):
-                engine.main("install", *args)
-                chart.assert_called_once_with(args[-1])
-                if expected:
-                    apply.assert_called_once()
-                    self.assertEqual({obj["metadata"]["name"] for obj in apply.call_args.args[0]}, expected)
+                engine.provision(stage)
+                files, = publish.call_args.args
+                spec = yaml.safe_load(files[f"sync/init-{stage}.yaml"])["spec"]
+                if stage in {"catalog", "promote"}:
+                    self.assertEqual(spec["dependsOn"], [{"name": "catalog-secrets", "namespace": "external-secrets"}])
                 else:
-                    apply.assert_not_called()
+                    self.assertNotIn("dependsOn", spec)
 
-    def test_smaller_start_keeps_notifications_until_backstage_stops(self):
-        with patch.object(engine, "output", side_effect=["1", "0", ""]) as get:
-            self.assertTrue(engine.portal_notifications(image_refs("backstage")))
-            self.assertTrue(engine.portal_notifications(image_refs("rabbitmq")))
-            self.assertFalse(engine.portal_notifications(image_refs("rabbitmq")))
-            self.assertFalse(engine.portal_notifications(image_refs("rabbitmq")))
-            self.assertIn("jsonpath={.spec.replicas}", get.call_args.args[0])
-        with patch.object(engine, "output", return_value="installed"), patch.object(engine, "run") as run:
-            engine.stop_notification_sources(["backstage"])
-            self.assertEqual(run.call_args.args[0][-2:], ["-f", "-"])
-            sources = yaml.safe_load_all(run.call_args.kwargs["input"])
-            self.assertCountEqual([s["metadata"]["name"] for s in sources], ["portal-notifications", "grouper-portal"])
+    def test_database_job_selects_only_schemas_for_the_requested_apps(self):
+        job, = flux.read(engine.JOBS["database"])
+        db, = job["spec"]["template"]["spec"]["containers"]
+        script, = db["args"]
+        # Run the real selection logic without writing to a live database.
+        script = 'psql() { echo "${!#}"; }\n' + script.replace("/run/scim-directories.json", "/dev/null")
+        common = {"grouper/init.sql", "keycloak/init.sql"}
+        portal = common | {"grouper/relay.sql", "scim/init.sql"}
+        for target, expected in (
+            ("sso", common), ("gateway-tests", common), ("grouper", portal),
+            ("backstage", portal | {"backstage/init.sql"}),
+            ("vaultwarden", portal | {"vaultwarden/init.sql"}),
+            ("all", portal | {"backstage/init.sql", "vaultwarden/init.sql"}),
+        ):
+            lab = {"target": target, "images": image_refs(target), "aliases": []}
+            files = plan.workload("toolbox", lab, {})
+            settings, _ = yaml.safe_load_all(files[flux.directory("toolbox") + "/resources.yaml"])
+            result = subprocess.check_output(["bash", "-euc", script], text=True,
+                                             env={**os.environ, **settings["data"], "STAGE": "database"})
+            self.assertCountEqual(result.splitlines(), expected, target)
+
+    def test_all_profiles_publish_their_apps_before_database_provisioning(self):
+        # The dependency graph must be closed even on a fresh, small Cloud cluster.
+        with tempfile.TemporaryDirectory() as tmp:
+            config = Path(subprocess.check_output(["python3", "scripts/export_config.py", tmp],
+                                                  text=True, cwd=ROOT).strip())
+            for target in ("toolbox", "core", "sso", "all"):
+                lab = {"images": image_refs(target), "aliases": [], "target": target, "portal": target == "all"}
+                files = plan.applications(lab, config, {})
+                if "relay" in GROUPS[target]:
+                    files.update(plan.messaging(lab))
+                sync = {}
+                for path, data in files.items():
+                    if path.startswith("sync/"):
+                        obj = yaml.safe_load(data)
+                        name = Path(path).stem
+                        self.assertEqual(obj["metadata"], {"name": name, "namespace": flux.namespace(name)})
+                        self.assertNotEqual(obj["metadata"]["namespace"], "flux-system")
+                        self.assertTrue(any(key.startswith(flux.directory(name) + "/") for key in files))
+                        sync[name] = obj["spec"]
+                for name in lab["images"].keys() & manifests.WORKLOAD_FILES.keys():
+                    self.assertNotIn("suspend", sync[name])
+                    self.assertNotIn("dependsOn", sync[name])
+                    self.assertEqual(sync[name].get("wait", False), name == "mock-metrics")
+                for name, spec in sync.items():
+                    self.assertEqual(spec["sourceRef"], {"name": name, "kind": "ExternalArtifact"})
+                    for dep in spec.get("dependsOn", []):
+                        self.assertIn(dep["name"], sync.keys() | {"foundation", "controllers", "crds"})
+                        self.assertEqual(dep.get("namespace", flux.namespace(name)), flux.namespace(dep["name"]))
+                self.assertEqual("vault" in sync, target == "all")
+                self.assertEqual("keycloak" in sync, target in {"all", "sso"})
+                self.assertEqual("rabbitmq" in sync, target == "all")
+
+    def test_flux_bootstrap_leaves_room_for_an_operator_rollout(self):
+        def cpu(deployment):
+            container, = deployment["spec"]["template"]["spec"]["containers"]
+            return int(container["resources"]["requests"]["cpu"].removesuffix("m"))
+
+        controllers = [obj for obj in flux.controllers() if obj["kind"] == "Deployment"]
+        server, = [obj for obj in flux.read("flux/config/git.yaml") if obj["kind"] == "Deployment"]
+        files = plan.messaging({"target": "all", "images": image_refs("all"), "aliases": [], "portal": True})
+        operators = [obj for obj in yaml.safe_load_all(files["resources/rabbitmq-system/rabbitmq-operators/resources.yaml"])
+                     if obj["kind"] == "Deployment"]
+        self.assertEqual(len(controllers), 4)
+        self.assertEqual(len(operators), 2)
+        # The existing 4-vCPU deployment can have just 100m left before Flux starts.
+        self.assertLessEqual(cpu(server) + sum(map(cpu, controllers)) + max(map(cpu, operators)), 100)
+
+    def test_flux_keeps_chart_bytes_and_helm_release_identity(self):
+        files = flux.release("cert-manager", manifests.chart_values("cert-manager", None))
+        spec = json.loads(files["resources/gitops/controllers/cert-manager.yaml"])["spec"]
+        self.assertEqual(spec["releaseName"], "cert-manager")
+        self.assertEqual(spec["targetNamespace"], spec["storageNamespace"])
+        chart = spec["chart"]["spec"]
+        self.assertEqual(chart["sourceRef"], {"kind": "GitRepository", "name": "workspace", "namespace": "gitops"})
+        self.assertEqual(files[chart["chart"].removeprefix("./")], upstream.chart("cert-manager").read_bytes())
+        self.assertEqual(spec["driftDetection"]["mode"], "enabled")
+        self.assertIn("postRenderers", spec)
+        collector = flux.release("otel-collector", {})
+        spec = json.loads(collector[flux.directory("otel-collector") + "/otel-collector.yaml"])["spec"]
+        for action in ("install", "upgrade"):
+            self.assertTrue(spec[action]["disableTakeOwnership"])
 
     def test_shutdown_stops_gateway_controller_first_and_preserves_other_dependencies(self):
         obj = {"spec": {"selector": {"matchLabels": {"app.kubernetes.io/name": "example"}}}}
@@ -442,57 +539,62 @@ class NodeRuntime(unittest.TestCase):
             with (
                 patch.object(engine, "output", return_value=json.dumps({"spec": {"replicas": replicas}})),
                 patch.object(engine, "run") as run,
-                patch.object(engine, "config_root", return_value=ROOT),
-                patch.object(engine, "STATE") as state,
+                patch.object(flux, "replicas", return_value=[]),
             ):
-                state.read_text.return_value = "{}"
-                engine.deploy(Namespace(names=["rls"], wait=True, timeout=90))
-            commands = [call.args[0][len(engine.KUBECTL) :] for call in run.call_args_list]
-            self.assertTrue(all(cmd[:2] == ["-n", "envoygateway-system"] for cmd in commands))
-            self.assertEqual(
-                [cmd[2] for cmd in commands], ["wait", "scale", "rollout"] if not replicas else ["wait", "rollout"]
-            )
-            if not replicas:
-                self.assertEqual(commands[1][3:], ["deployment/rls", "--replicas=1"])
+                engine.scale("start", ["rls"])
+            if replicas:
+                run.assert_not_called()
+            else:
+                self.assertEqual(run.call_args.args[0][-5:], [
+                    "-n", "envoygateway-system", "scale", "deployment/rls", "--replicas=1",
+                ])
 
     def test_bootstrap_volume_changes_trigger_a_rollout_before_exec(self):
         deployment = manifests.template("grouper-web")
-        with patch.object(engine, "output", return_value="84\n97") as get:
-            engine.bind_runtime_volumes(deployment)
-        query = get.call_args.args[0]
-        self.assertIn("configmap/grouper-catalog", query)
-        self.assertIn("secret/grouper-credentials", query)
-        self.assertNotIn("configmap/grouper-config", query)
-        self.assertIn("custom-columns=VERSION:.metadata.resourceVersion", query)
+        plan.bind_runtime_volumes(deployment, {
+            ("grouper", "ConfigMap", "grouper-catalog"): "84",
+            ("grouper", "ConfigMap", "grouper-connections"): "90",
+            ("grouper", "ConfigMap", "grouper-settings"): "91",
+            ("grouper", "Secret", "grouper-credentials"): "97",
+            ("grouper", "Secret", "grouper-env"): "98",
+            ("grouper", "Secret", "grouper-provisioning"): "99",
+        })
         annotations = deployment["spec"]["template"]["metadata"]["annotations"]
-        self.assertEqual(annotations["poc.localhost/runtime-versions"], "84,97")
+        self.assertEqual(annotations["poc.localhost/runtime-versions"], "84,90,-,91,97,98,99")
 
-    def test_crd_readiness_is_scoped_to_the_given_release(self):
-        applied = b"customresourcedefinition.apiextensions.k8s.io/example.test\nvalidatingadmissionpolicy.admissionregistration.k8s.io/check\n"
-        with patch.object(subprocess, "check_output", return_value=applied), patch.object(engine, "run") as run:
-            engine.install_crds("test", b"release")
-        self.assertEqual(run.call_args.args[0][-2:], [applied.splitlines()[0].decode(), "--timeout=90s"])
-        self.assertNotIn("--all", run.call_args.args[0])
+    def test_foundation_uses_mirror_prune_to_keep_storage(self):
+        files = plan.foundation("sso")
+        sync = json.loads(files["sync/foundation.yaml"])["spec"]
+        self.assertFalse(sync["prune"])
+        self.assertNotIn("deletionPolicy", sync)
+        self.assertIn("resources/gitops/foundation/postgres-data.yaml", files)
+        self.assertNotIn("wait", sync)
 
-    def test_registry_pulls_skip_cached_and_duplicate_references(self):
-        digest = "@sha256:" + "1" * 64
-        repo = "registry.example.org:5000/example"
-        refs = {
-            "one": repo + ":v1" + digest,
-            "two": repo + digest,
-            "cached": "registry.example.org/cached:v2" + digest,
-            "local": "localhost/app:v1",
-        }
-        cached = {"registry.example.org/cached" + digest: "a", "localhost/app:v1": "b"}
-        with patch.object(manifests, "image_refs", return_value=refs), patch.object(engine, "run") as run:
-            images = engine.prepare_images("all", cached)
-        self.assertEqual(images["one"], images["two"])
-        run.assert_called_once_with([*engine.NODE, "crictl", "pull", repo + digest], stdin=subprocess.DEVNULL)
+    def test_small_profiles_share_access_and_certificates_without_allocating_app_storage(self):
+        small, full = plan.foundation("core"), plan.foundation("all")
+        resources = "resources/gitops/foundation/resources.yaml"
+        self.assertEqual(small[resources], full[resources])
+        self.assertNotIn("resources/gitops/foundation/postgres-data.yaml", small)
+        objects = list(yaml.safe_load_all(small[resources]))
+        self.assertFalse({"Deployment", "StatefulSet", "PersistentVolumeClaim"} & {o["kind"] for o in objects})
+        self.assertIn(("ServiceAccount", "vault"), {(o["kind"], o["metadata"].get("namespace")) for o in objects})
+        certificates = plan.certificates()["resources/cert-manager/certificates/resources.yaml"]
+        namespaces = {obj["metadata"]["namespace"] for obj in yaml.safe_load_all(certificates)
+                      if obj["kind"] == "Certificate"}
+        self.assertTrue({"ad", "rabbitmq", "vault", "poc-gateway"} <= namespaces)
 
-    def test_missing_local_image_fails_before_a_registry_pull(self):
-        with patch.object(engine, "run") as run, self.assertRaisesRegex(SystemExit, "Missing local image"):
-            engine.prepare_images("all", {})
-        run.assert_not_called()
+    def test_rebuilt_local_images_change_the_pod_template(self):
+        ref = image_refs("toolbox")["toolbox"]
+        cache = {"images": [{"repoTags": [ref, "localhost/unused:tag"], "id": "new-image"}]}
+        with patch.dict(os.environ, {"POC_IMAGES": "local"}), patch.object(engine, "output", return_value=json.dumps(cache)):
+            refs, revisions = engine.prepare_images("toolbox")
+            self.assertEqual(revisions, {ref: "new-image"})
+            lab = {"target": "toolbox", "images": refs, "aliases": [], "revisions": revisions}
+            tpl = workload("toolbox", lab)["spec"]["template"]
+            self.assertEqual(tpl["metadata"]["annotations"]["poc.localhost/toolbox-image"], "new-image")
+            self.assertEqual(tpl["spec"]["containers"][0]["imagePullPolicy"], "Never")
+            with self.assertRaisesRegex(SystemExit, "Missing local image"):
+                engine.prepare_images("all")
 
     def builds(self, target, **env):
         with (
@@ -628,8 +730,7 @@ class KubernetesLab(unittest.TestCase):
             values = manifests.chart_values("envoy-gateway", self.lab)
             rls = values["config"]["envoyGateway"]["provider"]["kubernetes"]["rateLimitDeployment"]
             return rls["patch"]["value"]["spec"]["template"]["spec"]
-        resources = workload(name, self.lab, ROOT, credentials=credentials_for(name))
-        return resources[-1]["spec"]["template"]["spec"]
+        return workload(name, self.lab)["spec"]["template"]["spec"]
 
     def test_recovery_recognizes_chart_containers(self):
         import recovery
@@ -651,7 +752,7 @@ class KubernetesLab(unittest.TestCase):
 
     def test_grouper_worker_loads_the_directory_only_during_initialization(self):
         name = "grouper-worker"
-        loader = workload(name, self.lab, ROOT, credentials=credentials_for(name), directory=True)[-1]
+        loader = workload(name, self.lab, directory=True)
         def mounted_loader(pod):
             return next(m["subPath"] for m in pod["containers"][0]["volumeMounts"] if "subPath" in m)
 
@@ -660,9 +761,9 @@ class KubernetesLab(unittest.TestCase):
         self.assertNotIn("serviceAccountToken", json.dumps(loader))
         self.assertNotIn("serviceAccountToken", json.dumps(self.pod_spec(name)))
         self.assertNotIn("serviceAccountToken", json.dumps(self.pod_spec("grouper-web")))
-        lab = {**self.lab, "images": image_refs("grouper"), "portal": False}
+        lab = {"target": "grouper", "images": image_refs("grouper"), "aliases": [], "portal": False}
         self.assertIn("serviceAccountToken", json.dumps(self.pod_spec("relay")))
-        self.assertNotIn("serviceAccountToken", json.dumps(workload("relay", lab, ROOT, credentials={})))
+        self.assertNotIn("serviceAccountToken", json.dumps(workload("relay", lab)))
 
     def test_controller_uses_registry_image_for_rls(self):
         refs = images.resolve(manifests.image_refs("limits"))
@@ -677,7 +778,7 @@ class KubernetesLab(unittest.TestCase):
         self.assertEqual(pod["containers"][0]["imagePullPolicy"], "IfNotPresent")
 
     def test_build_covers_every_local_image_once(self):
-        self.assertSetEqual(set(GROUPS["all"]) - manifests.HELM_WORKLOADS, set(manifests.WORKLOAD_FILES))
+        self.assertSetEqual(set(GROUPS["all"]) - upstream.APP_CHARTS.keys() - {"rls"}, set(manifests.WORKLOAD_FILES))
         self.assertCountEqual(
             manifests.WORKLOAD_FILES.values(),
             [*ROOT.glob("*/config/deployment*.yaml"), *ROOT.glob("*/config/statefulset*.yaml")],
@@ -794,7 +895,7 @@ class KubernetesLab(unittest.TestCase):
     def test_toolbox_registers_the_same_fqdn_as_its_ssh_service(self):
         ips = {("toolbox", "toolbox"): "192.0.2.1", ("ad", "ad"): "192.0.2.2", ("poc-gateway", "gateway"): "192.0.2.3"}
         lab = {**self.lab, "aliases": manifests.host_aliases(ips)}
-        toolbox = workload("toolbox", lab, ROOT, credentials={})[-1]["spec"]["template"]["spec"]
+        toolbox = workload("toolbox", lab)["spec"]["template"]["spec"]
         self.assertEqual(toolbox["hostnameOverride"], "toolbox.directory.poc.test")
         self.assertNotIn("hostname", toolbox)
         self.assertNotIn(toolbox["hostnameOverride"], json.dumps(toolbox["hostAliases"]))
@@ -818,22 +919,24 @@ class KubernetesLab(unittest.TestCase):
 
     def test_secrets_are_required_and_trigger_container_replacement(self):
         name = "postgres"
-        with self.assertRaisesRegex(ValueError, "Missing generated credential"):
-            workload(name, self.lab, ROOT, credentials={})
-        env = credentials_for(name)
-        init, secret, dep = workload(name, self.lab, ROOT, credentials=env)
-        self.assertEqual(set(init["data"]), {"init-toolbox.sql"})
+        secret, = flux.read("postgres/config/credentials.yaml")
+        dep = workload(name, self.lab)
+        init, = yaml.safe_load((ROOT / "postgres/kustomization.yaml").read_bytes())["configMapGenerator"]
+        self.assertEqual(init["files"], ["mounts/init-toolbox.sql"])
         self.assertEqual(set(secret["data"]), {"POSTGRES_PASSWORD", "TOOLBOX_DB_PASSWORD"})
-        self.assertEqual(base64.b64decode(secret["data"]["POSTGRES_PASSWORD"]), b"test-sentinel")
-        self.assertNotIn("test-sentinel", json.dumps(dep))
-        env["POC_POSTGRES_PASSWORD"] = "changed"
-        updated = workload(name, self.lab, ROOT, credentials=env)[-1]
+        self.assertEqual(secret["data"]["POSTGRES_PASSWORD"], "${POSTGRES_PASSWORD}")
+        self.assertNotIn("${POSTGRES_PASSWORD}", json.dumps(dep))
+        ref = (secret["metadata"]["namespace"], "Secret", secret["metadata"]["name"])
+        plan.bind_runtime_volumes(dep, {ref: "1"})
+        updated = workload(name, self.lab)
+        plan.bind_runtime_volumes(updated, {ref: "2"})
         self.assertNotEqual(dep["spec"]["template"]["metadata"], updated["spec"]["template"]["metadata"])
 
     def test_only_toolbox_mounts_the_per_service_database_scripts(self):
         expected = {f"{name}-sql": name for name in ("backstage", "grouper", "keycloak", "scim", "vaultwarden")}
-        *resources, deployment = workload("toolbox", self.lab, ROOT, credentials={})
-        maps = {o["metadata"]["name"]: o for o in resources if o["metadata"]["name"].endswith("-sql")}
+        deployment = workload("toolbox", self.lab)
+        maps = {m["name"]: m for path in ROOT.glob("*/kustomization.yaml")
+                for m in yaml.safe_load(path.read_bytes())["configMapGenerator"] if m["name"].endswith("-sql")}
         self.assertEqual(maps.keys(), expected.keys())
         pod = deployment["spec"]["template"]["spec"]
         paths = {m["name"]: m["mountPath"] for m in pod["containers"][0]["volumeMounts"] if m.get("readOnly")}
@@ -841,56 +944,35 @@ class KubernetesLab(unittest.TestCase):
             name = volume.get("configMap", {}).get("name")
             if name in expected:
                 self.assertEqual(paths[volume["name"]], "/run/configmaps/postgres/" + expected[name])
-                self.assertEqual(maps[name]["metadata"]["namespace"], "toolbox")
-                self.assertIn("init.sql", maps[name]["data"])
-                self.assertTrue(all(key.endswith(".sql") for key in maps[name]["data"]))
+                self.assertEqual(maps[name]["namespace"], "toolbox")
+                self.assertIn("mounts/postgres/init.sql", maps[name]["files"])
                 source = ROOT / ("scimsandbox" if name == "scim-sql" else expected[name]) / "mounts/postgres"
-                mounted = {item["path"]: maps[name]["data"][item["key"]] for item in volume["configMap"]["items"]}
-                self.assertEqual(mounted, {
-                    path.relative_to(source).as_posix(): path.read_text(encoding="utf-8")
-                    for path in source.rglob("*.sql")
-                })
+                self.assertEqual(set(maps[name]["files"]),
+                                 {str(path.relative_to(source.parents[1])) for path in source.rglob("*.sql")})
         for name in sorted(manifests.WORKLOAD_FILES.keys() - {"toolbox"}):
             for volume in manifests.template(name)["spec"]["template"]["spec"]["volumes"]:
                 self.assertNotIn(volume.get("configMap", {}).get("name"), maps)
 
     def test_backstage_config_is_projected_and_rolled_out_without_host_mounts(self):
         name = "backstage"
-        env = credentials_for(name)
-        config, secret, dep = workload(name, self.lab, ROOT, credentials=env)
-        self.assertEqual(config["metadata"], {"namespace": "portal", "name": "backstage-config"})
-        integrations = yaml.safe_load(config["data"]["app-config.integrations.yaml"])
-        self.assertEqual(integrations["apiTest"]["trustedProxy"], "gateway-pods.poc-gateway.svc.cluster.local")
-        self.assertEqual(set(config["data"]), {"app-config.backend.yaml", "app-config.integrations.yaml", "catalog.yaml"})
-        self.assertNotIn("test-sentinel", json.dumps(config))
+        secret, _ = flux.read("backstage/config/credentials.yaml")
+        config = next(m for m in yaml.safe_load((ROOT / "backstage/kustomization.yaml").read_bytes())["configMapGenerator"]
+                      if m["name"] == "backstage-config")
+        self.assertEqual(config["namespace"], "portal")
+        self.assertEqual(set(config["files"]), {"mounts/app-config.backend.yaml", "mounts/app-config.integrations.yaml",
+                                                 "mounts/examples/catalog.yaml"})
+        self.assertIn("${BACKSTAGE_DB}", (ROOT / "backstage/mounts/app-config.backend.yaml").read_text())
         self.assertEqual(secret["metadata"]["namespace"], "portal")
-        pod = dep["spec"]["template"]["spec"]
-        self.assertFalse(any("hostPath" in v for v in pod["volumes"]))
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp).resolve()
-            src = root / "backstage/mounts"
-            src.mkdir(parents=True)
-            (src / "examples").mkdir()
-            for key in config["data"]:
-                path = src / ("examples/catalog.yaml" if key == "catalog.yaml" else key)
-                path.write_text(key)
-            (src / "unlisted.yaml").write_text("not public")
-            new_config, _, new_dep = workload(name, self.lab, root, credentials=env)
-            self.assertNotIn("unlisted.yaml", new_config["data"])
-            self.assertNotEqual(dep["spec"]["template"]["metadata"], new_dep["spec"]["template"]["metadata"])
-            (src / "examples/catalog.yaml").unlink()
-            (src / "examples/catalog.yaml").symlink_to(src / "unlisted.yaml")
-            with self.assertRaisesRegex(ValueError, "Invalid public config"):
-                workload(name, self.lab, root, credentials=env)
-
-    def test_config_checksum_preserves_pod_annotations(self):
-        obj = manifests.template("toolbox")
-        obj["spec"]["template"]["metadata"]["annotations"] = {"example.org/team": "platform"}
-        with patch.object(manifests, "template", return_value=obj):
-            deployment = workload("toolbox", self.lab, ROOT, credentials={})[-1]
-        annotations = deployment["spec"]["template"]["metadata"]["annotations"]
-        self.assertEqual(annotations["example.org/team"], "platform")
-        self.assertIn("poc.localhost/config", annotations)
+        dep = workload(name, self.lab)
+        template = dep["spec"]["template"]
+        self.assertFalse(any("hostPath" in v for v in template["spec"]["volumes"]))
+        template["metadata"]["annotations"] = {"example.org/team": "platform"}
+        ref = ("portal", "ConfigMap", "backstage-config")
+        plan.bind_runtime_volumes(dep, {ref: "1"})
+        old = template["metadata"]["annotations"].copy()
+        plan.bind_runtime_volumes(dep, {ref: "2"})
+        self.assertNotEqual(template["metadata"]["annotations"], old)
+        self.assertEqual(template["metadata"]["annotations"]["example.org/team"], "platform")
 
     def test_services_select_their_workload(self):
         pods = {}
@@ -941,6 +1023,9 @@ class KubernetesLab(unittest.TestCase):
         self.assertEqual(refs["gateway-pods"]["selector"], refs["gateway"]["selector"])
         env = self.pod_spec("keycloak")["containers"][0]["env"]
         self.assertIn({"name": "KC_PROXY_TRUSTED_ADDRESSES", "value": "gateway-pods.poc-gateway.svc.cluster.local"}, env)
+        variables = {entry["name"]: entry.get("value") for entry in env}
+        self.assertLess(list(variables).index("KC_HOSTNAME"), list(variables).index("KC_HOSTNAME_ADMIN"))
+        self.assertEqual(variables["KC_HOSTNAME_ADMIN"], "$(KC_HOSTNAME)")
         self.assertFalse(refs["keycloak"].get("publishNotReadyAddresses"))
         probe = self.pod_spec("keycloak")["containers"][0]["readinessProbe"]
         self.assertEqual(probe["httpGet"], {
@@ -998,8 +1083,12 @@ class KubernetesLab(unittest.TestCase):
 
     def test_native_gateway_owns_proxy_and_optional_rate_limit_deployments(self):
         images = self.lab["images"]
-        self.assertRegex(images["envoy"], r"^docker.io/envoyproxy/envoy:distroless-v.*@sha256:")
-        self.assertRegex(images["envoy-gateway"], r"^docker.io/envoyproxy/gateway:v.*@sha256:")
+        system = flux.read("gateway/config/infrastructure/system.yml")
+        proxy = next(obj for obj in system if obj and obj["kind"] == "EnvoyProxy")
+        envoy = proxy["spec"]["provider"]["kubernetes"]["envoyDeployment"]["container"]["image"]
+        gateway = self.pod_spec("envoy-gateway")["containers"][0]["image"]
+        self.assertRegex(envoy, r"^docker.io/envoyproxy/envoy:distroless-v.*@sha256:")
+        self.assertRegex(gateway, r"^docker.io/envoyproxy/gateway:v.*@sha256:")
         for resource in [self.charts["envoy-gateway"]["Deployment", "envoy-gateway"], *services()]:
             self.assertNotIn("gateway.envoyproxy.io/owning-gateway-name", resource["metadata"]["labels"])
         for target in ("core", "limits", "all"):
@@ -1020,7 +1109,7 @@ class KubernetesLab(unittest.TestCase):
                 {"cert-manager", "external-secrets", "kube-node-lease", "kube-public", "kube-system", "default"} <= set(rule["values"])
             )
             self.assertFalse(set(rule["values"]) & {"poc-gateway", "observability", "scimsandbox", "mailpit", "portal", upstream.EG_NAMESPACE})
-            self.assertEqual(provider["shutdownManager"]["image"], images["envoy-gateway"])
+            self.assertEqual(provider["shutdownManager"]["image"], gateway)
             if target == "core":
                 self.assertNotIn("rateLimit", settings)
                 self.assertNotIn("name", provider.get("rateLimitDeployment", {}))
@@ -1035,7 +1124,7 @@ class KubernetesLab(unittest.TestCase):
         certgen = job["spec"]["template"]["spec"]["containers"][0]
         self.assertEqual(certgen["command"], ["envoy-gateway", "certgen"])
         self.assertIn("--disable-topology-injector", certgen["args"])
-        self.assertEqual(certgen["image"], images["envoy-gateway"])
+        self.assertEqual(certgen["image"], gateway)
 
     def test_controller_and_gateway_use_separate_namespaces(self):
         ns = "envoygateway-system"
@@ -1105,15 +1194,19 @@ class KubernetesLab(unittest.TestCase):
             (obj["kind"], obj["metadata"]["name"]): obj["spec"]
             for obj in yaml.safe_load_all((ROOT / name / "config/generators.yaml").read_bytes())
         }
-        for generator in ("runtime-keys", "smtp"):
-            binding = resources["ExternalSecret", generator]
-            self.assertEqual(binding["refreshPolicy"], "CreatedOnce")
-            self.assertEqual(binding["dataFrom"][0]["sourceRef"]["generatorRef"]["name"], generator)
+        binding = resources["ExternalSecret", "runtime-keys"]
+        self.assertEqual(binding["refreshPolicy"], "CreatedOnce")
+        self.assertCountEqual([ref["sourceRef"]["generatorRef"]["name"] for ref in binding["dataFrom"]],
+                              ["passwords", "runtime-keys"])
+        self.assertEqual(resources["Password", "passwords"]["length"], 12)
+        self.assertEqual(resources["Password", "runtime-keys"]["length"], 32)
+        for name in ("passwords", "runtime-keys", "oidc-client"):
+            self.assertEqual(resources["Password", name]["encoding"], "base64")
         self.assertEqual(resources["Password", "oidc-client"]["secretKeys"], ["client-secret"])
         self.assertEqual(resources["Password", "scim-token"]["secretKeys"], ["token"])
-        self.assertEqual(len(set(resources["Password", "runtime-keys"]["secretKeys"])), 9)
-        self.assertCountEqual(resources["Password", "smtp"]["secretKeys"], ["keycloak", "grouper"])
-        self.assertEqual(resources["ExternalSecret", "smtp"]["target"]["template"]["mergePolicy"], "Merge")
+        template = binding["target"]["template"]
+        self.assertEqual(template["mergePolicy"], "Merge")
+        self.assertIn("htpasswd", template["data"]["MAILPIT_USERS"])
 
     def test_valkey_chart_prepares_its_acl_from_the_existing_secret(self):
         common = next(yaml.safe_load_all((ROOT / "external-secrets/config/generators.yaml").read_bytes()))
@@ -1121,8 +1214,8 @@ class KubernetesLab(unittest.TestCase):
         self.assertTrue(auth["enabled"])
         self.assertEqual(auth["usersExistingSecret"], "valkey-users")
         self.assertEqual(
-            {f"valkey-{name}" for name in auth["aclUsers"]},
-            {key for key in common["spec"]["secretKeys"] if key.startswith("valkey-")},
+            {f"VALKEY_{name.upper()}" for name in auth["aclUsers"]},
+            {key for key in common["spec"]["secretKeys"] if key.startswith("VALKEY_")},
         )
         for user in auth["aclUsers"].values():
             self.assertEqual(set(user), {"permissions"})
@@ -1140,9 +1233,14 @@ class KubernetesLab(unittest.TestCase):
     def test_cert_manager_chart_keeps_metrics_and_separate_crds(self):
         chart = self.charts["cert-manager"]
         self.assertNotIn("CustomResourceDefinition", {kind for kind, _ in chart})
+        renderer, = yaml.safe_load((ROOT / "cert-manager/config/post-renderers.yaml").read_bytes())
+        patch, = renderer["kustomize"]["patches"]
+        self.assertEqual(patch["target"], {"group": "apps", "kind": "Deployment"})
+        remove = yaml.safe_load(patch["patch"])["spec"]["template"]["metadata"]["annotations"]
         for name in ("cert-manager", "cert-manager-webhook", "cert-manager-cainjector"):
             pod = chart["Deployment", name]["spec"]["template"]
-            self.assertFalse(any(k.startswith("prometheus.io/") for k in (pod["metadata"].get("annotations") or {})))
+            scrape = {k for k in pod["metadata"]["annotations"] if k.startswith("prometheus.io/")}
+            self.assertLessEqual(scrape, {k for k, v in remove.items() if v is None})
             container = pod["spec"]["containers"][0]
             self.assertIn(9402, [p["containerPort"] for p in container["ports"]])
             self.assertNotIn("--metrics-listen-address=0", container["args"])
@@ -1171,12 +1269,12 @@ class KubernetesLab(unittest.TestCase):
 
     def test_official_charts_use_native_selectors_and_manual_metrics(self):
         collector_service = next(s for s in services() if s["metadata"]["name"] == "otel-collector")
-        for name in upstream.APP_CHARTS.keys() & self.lab["images"].keys():
+        for name in upstream.APP_CHARTS.keys() & set(GROUPS["all"]):
             docs = self.charts[name]
             dep = docs[manifests.workload_kind(name), name]
             self.assertEqual(dep["metadata"]["labels"][manifests.MANAGED_BY], "Helm")
             image = dep["spec"]["template"]["spec"]["containers"][0]["image"]
-            self.assertEqual(image, self.lab["images"][name])
+            self.assertRegex(image, r"@sha256:[0-9a-f]{64}$")
             if name in {"envoy-gateway", "valkey"}:
                 self.assertEqual(dep["spec"]["strategy"]["type"], "Recreate")
             metadata = dep["spec"]["template"]["metadata"]
@@ -1208,7 +1306,7 @@ class KubernetesLab(unittest.TestCase):
         self.assertEqual(allocation["prometheus_cr"]["pod_monitor_selector"], {})
         receiver = manifests.chart_values("otel-collector", self.lab)["alternateConfig"]["receivers"]["prometheus"]
         self.assertEqual(receiver["target_allocator"]["endpoint"], f"http://{name}.observability.svc.cluster.local")
-        self.assertFalse(manifests.chart_values("otel-collector", {"images": {}}).get("extraManifests"))
+        self.assertEqual(manifests.chart_values("otel-collector", {"images": {}})["extraManifests"], [monitor])
 
     def test_helm_workload_startup_probes_run_every_second(self):
         for name, resources in self.charts.items():

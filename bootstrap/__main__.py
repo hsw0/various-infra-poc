@@ -8,27 +8,26 @@ from pathlib import Path
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 
-from .kube import apply, oidc_secret, valkey_credentials
+from . import sync_access
 
 RUNTIME = Path("/var/lib/poc/kube")
 PEM = serialization.Encoding.PEM
 
 
 def prepare_state():
-    RUNTIME.mkdir(exist_ok=True)
-    os.chown(RUNTIME, 10001, 10001)
+    os.chown(RUNTIME.parent, 10001, 10001)
     os.setgroups([])
     os.setgid(10001)
     os.setuid(10001)
-    RUNTIME.chmod(0o750)
+    RUNTIME.parent.chmod(0o750)
+    # Only the volume owner can traverse a previously initialized state directory.
+    RUNTIME.mkdir(exist_ok=True)
 
 
 def initialize():
     gateway_ca = Path("/run/configmaps/trust/gateway.pem").read_text()
     if not gateway_ca:
         raise ValueError("The gateway ClusterTrustBundle is not projected")
-    apply("poc-gateway", "ConfigMap", "local-idp-ca", data={"ca.crt": gateway_ca})
-    oidc_secret("client")
 
     path = RUNTIME / "jwt.pem"
     if os.environ.get("RENEW_POC_KEYS") == "1" or not path.exists():
@@ -44,13 +43,11 @@ def initialize():
         return base64.urlsafe_b64encode(n.to_bytes((n.bit_length() + 7) // 8, "big")).rstrip(b"=").decode()
 
     jwk = {"kty": "RSA", "kid": "demo", "alg": "RS256", "n": uint(numbers.n), "e": uint(numbers.e)}
-    apply("poc-gateway", "ConfigMap", "shedding-jwks", data={"jwks": json.dumps({"keys": [jwk]})})
+    (RUNTIME / "jwks.json").write_text(json.dumps({"keys": [jwk]}))
 
 
 if __name__ == "__main__":
     os.umask(0o077)
     prepare_state()
-    if os.environ.get("POC_LIMITS") == "true":
-        valkey_credentials()
     initialize()
-    os.execl("/bin/sh", "sh", "/poc/bootstrap/policies.sh")
+    sync_access.sync()

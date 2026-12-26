@@ -27,6 +27,24 @@ def namespace(name):
         return name
     if name in lab.WORKLOAD_FILES or name in upstream.CHARTS:
         return lab.namespace_for(name)
+    if name in {"generators", "application-secrets", "catalog-generators", "catalog-secrets"}:
+        return "external-secrets"
+    if name in {"trust", "certificates"}:
+        return "cert-manager"
+    if name in {"gateway", "tool-routes"}:
+        return upstream.GATEWAY_NAMESPACE
+    if name in {"origins", "metrics-api"}:
+        return "mock-metrics"
+    if name in {"catalog", "slack-notifications", "portal-notifications", "runtime"}:
+        return "portal"
+    if name == "rabbitmq-operators":
+        return "rabbitmq-system"
+    if name.startswith("rabbitmq") or name == "event-display":
+        return "rabbitmq"
+    if name == "knative":
+        return "knative-operator"
+    if name.startswith("init-"):
+        return "toolbox"
     return "gitops"
 
 
@@ -100,6 +118,15 @@ def read(*paths):
         yield from yaml.load_all((ROOT / path).read_bytes(), Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader))
 
 
+def application_secrets():
+    """Replace the entire set when a component changes or removes a credential template."""
+    sync = "sync/application-secrets.yaml"
+    paths = subprocess.check_output(["git", "-C", ROOT, "ls-files", "--", ":(glob)*/config/credentials.yaml"],
+                                    text=True).splitlines()
+    policy = yaml.safe_load((ROOT / "flux" / sync).read_bytes())
+    return bundle(policy, manifests(read(*paths)))
+
+
 def group(name, objects, *, depends=(), prune=True, wait=False, file="resources", **options):
     """The root Kustomization owns these child Kustomizations, including their dependency edges."""
     spec = {
@@ -124,6 +151,38 @@ def bundle(policy, data, file="resources"):
     }
 
 
+def release(name, values):
+    """Use the same verified chart bytes, release name and Helm storage on first install and adoption."""
+    archive = upstream.chart(name)
+    namespace = upstream.CHARTS[name]
+    strategy = {"name": "RetryOnFailure", "retryInterval": "30s"}
+    action = {"crds": "Skip", "strategy": strategy, "disableTakeOwnership": True}
+    spec = {
+        "releaseName": name, "targetNamespace": namespace, "storageNamespace": namespace,
+        "interval": "5m", "timeout": "4m", "maxHistory": 2,
+        "chart": {"spec": {
+            "chart": "./charts/" + archive.name,
+            "sourceRef": {"kind": "GitRepository", "name": "workspace", "namespace": "gitops"},
+            "reconcileStrategy": "ChartVersion",
+        }},
+        "install": action, "upgrade": action, "waitStrategy": {"name": "legacy"},
+        "driftDetection": {"mode": "enabled"}, "values": values,
+    }
+    if renderer := upstream.PINS[name].get("postRenderers"):
+        spec["postRenderers"] = lab.read(ROOT / renderer)
+    if name == "otel-collector":
+        spec["dependsOn"] = [{"name": "otel-target-allocator"}]
+    controller = name in {"cert-manager", "external-secrets"}
+    files = group("controllers" if controller else name, [resource("HelmRelease", name, spec)],
+                  depends=("crds",) if controller else (), wait=controller or name == "knative-operator", file=name)
+    files["charts/" + archive.name] = archive.read_bytes()
+    return files
+
+
+def wait_releases(*names):
+    reconcile_now("HelmRelease", names, 360)
+
+
 def git(*args, data=None, env=None):
     return subprocess.check_output(["git", f"--git-dir={REPO}", *args], input=data, env=env).decode().strip()
 
@@ -133,6 +192,38 @@ def remove(names):
     if not paths:
         return {}
     return {path: None for path in git("ls-tree", "-r", "--name-only", "HEAD", "--", *paths).splitlines()}
+
+
+def replicas(names, count):
+    """Keep an explicit stop effective across the controllers' periodic drift checks."""
+    files = {}
+    groups = []
+    tracked = set(git("ls-tree", "-r", "--name-only", "HEAD", "--", "resources").splitlines())
+    for name in names:
+        helm = name in upstream.APP_CHARTS
+        path = f"{directory(name)}/{name if helm else 'resources'}.yaml"
+        if path not in tracked:
+            continue
+        objects = list(yaml.safe_load_all(git("show", "HEAD:" + path)))
+        if helm:
+            release, = objects
+            if count:
+                release["spec"].pop("suspend", None)
+            else:
+                release["spec"]["suspend"] = True
+        else:
+            objects[-1]["spec"]["replicas"] = count
+        groups.append(name)
+        files[path] = manifests(objects)
+    if not count and "mock-metrics" in names:
+        files.update(remove(["metrics-api", "origins"]))
+    if not count and "relay" in names:
+        files.update(remove(["slack-notifications", "portal-notifications"]))
+    elif not count and "backstage" in names:
+        files.update(remove(["portal-notifications"]))
+    if files:
+        publish(files, wait_for=groups)
+    return groups
 
 
 def commit(files, *, reset=False):
@@ -208,6 +299,13 @@ def reconcile(revision, names, *, timeout=600):
                 art = index.get(("ExternalArtifact", name), {}).get("status", {}).get("artifact", {})
                 if art.get("metadata", {}).get("org.opencontainers.image.revision") != origin:
                     pending.append(name)
+                elif name.startswith("init-") and any(
+                    condition["type"] == "Healthy" and condition["reason"] == "HealthCheckFailed"
+                    and condition.get("observedGeneration") == obj["metadata"]["generation"]
+                    for condition in obj.get("status", {}).get("conditions", [])
+                ):
+                    job = obj["spec"]["postBuild"]["substitute"]["RUN_ID"]
+                    raise SystemExit(f"{name} failed. Check kubectl -n toolbox logs job/{name}-{job}")
                 elif not ready(obj) or obj["status"].get("lastAppliedRevision") != art["revision"]:
                     pending.append(name)
             if not pending:

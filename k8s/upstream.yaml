@@ -46,6 +46,7 @@ cert-manager-crds:
   url: https://github.com/cert-manager/cert-manager/releases/download/v1.22.0/cert-manager.crds.yaml
   sha256: 176cc64b25b0fe068bc2e5f474d29e0e2f11114d1cc9e313dd5e5035be48cf1c
 cert-manager:
+  postRenderers: cert-manager/config/post-renderers.yaml
   url: https://charts.jetstack.io/charts/cert-manager-v1.22.0.tgz
   version: v1.22.0
   sha256: 32282a777ad6a5719960dc9792877520bfa209dd5344e27f642860f28bd19301

@@ -2,8 +2,6 @@
 
 import json
 import os
-import re
-import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -114,15 +112,36 @@ class PublishedImages(unittest.TestCase):
             self.assertEqual(len({value.split("@")[0] for value in by_tag.values()}), len(by_tag))
             self.assertEqual(len(by_tag), len(set(map(images.image_key, local)) & set(images.CONTEXTS)))
 
-    def test_registry_mode_only_pulls_unique_refs_and_reuses_cache(self):
-        with patch.dict(os.environ, {"POC_IMAGES": "registry"}), patch.object(engine, "run") as run:
-            refs = engine.prepare_images("all", {})
-            self.assertEqual(len(set(refs.values())), run.call_count)
-            for call in run.call_args_list:
-                command = call.args[0]
-                self.assertEqual(command[:-1], [*engine.NODE, "crictl", "pull"])
-                self.assertIsNotNone(re.search(r"@sha256:[0-9a-f]{64}$", command[-1]))
-                self.assertIs(call.kwargs["stdin"], subprocess.DEVNULL)
-            run.reset_mock()
-            self.assertEqual(engine.prepare_images("all", dict.fromkeys(refs.values(), "cached")), refs)
+    def test_prefetch_skips_cached_digests_and_shared_images(self):
+        postgres = manifests.image_refs("all")["postgres"]
+        canonical = postgres.split(":")[0] + "@" + postgres.split("@")[1]
+        cache = {"images": [{"repoDigests": [canonical]}, {"repoDigests": None}]}
+        with (
+            patch.dict(os.environ, {"POC_IMAGES": "registry"}),
+            patch.object(engine, "output", return_value=json.dumps(cache)),
+            patch.object(engine, "run") as run,
+        ):
+            refs, revisions = engine.prepare_images("all")
+        pulls = [call.args[0][-1] for call in run.call_args_list]
+        self.assertNotIn(canonical, pulls)
+        self.assertEqual(pulls.count(refs["toolbox"]), 1)
+        self.assertEqual(pulls.count(refs["grouper-worker"]), 1)
+        self.assertEqual(len(pulls), len(set(refs.values())) - 1)
+        self.assertTrue(all(":" not in ref.split("@")[0] for ref in pulls))
+        self.assertFalse(revisions)
+        lab = {"target": "all", "images": refs, "aliases": [], "portal": True}
+        for name, ref in refs.items():
+            self.assertRegex(ref, r"@sha256:[0-9a-f]{64}$")
+            if name in manifests.WORKLOAD_FILES:
+                pod = manifests.workload(name, lab)["spec"]["template"]["spec"]
+                self.assertEqual(pod["containers"][0]["imagePullPolicy"], "IfNotPresent")
+
+    def test_cached_toolbox_does_not_pull_other_profiles(self):
+        ref = images.resolve(manifests.image_refs("toolbox"))["toolbox"]
+        with (
+            patch.dict(os.environ, {"POC_IMAGES": "registry"}),
+            patch.object(engine, "output", return_value=json.dumps({"images": [{"repoDigests": [ref]}]})),
+            patch.object(engine, "run") as run,
+        ):
+            self.assertEqual(engine.prepare_images("toolbox"), ({"toolbox": ref}, {}))
             run.assert_not_called()

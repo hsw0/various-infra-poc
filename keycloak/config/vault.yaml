@@ -1,0 +1,10 @@
+apiVersion: v1
+kind: Secret
+metadata:
+  name: keycloak-vault
+  namespace: keycloak
+data:
+  world_keycloak-ldap: ${KEYCLOAK_LDAP_PASSWORD}
+  world_keycloak-smtp: ${KEYCLOAK_SMTP}
+  world_grouper-oidc: ${GROUPER_OIDC}
+  world_backstage-oidc: ${BACKSTAGE_OIDC}

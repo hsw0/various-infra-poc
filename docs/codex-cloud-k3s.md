@@ -25,10 +25,10 @@ bash .agents/skills/codex-cloud/scripts/probe.sh
 ## 실행 구조와 제약
 
 1. [실행기](../scripts/codex-cloud.sh)가 k3s와 crun의 체크섬을 확인하고 노드 컨테이너 하나를 기동합니다. 호스트의 Docker는 이 노드의 볼륨과 루프백 포트를 관리합니다. 노드 이미지는 FUSE와 iptables를 포함합니다. [시작 스크립트](../scripts/k3s/node.sh)가 k3s 서버를 실행합니다.
-2. [워크로드 원본](../k8s/README.md)에서 필요한 이미지를 고릅니다. 전체 구성은 GHCR의 프로젝트 이미지 8종과 외부 이미지 12종을 다이제스트로 고정합니다. cert-manager용 이미지 4종은 별도로 고정합니다. 각각 컨트롤러, 웹훅, CA 주입기, API 준비 상태를 확인하는 Job에 쓰입니다. External Secrets Operator는 컨트롤러 이미지 하나를 더 사용합니다. Grouper 웹과 워커는 같은 이미지를 쓰고 검증용 Pod는 Toolbox 이미지를 재사용합니다.
-3. [노드 관리 코드](../scripts/k8s/engine.py)가 Namespace, Service와 RBAC를 준비합니다. 각 릴리스에서 받은 Gateway API와 Envoy Gateway의 CRD를 검증해 별도로 설치한 뒤 [포털 CRD](../portal/config/crds/)와 [오류 정책 CRD](../gateway/config/crds/)를 설치합니다. 이 작업에는 호스트의 kubeconfig를 쓰지 않습니다.
-4. [Toolbox](toolbox.md)가 공개 설정과 실행 시 만든 비밀값을 사용해 정책을 게시합니다. cert-manager가 외부 HTTPS, 모의 메트릭, Mailpit의 SMTP와 AD의 LDAPS에 쓸 [서버 인증서](poc-infra.md#인증서와-키-갱신)를 발급합니다. EG 내부 인증서와 OIDC HMAC 키는 공식 차트의 `certgen` Job이 관리합니다. [시작 스크립트](../start.sh)가 앱과 디렉터리를 초기화합니다. Keycloak의 ID 토큰은 k3s API 서버가 검증합니다.
-5. `all`에서는 서비스별 네임스페이스에 Deployment 20개와 StatefulSet 2개, CPU 실험용 Pod 2개를 기동합니다. 이 수에는 CoreDNS, 로컬 볼륨 프로비저너, cert-manager와 External Secrets Operator가 포함되지 않습니다. [모의 메트릭](load-shedding.md#kubernetes-pod-cpu로-차단하기)은 실제 Pod의 UID와 EndpointSlice를 사용합니다. `certgen` Job과 전용 권한은 발급 직후 삭제합니다.
+2. [워크로드 원본](../k8s/README.md)에서 선택한 묶음에 필요한 이미지를 확인합니다. Grouper 웹과 워커는 같은 이미지를 쓰고 검증용 Pod는 Toolbox 이미지를 재사용합니다. 이미지 버전과 다이제스트는 [프로젝트 이미지](../k8s/images.lock.json)와 [외부 배포본](../k8s/upstream.yaml)에서 확인하세요.
+3. 실행기가 [로컬 Git과 Flux](../flux/README.md)를 설치합니다. Flux가 네임스페이스, Service와 RBAC를 적용하고 Gateway API와 Envoy Gateway의 CRD, [포털 CRD](../portal/config/crds/)와 [오류 정책 CRD](../gateway/config/crds/)를 설치합니다. 호스트의 kubeconfig는 사용하지 않습니다.
+4. ESO가 생성한 인증 정보는 클러스터 안에서 서비스별 Secret에 전달합니다. cert-manager가 [서버 인증서](poc-infra.md#인증서와-키-갱신)를 발급하고 Envoy Gateway 차트의 `certgen` Job은 내부 인증서와 OIDC 쿠키의 HMAC 키를 관리합니다. 인증서 발급에 성공하면 Helm이 Job과 전용 권한을 삭제합니다.
+5. [시작 스크립트](../start.sh)가 선택한 앱에 필요한 초기화 Job을 실행하도록 Flux에 요청합니다. [Toolbox](toolbox.md)는 디렉터리와 실제 서비스 상태를 확인합니다. k3s API 서버는 Keycloak의 ID 토큰을 검증합니다. 부하 실험을 선택하면 [모의 메트릭 서버](load-shedding.md#kubernetes-pod-cpu로-차단하기)가 실험용 Deployment 두 개의 Pod UID와 EndpointSlice를 읽습니다.
 
 Codex Cloud에서 kube-proxy가 `iptables-nft`로 전체 규칙을 동기화할 때 `sendmsg() failed: Message too large` 오류가 날 수 있습니다. 그 결과 Service가 이전 Pod IP를 계속 가리킬 수 있어 [노드 시작 스크립트](../scripts/k3s/node.sh)에서만 `iptables-legacy`를 우선합니다. 새로 연 `docker exec` 셸은 기본 `PATH`를 사용하므로 규칙은 `iptables-legacy-save -t nat`로 확인하세요.
 
@@ -53,7 +53,12 @@ Codex Cloud에서 kube-proxy가 `iptables-nft`로 전체 규칙을 동기화할 
 | `observability` | [Aspire UI·OTLP Service](../aspire/config/service.yaml), [OpenTelemetry Collector](../otel-collector/config/values.yaml), Target Allocator |
 | `mock-metrics` | 모의 메트릭 API와 인증서, 부하 실험용 Pod |
 | `scimsandbox` | SCIM API 서버(`scim-server-impl-go`)와 관리 화면(`scim-server-ui-spring`) |
-| 서비스 이름 | `ad`, `headlamp`, `keycloak`, `mailpit`, `mock-idp`, `tests`, `toolbox` |
+| `toolbox` | Toolbox, 카탈로그·DB·AD 초기화 Job |
+| `flux-system`, `gitops` | Flux 컨트롤러와 로컬 Git 서버, 공통 리소스 동기화 |
+| `vault`, `vaultwarden` | OpenBao, Vaultwarden |
+| `rabbitmq-system`, `rabbitmq` | RabbitMQ 운영자, 브로커와 큐 |
+| `knative-operator`, `knative-eventing`, `knative-serving` | Knative 운영자, 이벤트 전달과 요청 처리 |
+| 각 서비스와 같은 이름 | `ad`, `headlamp`, `keycloak`, `mailpit`, `mock-idp`, `tests` |
 | `cert-manager` | 인증서 컨트롤러, 웹훅, CA 주입기와 실습용 서명 키 |
 | `external-secrets` | [공유 키와 앱별 OIDC 비밀값](../k8s/README.md#공유-키와-인증-정보)을 발급하는 컨트롤러와 생성기 |
 
@@ -81,23 +86,7 @@ Envoy Gateway의 `NamespaceSelector`는 `kubernetes.io/metadata.name`에 `NotIn`
 
 `./poc storage`로 노드 볼륨의 실제 사용량과 CRI 이미지 목록을 확인합니다. `./k3s`에는 containerd 사용량이, `./storage`에는 각 PVC의 사용량이 이미 포함돼 있습니다. 이미지별 크기를 단순히 더하면 공유 레이어를 여러 번 세게 됩니다. [containerd 설정](../scripts/k3s/containerd.toml)에 따라 압축된 레이어는 해제 후 폐기할 수 있습니다.
 
-[첫 이식 때의 6.4 GiB](adr/0011-k3s.md)는 기존 이미지 저장소를 그대로 둔 채 노드를 추가했을 때의 증가분입니다. 아래 표의 노드 전체 크기와는 측정 기준이 다릅니다.
-
-### Codex Cloud에서 측정한 사용량
-
-빈 `v5` 노드 볼륨으로 `./poc up all`을 실행해 앱 워크로드 22개가 준비될 때까지 **13분 23초** 걸렸습니다. 호스트에 있던 노드 이미지, 실행 파일과 Helm 차트를 재사용했고 노드의 containerd가 앱 이미지 20종을 새로 받았습니다.
-
-`./poc down` 후 같은 볼륨으로 `./poc up all`을 다시 실행하니 **5분 16초** 걸렸습니다. 종료에 걸린 33초는 별도입니다. 앱 이미지를 다시 받지 않았고 PVC와 PV 6쌍, PostgreSQL의 DB 식별자와 소유자, SCIM 워크스페이스, 두 CA와 ESO가 생성한 키가 유지됐습니다. 실제 소요 시간은 이미지 다운로드 속도와 AD, Keycloak, Grouper 초기화 시간에 따라 달라집니다.
-
-| 첫 기동 직후 측정 대상 | 사용량 |
-| --- | ---: |
-| containerd 이미지와 스냅샷 | 5.78 GiB |
-| containerd를 제외한 k3s 파일과 클러스터 상태 | 0.30 GiB |
-| PVC 6개와 노드 설정 | 0.20 GiB |
-| **노드 데이터 볼륨 합계** | **6.28 GiB** |
-| 별도로 보관한 호스트 실행 파일과 차트 등 | 0.15 GiB |
-
-첫 기동 직후 PVC의 요청 용량은 총 3.89 GiB였고 실제로 사용한 공간은 약 203 MiB였습니다. containerd 사용량의 99% 이상은 `fuse-overlayfs` 스냅샷이 차지했습니다. 압축 콘텐츠 디렉터리에는 424 KiB가 남았습니다. 앱 이미지는 노드의 containerd에서만 보관했고 로컬 BuildKit 캐시는 만들지 않았습니다. 실행 중인 노드 컨테이너 등을 포함한 호스트 전체의 `df` 증가분은 약 6.97 GiB였습니다.
+[이전 구성의 측정 기록](#codex-cloud에서-측정한-사용량)에는 호스트와 노드의 사용량을 따로 기록했습니다.
 
 ### 프로젝트 이미지 갱신
 
@@ -143,7 +132,7 @@ PATH="$PWD/.local/codex-cloud/http3/bin:$PATH" ./poc test
 
 `./poc storage`에서 PVC의 연결 상태, 할당 용량과 디렉터리별 실제 사용량을 확인합니다. `./poc kubectl get pvc -A`로 차트와 운영자가 만든 PVC도 확인하세요. Flux의 `git` PVC는 [읽기 전용 로컬 PV](../flux/config/git.yaml)에 연결합니다. 데이터는 해당 노드에만 저장됩니다. 로컬 프로비저너는 요청한 크기만큼 디스크를 미리 점유하거나 그 크기로 사용량을 제한하지 않습니다. `./poc down`은 PVC를 유지합니다. **회수 정책이 `Delete`인 PVC를 삭제하면 해당 PV와 데이터도 삭제됩니다.** `flux-git` PV의 회수 정책은 `Retain`입니다.
 
-**이전 볼륨과 호환되지 않습니다.** `v5`부터 첫 기동 때 PostgreSQL에 `svc_toolbox`를 만들고 ESO가 Valkey 상태 검사용 암호를 발급합니다. `v4`까지의 볼륨은 보존하고 새 볼륨을 처음부터 초기화합니다. 이전 버전이 실행 중이면 업데이트 전에 `./poc down`으로 종료하세요. 새 볼륨에서 발급된 [공개 CA를 다시 등록](setup.md#로컬-계정과-tls)해야 합니다.
+**이전 버전에서 쓰던 볼륨을 새 환경에 연결하지 마세요.** 볼륨 이름에 `v5`가 있어도 새 초기화 절차와 호환된다는 뜻은 아닙니다. 업데이트하기 전에 기존 체크아웃에서 `./poc down`을 실행하고 새 경로에서 초기화하세요. 테스트 브라우저에는 새로 발급된 `.local/codex-cloud/ca.pem`을 [공개 CA로 등록](setup.md#로컬-계정과-tls)하세요.
 
 Samba AD를 처음 구성할 때는 POSIX ACL을 지원하는 파일시스템이 필요합니다. 기본 디스크 볼륨을 사용하세요. Codex Cloud에서 노드 볼륨 전체를 `tmpfs`로 바꾸면 도메인 생성 중 ACL 설정이 실패하고 재시작 후 `NT_STATUS_CANT_ACCESS_DOMAIN_INFO`가 나타날 수 있습니다.
 
@@ -152,6 +141,26 @@ Samba AD를 처음 구성할 때는 POSIX ACL을 지원하는 파일시스템이
 노드를 멈추고 볼륨 전체를 백업하세요. 이때 UID와 GID, 권한, 하드 링크와 확장 속성을 보존하세요. 서버 토큰과 SQLite 데이터, AD, PostgreSQL, 인증서와 계정을 모두 같은 시점에 보관해야 합니다. 복원할 때는 원본을 그대로 두고 같은 커밋으로 만든 별도 노드의 빈 데이터 볼륨에 백업을 풉니다. [상태 비교 절차](poc-infra.md#백업과-별도-프로젝트-복원)에 따라 정책과 신청 이력을 대조합니다.
 
 ## Codex Cloud 측정 기록
+
+### Codex Cloud에서 측정한 사용량
+
+아래 수치는 앱 워크로드 22개와 PVC 6개를 쓰던 당시 구성에서 측정했습니다. 이후 Flux, RabbitMQ, Knative 등을 추가해 지금의 `all`을 실행할 때는 더 많은 리소스가 필요합니다. 현재 노드 사용량은 `./poc storage`로 확인하세요.
+
+[첫 이식 때의 6.4 GiB](adr/0011-k3s.md)는 기존 이미지 저장소를 그대로 둔 채 노드를 추가했을 때의 증가분입니다. 아래 표의 노드 전체 크기와는 측정 기준이 다릅니다.
+
+빈 `v5` 노드 볼륨으로 `./poc up all`을 실행해 앱 워크로드 22개가 준비될 때까지 **13분 23초** 걸렸습니다. 호스트에 있던 노드 이미지, 실행 파일과 Helm 차트를 재사용했고 노드의 containerd가 앱 이미지 20종을 새로 받았습니다.
+
+`./poc down` 후 같은 볼륨으로 `./poc up all`을 다시 실행하니 **5분 16초** 걸렸습니다. 종료에 걸린 33초는 별도입니다. 앱 이미지를 다시 받지 않았고 PVC와 PV 6쌍, PostgreSQL의 DB 식별자와 소유자, SCIM 워크스페이스, 두 CA와 ESO가 생성한 키가 유지됐습니다. 실제 소요 시간은 이미지 다운로드 속도와 AD, Keycloak, Grouper 초기화 시간에 따라 달라집니다.
+
+| 첫 기동 직후 측정 대상 | 사용량 |
+| --- | ---: |
+| containerd 이미지와 스냅샷 | 5.78 GiB |
+| containerd를 제외한 k3s 파일과 클러스터 상태 | 0.30 GiB |
+| PVC 6개와 노드 설정 | 0.20 GiB |
+| **노드 데이터 볼륨 합계** | **6.28 GiB** |
+| 별도로 보관한 호스트 실행 파일과 차트 등 | 0.15 GiB |
+
+첫 기동 직후 PVC의 요청 용량은 총 3.89 GiB였고 실제로 사용한 공간은 약 203 MiB였습니다. containerd 사용량의 99% 이상은 `fuse-overlayfs` 스냅샷이 차지했습니다. 압축 콘텐츠 디렉터리에는 424 KiB가 남았습니다. 앱 이미지는 노드의 containerd에서만 보관했고 로컬 BuildKit 캐시는 만들지 않았습니다. 실행 중인 노드 컨테이너 등을 포함한 호스트 전체의 `df` 증가분은 약 6.97 GiB였습니다.
 
 ### Backstage 이미지 빌드
 

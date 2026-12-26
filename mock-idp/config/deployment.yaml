@@ -84,11 +84,6 @@ spec:
         - name: config
           configMap:
             name: mock-idp-config
-            items:
-              - key: accounts.html
-                path: accounts.html
-              - key: config.json
-                path: config.json
         - name: tmp
           emptyDir:
             medium: Memory

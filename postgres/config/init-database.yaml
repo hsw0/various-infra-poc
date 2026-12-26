@@ -1,0 +1,127 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: init-${STAGE}-${RUN_ID}
+  namespace: toolbox
+spec:
+  backoffLimit: 2
+  activeDeadlineSeconds: 300
+  template:
+    spec:
+      restartPolicy: Never
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: database
+          image: '${TOOLBOX_IMAGE}'
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 192Mi
+          envFrom:
+            - secretRef:
+                name: database-init
+          workingDir: /sql
+          command: ["/bin/bash", "-euc"]
+          args:
+            - |
+              run_sql() { psql -X -w -v ON_ERROR_STOP=1 -f "$1"; }
+              case "$STAGE" in
+                database)
+                  run_sql grouper/init.sql
+                  run_sql keycloak/init.sql
+                  for service in $WORKLOADS; do
+                    case "$service" in
+                      relay) run_sql grouper/relay.sql ;;
+                      scim-server-impl-go)
+                        export SCIM_DIRECTORIES="$(< /run/scim-directories.json)"
+                        run_sql scim/init.sql ;;
+                      backstage|vaultwarden) run_sql "$service/init.sql" ;;
+                    esac
+                  done
+                  ;;
+                scim)
+                  export SCIM_DIRECTORIES="$(< /run/scim-directories.json)"
+                  run_sql scim/init.sql
+                  ;;
+                workflows)
+                  run_sql grouper/licenses.sql
+                  run_sql grouper/seat-requests.sql
+                  run_sql grouper/workflow-notifications.sql
+                  ;;
+                *) exit 2 ;;
+              esac
+          env:
+            - name: STAGE
+              value: '${STAGE}'
+            - name: WORKLOADS
+              valueFrom:
+                configMapKeyRef:
+                  name: bootstrap-settings
+                  key: WORKLOADS
+            - name: PGHOST
+              value: postgres.poc-datastore.svc.cluster.local
+            - name: PGDATABASE
+              value: postgres
+            - name: PGUSER
+              value: svc_toolbox
+            - name: PGCONNECT_TIMEOUT
+              value: '5'
+          volumeMounts:
+            - name: grouper
+              mountPath: /sql/grouper
+              readOnly: true
+            - name: keycloak
+              mountPath: /sql/keycloak
+              readOnly: true
+            - name: backstage
+              mountPath: /sql/backstage
+              readOnly: true
+            - name: vaultwarden
+              mountPath: /sql/vaultwarden
+              readOnly: true
+            - name: scim
+              mountPath: /sql/scim/schema/sql
+              readOnly: true
+            - name: scim
+              mountPath: /sql/scim/init.sql
+              subPath: init.sql
+              readOnly: true
+            - name: directories
+              mountPath: /run/scim-directories.json
+              subPath: credentials/scim-directories.json
+              readOnly: true
+      volumes:
+        - name: grouper
+          configMap:
+            name: grouper-sql
+        - name: keycloak
+          configMap:
+            name: keycloak-sql
+        - name: backstage
+          configMap:
+            name: backstage-sql
+        - name: vaultwarden
+          configMap:
+            name: vaultwarden-sql
+        - name: scim
+          configMap:
+            name: scim-sql
+        - name: directories
+          persistentVolumeClaim:
+            claimName: toolbox-state
+            readOnly: true

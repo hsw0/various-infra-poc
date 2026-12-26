@@ -5,6 +5,7 @@ metadata:
   namespace: rabbitmq
 spec:
   rabbitmqClusterReference:
+    namespace: rabbitmq
     connectionSecret:
       name: grouper-portal-consumer
   rabbitmqResourcesConfig:

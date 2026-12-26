@@ -37,17 +37,16 @@ spec:
           imagePullPolicy: IfNotPresent
           envFrom:
             - secretRef:
+                name: vaultwarden-env
+            - secretRef:
                 name: vaultwarden-oidc
           env:
+            - name: SSO_AUTHORITY
+              value: https://sso.poc.localhost:8443/realms/world
             - name: ENV_FILE
               value: /run/configmaps/vaultwarden/vaultwarden.env
             - name: ROCKET_PORT
               value: "80"
-            - name: VAULTWARDEN_DB_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: vaultwarden-env
-                  key: VAULTWARDEN_DB_PASSWORD
             - name: DATABASE_URL
               value: postgresql://svc_vaultwarden:$(VAULTWARDEN_DB_PASSWORD)@postgres.poc-datastore.svc.cluster.local:5432/vaultwarden
             - name: UMASK
@@ -104,9 +103,6 @@ spec:
         - name: config
           configMap:
             name: vaultwarden-config
-            items:
-              - key: vaultwarden.env
-                path: vaultwarden.env
         - name: ca-trust
           projected:
             sources:

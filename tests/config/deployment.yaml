@@ -67,23 +67,6 @@ spec:
         - name: poc-tests
           configMap:
             name: tests-code
-            items:
-              - key: __init__.py
-                path: __init__.py
-              - key: base_routes.py
-                path: base_routes.py
-              - key: verify.py
-                path: verify.py
-              - key: verify_login.py
-                path: verify_login.py
-              - key: verify_metrics.py
-                path: verify_metrics.py
-              - key: verify_oidc.py
-                path: verify_oidc.py
-              - key: verify_reload.py
-                path: verify_reload.py
-              - key: verify_workload.py
-                path: verify_workload.py
         - name: run-secrets
           projected:
             sources:

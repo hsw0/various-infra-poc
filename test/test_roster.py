@@ -25,8 +25,6 @@ class RosterFixture(unittest.TestCase):
         self.kube.mkdir()
         self.credentials = self.state / "credentials"
         self.credentials.mkdir()
-        (self.credentials / "demo-password").write_text("example-demo")
-        (self.credentials / "keycloak-ldap").write_text("example-service")
         self.catalog = dict(requests={"access:VPN": dict(approvers=["bob"], directoryGroup="Portal-VPN")},
                             products=[dict(id="figma", seats={}, approvers=["bob"])], licenseOperators=["bob"])
         (self.kube / "permissions.json").write_text(json.dumps(self.catalog))
@@ -46,7 +44,7 @@ class RosterFixture(unittest.TestCase):
                 writer = csv.DictWriter(data, fieldnames=next(iter(rows.values())).keys(), delimiter="|")
                 writer.writeheader()
                 writer.writerows(rows.values())
-        roster.prepare(state=self.state, source=self.source)
+        roster.prepare("example-demo", state=self.state, source=self.source)
 
 
 class RosterTests(RosterFixture):
@@ -163,7 +161,8 @@ class DirectoryLifecycleTests(RosterFixture):
         self.alice = "CN=alice," + directory.PEOPLE
 
     def seed(self):
-        credentials = dict(DOMAIN_ADMIN_PASSWORD="example-admin", GROUPER_LDAP_PASSWORD="example-grouper")
+        credentials = dict(DOMAIN_ADMIN_PASSWORD="example-admin", GROUPER_LDAP_PASSWORD="example-grouper",
+                           DEMO_PASSWORD="example-demo", KEYCLOAK_LDAP_PASSWORD="example-service")
         directory.seed(self.db, credentials, source=self.source, state=self.state)
 
     def members(self, name, parent=directory.GROUPS):

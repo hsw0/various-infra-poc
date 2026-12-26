@@ -100,8 +100,13 @@ jobs:
           ./poc kubectl -n httpbun patch deployment/httpbun --field-manager=kubectl-edit \
             -p '{"spec":{"template":{"spec":{"containers":[{"name":"httpbun","imagePullPolicy":"Always"}]}}}}'
           test "$(./poc kubectl -n httpbun get deployment/httpbun -o "$pull_policy")" = Always
-          ./poc run ./scripts/k8s/engine.py deploy --wait httpbun
+          stamp=$(date +%s)
+          ./poc kubectl -n httpbun annotate --overwrite kustomization/httpbun reconcile.fluxcd.io/requestedAt="$stamp"
+          ./poc kubectl -n httpbun wait kustomization/httpbun \
+            --for="jsonpath={.status.lastHandledReconcileAt}=$stamp" --for=condition=Ready --timeout=120s
           test "$(./poc kubectl -n httpbun get deployment/httpbun -o "$pull_policy")" = IfNotPresent
+          ./poc kubectl -n cert-manager get deploy -o json |
+            jq -e 'all(.items[].spec.template.metadata.annotations // {} | keys[]; startswith("prometheus.io/") | not)'
           cp .local/kind/ca.pem "$RUNNER_TEMP/ca.pem"
           ./poc kubectl get pvc -A -l "$STATEFUL_CLAIMS" --no-headers \
             -o custom-columns=CLAIM:.metadata.name,PV:.spec.volumeName | sort > "$RUNNER_TEMP/volumes"
@@ -184,6 +189,9 @@ jobs:
           url = "http://gateway.poc-gateway.svc.cluster.local:19001/stats"
           print(httpx2.get(url, params={"filter": "ratelimit_cluster.upstream_rq_timeout|ratelimit.error"}, trust_env=False).text)' || true
           ./poc kubectl get pods -A
+          ./poc kubectl get jobs -A
+          ./poc kubectl -n external-secrets get externalsecrets || true
+          ./poc kubectl get -A gitrepositories,artifactgenerators,kustomizations,helmreleases || true
           for service in keycloak grouper-web; do
             echo "Memory events for $service"
             ./poc exec -T "$service" cat /sys/fs/cgroup/memory.events 2>/dev/null || true

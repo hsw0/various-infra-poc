@@ -85,7 +85,7 @@ def helm_env():
 
 
 def helm(target=None):
-    # Chart downloads and templates run on the host. Releases run inside the Linux node.
+    # Downloads and templates run on the host. The node only needs the CLI for ./poc helm.
     target = target or f"{platform.system().lower()}-{architecture(platform.machine())}"
     key = f"helm-{target}"
     if key not in PINS:
@@ -109,21 +109,7 @@ def helm(target=None):
 def chart(name):
     if name not in CHARTS:
         raise ValueError(name)
-    if name == "cert-manager":
-        plugin = Path("helm-plugins/manual-metrics/plugin.yaml")
-        (ASSETS / plugin).parent.mkdir(parents=True, exist_ok=True)
-        (ASSETS / plugin).write_bytes((ROOT / "cert-manager/config" / plugin).read_bytes())
     return fetch(name, ASSETS / f"{name}-{PINS[name]['version']}.tgz")
-
-
-def image_defaults(name):
-    """Read registry and repository from the same verified chart Helm will install."""
-    with tarfile.open(chart(name), "r:gz") as archive:
-        return yaml.safe_load(archive.extractfile(f"{name}/values.yaml"))["image"]
-
-
-def chart_flags(name):
-    return ["--post-renderer", "manual-metrics"] if name == "cert-manager" else []
 
 
 def generator_crds():

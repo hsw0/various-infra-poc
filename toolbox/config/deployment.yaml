@@ -59,13 +59,6 @@ spec:
             - name: portal
               mountPath: /run/configmaps/portal
               readOnly: true
-            - name: gateway
-              mountPath: /run/configmaps/gateway
-              readOnly: true
-            - name: gateway-errors
-              mountPath: /run/configmaps/errors.lua
-              subPath: errors.lua
-              readOnly: true
             - name: kubeconfig
               mountPath: /run/configmaps/kubeconfig.yaml
               subPath: kubeconfig.yaml
@@ -103,6 +96,8 @@ spec:
           securityContext:
             readOnlyRootFilesystem: true
           env:
+            - name: PGHOST
+              value: postgres.poc-datastore.svc.cluster.local
             - name: HOME
               value: /tmp
             - name: KUBECONFIG
@@ -129,23 +124,9 @@ spec:
         - name: opt-poc-ad
           configMap:
             name: ad-roster
-            items:
-              - key: contractors.psv
-                path: contractors.psv
-              - key: staff.psv
-                path: staff.psv
         - name: opt-poc-grouper
           configMap:
             name: grouper-templates
-            items:
-              - key: scim-generic.properties
-                path: scim-generic.properties
-              - key: scim-jobs.properties
-                path: scim-jobs.properties
-              - key: scim-provisioner.properties
-                path: scim-provisioner.properties
-              - key: scim-targets.properties
-                path: scim-targets.properties
         - name: opt-poc-keycloak
           configMap:
             name: keycloak-config
@@ -161,37 +142,15 @@ spec:
         - name: vaultwarden-sql
           configMap:
             name: vaultwarden-sql
-            items:
-              - key: init.sql
-                path: init.sql
         - name: backstage-sql
           configMap:
             name: backstage-sql
-            items:
-              - key: init.sql
-                path: init.sql
         - name: grouper-sql
           configMap:
             name: grouper-sql
-            items:
-              - key: init.sql
-                path: init.sql
-              - key: employment.sql
-                path: employment.sql
-              - key: licenses.sql
-                path: licenses.sql
-              - key: relay.sql
-                path: relay.sql
-              - key: seat-requests.sql
-                path: seat-requests.sql
-              - key: workflow-notifications.sql
-                path: workflow-notifications.sql
         - name: keycloak-sql
           configMap:
             name: keycloak-sql
-            items:
-              - key: init.sql
-                path: init.sql
         - name: scim-sql
           configMap:
             name: scim-sql
@@ -228,8 +187,6 @@ spec:
                 path: kube.py
               - key: permissions.py
                 path: permissions.py
-              - key: policies.sh
-                path: policies.sh
               - key: roster.py
                 path: roster.py
               - key: scim.py
@@ -243,61 +200,9 @@ spec:
         - name: portal
           configMap:
             name: portal-config
-            items:
-              - key: components.yaml
-                path: components.yaml
-              - key: scim-connections.yaml
-                path: scim-connections.yaml
-              - key: permissions.yaml
-                path: permissions.yaml
-              - key: tool-routes.yaml
-                path: tool-routes.yaml
-        - name: gateway
-          configMap:
-            name: gateway-policies
-            items:
-              - key: gateway-errors.yml
-                path: errors/gateway-errors.yml
-              - key: keycloak.yml
-                path: identity/keycloak.yml
-              - key: oidc-local.yml
-                path: identity/oidc-local.yml
-              - key: workload.yml
-                path: identity/workload.yml
-              - key: kubernetes-fixed-quota.yml
-                path: limits/kubernetes-fixed-quota.yml
-              - key: orca.yml
-                path: limits/orca.yml
-              - key: rls-patch.yml
-                path: limits/rls-patch.yml
-              - key: routes.yml
-                path: limits/routes.yml
-              - key: shared-ip.yml
-                path: limits/shared-ip.yml
-              - key: aspire.yml
-                path: observability/aspire.yml
-              - key: app.yml
-                path: routes/app.yml
-              - key: example-gateway.yml
-                path: routes/example-gateway.yml
-              - key: example-httpbun.yml
-                path: routes/example-httpbun.yml
-              - key: example-naver.yml
-                path: routes/example-naver.yml
-              - key: grouper.yml
-                path: routes/grouper.yml
-        - name: gateway-errors
-          configMap:
-            name: gateway-lua
-            items:
-              - key: errors.lua
-                path: errors.lua
         - name: kubeconfig
           configMap:
             name: toolbox-kubeconfig
-            items:
-              - key: kubeconfig.yaml
-                path: kubeconfig.yaml
         - name: tmp
           emptyDir:
             medium: Memory

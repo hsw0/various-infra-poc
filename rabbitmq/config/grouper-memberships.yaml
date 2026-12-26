@@ -1,0 +1,40 @@
+apiVersion: rabbitmq.com/v1beta1
+kind: Exchange
+metadata:
+  name: grouper-memberships
+  namespace: rabbitmq
+spec:
+  name: grouper-memberships
+  vhost: world
+  type: direct
+  durable: true
+  rabbitmqClusterReference:
+    name: rabbitmq
+---
+apiVersion: rabbitmq.com/v1beta1
+kind: Queue
+metadata:
+  name: grouper-memberships
+  namespace: rabbitmq
+spec:
+  name: grouper-memberships
+  vhost: world
+  durable: true
+  deletionPolicy: retain
+  type: quorum
+  rabbitmqClusterReference:
+    name: rabbitmq
+---
+apiVersion: rabbitmq.com/v1beta1
+kind: Binding
+metadata:
+  name: grouper-memberships
+  namespace: rabbitmq
+spec:
+  vhost: world
+  source: grouper-memberships
+  destination: grouper-memberships
+  destinationType: queue
+  routingKey: membership.changed
+  rabbitmqClusterReference:
+    name: rabbitmq

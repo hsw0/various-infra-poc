@@ -14,7 +14,6 @@ BASE = "DC=directory,DC=poc,DC=test"
 PEOPLE = "OU=Users,OU=World," + BASE
 GROUPS = "OU=Groups,OU=World," + BASE
 SERVICES = "OU=Services,OU=World," + BASE
-SECRETS = STATE / "credentials"
 ACCOUNT_DISABLED = 2
 NORMAL_ACCOUNT = 512
 
@@ -209,11 +208,10 @@ def seed(db, credentials, *, source=SOURCE, state=STATE):
     returning = {accounts[login]["dn"].casefold(): login for login, old in previous.items()
                  if old["status"] == "leave" and people[login]["status"] == "active"}
     new_groups = missing_application_groups(db, catalog, state, returning)
-    root = state / "credentials"
-    password = (root / "demo-password").read_text()
+    password = credentials["DEMO_PASSWORD"]
     user(db, SERVICES, "svc_grouper", credentials["GROUPER_LDAP_PASSWORD"],
          {"userPrincipalName": "svc_grouper@directory.poc.test"})
-    user(db, SERVICES, "svc_keycloak", (root / "keycloak-ldap").read_text(),
+    user(db, SERVICES, "svc_keycloak", credentials["KEYCLOAK_LDAP_PASSWORD"],
          {"userPrincipalName": "svc_keycloak@directory.poc.test",
           "servicePrincipalName": "HTTP/sso.poc.localhost", "msDS-SupportedEncryptionTypes": 24})
     dns = {}
@@ -279,11 +277,10 @@ def directory_tls():
 
 if __name__ == "__main__":
     os.umask(0o077)
-    settings = dict(line.split("=", 1) for line in (SECRETS / "ad.env").read_text().splitlines())
     tls = directory_tls()
     server = Server("dc.directory.poc.test", use_ssl=True, tls=tls, get_info=NONE, connect_timeout=10)
-    with (SECRETS.parent / "init.lock").open("a") as lock:
+    with (STATE / "init.lock").open("a") as lock:
         flock(lock, LOCK_EX)
-        with Connection(server, "Administrator@directory.poc.test", settings["ADMINPASS"], auto_bind=True,
+        with Connection(server, "Administrator@directory.poc.test", os.environ["ADMINPASS"], auto_bind=True,
                         raise_exceptions=True, auto_referrals=False, check_names=False) as directory:
-            seed(directory, settings)
+            seed(directory, os.environ)

@@ -15,13 +15,13 @@ def kubectl(*args, body=None):
 
 def update(version, source):
     # A concurrent edit must win over this test, even during cleanup.
-    # Use the same field manager and apply operation as bootstrap/policies.sh.
+    # Flux owns this field. Use the resource version to avoid overwriting another edit.
     config = {
         "apiVersion": "v1", "kind": "ConfigMap",
         "metadata": {"name": "gateway-errors", "resourceVersion": version},
         "data": {"errors.lua": source},
     }
-    return kubectl("apply", "--server-side", "-f", "-", body=json.dumps(config).encode())
+    return kubectl("apply", "--server-side", "--force-conflicts", "-f", "-", body=json.dumps(config).encode())
 
 
 def wait_for_title(title):

@@ -12,11 +12,8 @@ from .permissions import COMPONENT_NAME
 
 def bearer_token(directory):
     service = directory["service"]
-    ref = directory.get("secretRef")
-    if ref is None:
-        token = kube.generated_password(f"scim-{service}-token", "scim-token", "token", policy="CreatedOnce")
-    else:
-        token = kube.generated(ref["name"]).get(ref["key"], b"")
+    ref = directory.get("secretRef", {"name": f"scim-{service}-token", "key": "token"})
+    token = kube.generated(ref["name"]).get(ref["key"], b"")
     if not re.fullmatch(rb"[A-Za-z0-9._~+/-]+=*", token):
         raise ValueError(f"{service}: missing or invalid SCIM bearer credential")
     return token

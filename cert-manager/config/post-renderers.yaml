@@ -1,0 +1,18 @@
+# The chart couples the metrics listener to these discovery annotations.
+- kustomize:
+    patches:
+      - target:
+          group: apps
+          kind: Deployment
+        patch: |
+          apiVersion: apps/v1
+          kind: Deployment
+          metadata:
+            name: unused
+          spec:
+            template:
+              metadata:
+                annotations:
+                  prometheus.io/path: null
+                  prometheus.io/port: null
+                  prometheus.io/scrape: null

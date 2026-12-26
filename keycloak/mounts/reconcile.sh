@@ -37,7 +37,7 @@ world_files=(
   "$world/authentication.yaml"
   "$world/profile.yaml"
   "$world/federation.yaml"
-  "$world/clients/*.yaml"
+  "/run/configmaps/clients/*.yaml"
   "$world/groups.yaml"
   "$catalog"
   "$world/api-scopes.yaml"

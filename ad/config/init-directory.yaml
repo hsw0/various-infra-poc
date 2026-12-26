@@ -1,0 +1,70 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: init-${STAGE}-${RUN_ID}
+  namespace: toolbox
+spec:
+  backoffLimit: 2
+  activeDeadlineSeconds: 300
+  template:
+    spec:
+      restartPolicy: Never
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      hostAliases:
+        - ip: '${AD_IP}'
+          hostnames:
+            - dc.directory.poc.test
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: directory
+          image: '${TOOLBOX_IMAGE}'
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 192Mi
+          envFrom:
+            - secretRef:
+                name: directory-init
+          command: ["/poc/.venv/bin/python", "-m", "bootstrap.directory"]
+          volumeMounts:
+            - name: scripts
+              mountPath: /poc/bootstrap
+              readOnly: true
+            - name: roster
+              mountPath: /opt/poc/ad
+              readOnly: true
+            - name: state
+              mountPath: /var/lib/poc
+            - name: ca-trust
+              mountPath: /run/configmaps/trust
+              readOnly: true
+      volumes:
+        - name: scripts
+          configMap:
+            name: toolbox-bootstrap
+        - name: roster
+          configMap:
+            name: ad-roster
+        - name: state
+          persistentVolumeClaim:
+            claimName: toolbox-state
+        - name: ca-trust
+          projected:
+            sources:
+              - clusterTrustBundle:
+                  name: ad-dc
+                  path: ad-dc.pem

@@ -127,7 +127,7 @@ Component, AccessPolicy, ScimConnection은 `portal` 네임스페이스에 있습
 
 예를 들어 `data-research-signin` 정책의 `eligible`은 `access:org:department-Data`입니다. 데이터 부서 직원 김민지는 신청할 수 있고 영업 부서 직원 Maya Patel은 신청할 수 없습니다. 이 조건은 Grouper의 그룹 열람 권한과 신청 단계에 모두 적용됩니다.
 
-기본 설정으로 기동하면 [Toolbox](../bootstrap/sync_access.py)가 YAML을 검증해 클러스터에 적용합니다. 그런 다음 클러스터에서 Component, AccessPolicy, ScimConnection을 다시 읽어 서비스별 설정 파일을 만듭니다. Grouper가 담당자 그룹과 신청서를 갱신하고 실제 멤버십을 확인해 신청·결재 자격을 판단합니다. Backstage는 그 결과를 보여 줍니다. [서비스 목록](https://backstage.poc.localhost:8443/catalog)에는 도구 소개와 신청 화면으로 가는 링크를 공개합니다.
+기본 설정으로 시작하면 Flux가 서비스 목록과 권한 원장, SCIM 연결을 클러스터에 적용합니다. [초기화 작업](../bootstrap/sync_access.py)은 세 파일에 선언한 리소스를 클러스터에서 읽고 서비스별 설정 파일을 만듭니다. Grouper는 담당자 그룹과 신청서를 갱신한 뒤 실제 멤버십을 확인해 신청 자격과 결재 자격을 각각 판단합니다. Backstage는 그 결과를 보여 줍니다. [서비스 목록](https://backstage.poc.localhost:8443/catalog)에는 도구 소개와 신청 화면으로 가는 링크를 공개합니다.
 
 ### AWS 개발 환경을 엔지니어링 부서만 신청하도록 바꾸기
 

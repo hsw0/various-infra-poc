@@ -56,15 +56,9 @@ class GatewayTLS(unittest.TestCase):
 
     def test_only_the_public_root_is_published(self):
         pem = b"-----BEGIN CERTIFICATE-----\nY2E=\n-----END CERTIFICATE-----\n"
-        with (
-            patch.object(engine, "apply_bytes"),
-            patch.object(engine, "run"),
-            patch.object(engine, "output", return_value=base64.b64encode(pem)) as get,
-            patch.object(engine, "apply") as publish,
-        ):
-            engine.install_ca("cert-manager/config/ca.yaml", "poc-ca", "gateway")
+        with patch.object(engine, "output", return_value=base64.b64encode(pem)) as get:
+            bundle = engine.public_ca("poc-ca", "gateway")
             self.assertEqual(get.call_args.args[0][-1], r"jsonpath={.data.tls\.crt}")
-            (bundle,) = publish.call_args.args[0]
             self.assertEqual(bundle["apiVersion"], "certificates.k8s.io/v1")
             self.assertEqual(bundle["kind"], "ClusterTrustBundle")
             self.assertEqual(bundle["metadata"], {"name": "gateway"})
@@ -72,13 +66,12 @@ class GatewayTLS(unittest.TestCase):
             for invalid in (b"invalid", pem + b"extra", pem + pem):
                 get.return_value = base64.b64encode(invalid)
                 with self.assertRaises(ValueError):
-                    engine.install_ca("cert-manager/config/ca.yaml", "poc-ca", "gateway")
-            publish.assert_called_once()
+                    engine.public_ca("poc-ca", "gateway")
 
     def test_toolbox_waits_for_the_ca_bundles_in_the_selected_target(self):
-        for target, required in [("toolbox", set()), ("core", {"gateway"}), ("ad", {"gateway", "ad-dc"})]:
-            lab = {"images": manifests.image_refs(target), "aliases": []}
-            deployment = manifests.workload("toolbox", lab, ROOT, credentials={})[-1]
+        for target, required in [("toolbox", set()), ("core", {"gateway", "ad-dc"}), ("ad", {"gateway", "ad-dc"})]:
+            lab = {"target": target, "images": manifests.image_refs(target), "aliases": []}
+            deployment = manifests.workload("toolbox", lab)
             volumes = deployment["spec"]["template"]["spec"]["volumes"]
             trust = next(v for v in volumes if v["name"] == "ca-trust")
             anchors = [s["clusterTrustBundle"] for s in trust["projected"]["sources"]]

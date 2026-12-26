@@ -15,15 +15,15 @@ expected = {
   "aspire-dashboard": {"/run/configmaps/trust"},
   "ad": {"/run/configmaps/trust", "/run/secrets/ldaps"},
   "toolbox": {"/poc/bootstrap", "/opt/poc/ad", "/opt/poc/grouper", "/opt/poc/keycloak",
-              *("/run/configmaps/postgres/" + service for service in ("backstage", "grouper", "keycloak", "scim")),
-              "/run/configmaps/portal", "/run/configmaps/gateway", "/run/configmaps/errors.lua",
+              *("/run/configmaps/postgres/" + service for service in ("backstage", "grouper", "keycloak", "scim", "vaultwarden")),
+              "/run/configmaps/portal",
               "/run/configmaps/kubeconfig.yaml", "/run/configmaps/trust"},
-  "keycloak": {"/run/configmaps/keycloak", "/run/configmaps/catalog", "/run/secrets/kubernetes.io/serviceaccount"},
+  "keycloak": {"/run/configmaps/keycloak", "/run/configmaps/clients", "/run/configmaps/catalog", "/run/secrets/kubernetes.io/serviceaccount"},
   "grouper-web": {"/run/grouper/scripts", "/run/configmaps/grouper", "/run/configmaps/catalog", "/run/secrets"},
   "grouper-worker": {"/run/grouper/scripts", "/run/configmaps/grouper", "/run/configmaps/catalog", "/run/secrets"},
   "mock-idp": {"/run/configmaps/mock-idp"},
   "postgres": {"/docker-entrypoint-initdb.d"},
-  "relay": {"/run/configmaps/notifications"},
+  "relay": {"/run/configmaps/notifications", "/run/configmaps/trust", "/run/secrets/keycloak"},
   "vaultwarden": {"/run/configmaps/vaultwarden", "/run/configmaps/trust"},
   "vault": {"/openbao/plugins", "/openbao/tls", "/openbao/ca", "/openbao/seal", "/openbao/oidc"},
   "mailpit": {"/run/secrets/smtp", "/run/secrets/tls"},
@@ -35,6 +35,8 @@ mounted_claims = set()
 shared = set()
 for pod in json.load(sys.stdin)["items"]:
   if pod["metadata"]["namespace"] not in namespaces or pod["metadata"].get("deletionTimestamp"):
+    continue
+  if any(ref["kind"] == "Job" for ref in pod["metadata"].get("ownerReferences", [])):
     continue
   assert pod["status"]["phase"] == "Running", pod["metadata"]["name"]
   volumes = {v["name"]: v for v in pod["spec"]["volumes"]}
@@ -68,6 +70,7 @@ for pod in json.load(sys.stdin)["items"]:
       assert {"/tmp", "/run"} <= tmpfs, (service, tmpfs)
     if service == "toolbox":
       assert "/var/lib/sss" in tmpfs, tmpfs
+      assert not any("hostPath" in v for v in volumes.values())
     if service == "valkey":
       secrets = {v["name"] for v in volumes.values() if v.get("secret", {}).get("secretName") == "valkey-users"}
       assert len(secrets) == 1 and not any(m["name"] in secrets for m in mounts.values())
@@ -75,13 +78,14 @@ for pod in json.load(sys.stdin)["items"]:
     readonly = {p for p, m in mounts.items() if m.get("readOnly")}
     assert expected.get(service, set()) <= readonly, (service, readonly)
     if service == "relay":
-      assert readonly == {"/run/configmaps/notifications"}, readonly
+      assert readonly == expected[service], readonly
     if service in {"keycloak", "backstage", "grouper-web", "grouper-worker", "scim-server-ui-spring"}:
       assert "/run/configmaps/trust" in readonly, service
     if service == "keycloak":
       assert {"/run/secrets/keytabs", "/run/secrets/vault"} <= readonly, readonly
     print(service, "filesystem checks passed")
 expected_claims = {(o["metadata"]["namespace"], o["metadata"]["name"]) for o in claims("all")}
+expected_claims.add(("vault", "data-vault-0"))
 assert mounted_claims == expected_claims, mounted_claims ^ expected_claims
 assert len(shared) == 2, shared
 print("Direct node paths:", *sorted(shared))
@@ -104,7 +108,7 @@ rpm -qf "$(command -v kubectl)" --queryformat '%{NAME}\n' | grep -Fx kubectl
 kubectl version --client
 if command -v postgres || command -v envoy-gateway; then exit 1; fi
 test ! -e /run/configmaps/postgres/scim/schema/LICENSE
-for file in grouper/init.sql keycloak/init.sql scim/check.sql scim/init.sql backstage/init.sql grouper/employment.sql \
+for file in grouper/init.sql keycloak/init.sql scim/check.sql scim/init.sql backstage/init.sql vaultwarden/init.sql grouper/employment.sql \
     grouper/workflow-notifications.sql grouper/licenses.sql grouper/seat-requests.sql; do
   test -s "/run/configmaps/postgres/$file" || { echo "Missing SQL file: $file" >&2; exit 1; }
 done

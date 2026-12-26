@@ -16,7 +16,7 @@ config.load_default()
 db = SamDB(session_info=system_session(), lp=config)
 token = secrets.token_hex(5)
 reader = "r" + token
-password = "Aa1-" + secrets.token_urlsafe(32)
+password = secrets.token_urlsafe(9)
 name = "g" + token
 
 
@@ -67,7 +67,7 @@ try:
     assert can_read(account.dn, str(entry.dn), password), "gMSA reader could not retrieve its password"
     # Use a second disposable user so the DC never needs the PoC roster or passwords.
     other = "u" + token
-    other_password = "Aa1-" + secrets.token_urlsafe(32)
+    other_password = secrets.token_urlsafe(9)
     db.newuser(other, other_password, userou="OU=Services,OU=World")
     try:
       assert not can_read(account.dn, other + "@directory.poc.test", other_password), "gMSA reader ACL failed"
