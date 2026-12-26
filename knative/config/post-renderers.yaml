@@ -1,0 +1,16 @@
+# The chart hardcodes the operator webhook probes.
+- kustomize:
+    patches:
+      - patch: |
+          apiVersion: apps/v1
+          kind: Deployment
+          metadata:
+            name: operator-webhook
+            namespace: knative-operator
+          spec:
+            template:
+              spec:
+                containers:
+                  - name: operator-webhook
+                    livenessProbe:
+                      timeoutSeconds: 5

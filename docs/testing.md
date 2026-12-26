@@ -58,6 +58,7 @@ PC에서 실행할 테스트 명령 앞에 `./poc run`을 붙이세요. 실행�
 [kind 워크플로](../.github/workflows/kind.yml)는 AMD64와 ARM64용 Ubuntu 러너에서 `./start.sh backstage`로 포털을 띄운 뒤 `./stop.sh`로 노드를 중지합니다. `./start.sh all`로 다시 시작해 실습용 CA와 AD·PostgreSQL의 볼륨 3개가 재시작 전과 같은지 확인하고 `./poc test`를 실행합니다. ARM64에서는 Docker와 Podman으로 각각 검사합니다. Apple Silicon Mac에서는 macOS 기본 Bash로 기동 스크립트를 검사하고 macOS용 Helm으로 차트를 렌더링합니다.
 
 - **멤버십 이벤트**는 GSH로 임시 그룹에 Alice를 추가한 뒤 Knative의 `grouper-event-display` 로그에서 같은 그룹 이름을 찾습니다. 이 단계에서는 RabbitMQ를 거쳐 이벤트가 도착했는지 확인합니다. 포털 화면의 알림은 [신청과 결재](#신청과-결재)에서 따로 검사합니다.
+- **Knative 상태 검사**는 Operator가 실제로 배포한 컨테이너를 기준으로 합니다. liveness 제한 시간이 5초 이상인지, 초기화가 느린 네 컨테이너가 30초 뒤에 첫 검사를 받는지 확인합니다. 브로커 필터와 Operator 웹훅의 readiness 제한 시간은 1초입니다.
 
 로컬에서 `./poc test`를 실행하려면 `curl -V`의 Features에 `HTTP2`와 `HTTP3`가 모두 있어야 합니다.
 

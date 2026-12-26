@@ -155,6 +155,16 @@ jobs:
             jq -Rre 'capture("set_oauth_settings\\((?<settings>\\{.*\\})\\);").settings | fromjson |
               .oauth_enabled == true and .oauth_client_id == "rabbitmq"'
           ./poc exec -T toolbox /poc/.venv/bin/python - --native-apps < tests/verify_oidc.py
+      - name: Check Knative probes after the Operator reconciles the workloads
+        run: |
+          ./poc kubectl get deployments -A -o json |
+            jq -e '[.items[] | select(.metadata.namespace | startswith("knative-")) |
+              .spec.template.spec.containers[] | select(.livenessProbe)] |
+              all(.livenessProbe.timeoutSeconds >= 5) and
+              (["job-sink", "dispatcher", "filter", "ingress"] -
+                [.[] | select(.livenessProbe.initialDelaySeconds == 30) | .name] == []) and
+              any(.name == "filter" and .readinessProbe.timeoutSeconds == 1) and
+              any(.name == "operator-webhook" and .readinessProbe.timeoutSeconds == 1)'
       - name: Deliver a Grouper membership change through RabbitMQ
         run: |
           group="app:ci-event-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
@@ -172,6 +182,17 @@ jobs:
       - name: Test Gateway, metrics and login
         run: |
           ./poc test 2>&1 | tee "$RUNNER_TEMP/test.log" | grep --line-buffered -E '^HTTP/[23] 200$|^GatewayErrorPolicy:|^Ready:'
+      - name: Identify restarts requested by Knative liveness probes
+        if: always()
+        run: |
+          ./poc kubectl get events -A --field-selector=involvedObject.kind=Pod -o json |
+            jq -r '[.items[] | select(.metadata.namespace | startswith("knative-"))] |
+              group_by(.involvedObject.uid)[] |
+              select(any(.reason == "Killing" and (.message | contains("failed liveness probe")))) |
+              sort_by(.firstTimestamp)[] |
+              select(.reason == "Started" or (.message | test("liveness probe"; "i"))) |
+              [.involvedObject.name, .firstTimestamp, .lastTimestamp, (.count // 1),
+               .reason, .message] | @tsv'
       - name: Show progress and workload status on failure
         if: failure()
         run: |
