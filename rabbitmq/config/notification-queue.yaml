@@ -1,10 +1,10 @@
 apiVersion: rabbitmq.com/v1beta1
 kind: Exchange
 metadata:
-  name: grouper-slack
+  name: ${QUEUE}
   namespace: rabbitmq
 spec:
-  name: grouper-slack
+  name: ${QUEUE}
   vhost: world
   type: direct
   durable: true
@@ -14,17 +14,17 @@ spec:
 apiVersion: rabbitmq.com/v1beta1
 kind: Queue
 metadata:
-  name: grouper-slack
+  name: ${QUEUE}
   namespace: rabbitmq
 spec:
-  name: grouper-slack
+  name: ${QUEUE}
   vhost: world
   durable: true
   deletionPolicy: retain
   type: quorum
   arguments:
     x-dead-letter-exchange: ""
-    x-dead-letter-routing-key: grouper-slack-failed
+    x-dead-letter-routing-key: ${QUEUE}-failed
     x-dead-letter-strategy: at-least-once
     x-overflow: reject-publish
   rabbitmqClusterReference:
@@ -33,10 +33,10 @@ spec:
 apiVersion: rabbitmq.com/v1beta1
 kind: Queue
 metadata:
-  name: grouper-slack-failed
+  name: ${QUEUE}-failed
   namespace: rabbitmq
 spec:
-  name: grouper-slack-failed
+  name: ${QUEUE}-failed
   vhost: world
   durable: true
   deletionPolicy: retain
@@ -47,13 +47,13 @@ spec:
 apiVersion: rabbitmq.com/v1beta1
 kind: Binding
 metadata:
-  name: grouper-slack
+  name: ${QUEUE}
   namespace: rabbitmq
 spec:
   vhost: world
-  source: grouper-slack
-  destination: grouper-slack
+  source: ${QUEUE}
+  destination: ${QUEUE}
   destinationType: queue
-  routingKey: membership.changed
+  routingKey: ${ROUTING_KEY}
   rabbitmqClusterReference:
     name: rabbitmq

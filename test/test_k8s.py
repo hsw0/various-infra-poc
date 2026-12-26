@@ -106,6 +106,25 @@ class NativeResources(unittest.TestCase):
         grouper = ROOT / "grouper/mounts/events/grouper.client.properties"
         self.assertIn("grouper.messaging.system.rabbitmq.virtualhost = world", grouper.read_text().splitlines())
 
+    def test_each_consumer_can_only_read_its_own_queue(self):
+        files = plan.messaging({"target": "all", "aliases": [], "portal": True})
+        for stream in ("slack", "portal", "memberships"):
+            group = f"rabbitmq-{stream}"
+            spec = json.loads(files[f"sync/{group}.yaml"])["spec"]
+            self.assertFalse(spec["prune"])
+            queue = f"grouper-{stream}"
+            raw = files[flux.directory(group) + "/resources.yaml"].decode()
+            rendered = Template(raw).safe_substitute(spec["postBuild"]["substitute"])
+            resources = {(o["kind"], o["metadata"]["name"]): o["spec"] for o in yaml.safe_load_all(rendered)}
+            consumer = queue + "-consumer"
+            self.assertEqual(resources["User", consumer]["importCredentialsSecret"]["name"], consumer)
+            self.assertEqual(resources["Permission", consumer]["permissions"],
+                             {"configure": "^$", "write": "^$", "read": f"^{queue}$"})
+            self.assertEqual(resources["Binding", queue]["destination"], queue)
+            if stream != "memberships":
+                self.assertEqual(resources["Queue", queue]["arguments"]["x-dead-letter-routing-key"], queue + "-failed")
+                self.assertIn(("Queue", queue + "-failed"), resources)
+
     def test_service_containers_have_three_probes_and_one_second_startup(self):
         for name in manifests.TEMPLATES.keys() - {"tests"}:
             for container in manifests.TEMPLATES[name]["spec"]["template"]["spec"]["containers"]:
@@ -347,13 +366,15 @@ class NodeRuntime(unittest.TestCase):
         sources = flux.git("show", "HEAD:resources/portal/portal-notifications/resources.yaml")
         self.assertCountEqual([obj["kind"] for obj in yaml.safe_load_all(sources)], ["RabbitmqSource", "PingSource"])
         self.assertTrue(json.loads(flux.git("show", "HEAD:sync/portal-notifications.yaml"))["spec"]["prune"])
-        self.assertFalse(json.loads(flux.git("show", "HEAD:sync/rabbitmq-topology.yaml"))["spec"]["prune"])
+        queue = json.loads(flux.git("show", "HEAD:sync/rabbitmq-portal.yaml"))["spec"]
+        self.assertFalse(queue["prune"])
+        self.assertEqual(queue["postBuild"]["substitute"]["QUEUE"], "grouper-portal")
         with patch.object(flux, "publish", side_effect=lambda files, **_: flux.commit(files)):
             flux.replicas(["backstage"], 0)
         tracked = flux.git("ls-tree", "-r", "--name-only", "HEAD")
         self.assertNotIn("portal-notifications", tracked)
         self.assertIn("sync/slack-notifications.yaml", tracked)
-        self.assertIn("grouper-portal", flux.git("show", "HEAD:resources/rabbitmq/rabbitmq-topology/resources.yaml"))
+        self.assertIn("sync/rabbitmq-portal.yaml", tracked)
         relay = start("rabbitmq")
         self.assertNotIn(b"--portal", relay)
         self.assertNotIn(b"serviceAccountToken", relay)

@@ -2,7 +2,7 @@
 
 `./start.sh rabbitmq`는 [RabbitMQ Cluster Operator](https://www.rabbitmq.com/kubernetes/operator/operator-overview)와 [Messaging Topology Operator](https://www.rabbitmq.com/kubernetes/operator/using-topology-operator)를 설치합니다. 브로커에는 4 GiB PVC를 요청합니다. `local-path`를 쓰면 RabbitMQ는 노드 파일시스템에 실제로 남은 공간을 기준으로 디스크 알람을 울리고 발행을 제한합니다.
 
-4 vCPU 단일 노드에서 Pod를 교체할 여유를 확보하기 위해 Flux가 [Kustomization 패치](config/operator-patches.yaml)로 두 Operator의 CPU 요청을 각각 50m로 설정합니다. CPU 상한과 메모리 설정은 공식 배포본을 따릅니다. 브로커의 자원 설정은 [RabbitmqCluster](config/cluster.yaml)에서 별도로 관리합니다.
+4 vCPU 단일 노드에서도 Pod를 교체할 여유를 남기도록 Flux가 [Kustomization 패치](../flux/sync/rabbitmq-operators.yaml)로 두 Operator의 CPU 요청을 각각 50m로 설정합니다. CPU 상한과 메모리 설정은 공식 배포본을 따릅니다. 브로커의 자원 설정은 [RabbitmqCluster](config/cluster.yaml)에서 별도로 관리합니다.
 
 ```sh
 ./poc kubectl -n rabbitmq get rabbitmqcluster/rabbitmq
@@ -10,6 +10,8 @@
 ```
 
 AMQP 클라이언트는 `rabbitmq.rabbitmq.svc.cluster.local:5671`에서 서버 인증서를 검증하고 `world`에 접속합니다. 관리 화면과 Topology Operator는 클러스터 안에서 HTTP `80`을 사용합니다. 외부 관리 화면의 HTTPS는 Gateway에서 종료합니다.
+
+Flux는 [알림 큐와 실패 큐](config/notification-queue.yaml), [큐별 소비자 권한](config/consumer.yaml)을 함께 배포합니다. [Knative 구독](../knative/config/notification-source.yaml)은 따로 관리합니다. 예를 들어 `./stop.sh backstage`는 포털 구독을 내리고 큐와 대기 메시지는 유지합니다.
 
 [RabbitMQ 관리 화면](https://rabbitmq.poc.localhost:8443/)에서는 [Keycloak](https://www.rabbitmq.com/docs/oauth2-examples-keycloak)으로 로그인합니다. 화면의 사용자 이름에는 Keycloak의 `preferred_username`을 표시하며, 이 값이 없으면 이메일을 사용합니다. `admin@example.org`는 AD의 `RabbitMQ Administrators` 그룹을 통해 모든 가상 호스트의 큐와 교환기를 관리하고 메시지를 발행·조회할 수 있습니다. 직원은 `./start.sh all` 실행 후 [업무 도구](https://backstage.poc.localhost:8443/grouper)에서 **RabbitMQ 관리 화면**을 신청합니다. 승인된 직원에게는 노드와 큐 상태를 조회하는 권한이 부여됩니다.
 

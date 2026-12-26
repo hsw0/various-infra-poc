@@ -1,16 +1,16 @@
 apiVersion: sources.knative.dev/v1alpha1
 kind: RabbitmqSource
 metadata:
-  name: grouper-portal
+  name: ${QUEUE}
   namespace: rabbitmq
 spec:
   rabbitmqClusterReference:
     namespace: rabbitmq
     connectionSecret:
-      name: grouper-portal-consumer
+      name: ${QUEUE}-consumer
   rabbitmqResourcesConfig:
     vhost: world
-    queueName: grouper-portal
+    queueName: ${QUEUE}
     predeclared: true
     parallelism: 1
   delivery:
@@ -18,4 +18,4 @@ spec:
     backoffPolicy: exponential
     backoffDelay: PT2S
   sink:
-    uri: ${RELAY_URL}/workflow
+    uri: ${RELAY_URL}/${SINK_PATH}

@@ -1,0 +1,25 @@
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: rabbitmq
+  namespace: rabbitmq
+spec:
+  interval: 10m
+  retryInterval: 10s
+  timeout: 8m
+  sourceRef:
+    kind: ExternalArtifact
+    name: rabbitmq
+  dependsOn:
+    - name: rabbitmq-operators
+      namespace: rabbitmq-system
+    - name: keycloak
+      namespace: keycloak
+  prune: false
+  wait: true
+  healthCheckExprs:
+    - apiVersion: rabbitmq.com/v1beta1
+      kind: RabbitmqCluster
+      current: >-
+        has(status.observedGeneration) && status.observedGeneration == metadata.generation &&
+        status.conditions.exists(c, c.type == 'AllReplicasReady' && c.status == 'True')

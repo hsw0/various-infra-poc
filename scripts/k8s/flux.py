@@ -7,7 +7,6 @@ import re
 import subprocess
 import tempfile
 import time
-from functools import cache
 from pathlib import Path
 
 import yaml
@@ -25,37 +24,24 @@ ORIGIN_BUDGETS = {"origin-a": "500m", "origin-b": "1000m"}
 HEALTH_MINUTES = {"init-grouper": 20, "grouper-worker": 20, "keycloak": 30}
 # Keep the same dependency for workloads, operators and standalone chart updates.
 # The Gateway serves discovery and the Grouper worker prepares AD identities first.
-WORLD_CLIENTS = {"aspire-dashboard", "backstage", "grouper-web", "headlamp", "rabbitmq",
+WORLD_CLIENTS = {"aspire-dashboard", "backstage", "grouper-web", "headlamp",
                  "relay", "scim-server-ui-spring", "vault", "vaultwarden"}
+SYNC = ROOT / "flux/sync"
+NAMESPACES = {
+    **inputs.NAMESPACES,
+    "flux-system": "flux-system", "knative": "knative-operator", "init-grouper": "grouper",
+    "trust": "cert-manager", "certificates": "cert-manager",
+    "gateway": upstream.GATEWAY_NAMESPACE, "tool-routes": upstream.GATEWAY_NAMESPACE,
+    **dict.fromkeys((*ORIGIN_BUDGETS, "metrics-api"), "mock-metrics"),
+    **dict.fromkeys(("catalog", "slack-notifications", "portal-notifications", "runtime"), "portal"),
+    **dict.fromkeys(("generators", "catalog-generators", "catalog-secrets"), "external-secrets"),
+    **dict.fromkeys(("rabbitmq-topology", "rabbitmq-portal", "rabbitmq-slack", "rabbitmq-memberships", "event-display"), "rabbitmq"),
+    **{path.stem: inputs.read(path)["metadata"]["namespace"] for path in SYNC.glob("*.yaml")},
+}
 
 
-@cache
 def namespace(name):
-    if name == "flux-system":
-        return name
-    if name in inputs.NAMESPACES:
-        return inputs.NAMESPACES[name]
-    if name in {"generators", "application-secrets", "catalog-generators", "catalog-secrets"}:
-        return "external-secrets"
-    if name in {"trust", "certificates"}:
-        return "cert-manager"
-    if name in {"gateway", "tool-routes"}:
-        return upstream.GATEWAY_NAMESPACE
-    if name in ORIGIN_BUDGETS or name == "metrics-api":
-        return "mock-metrics"
-    if name in {"catalog", "slack-notifications", "portal-notifications", "runtime"}:
-        return "portal"
-    if name == "rabbitmq-operators":
-        return "rabbitmq-system"
-    if name.startswith("rabbitmq") or name == "event-display":
-        return "rabbitmq"
-    if name == "knative":
-        return "knative-operator"
-    if name == "init-grouper":
-        return "grouper"
-    if name.startswith("init-"):
-        return "toolbox"
-    return "gitops"
+    return NAMESPACES.get(name, "toolbox" if name.startswith("init-") else "gitops")
 
 
 def directory(name):
@@ -125,11 +111,13 @@ def manifests(objects):
 
 def application_secrets():
     """Replace the entire set when a component changes or removes a credential template."""
-    sync = "sync/application-secrets.yaml"
     paths = subprocess.check_output(["git", "-C", ROOT, "ls-files", "--", ":(glob)*/config/credentials.yaml"],
                                     text=True).splitlines()
-    policy = yaml.safe_load((ROOT / "flux" / sync).read_bytes())
-    return bundle(policy, manifests(inputs.documents(*paths)))
+    return declared("application-secrets", inputs.documents(*paths))
+
+
+def declared(name, objects):
+    return bundle(inputs.read(SYNC / f"{name}.yaml"), manifests(objects))
 
 
 def group(name, objects, *, depends=(), prune=True, wait=False, file="resources", **options):

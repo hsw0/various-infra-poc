@@ -231,60 +231,43 @@ def catalog_secrets(catalog):
     return files
 
 
-def notification_consumer(queue):
-    name = queue + "-consumer"
-    ref = {"name": "rabbitmq"}
-    metadata = {"name": name, "namespace": "rabbitmq"}
-    return [
-        {"apiVersion": "rabbitmq.com/v1beta1", "kind": "User", "metadata": metadata, "spec": {
-            "rabbitmqClusterReference": ref, "importCredentialsSecret": {"name": name},
-        }},
-        {"apiVersion": "rabbitmq.com/v1beta1", "kind": "Permission", "metadata": metadata, "spec": {
-            "rabbitmqClusterReference": ref, "userReference": {"name": name}, "vhost": "world",
-            "permissions": {"configure": "^$", "write": "^$", "read": f"^{queue}$"},
-        }},
-    ]
-
-
 def messaging(lab):
     workloads = manifests.GROUPS[lab["target"]]
     # Both releases include the Namespace already owned by 000-namespace.yaml.
     operators = manifests.documents(upstream.fetch("rabbitmq-cluster-operator"), upstream.fetch("rabbitmq-topology-operator"))
-    files = flux.group("rabbitmq-operators", (o for o in operators if o["kind"] != "Namespace"),
-                       depends=("controllers",), prune=False, wait=True,
-                       patches=manifests.read(ROOT / "rabbitmq/config/operator-patches.yaml"))
-    cluster, = manifests.documents("rabbitmq/config/cluster.yaml")
+    files = flux.declared("rabbitmq-operators", (o for o in operators if o["kind"] != "Namespace"))
+    cluster = manifests.read("rabbitmq/config/cluster.yaml")
     pod = cluster["spec"]["override"]["statefulSet"]["spec"]["template"]["spec"]
     pod["hostAliases"] = [alias for alias in lab["aliases"] if "sso.poc.localhost" in alias["hostnames"]]
-    healthy = {
-        "apiVersion": cluster["apiVersion"], "kind": "RabbitmqCluster",
-        "current": "has(status.observedGeneration) && status.observedGeneration == metadata.generation && "
-                   "status.conditions.exists(c, c.type == 'AllReplicasReady' && c.status == 'True')",
-    }
-    files.update(flux.group("rabbitmq", [cluster], depends=("rabbitmq-operators",), prune=False,
-                            wait=True, healthCheckExprs=[healthy]))
-    files.update(flux.group("rabbitmq-access", manifests.documents("rabbitmq/config/route.yaml", "rabbitmq/config/vhost.yaml"),
-                            depends=("rabbitmq",), healthChecks=[{
-                                "apiVersion": "rabbitmq.com/v1beta1", "kind": "Vhost",
-                                "name": "world", "namespace": "rabbitmq",
-                            }]))
-    topology = list(manifests.documents("rabbitmq/config/failed-queues-policy.yaml", "knative/config/grouper-publisher.yaml"))
-    serving = lab["target"] in {"knative", "all"}
-    if serving:
-        topology.extend(manifests.documents("rabbitmq/config/grouper-memberships.yaml"))
-        topology.extend(notification_consumer("grouper-memberships"))
-    streams = {"slack": ["knative/config/slack-source.yaml"]}
-    if lab["portal"]:
-        topology.extend(manifests.documents("rabbitmq/config/portal-publisher.yaml"))
-        streams["portal"] = ["knative/config/portal-source.yaml", "knative/config/portal-ping.yaml"]
-    for stream, paths in streams.items():
-        queue = "grouper-" + stream
-        topology.extend(manifests.documents(f"rabbitmq/config/{queue}.yaml"))
-        topology.extend(notification_consumer(queue))
-        files.update(flux.group(f"{stream}-notifications", manifests.documents(*paths),
-                                depends=("knative", "rabbitmq-topology", "relay"), wait=True))
+    files.update(flux.declared("rabbitmq", [cluster]))
+    access = manifests.documents("rabbitmq/config/route.yaml", "rabbitmq/config/vhost.yaml")
+    files.update(flux.declared("rabbitmq-access", access))
+    topology = manifests.documents("rabbitmq/config/failed-queues-policy.yaml", "knative/config/grouper-publisher.yaml")
     files.update(flux.group("rabbitmq-topology", topology, depends=("rabbitmq-access", "application-secrets"),
                             prune=False, wait=True))
+    serving = lab["target"] in {"knative", "all"}
+    streams = {"slack": ("membership.changed", "grouper")}
+    if lab["portal"]:
+        streams["portal"] = ("workflow.changed", "workflow")
+    if serving:
+        streams["memberships"] = ("membership.changed", None)
+    for stream, (key, sink) in streams.items():
+        # A stopped subscription must leave queued messages and the consumer's permissions intact.
+        queue = "grouper-" + stream
+        group = "rabbitmq-" + stream
+        paths = ["rabbitmq/config/notification-queue.yaml" if sink else "rabbitmq/config/grouper-memberships.yaml",
+                 "rabbitmq/config/consumer.yaml"]
+        if stream == "portal":
+            paths.append("rabbitmq/config/portal-publisher.yaml")
+        files.update(flux.group(group, manifests.documents(*paths), depends=("rabbitmq-topology",), prune=False,
+                                wait=True, postBuild={"substitute": {"QUEUE": queue, "ROUTING_KEY": key}}))
+        if sink:
+            sources = ["knative/config/notification-source.yaml"]
+            if stream == "portal":
+                sources.append("knative/config/portal-ping.yaml")
+            files.update(flux.group(f"{stream}-notifications", manifests.documents(*sources),
+                                    depends=("knative", group, "relay"), wait=True,
+                                    postBuild={"substitute": {"QUEUE": queue, "SINK_PATH": sink}}))
     files.update(flux.release("knative-operator"))
     components = [obj for obj in manifests.documents("knative/config/components.yaml")
                   if serving or obj["kind"] == "KnativeEventing"]
@@ -293,5 +276,5 @@ def messaging(lab):
     files.update(flux.group("knative", components, depends=("knative-operator",), prune=False, wait=True))
     if serving:
         files.update(flux.group("event-display", manifests.documents("knative/config/grouper-events.yaml"),
-                                depends=("knative", "rabbitmq-topology"), wait=True))
+                                depends=("knative", "rabbitmq-memberships"), wait=True))
     return files
