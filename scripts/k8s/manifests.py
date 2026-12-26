@@ -40,11 +40,6 @@ def documents(*paths):
         yield from (obj for obj in docs if obj is not None)
 
 
-def read(path):
-    obj, = documents(path)
-    return obj
-
-
 TEMPLATES = {
     obj["metadata"]["name"]: obj
     for obj in documents(*ROOT.glob("*/config/deployment*.yaml"), *ROOT.glob("*/config/statefulset*.yaml"))
@@ -86,7 +81,8 @@ def image_refs(target):
     refs = {name: TEMPLATES[name]["spec"]["template"]["spec"]["containers"][0]["image"]
             for name in names if name in TEMPLATES}
     if "rls" in names:
-        refs["rls"] = read(RLS)["global"]["images"]["ratelimit"]["image"]
+        rls, = documents(RLS)
+        refs["rls"] = rls["global"]["images"]["ratelimit"]["image"]
     return refs
 
 
@@ -115,7 +111,8 @@ def configure_gateway(values, lab):
         # Install the controller on its own before eg-extension is deployed.
         settings.pop("extensionManager")
     elif "rls" in lab["images"]:
-        overlay = read(RLS)["config"]["envoyGateway"]
+        limits, = documents(RLS)
+        overlay = limits["config"]["envoyGateway"]
         rls = overlay["provider"]["kubernetes"]["rateLimitDeployment"]
         bind_images(rls["patch"]["value"]["spec"]["template"], lab)
         values["global"]["images"]["ratelimit"]["image"] = lab["images"]["rls"]
@@ -152,7 +149,7 @@ def check_host_path(path):
 
 
 def grouper_settings():
-    settings = read("grouper/config/settings.yaml")
+    settings, = documents("grouper/config/settings.yaml")
     for name in ("LDAP_URL", "LDAP_BIND_USER"):
         if value := os.getenv("POC_GROUPER_" + name):
             if name == "LDAP_URL" and urlsplit(value).username is not None:

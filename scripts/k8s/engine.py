@@ -10,6 +10,7 @@ import subprocess
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -25,6 +26,8 @@ from scripts.k8s.runtime import EXEC, KUBECONFIG, KUBECTL, NODE, STATE, STATE_DI
 
 GATEWAY = [*KUBECTL, "-n", upstream.GATEWAY_NAMESPACE]
 TOOLBOX = [*KUBECTL, "-n", "toolbox", "exec", "deployment/toolbox", "--"]
+run = partial(subprocess.run, check=True)
+output = partial(subprocess.check_output, text=True)
 WORKLOADS = {*manifests.GROUPS["all"], "envoy", "otel-target-allocator"}
 JOBS = {
     "catalog": "toolbox/config/init-catalog.yaml",
@@ -49,14 +52,6 @@ def wait_for_workloads(names):
                 timeout = max(timeout, manifests.TEMPLATES[name]["spec"].get("progressDeadlineSeconds", 0))
         run([*KUBECTL, "-n", namespace, "rollout", "status",
              *map(manifests.workload_ref, group), f"--timeout={timeout}s"])
-
-
-def run(command, **kwargs):
-    return subprocess.run(command, check=True, **kwargs)
-
-
-def output(command):
-    return subprocess.check_output(command, text=True).strip()
 
 
 def prepare_images(target):
@@ -219,7 +214,7 @@ def install(name):
     if name == "envoy-gateway" and lab and "custom-extension" not in lab["images"]:
         lab = None
     flux.publish(flux.release(name, lab))
-    flux.wait_releases(name)
+    flux.reconcile_now("HelmRelease", [name], 360)
     if name == "cert-manager":
         flux.publish(plan.certificates())
         bundles, _ = trust()
@@ -339,7 +334,7 @@ def wire_runtime(*, initialize_grouper=False):
     for name, obj in zip(maps, public, strict=True):
         if obj["kind"] != "ConfigMap" or obj["metadata"]["name"] != name or obj["metadata"]["namespace"] != maps[name]:
             raise ValueError(f"Unexpected catalog ConfigMap: {name}")
-    jwks = output([*TOOLBOX, "cat", path + "jwks.json"])
+    jwks = output([*TOOLBOX, "cat", path + "jwks.json"]).strip()
     public.append(manifests.resource("ConfigMap", "shedding-jwks", namespace="poc-gateway", data={"jwks": jwks}))
     routes = list(yaml.safe_load_all(output([*TOOLBOX, "cat", path + "tools.yaml"])))
     for obj in routes:
@@ -360,7 +355,7 @@ def enable_provisioning():
 
 def wait_services(*names):
     names = [manifests.workload_name(name) for name in names]
-    flux.wait(*names)
+    flux.reconcile(names)
     wait_for_workloads(names)
 
 
@@ -370,10 +365,10 @@ def verify():
     required = list(manifests.GROUPS[target])
     if "envoy-gateway" in required:
         required.append("envoy")
-    flux.wait(*lab["groups"])
+    flux.reconcile(lab["groups"])
     charts = [name for name in lab["groups"] if name in upstream.CHARTS]
     if charts:
-        flux.wait_releases(*charts)
+        flux.reconcile_now("HelmRelease", charts, 360)
     for name in ("envoy", "rls"):
         if name in required:
             run([*workload_kube(name), "wait", "--for=create", manifests.workload_ref(name), "--timeout=180s"])

@@ -33,7 +33,7 @@ def helm_resources(name, values):
             upstream.helm(),
             "template",
             name,
-            upstream.chart(name),
+            upstream.fetch(name),
             "--namespace",
             upstream.CHARTS[name],
             "--skip-tests",
@@ -401,7 +401,7 @@ class NodeRuntime(unittest.TestCase):
             ]) as read,
             patch.object(flux.time, "sleep"),
         ):
-            flux.reconcile("abc", ["app"])
+            flux.reconcile(["app"], "abc")
             self.assertEqual(read.call_count, 4)
 
     def test_macos_and_linux_helm_binaries_do_not_share_a_cache_entry(self):
@@ -473,7 +473,7 @@ class NodeRuntime(unittest.TestCase):
         paths = [path for path in files if path.startswith("resources/")]
         path, = paths
         self.assertIn("ad-env", {obj["metadata"]["name"] for obj in yaml.safe_load_all(files[path])})
-        with patch.object(flux.subprocess, "check_output", return_value="postgres/config/credentials.yaml\n"):
+        with patch.object(flux, "tracked", return_value=[Path("postgres/config/credentials.yaml")]):
             updated = flux.application_secrets()
         self.assertEqual(updated.keys(), files.keys())
         self.assertEqual(list(yaml.safe_load_all(updated[path])), list(manifests.documents("postgres/config/credentials.yaml")))
@@ -651,7 +651,7 @@ class NodeRuntime(unittest.TestCase):
         self.assertFalse({"releaseName", "targetNamespace", "storageNamespace"} & spec.keys())
         chart = spec["chart"]["spec"]
         self.assertEqual(chart["sourceRef"], {"kind": "GitRepository", "name": "workspace", "namespace": "gitops"})
-        self.assertEqual(files[chart["chart"].removeprefix("./")], upstream.chart("cert-manager").read_bytes())
+        self.assertEqual(files[chart["chart"].removeprefix("./")], upstream.fetch("cert-manager").read_bytes())
         self.assertEqual(spec["driftDetection"]["mode"], "enabled")
         self.assertIn("postRenderers", spec)
         collector = flux.release("otel-collector")
@@ -665,7 +665,7 @@ class NodeRuntime(unittest.TestCase):
         with (
             patch.object(engine, "output") as get,
             patch.object(flux, "publish") as publish,
-            patch.object(flux, "wait_releases"),
+            patch.object(flux, "reconcile_now"),
         ):
             for found, missing in ((secret, volume), (volume, secret)):
                 get.return_value = found
@@ -877,7 +877,7 @@ class KubernetesLab(unittest.TestCase):
         k8s = eg["config"]["envoyGateway"]["provider"]["kubernetes"]
         self.assertTrue(k8s["leaderElection"]["disable"])
         self.assertEqual(eg["deployment"]["envoyGateway"]["strategy"], {"type": "Recreate"})
-        limits = manifests.read(manifests.RLS)["config"]["envoyGateway"]["provider"]["kubernetes"]
+        limits = yaml.safe_load(manifests.RLS.read_bytes())["config"]["envoyGateway"]["provider"]["kubernetes"]
         self.assertEqual(limits["rateLimitDeployment"]["strategy"], {"type": "Recreate"})
         svc = {manifests.workload_name(s["metadata"]["name"]): s["spec"] for s in services()}
         for name in specs.keys() - exclusive - {"ad", "postgres"}:
@@ -962,7 +962,7 @@ class KubernetesLab(unittest.TestCase):
         self.assertSetEqual(set(GROUPS["all"]) - upstream.APP_CHARTS.keys() - {"rls"}, set(manifests.TEMPLATES))
         self.assertCountEqual(
             manifests.TEMPLATES,
-            [manifests.read(path)["metadata"]["name"]
+            [yaml.safe_load(path.read_bytes())["metadata"]["name"]
              for pattern in ("deployment", "statefulset") for path in ROOT.glob(f"*/config/{pattern}*.yaml")],
         )
         for group in GROUPS:

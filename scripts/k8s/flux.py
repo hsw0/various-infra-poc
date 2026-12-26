@@ -7,10 +7,12 @@ import re
 import subprocess
 import tempfile
 import time
+from copy import deepcopy
 from pathlib import Path
 
 import yaml
 
+from scripts.export_config import tracked
 from . import manifests as inputs, upstream
 from .runtime import ASSETS, KUBECTL, ROOT, STATE_DIR
 
@@ -26,7 +28,7 @@ HEALTH_MINUTES = {"init-grouper": 20, "grouper-worker": 20, "keycloak": 30}
 # The Gateway serves discovery and the Grouper worker prepares AD identities first.
 WORLD_CLIENTS = {"aspire-dashboard", "backstage", "grouper-web", "headlamp",
                  "relay", "scim-server-ui-spring", "vault", "vaultwarden"}
-SYNC = ROOT / "flux/sync"
+SYNC = {obj["metadata"]["name"]: obj for obj in inputs.documents(*ROOT.glob("flux/sync/*.yaml"))}
 NAMESPACES = {
     **inputs.NAMESPACES,
     "flux-system": "flux-system", "knative": "knative-operator", "init-grouper": "grouper",
@@ -36,7 +38,7 @@ NAMESPACES = {
     **dict.fromkeys(("catalog", "slack-notifications", "portal-notifications", "runtime"), "portal"),
     **dict.fromkeys(("generators", "catalog-generators", "catalog-secrets"), "external-secrets"),
     **dict.fromkeys(("rabbitmq-topology", "rabbitmq-portal", "rabbitmq-slack", "rabbitmq-memberships", "event-display"), "rabbitmq"),
-    **{path.stem: inputs.read(path)["metadata"]["namespace"] for path in SYNC.glob("*.yaml")},
+    **{name: obj["metadata"]["namespace"] for name, obj in SYNC.items()},
 }
 
 
@@ -112,13 +114,7 @@ def manifests(objects):
 
 def application_secrets():
     """Replace the entire set when a component changes or removes a credential template."""
-    paths = subprocess.check_output(["git", "-C", ROOT, "ls-files", "--", ":(glob)*/config/credentials.yaml"],
-                                    text=True).splitlines()
-    return declared("application-secrets", inputs.documents(*paths))
-
-
-def declared(name, objects):
-    return bundle(inputs.read(SYNC / f"{name}.yaml"), manifests(objects))
+    return bundle("application-secrets", inputs.documents(*tracked(":(glob)*/config/credentials.yaml")))
 
 
 def group(name, objects, *, depends=(), prune=True, wait=False, file="resources", **options):
@@ -133,14 +129,14 @@ def group(name, objects, *, depends=(), prune=True, wait=False, file="resources"
         spec["dependsOn"] = [{"name": dep, "namespace": namespace(dep)} for dep in depends]
     if wait:
         spec["wait"] = True
+    return bundle(name, objects, file=file, spec=spec)
+
+
+def bundle(name, objects, *, file="resources", spec=None):
+    policy = deepcopy(SYNC[name]) if spec is None else resource("Kustomization", name, spec)
     if isinstance(objects, bytes) and name != "crds":
         raise ValueError("Only verified CRD bundles may skip manifest validation")
     data = objects if isinstance(objects, bytes) else manifests(objects)
-    return bundle(resource("Kustomization", name, spec), data, file)
-
-
-def bundle(policy, data, file="resources"):
-    name = policy["metadata"]["name"]
     # Only a consumer of a changed address needs a new Flux generation.
     addresses = {k: v for k, v in ENDPOINTS.items() if ("${" + k + "}").encode() in data}
     if addresses:
@@ -153,14 +149,15 @@ def bundle(policy, data, file="resources"):
 
 def release(name, lab=None):
     """Use the same verified chart bytes, release name and Helm storage on first install and adoption."""
-    archive = upstream.chart(name)
-    spec = inputs.read(CONFIG / "helm-release.yaml")
+    archive = upstream.fetch(name)
+    spec, values = inputs.documents(CONFIG / "helm-release.yaml", upstream.PINS[name].get("values", f"{name}/config/values.yaml"))
     spec["chart"]["spec"]["chart"] = "./charts/" + archive.name
-    values = spec["values"] = inputs.read(upstream.PINS[name].get("values", f"{name}/config/values.yaml"))
+    spec["values"] = values
     if name == "envoy-gateway":
         inputs.configure_gateway(values, lab)
     if renderer := upstream.PINS[name].get("postRenderers"):
-        spec["postRenderers"].extend(inputs.read(ROOT / renderer))
+        extra, = inputs.documents(renderer)
+        spec["postRenderers"].extend(extra)
     if name == "otel-collector":
         spec["dependsOn"] = [{"name": "otel-target-allocator"}]
     elif name == "headlamp":
@@ -176,7 +173,8 @@ def release(name, lab=None):
     if overlay.is_file():
         folder = directory(name)
         files[f"{folder}/kustomization.yaml"] = overlay.read_bytes()
-        for path in inputs.read(overlay)["resources"]:
+        declaration, = inputs.documents(overlay)
+        for path in declaration["resources"]:
             if f"{folder}/{path}" in files:
                 continue
             source = ROOT / path
@@ -185,10 +183,6 @@ def release(name, lab=None):
             files[f"{folder}/{path}"] = manifests(inputs.documents(source))
     files["charts/" + archive.name] = archive.read_bytes()
     return files
-
-
-def wait_releases(*names):
-    reconcile_now("HelmRelease", names, 360)
 
 
 def git(*args, data=None, env=None):
@@ -289,10 +283,10 @@ def ready(obj):
     )
 
 
-def reconcile(revision, names):
+def reconcile(names, revision=None):
     # The source-watcher records both the Git origin and the content revision of each directory.
     # Read both before treating an existing Ready condition as a successful rollout.
-    origin = "cluster@sha1:" + revision
+    origin = "cluster@sha1:" + (revision or git("rev-parse", "HEAD"))
     minutes = max((HEALTH_MINUTES.get(name, 8) for name in names), default=8)
     deadline = time.monotonic() + (minutes + 2) * 60
     previous = None
@@ -342,13 +336,9 @@ def publish(files, *, wait_for=None, resync=True):
         print(f"[flux] {revision[:10]} {' '.join(names)}", flush=True)
         if changed:
             request_source()
-        reconcile(revision, wanted)
+        reconcile(wanted, revision)
         if not changed and wanted and resync:
             reconcile_now("Kustomization", wanted, 600)
-
-
-def wait(*names):
-    reconcile(git("rev-parse", "HEAD"), names)
 
 
 def bootstrap():
@@ -381,7 +371,7 @@ def bootstrap():
     # Ready conditions survive a restart. Refresh the source before its children.
     request_source()
     if reset:
-        wait("flux-system", "namespaces")
+        reconcile(["flux-system", "namespaces"])
     else:
         publish(files, resync=False)
     marker.write_bytes(cluster)

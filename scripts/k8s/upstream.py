@@ -29,7 +29,9 @@ def matches(path, digest):
 
 def fetch(key, path=None):
     pin = PINS[key]
-    if path is None:
+    if key in CHARTS:
+        path = ASSETS / f"{key}-{pin['version']}.tgz"
+    elif path is None:
         path = ASSETS / (key.removesuffix("-crds") + ".yaml")
     if matches(path, pin["sha256"]):
         return path
@@ -45,23 +47,8 @@ def fetch(key, path=None):
             )
             (tmp,) = Path(staging).glob("*.tgz")
         else:
-            subprocess.run(
-                [
-                    "curl",
-                    "-q",
-                    "-fsSL",
-                    "--proto",
-                    "=https",
-                    "--proto-redir",
-                    "=https",
-                    "--retry",
-                    "3",
-                    "--output",
-                    str(tmp),
-                    pin["url"],
-                ],
-                check=True,
-            )
+            subprocess.run(["curl", "-q", "-fsSL", "--proto", "=https", "--proto-redir", "=https",
+                            "--retry", "3", "--output", tmp, pin["url"]], check=True)
         if not matches(tmp, pin["sha256"]):
             raise SystemExit("SHA-256 mismatch for " + key)
         tmp.replace(path)
@@ -98,16 +85,10 @@ def helm(target=None):
     return binary
 
 
-def chart(name):
-    if name not in CHARTS:
-        raise ValueError(name)
-    return fetch(name, ASSETS / f"{name}-{PINS[name]['version']}.tgz")
-
-
 def generator_crds():
     """Use only the CRDs required by ESO's namespaced Password generator."""
     name = "external-secrets"
-    args = [helm(), "template", name, chart(name), "--namespace", CHARTS[name]]
+    args = [helm(), "template", name, fetch(name), "--namespace", CHARTS[name]]
     for resource in ("externalsecret", "password", "generatorstate"):
         args.extend(["--show-only", f"templates/crds/{resource}.yaml"])
     return subprocess.check_output(args, env=helm_env())

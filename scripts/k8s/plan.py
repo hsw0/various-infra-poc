@@ -159,7 +159,7 @@ def applications(lab, config, versions, *, unbound=None):
 def metrics():
     files = flux.group("metrics-api", manifests.documents("mock-metrics/config/api.yaml"),
                        depends=("mock-metrics", *flux.ORIGIN_BUDGETS))
-    origin = manifests.read(ROOT / "mock-metrics/config/origins.yaml")
+    origin, = manifests.documents(ROOT / "mock-metrics/config/origins.yaml")
     for name, budget in flux.ORIGIN_BUDGETS.items():
         files.update(flux.group(name, [origin], wait=True, postBuild={"substitute": {
             "ORIGIN_NAME": name, "CPU_BUDGET": budget,
@@ -235,13 +235,13 @@ def messaging(lab):
     workloads = manifests.GROUPS[lab["target"]]
     # Both releases include the Namespace already owned by 000-namespace.yaml.
     operators = manifests.documents(upstream.fetch("rabbitmq-cluster-operator"), upstream.fetch("rabbitmq-topology-operator"))
-    files = flux.declared("rabbitmq-operators", (o for o in operators if o["kind"] != "Namespace"))
-    cluster = manifests.read("rabbitmq/config/cluster.yaml")
+    files = flux.bundle("rabbitmq-operators", (o for o in operators if o["kind"] != "Namespace"))
+    cluster, = manifests.documents("rabbitmq/config/cluster.yaml")
     pod = cluster["spec"]["override"]["statefulSet"]["spec"]["template"]["spec"]
     pod["hostAliases"] = [alias for alias in lab["aliases"] if "sso.poc.localhost" in alias["hostnames"]]
-    files.update(flux.declared("rabbitmq", [cluster]))
+    files.update(flux.bundle("rabbitmq", [cluster]))
     access = manifests.documents("rabbitmq/config/route.yaml", "rabbitmq/config/vhost.yaml")
-    files.update(flux.declared("rabbitmq-access", access))
+    files.update(flux.bundle("rabbitmq-access", access))
     topology = manifests.documents("rabbitmq/config/failed-queues-policy.yaml", "knative/config/grouper-publisher.yaml")
     files.update(flux.group("rabbitmq-topology", topology, depends=("rabbitmq-access", "application-secrets"),
                             prune=False, wait=True))
