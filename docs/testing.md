@@ -58,6 +58,9 @@ PC에서 실행할 테스트 명령 앞에 `./poc run`을 붙이세요. 실행�
 [kind 워크플로](../.github/workflows/kind.yml)는 AMD64와 ARM64용 Ubuntu 러너에서 `./start.sh backstage`로 포털을 띄운 뒤 `./stop.sh`로 노드를 중지합니다. `./start.sh all`로 다시 시작해 실습용 CA와 AD·PostgreSQL의 볼륨 3개가 재시작 전과 같은지 확인하고 `./poc test`를 실행합니다. ARM64에서는 Docker와 Podman으로 각각 검사합니다. Apple Silicon Mac에서는 macOS 기본 Bash로 기동 스크립트를 검사하고 macOS용 Helm으로 차트를 렌더링합니다.
 
 - **멤버십 이벤트**는 GSH로 임시 그룹에 Alice를 추가한 뒤 Knative의 `grouper-event-display` 로그에서 같은 그룹 이름을 찾습니다. 이 단계에서는 RabbitMQ를 거쳐 이벤트가 도착했는지 확인합니다. 포털 화면의 알림은 [신청과 결재](#신청과-결재)에서 따로 검사합니다.
+- **Knative 상태 검사**는 Operator가 실제로 배포한 컨테이너를 기준으로 합니다. liveness 제한 시간이 5초 이상인지, 초기화가 느린 네 컨테이너가 30초 뒤에 첫 검사를 받는지 확인합니다. 브로커 필터와 Operator 웹훅의 readiness 제한 시간은 1초입니다.
+- **Pod 교체**는 AMD64에서 `origin-a` Pod를 삭제한 뒤 새 Pod의 메트릭이 조회되는지 확인합니다.
+- **전체 복구**는 Actions에서 워크플로를 수동으로 실행할 때 Docker 환경에서만 검사합니다. [재시작 후 복구](#재시작-후-복구)의 `--stack`을 사용합니다.
 
 로컬에서 `./poc test`를 실행하려면 `curl -V`의 Features에 `HTTP2`와 `HTTP3`가 모두 있어야 합니다.
 
@@ -91,7 +94,7 @@ bash test/portal-state.sh
 | Python | 조직을 옮겨도 수동으로 부여한 멤버십이 유지되는지, Gateway 인증서 갱신이 중단돼도 복구되는지 검사합니다. Keycloak 설정 참조와 라이선스 일괄 저장·재조회도 확인합니다. |
 | [포털의 업무 도구](../test/portal-services.test.ts) | 월 예산과 Figma 좌석의 유효 범위를 검사합니다. 신청 이력과 실제 배정 상태가 다를 때 표시할 내용도 확인합니다. |
 | [Backstage 동료 프로필](../test/portal-profile.test.ts) | 사내 아이디 하나만 허용하고 [동료에게 표시할 항목](backstage-configuration.md#본인과-동료의-프로필-조회)만 반환합니다. 서비스 계정이 하나도 없는 경우와 조회 실패를 구분합니다. |
-| [포털 알림 중계기](../slack-relay/image/src/portal_test.go) | 서비스 계정으로 토큰을 요청하는지, 신청한 앱과 현재 승인자를 알림에 정확히 표시하는지 확인합니다. |
+| [포털 알림 중계기](../slack-relay/image/src/portal_test.go) | RabbitMQ가 메시지를 거부하면 그 전에 발행한 건까지만 기록하는지 확인합니다. Backstage에 알림을 보낼 때 쓸 토큰 요청과 알림 본문도 검사합니다. |
 | 시작과 내보내기 | 모의 엔진에서 시작 순서와 오류가 난 단계를 확인합니다. 설정 내보내기 검사에서는 워크로드별 마운트를 점검하고 사본에서 비공개 파일이 제외되는지 확인합니다. |
 | [포털 복구 전후 비교](../test/portal-state.sh) | 승인자나 SCIM 연결, 직원과 그룹의 식별자, 좌석 내역이 바뀌면 차이를 감지합니다. 같은 내용으로 리소스를 다시 만들어 UID만 달라지면 같은 상태로 봅니다. |
 | Go | 모의 Slack API로 알림 중계기의 중복 처리와 전송 오류를 검사합니다. RLS의 검사 대상은 [부하 차단 정책](load-shedding.md)입니다. |
@@ -322,7 +325,7 @@ gsh=/opt/grouper/grouperWebapp/WEB-INF/bin/gsh.sh
 | --- | --- |
 | `python3 test/recovery.py --only postgres` | DB만 재시작합니다. Aspire가 Keycloak에 로그인 요청을 등록하고 리다이렉트하는지 2초 간격으로 세 번 연속 검사합니다. |
 | `python3 test/recovery.py --late-keycloak` | Keycloak을 멈춘 상태에서 Backstage를 다시 시작합니다. 준비 상태 조회에 200이 반환돼도 로그인은 실패하는지 확인합니다. Keycloak이 다시 시작되면 Backstage를 재시작하지 않아도 로그인이 복구되는지 검사합니다. |
-| `python3 test/recovery.py --stack` | Envoy Gateway 컨트롤러를 시작으로 각 앱의 복제본 수를 0으로 줄입니다. 그런 다음 다시 1로 늘립니다. 초기화 없이 새 Pod의 응답과 재시작 횟수를 확인합니다. |
+| `python3 test/recovery.py --stack` | 메트릭 API와 실험용 Deployment, 알림 구독을 보존한 채 앱의 복제본 수를 0으로 줄였다가 1로 복원합니다. 초기화 없이 새 Pod의 응답과 재시작 횟수, 메트릭 조회와 Knative 소스의 준비 상태를 확인합니다. |
 | `python3 test/recovery.py` | `kubectl rollout restart`로 Deployment와 StatefulSet을 무작위 순서로 하나씩 재시작합니다. 각 Pod의 종료 유예 시간을 따릅니다. 같은 순서로 재현하려면 출력된 숫자를 `--seed` 뒤에 붙이세요. |
 
 초기화 스크립트를 다시 호출하지 않고 전체 검사를 통과하면 `All services recovered without running bootstrap`이 표시됩니다. 처음 만든 DB에 스키마가 없거나 애플리케이션의 최초 마이그레이션이 실패했다면 [시작 로그](setup.md#시작-로그로-원인-찾기)부터 확인하세요.

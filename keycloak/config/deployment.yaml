@@ -8,6 +8,9 @@ metadata:
     app.kubernetes.io/part-of: infra-poc
 spec:
   replicas: 1
+  revisionHistoryLimit: 2
+  # Leave time for schema updates on the shared node.
+  progressDeadlineSeconds: 1200
   # KC_CACHE=local keeps login state in one JVM.
   strategy:
     type: Recreate
@@ -16,18 +19,29 @@ spec:
       app.kubernetes.io/name: keycloak
   template:
     metadata:
+      annotations:
+        poc.localhost/image-id: ${KEYCLOAK_IMAGE_ID}
       labels:
         app.kubernetes.io/name: keycloak
         app.kubernetes.io/part-of: infra-poc
     spec:
       serviceAccountName: keycloak
+      securityContext:
+        sysctls:
+          - name: net.ipv4.ip_unprivileged_port_start
+            value: "80"
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: keycloak
-          image: localhost/envoygateway-poc-keycloak:0.1.0
-          imagePullPolicy: Never
+          image: ${KEYCLOAK_IMAGE}
+          imagePullPolicy: ${KEYCLOAK_PULL_POLICY}
           volumeMounts:
             - name: run-configmaps-keycloak
               mountPath: /run/configmaps/keycloak
+              readOnly: true
+            - name: clients
+              mountPath: /run/configmaps/clients
               readOnly: true
             - name: kubernetes
               mountPath: /run/secrets/kubernetes.io/serviceaccount
@@ -67,14 +81,17 @@ spec:
               port: 9000
             periodSeconds: 10
             timeoutSeconds: 3
-          # The master realm exists on first boot. Reconciliation creates world afterwards.
+          # The realm Job needs this Service. Flux waits for the Job before releasing OIDC clients.
           readinessProbe:
             httpGet:
               path: /realms/master/.well-known/openid-configuration
-              port: 8080
+              port: 80
             periodSeconds: 3
             timeoutSeconds: 3
           securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
             runAsNonRoot: true
             readOnlyRootFilesystem: true
           resources:
@@ -84,6 +101,9 @@ spec:
             limits:
               # Also covers the transient config CLI and its native allocations.
               memory: 1536Mi
+          envFrom:
+            - secretRef:
+                name: keycloak-env
           env:
             - name: JAVA_OPTS_KC_HEAP
               value: -Xms128m -Xmx384m
@@ -92,38 +112,35 @@ spec:
               value: >-
                 -XX:-UseG1GC -XX:+UseZGC -XX:ZUncommitDelay=60 -XX:+AlwaysPreTouch -XX:ActiveProcessorCount=2
                 -Djava.security.krb5.conf=/run/configmaps/keycloak/krb5.conf
-            - name: KC_BOOTSTRAP_ADMIN_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: keycloak-env
-                  key: KC_BOOTSTRAP_ADMIN_PASSWORD
             - name: KC_BOOTSTRAP_ADMIN_USERNAME
               value: poc-admin
-            - name: KC_DB_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: keycloak-env
-                  key: KC_DB_PASSWORD
             - name: KC_DB_SCHEMA
               value: keycloak
             - name: KC_DB_URL
-              value: jdbc:postgresql://postgres.poc-datastore.svc.cluster.local:5432/keycloak?currentSchema=keycloak
+              value: jdbc:postgresql://${PGHOST}:5432/keycloak?currentSchema=keycloak
             - name: KC_DB_USERNAME
               value: svc_keycloak
             - name: KC_DB_POOL_MAX_SIZE
               value: "16"
             - name: KC_HTTP_MAX_QUEUED_REQUESTS
               value: "64"
+            # world overrides the frontend URL. Its admin console must still use the master host.
             - name: KC_HOSTNAME
               value: https://sso-admin.poc.localhost:8443
             - name: KC_HOSTNAME_ADMIN
-              value: https://sso-admin.poc.localhost:8443
+              value: $(KC_HOSTNAME)
             - name: KC_HTTP_ENABLED
               value: 'true'
+            - name: KC_HTTP_PORT
+              value: '80'
             - name: KC_PROXY_HEADERS
               value: xforwarded
             - name: KC_PROXY_TRUSTED_ADDRESSES
-              value: gateway-pods.poc-gateway.svc.cluster.local
+              value: ${GATEWAY_PODS}
+            - name: KC_TELEMETRY_ENDPOINT
+              value: http://${OTEL_HOST}:4317
+            - name: KC_TELEMETRY_LOGS_LEVEL
+              value: INFO
             - name: KC_TRUSTSTORE_PATHS
               value: /run/configmaps/trust/ad-dc.pem,/run/configmaps/trust/gateway.pem
             - name: KC_VAULT_DIR
@@ -141,35 +158,12 @@ spec:
                   items:
                     - key: ca.crt
                       path: ca.crt
+        - name: clients
+          configMap:
+            name: keycloak-clients
         - name: run-configmaps-keycloak
           configMap:
             name: keycloak-config
-            items:
-              - key: krb5.conf
-                path: krb5.conf
-              - key: realm.yaml
-                path: realms/master/realm.yaml
-              - key: api-scopes.yaml
-                path: realms/world/api-scopes.yaml
-              - key: application.yaml
-                path: realms/world/application.yaml
-              - key: authentication.yaml
-                path: realms/world/authentication.yaml
-              - key: federation.yaml
-                path: realms/world/federation.yaml
-              - key: groups.yaml
-                path: realms/world/groups.yaml
-              - key: identity-providers.yaml
-                path: realms/world/identity-providers.yaml
-              - key: profile.yaml
-                path: realms/world/profile.yaml
-              - key: realms.world.realm.yaml
-                path: realms/world/realm.yaml
-              - key: workloads.yaml
-                path: realms/world/workloads.yaml
-              - key: reconcile.sh
-                path: reconcile.sh
-                mode: 0555
         - name: catalog
           configMap:
             name: keycloak-catalog

@@ -62,9 +62,9 @@ spec:
     forwardIDToken:
       header: proxy-identity-id-token
     provider:
-      issuer: https://sso.poc.localhost:8443/realms/world
-      authorizationEndpoint: https://sso.poc.localhost:8443/realms/world/protocol/openid-connect/auth
-      tokenEndpoint: https://sso.poc.localhost:8443/realms/world/protocol/openid-connect/token
+      issuer: ${OIDC_ISSUER}
+      authorizationEndpoint: ${OIDC_ISSUER}/protocol/openid-connect/auth
+      tokenEndpoint: ${OIDC_ISSUER}/protocol/openid-connect/token
       backendRefs: [{group: gateway.envoyproxy.io, kind: Backend, name: local-idp}]
       backendSettings: &localIdpSettings
         dns:
@@ -73,13 +73,13 @@ spec:
   jwt:
     providers:
       - name: poc
-        issuer: https://sso.poc.localhost:8443/realms/world
+        issuer: ${OIDC_ISSUER}
         audiences: [shedding-client]
         extractFrom:
           headers:
             - name: proxy-identity-id-token
         remoteJWKS:
-          uri: https://sso.poc.localhost:8443/realms/world/protocol/openid-connect/certs
+          uri: ${OIDC_ISSUER}/protocol/openid-connect/certs
           backendRefs: [{group: gateway.envoyproxy.io, kind: Backend, name: local-idp}]
           backendSettings: *localIdpSettings
         claimToHeaders:

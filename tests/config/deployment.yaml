@@ -8,20 +8,27 @@ metadata:
     app.kubernetes.io/part-of: infra-poc
 spec:
   replicas: 1
+  revisionHistoryLimit: 2
   selector:
     matchLabels:
       app.kubernetes.io/name: tests
   template:
     metadata:
+      annotations:
+        poc.localhost/image-id: ${TOOLBOX_IMAGE_ID}
       labels:
         app.kubernetes.io/name: tests
         app.kubernetes.io/part-of: infra-poc
     spec:
+      securityContext:
+        sysctls:
+          - name: net.ipv4.ip_unprivileged_port_start
+            value: "80"
       serviceAccountName: workload-probe
       containers:
         - name: tests
-          image: localhost/envoygateway-poc-toolbox:0.1.0
-          imagePullPolicy: Never
+          image: ${TOOLBOX_IMAGE}
+          imagePullPolicy: ${TOOLBOX_PULL_POLICY}
           volumeMounts:
             - name: poc-tests
               mountPath: /poc/tests
@@ -57,29 +64,12 @@ spec:
           projected:
             sources:
               - serviceAccountToken:
-                  audience: https://sso.poc.localhost:8443/realms/world
+                  audience: ${OIDC_ISSUER}
                   expirationSeconds: 600
                   path: token
         - name: poc-tests
           configMap:
             name: tests-code
-            items:
-              - key: __init__.py
-                path: __init__.py
-              - key: base_routes.py
-                path: base_routes.py
-              - key: verify.py
-                path: verify.py
-              - key: verify_login.py
-                path: verify_login.py
-              - key: verify_metrics.py
-                path: verify_metrics.py
-              - key: verify_oidc.py
-                path: verify_oidc.py
-              - key: verify_reload.py
-                path: verify_reload.py
-              - key: verify_workload.py
-                path: verify_workload.py
         - name: run-secrets
           projected:
             sources:

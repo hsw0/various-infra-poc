@@ -18,14 +18,14 @@ Backstage는 [실행 명령](../backstage/image/Dockerfile)에 지정된 순서�
 | 순서와 원본 | 설정하는 내용 | 반영 방법 |
 | --- | --- | --- |
 | 1. [공통 설정](../backstage/image/src/app-config.yaml) | 포털·회사 이름, 메뉴와 탭, 바로가기, 인증 환경, 프런트엔드 플러그인 자동 등록 | 프런트엔드 빌드에도 사용하므로 이미지를 다시 만듭니다. |
-| 2. [백엔드 설정](../backstage/mounts/app-config.backend.yaml) | 8080 포트, CORS, PostgreSQL 연결과 스키마, 로그인 세션, 이벤트 전달, 권한 검사 | 실행 시 `/run/configmaps/backstage/app-config.backend.yaml`을 읽습니다. |
+| 2. [백엔드 설정](../backstage/mounts/app-config.backend.yaml) | 80번 포트, CORS, PostgreSQL 연결과 스키마, 로그인 세션, 이벤트 전달, 권한 검사 | 실행 시 `/run/configmaps/backstage/app-config.backend.yaml`을 읽습니다. |
 | 3. [외부 연동 설정](../backstage/mounts/app-config.integrations.yaml) | Keycloak OIDC 공급자, Grouper 토큰 교환·웹 서비스 주소, 카탈로그 위치와 허용 유형 | 실행 시 `/run/configmaps/backstage/app-config.integrations.yaml`을 읽습니다. |
 
 [Backstage Deployment](../backstage/config/deployment.yaml)는 [설정 디렉터리](../backstage/mounts/)에서 백엔드 설정, 외부 연동 설정과 API 목록을 골라 `/run/configmaps/backstage`에 읽기 전용으로 마운트합니다. Backstage는 마운트한 디렉터리에서 `examples/catalog.yaml`을 읽고 이미지의 `/app/examples/api/`에서 API 명세 파일을 읽습니다.
 
 `BACKSTAGE_BASE_URL`을 바꾸면 CORS와 [Keycloak 로그인 콜백](../keycloak/mounts/realms/world/clients/backstage.yaml), [Gateway 호스트](../gateway/config/routes/grouper.yml)도 확인합니다.
 DB 암호와 세션 키는 Backstage를 시작할 때 환경 변수로 전달합니다. OIDC 클라이언트 비밀값은 백엔드가 `/run/secrets/backstage-oidc`에서 읽습니다.
-마운트한 파일을 변경했다면 [변경 후 반영 절차](setup.md#설정을-바꾼-뒤-반영하기)에 따라 Backstage가 파일을 다시 읽도록 합니다. 파일을 추가하거나 옮길 때는 [내보내기 목록](../scripts/export-config.sh)도 함께 수정합니다.
+마운트한 파일을 변경했다면 [변경 후 반영 절차](setup.md#설정을-바꾼-뒤-반영하기)에 따라 Backstage가 파일을 다시 읽도록 합니다. 파일을 추가하거나 옮길 때는 [ConfigMap 파일 목록](../backstage/kustomization.yaml)과 [Deployment의 `items`](../backstage/config/deployment.yaml)를 함께 수정합니다.
 
 ## 권한 원장과 카탈로그
 

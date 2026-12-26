@@ -25,8 +25,4 @@ if [[ $* == sso || $* == ad ]]; then
   replicas=$("$engine" kubectl -n vaultwarden get deployment/vaultwarden --ignore-not-found -o 'jsonpath={.spec.replicas}')
   if [[ -z $replicas || $replicas == 0 ]]; then services+=(postgres); fi
 fi
-if [[ " ${services[*]} " == *" mock-metrics "* ]]; then
-  "$engine" kubectl delete apiservice -l app.kubernetes.io/part-of=infra-poc --ignore-not-found
-  "$engine" kubectl -n mock-metrics delete pods -l app.kubernetes.io/name=shedding-origin --ignore-not-found --timeout=120s
-fi
 exec "$engine" stop "${services[@]}"

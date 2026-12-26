@@ -14,7 +14,7 @@
 
 ### 실습용 서버와 운영 도구가 직접 읽는 데이터
 
-- [SCIM 관리 UI](../scimsandbox/config/deployment-ui.yaml)는 [SCIM 모의 서버](../scimsandbox/config/deployment-server.yaml)와 DB를 공유합니다. 별도 계정 `svc_scim_ui`가 `scim` 스키마를 읽고 씁니다. [워크스페이스와 토큰 해시 등록](../scimsandbox/mounts/postgres/init.sql), [등록 충돌 검사](../scimsandbox/mounts/postgres/check.sql)는 Toolbox가 실행합니다. 외부 공급자에게는 해당 서버의 관리 화면과 등록 절차를 사용하세요.
+- [SCIM 관리 UI](../scimsandbox/config/deployment-ui.yaml)는 [SCIM 모의 서버](../scimsandbox/config/deployment-server.yaml)와 DB를 공유합니다. 별도 계정 `svc_scim_ui`가 `scim` 스키마를 읽고 씁니다. Toolbox가 [등록 충돌](../scimsandbox/mounts/postgres/check.sql)을 검사하고 [DB 초기화 Job](../postgres/config/init-database.yaml)이 [워크스페이스와 토큰 해시](../scimsandbox/mounts/postgres/init.sql)를 등록합니다. 외부 서비스를 연결할 때는 공급자가 제공하는 관리 화면에서 해당 서비스의 등록 절차를 따르세요.
 - [초기화](../start.sh)는 Grouper 작업 로그와 테이블 생성 여부를 확인합니다. [Samba 초기화](../ad/mounts/ad.sh)는 로컬 LDB를 사용합니다. [복구 전후 대조](../scripts/portal-state.sh)와 [SCIM 테스트](../test/portal-scim.ts)는 실습 서버에 저장된 원본 데이터를 확인합니다. 이 도구를 외부 환경에 그대로 적용할 수는 없습니다.
 - [Keycloak LDAP 패치](../keycloak/image/ldap/consistency-guid.patch)는 Keycloak의 내부 Java 구현에 의존합니다. [RLS 빌드](../loadshed/image/build.sh)는 고정한 Envoy ratelimit 소스에서 AWS 인증 코드를 교체합니다. 두 제품의 버전을 올릴 때는 수정한 부분이 새 버전에서도 필요한지 확인합니다.
 

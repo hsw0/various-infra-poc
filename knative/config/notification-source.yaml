@@ -1,0 +1,21 @@
+apiVersion: sources.knative.dev/v1alpha1
+kind: RabbitmqSource
+metadata:
+  name: ${QUEUE}
+  namespace: rabbitmq
+spec:
+  rabbitmqClusterReference:
+    namespace: rabbitmq
+    connectionSecret:
+      name: ${QUEUE}-consumer
+  rabbitmqResourcesConfig:
+    vhost: world
+    queueName: ${QUEUE}
+    predeclared: true
+    parallelism: 1
+  delivery:
+    retry: 8
+    backoffPolicy: exponential
+    backoffDelay: PT2S
+  sink:
+    uri: ${RELAY_URL}/${SINK_PATH}

@@ -38,7 +38,7 @@ scim:
                   value: SAMEORIGIN
                 - name: Referrer-Policy
                   value: same-origin
-        backendRefs: [{name: scim, namespace: scimsandbox, port: 8080}]
+        backendRefs: [{name: scim, namespace: scimsandbox, port: 80}]
       - matches:
           - path: {type: PathPrefix, value: /ws}
         filters:
@@ -80,9 +80,9 @@ policy:
         oauthHmac: __Host-Tool-HMAC
         oauthExpires: __Host-Tool-Expires
       provider:
-        issuer: &issuer https://sso.poc.localhost:8443/realms/world
-        authorizationEndpoint: https://sso.poc.localhost:8443/realms/world/protocol/openid-connect/auth
-        tokenEndpoint: https://sso.poc.localhost:8443/realms/world/protocol/openid-connect/token
+        issuer: &issuer ${OIDC_ISSUER}
+        authorizationEndpoint: ${OIDC_ISSUER}/protocol/openid-connect/auth
+        tokenEndpoint: ${OIDC_ISSUER}/protocol/openid-connect/token
         backendRefs: &idp [{group: gateway.envoyproxy.io, kind: Backend, name: local-idp}]
         backendSettings: &dns
           dns: {dnsRefreshRate: 1s, respectDnsTtl: false}
@@ -92,7 +92,7 @@ policy:
           extractFrom:
             headers: [{name: proxy-identity-id-token}]
           remoteJWKS:
-            uri: https://sso.poc.localhost:8443/realms/world/protocol/openid-connect/certs
+            uri: ${OIDC_ISSUER}/protocol/openid-connect/certs
             backendRefs: *idp
             backendSettings: *dns
           claimToHeaders:

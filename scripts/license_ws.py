@@ -18,7 +18,7 @@ def seat_products():
 
 
 def ws(path, operation, **fields):
-  conn = http.client.HTTPConnection("grouper-web.grouper.svc.cluster.local", 8080, timeout=30)
+  conn = http.client.HTTPConnection("grouper-web.grouper.svc.cluster.local", timeout=30)
   try:
     conn.request(
       "POST", f"/grouper/servicesRest/v7_10_001/{path}?grouperOidcConfigId=world",

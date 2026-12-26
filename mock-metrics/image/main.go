@@ -2,6 +2,7 @@
 package main
 
 import (
+	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
@@ -16,7 +17,8 @@ import (
 	core "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
+	coreclient "k8s.io/client-go/kubernetes/typed/core/v1"
+	"k8s.io/client-go/rest"
 	metrics "k8s.io/metrics/pkg/apis/metrics/v1beta1"
 )
 
@@ -24,10 +26,20 @@ const namespace = "mock-metrics"
 const version = "metrics.k8s.io/v1beta1"
 const certDir = "/run/secrets/mock-metrics/"
 
-func sample(dir string, pods map[string]types.UID, now time.Time) (metrics.PodMetricsList, error) {
+func sample(dir string, pods []core.Pod, now time.Time) (metrics.PodMetricsList, error) {
 	list := metrics.PodMetricsList{TypeMeta: meta.TypeMeta{Kind: "PodMetricsList", APIVersion: version}}
-	if pods["origin-a"] == "" || pods["origin-b"] == "" {
-		return list, errors.New("pool not ready")
+	// Deployment replacements have new names and UIDs. Never reuse the terminated Pod's identity.
+	origins := make(map[string]*core.Pod)
+	for i := range pods {
+		pod := &pods[i]
+		if pod.DeletionTimestamp != nil {
+			continue
+		}
+		instance := pod.Labels["app.kubernetes.io/instance"]
+		if origins[instance] != nil {
+			return list, errors.New("ambiguous origin")
+		}
+		origins[instance] = pod
 	}
 	mode, err := os.ReadFile(dir + "/load")
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -50,8 +62,12 @@ func sample(dir string, pods map[string]types.UID, now time.Time) (metrics.PodMe
 		return list, errors.New("unknown load")
 	}
 	for i, name := range []string{"origin-a", "origin-b"} {
+		pod := origins[name]
+		if pod == nil || pod.UID == "" {
+			return list, errors.New("pool not ready")
+		}
 		list.Items = append(list.Items, metrics.PodMetrics{
-			ObjectMeta: meta.ObjectMeta{Name: name, Namespace: namespace, UID: pods[name]},
+			ObjectMeta: meta.ObjectMeta{Name: pod.Name, Namespace: namespace, UID: pod.UID},
 			Timestamp:  meta.NewTime(now.UTC()), Window: meta.Duration{Duration: time.Second},
 			Containers: []metrics.ContainerMetrics{{Name: "app", Usage: core.ResourceList{core.ResourceCPU: resource.MustParse(usage[i])}}},
 		})
@@ -59,7 +75,7 @@ func sample(dir string, pods map[string]types.UID, now time.Time) (metrics.PodMe
 	return list, nil
 }
 
-func handler(dir, poolFile string) http.Handler {
+func handler(dir string, listPods func(context.Context, meta.ListOptions) (*core.PodList, error)) http.Handler {
 	mux := http.NewServeMux()
 	const base = "/apis/" + version
 	mux.HandleFunc("GET "+base, func(w http.ResponseWriter, r *http.Request) {
@@ -70,15 +86,12 @@ func handler(dir, poolFile string) http.Handler {
 		})
 	})
 	mux.HandleFunc("GET "+base+"/namespaces/"+namespace+"/pods", func(w http.ResponseWriter, r *http.Request) {
-		// The node publishes the UIDs of the two real Pods. Only the load
-		// scenario is writable from the experiments.
-		var pods map[string]types.UID
-		data, err := os.ReadFile(poolFile)
-		if err != nil || json.Unmarshal(data, &pods) != nil {
+		pods, err := listPods(r.Context(), meta.ListOptions{LabelSelector: "app.kubernetes.io/name=shedding-origin"})
+		if err != nil {
 			http.Error(w, "pool not ready", http.StatusServiceUnavailable)
 			return
 		}
-		list, err := sample(dir, pods, time.Now())
+		list, err := sample(dir, pods.Items, time.Now())
 		if err != nil {
 			http.Error(w, "metrics unavailable", 503)
 			return
@@ -91,25 +104,30 @@ func handler(dir, poolFile string) http.Handler {
 }
 
 func main() {
+	config, err := rest.InClusterConfig()
+	if err != nil {
+		log.Fatal(err)
+	}
+	config.Timeout = 2 * time.Second
+	client, err := coreclient.NewForConfig(config)
+	if err != nil {
+		log.Fatal(err)
+	}
 	// Only the authenticated API aggregation proxy may access the synthetic data.
-	ca, err := os.ReadFile("/run/configmaps/metrics-proxy/ca.crt")
+	auth, err := client.ConfigMaps("kube-system").Get(context.Background(), "extension-apiserver-authentication", meta.GetOptions{})
 	if err != nil {
 		log.Fatal(err)
 	}
 	pool := x509.NewCertPool()
-	if !pool.AppendCertsFromPEM(ca) {
+	if !pool.AppendCertsFromPEM([]byte(auth.Data["requestheader-client-ca-file"])) {
 		log.Fatal("invalid request header CA")
 	}
-	names, err := os.ReadFile("/run/configmaps/metrics-proxy/allowed-names.json")
-	if err != nil {
-		log.Fatal(err)
-	}
 	var allowed []string
-	if json.Unmarshal(names, &allowed) != nil || len(allowed) == 0 || slices.Contains(allowed, "") {
+	if json.Unmarshal([]byte(auth.Data["requestheader-allowed-names"]), &allowed) != nil || len(allowed) == 0 || slices.Contains(allowed, "") {
 		log.Fatal("expected the API server's requestheader-allowed-names")
 	}
 	server := http.Server{
-		Addr: ":19081", Handler: handler("/metrics", "/run/configmaps/metrics-proxy/pool.json"), ReadHeaderTimeout: 3 * time.Second,
+		Addr: ":443", Handler: handler("/metrics", client.Pods(namespace).List), ReadHeaderTimeout: 3 * time.Second,
 		TLSConfig: &tls.Config{
 			ClientCAs: pool, ClientAuth: tls.RequireAndVerifyClientCert, MinVersion: tls.VersionTLS12,
 			// Kubelet updates the mounted Secret when cert-manager renews it.

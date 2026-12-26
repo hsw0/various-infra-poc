@@ -2,16 +2,15 @@
 
 import json
 import os
-import re
-import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from string import Template
 from unittest.mock import patch
 
 import yaml
 
-from scripts.k8s import engine, images, manifests
+from scripts.k8s import engine, images, manifests, plan
 
 ROOT = images.ROOT
 
@@ -19,12 +18,12 @@ ROOT = images.ROOT
 class PublishedImages(unittest.TestCase):
     def test_build_matrix_uses_the_local_dockerfiles(self):
         jobs = images.matrix("owner/project")["include"]
-        self.assertCountEqual((j["name"] for j in jobs), images.CONTEXTS)
+        self.assertCountEqual((j["name"] for j in jobs), images.BUILDS)
         packages = {j["name"]: j["package"] for j in jobs}
         self.assertEqual(packages["eg-extension"], "ghcr.io/owner/project/envoygateway-extension")
         self.assertEqual(packages["grouper-worker"], "ghcr.io/owner/project/grouper")
         for job in jobs:
-            self.assertEqual(job["context"], images.CONTEXTS[job["name"]])
+            self.assertEqual(job["context"], images.BUILDS[job["name"]]["context"])
             self.assertEqual(Path(job["file"]).parts[-2:], ("image", "Dockerfile"))
             self.assertTrue((ROOT / job["file"]).is_file(), job)
             self.assertTrue((ROOT / job["file"]).is_relative_to(ROOT / job["context"]))
@@ -32,7 +31,7 @@ class PublishedImages(unittest.TestCase):
             context = ROOT / job["context"]
             ignore = ".dockerignore" if dockerfile.parent == context else "Dockerfile.dockerignore"
             self.assertTrue(dockerfile.with_name(ignore).is_file(), job)
-        self.assertFalse({"envoy", "envoy-gateway"} & set(images.CONTEXTS))
+        self.assertFalse({"envoy", "envoy-gateway"} & set(images.BUILDS))
 
     def test_incremental_matrix_and_lock_keep_unchanged_digests(self):
         old = json.loads(images.LOCK.read_bytes())
@@ -112,17 +111,43 @@ class PublishedImages(unittest.TestCase):
                 else:
                     self.assertEqual(published[name], ref)
             self.assertEqual(len({value.split("@")[0] for value in by_tag.values()}), len(by_tag))
-            self.assertEqual(len(by_tag), len(set(map(images.image_key, local)) & set(images.CONTEXTS)))
+            self.assertCountEqual(by_tag, [build["tag"] for build in manifests.builds(group).values()])
 
-    def test_registry_mode_only_pulls_unique_refs_and_reuses_cache(self):
-        with patch.dict(os.environ, {"POC_IMAGES": "registry"}), patch.object(engine, "run") as run:
-            refs = engine.prepare_images("all", {})
-            self.assertEqual(len(set(refs.values())), run.call_count)
-            for call in run.call_args_list:
-                command = call.args[0]
-                self.assertEqual(command[:-1], [*engine.NODE, "crictl", "pull"])
-                self.assertIsNotNone(re.search(r"@sha256:[0-9a-f]{64}$", command[-1]))
-                self.assertIs(call.kwargs["stdin"], subprocess.DEVNULL)
-            run.reset_mock()
-            self.assertEqual(engine.prepare_images("all", dict.fromkeys(refs.values(), "cached")), refs)
+    def test_prefetch_skips_cached_digests_and_shared_images(self):
+        postgres = manifests.image_refs("all")["postgres"]
+        canonical = postgres.split(":")[0] + "@" + postgres.split("@")[1]
+        cache = {"images": [{"repoDigests": [canonical]}, {"repoDigests": None}]}
+        with (
+            patch.dict(os.environ, {"POC_IMAGES": "registry"}),
+            patch.object(engine, "output", return_value=json.dumps(cache)),
+            patch.object(engine, "run") as run,
+        ):
+            refs, revisions = engine.prepare_images("all")
+        pulls = [call.args[0][-1] for call in run.call_args_list]
+        self.assertNotIn(canonical, pulls)
+        self.assertEqual(pulls.count(refs["toolbox"]), 1)
+        self.assertEqual(pulls.count(refs["grouper-worker"]), 1)
+        self.assertEqual(len(pulls), len(set(refs.values())) - 1)
+        self.assertTrue(all(":" not in ref.split("@")[0] for ref in pulls))
+        self.assertFalse(revisions)
+        lab = {"target": "all", "images": refs, "aliases": {}, "run_id": "prefetch",
+               "subscriptions": manifests.subscriptions("all")}
+        for name, ref in refs.items():
+            self.assertRegex(ref, r"@sha256:[0-9a-f]{64}$")
+            if name in manifests.TEMPLATES:
+                files = plan.workload(name, lab, {})
+                spec = json.loads(files[f"sync/{name}.yaml"])["spec"]
+                values = spec.get("postBuild", {}).get("substitute", {})
+                container = manifests.TEMPLATES[name]["spec"]["template"]["spec"]["containers"][0]
+                self.assertEqual(Template(container["image"]).substitute(values), ref)
+                self.assertEqual(Template(container["imagePullPolicy"]).substitute(values), "IfNotPresent")
+
+    def test_cached_toolbox_does_not_pull_other_profiles(self):
+        ref = images.resolve(manifests.image_refs("toolbox"))["toolbox"]
+        with (
+            patch.dict(os.environ, {"POC_IMAGES": "registry"}),
+            patch.object(engine, "output", return_value=json.dumps({"images": [{"repoDigests": [ref]}]})),
+            patch.object(engine, "run") as run,
+        ):
+            self.assertEqual(engine.prepare_images("toolbox"), ({"toolbox": ref}, {}))
             run.assert_not_called()

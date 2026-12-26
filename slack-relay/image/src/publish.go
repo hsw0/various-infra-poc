@@ -69,7 +69,7 @@ func publishPending(ctx context.Context, db *sql.DB, key []byte) error {
   if err != nil {
     return err
   }
-  broker := url.URL{Scheme: "amqps", Host: "rabbitmq.rabbitmq.svc.cluster.local:5671", Path: "/world",
+  broker := url.URL{Scheme: "amqps", Host: os.Getenv("RABBITMQ_ADDRESS"), Path: "/world",
     User: url.UserPassword(os.Getenv("PORTAL_RABBITMQ_username"), os.Getenv("PORTAL_RABBITMQ_password"))}
   conn, err := amqp.DialConfig(broker.String(), amqp.Config{TLSClientConfig: gatewayTLS, Dial: func(network, addr string) (net.Conn, error) {
     socket, err := (&net.Dialer{Timeout: 4 * time.Second}).DialContext(ctx, network, addr)
@@ -90,17 +90,29 @@ func publishPending(ctx context.Context, db *sql.DB, key []byte) error {
   if err := channel.Confirm(false); err != nil {
     return err
   }
-  for _, event := range events {
-    if err := publishWorkflow(ctx, channel, returns, key, event); err != nil {
-      return err
-    }
-    if _, err := tx.ExecContext(ctx, `INSERT INTO relay.portal_notification_publications (id, action, recipient, published_at)
+  send := func(event workflowEvent) error {
+    return publishWorkflow(ctx, channel, returns, key, event)
+  }
+  record := func(event workflowEvent) error {
+    _, err := tx.ExecContext(ctx, `INSERT INTO relay.portal_notification_publications (id, action, recipient, published_at)
       VALUES ($1, $2, $3, statement_timestamp()) ON CONFLICT (id, action, recipient)
-      DO UPDATE SET published_at = excluded.published_at`, event.ID, event.Action, event.Recipient); err != nil {
+      DO UPDATE SET published_at = excluded.published_at`, event.ID, event.Action, event.Recipient)
+    return err
+  }
+  return publishBatch(events, send, record, tx.Commit)
+}
+
+func publishBatch(events []workflowEvent, send, record func(workflowEvent) error, commit func() error) error {
+  for _, event := range events {
+    if err := send(event); err != nil {
+      // A later rejection cannot undo messages already confirmed by the broker.
+      return errors.Join(err, commit())
+    }
+    if err := record(event); err != nil {
       return err
     }
   }
-  return tx.Commit()
+  return commit()
 }
 
 func publishWorkflow(ctx context.Context, channel *amqp.Channel, returns <-chan amqp.Return, key []byte, event workflowEvent) error {

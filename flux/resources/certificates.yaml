@@ -1,0 +1,12 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - cert-manager/config/ca.yaml
+  - ad/config/issuer.yaml
+  - gateway/config/infrastructure/certificate.yml
+  - ad/config/certificate.yaml
+  - mailpit/config/certificate.yaml
+  - mock-metrics/config/certificate.yaml
+  - rabbitmq/config/certificate.yaml
+  - valkey/config/certificate.yaml
+  - vault/config/certificate.yaml

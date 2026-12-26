@@ -9,6 +9,7 @@ metadata:
 spec:
   serviceName: ad-pods
   replicas: 1
+  revisionHistoryLimit: 2
   selector:
     matchLabels:
       app.kubernetes.io/name: ad
@@ -22,6 +23,10 @@ spec:
         - name: ad
           image: docker.io/smblds/smblds:latest@sha256:f3e9b39e14de4cda1341aba44f28c61bd9da53b37be3ea130ceac6cd2504029a
           imagePullPolicy: IfNotPresent
+          resources:
+            requests:
+              cpu: 30m
+              memory: 192Mi
           volumeMounts:
             - name: ca-trust
               mountPath: /run/configmaps/trust
@@ -85,12 +90,10 @@ spec:
             timeoutSeconds: 4
           securityContext:
             readOnlyRootFilesystem: true
+          envFrom:
+            - secretRef:
+                name: ad-env
           env:
-            - name: ADMINPASS
-              valueFrom:
-                secretKeyRef:
-                  name: ad-env
-                  key: ADMINPASS
             - name: DOMAIN
               value: POC
             - name: LANG

@@ -21,7 +21,7 @@ paths:
         products는 서비스와 좌석 종류, applications는 사내 앱, permissions는 서비스별 권한 목록입니다.
         permissions의 service와 products의 id가 같으면 같은 서비스입니다. 좌석과 개별 권한은 각각 신청하고 반납합니다.
         신청할 수 있는 일반 권한은 available에서 찾습니다. 좌석을 신청할 때는 products에서 해당 서비스의 group과 seats를 확인합니다.
-        products, applications, permissions의 approvers에는 내 신청을 처리할 수 있는 동료의 이름이 나옵니다. 좌석 승인자가 이 명단에 한 명이라도 있으면 canRequest가 true입니다.
+        products, applications, permissions의 approvers에는 내 신청을 처리할 수 있는 승인자의 이름이 나옵니다. 좌석 승인자가 이 명단에 한 명이라도 있으면 canRequest가 true입니다.
         keywords는 도구 검색에 쓰는 단어 목록이고 placeholder는 신청 사유 입력란에 표시할 예시입니다.
 
         memberships에는 Grouper의 권한과 소속이 표시됩니다. 사내 앱은 appAccess에서 AD 반영 결과를 확인합니다.
@@ -29,21 +29,21 @@ paths:
         accounts, appAccess, provisioned, retainedGroups는 조회에 실패하면 null, 결과가 없으면 빈 배열입니다.
         좌석을 제공하는 서비스는 products의 fulfillment에 배정 방식을 표시합니다. groupBudget은 SCIM 그룹 가입과 사내 예산을 따로 처리합니다.
         manual은 Figma 담당자가 배정을 확정하는 방식입니다. 좌석이 없는 서비스는 fulfillment를 생략합니다.
-        licenses.seats의 old_seat와 old_cents는 현재 사내 원장에 기록된 좌석과 월 예산입니다. seat와 cents는 Grouper에서 승인한 좌석과 월 예산입니다.
+        licenses.seats에서 old_seat와 old_cents는 사내 원장에 기록된 현재 좌석과 월 예산입니다. seat와 cents는 Grouper에서 승인한 좌석과 월 예산입니다.
         예산은 실제 사용액이나 공급자가 청구할 금액을 뜻하지 않습니다.
 
         일반 권한은 history에서 내 신청 이력을, approvals에서 내가 처리할 신청을 확인합니다. 좌석은 각각 licenses.history와 licenses.approvals에서 확인합니다.
-        검토 중인 신청의 approvers에는 현재 결재할 수 있는 담당자가 표시됩니다. 담당자가 여러 명이면 신청자는 제외됩니다. 신청자가 단독 승인자이면 자신의 승인함에서 직접 결재합니다.
+        검토 중인 신청의 approvers에서 현재 결재할 수 있는 담당자를 확인합니다. 담당자가 여러 명이면 신청자는 제외합니다. 신청자가 단독 승인자이면 자신의 승인함에서 직접 결재합니다.
         승인·반려 후에는 decidedBy에서 실제 처리자를 확인합니다. 담당자가 바뀌어도 이 값은 당시 결재 기록을 기준으로 합니다.
         동명이인은 applicantLogin으로 구분합니다. 부서 정보가 있으면 department도 표시됩니다. 반려 사유를 남겼다면 이력에 decisionReason이 포함됩니다.
       parameters:
         - name: historyLimit
           in: query
           description: |
-            생략하면 일반 권한 이력에 본인이 신청한 내역과 다른 사람의 신청을 검토한 내역이 모두 포함됩니다.
-            historyLimit을 N으로 지정하면 본인이 신청한 일반 권한과 좌석 중 처리가 끝난 건을 합칩니다. 이 중 신청 시각이 가장 최근인 N건만 반환합니다.
-            아직 검토 중인 신청과 그룹 가입을 처리 중인 신청은 건수 제한 없이 반환합니다. 승인함의 항목도 모두 반환합니다.
-            historyHasMore가 true이면 조회 건수를 20에서 40으로 늘려 다시 조회한 뒤 두 이력 목록을 새 결과로 교체합니다.
+            생략하면 일반 권한 이력에 내가 신청한 내역과 다른 사람의 신청을 검토한 내역이 모두 나옵니다.
+            historyLimit을 N으로 지정하면 내 일반 권한 신청과 좌석 신청 중 처리가 끝난 건을 합쳐 신청 시각이 최근인 N건만 반환합니다.
+            검토 중이거나 그룹 가입을 처리 중인 신청은 건수 제한 없이 반환합니다. 승인함의 항목도 모두 반환합니다.
+            historyHasMore가 true이면 조회 건수를 늘려 다시 조회합니다. 예를 들어 20건을 조회했다면 40건을 요청해 두 이력 목록을 새 결과로 교체합니다.
           schema: { type: integer, minimum: 1, maximum: 2147483646 }
           example: 20
       responses:
@@ -78,7 +78,7 @@ paths:
                   - access:org:division-Technology
                   - access:org:team-Analytics
                 myServices:
-                  - { id: figma, name: Figma, description: '좌석을 선택하고, 함께 작업할 팀에 참여하세요.', icon: figma, member: true, admin: false }
+                  - { id: figma, name: Figma, description: '좌석을 선택하고 함께 작업할 팀에 참여하세요.', icon: figma, member: true, admin: false }
                   - { id: slack, name: Slack, description: 입사 시 자동으로 등록됩니다. 이름과 소속이 바뀌면 프로필도 함께 바뀝니다., icon: slack, member: true, admin: false }
                   - { id: test-forecast, name: 매출 예측, description: 월 매출을 예측합니다., icon: application, member: true, admin: false }
                 appAccess: []
@@ -135,7 +135,7 @@ paths:
                     name: Figma
                     icon: figma
                     keywords: [피그마, 디자인, 뷰어, 협업, 개발자, 팀 권한]
-                    description: 좌석을 선택하고, 함께 작업할 팀에 참여하세요.
+                    description: 좌석을 선택하고 함께 작업할 팀에 참여하세요.
                     placeholder: 예) 앱 개편 작업에 필요한 디자인 사양을 확인합니다.
                     group: app:figma:users
                     fulfillment: manual
@@ -193,7 +193,7 @@ paths:
                   - group: access:aws:Operations
                     service: aws
                     title: 운영 환경 조회
-                    description: 장애 원인을 조사할 때 운영 서버와 네트워크 설정을 읽습니다. 변경은 할 수 없습니다.
+                    description: 장애 원인을 조사할 때 운영 서버와 네트워크 설정을 조회할 수 있습니다. 설정을 변경할 수는 없습니다.
                     approvers: [Sofia Chen]
                   - group: access:test-forecast:Export
                     service: test-forecast
@@ -489,8 +489,8 @@ paths:
       summary: 서비스 또는 사내 앱 권한 반납
       description: |
         본인이 직접 받은 권한을 Grouper에서 반납합니다. AD와 SCIM의 반영 결과는 GET /api/groups에서 확인합니다.
-        가입 기록을 처리하는 동안에는 409를 반환합니다. 가입 처리가 끝나면 AD·SCIM에 반영되기 전에도 반납할 수 있습니다.
-        사내 앱은 appAccess에서, 서비스별 권한은 retainedGroups에서 해당 그룹이 사라지면 반납이 끝난 것입니다.
+        그룹 가입을 처리하는 동안에는 409를 반환합니다. 가입 처리가 끝나면 AD·SCIM에 반영되기 전에도 반납할 수 있습니다.
+        사내 앱은 appAccess에서, 서비스별 권한은 retainedGroups에서 반납 여부를 확인합니다. 해당 그룹이 목록에서 사라지면 반납이 끝난 것입니다.
         개별 권한을 반납해도 같은 서비스의 좌석과 월 예산은 유지됩니다. 좌석을 반납하려면 seat에 Return을 넣어 /api/groups/request로 보냅니다.
       requestBody:
         required: true
@@ -791,7 +791,7 @@ components:
           schema: { $ref: '#/components/schemas/Problem' }
           example: { error: '직원 계정으로 로그인해 주세요.' }
     Forbidden:
-      description: 게시되지 않은 그룹이거나 해당 작업 권한이 없습니다. 이미 처리된 신청을 다시 결재하는 경우에도 발생합니다.
+      description: 게시되지 않은 그룹이거나 해당 작업 권한이 없습니다. 이미 처리한 신청을 다시 결재하려 해도 이 오류가 발생합니다.
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Problem' }
@@ -1162,7 +1162,7 @@ components:
         myServices:
           type: array
           nullable: true
-          description: Grouper 서비스 그룹에 속하거나 그룹을 관리하는 본인의 서비스입니다. null은 조회 실패를 뜻합니다.
+          description: Grouper에서 내가 가입하거나 관리하는 서비스 그룹에 연결된 서비스 목록입니다. null은 조회 실패를 뜻합니다.
           items:
             type: object
             required: [id, name, description, member, admin]
@@ -1361,7 +1361,7 @@ components:
                     allOf: [{ $ref: '#/components/schemas/WithoutReview' }]
         approvals:
           type: array
-          description: 내가 승인하거나 반려할 수 있는 다른 직원의 좌석 신청입니다.
+          description: 내가 승인하거나 반려할 수 있는 좌석 신청입니다. 내가 단독 승인자이면 내 신청도 포함됩니다.
           items:
             allOf:
               - { $ref: '#/components/schemas/SeatEntry' }
@@ -1381,7 +1381,7 @@ components:
                       seat: { $ref: '#/components/schemas/SeatCode' }
         assignments:
           type: array
-          description: 운영자가 검토할 수동 좌석 서비스별 변경 내역입니다.
+          description: 운영자가 검토할 수동 좌석 변경 내역을 서비스별로 보여 줍니다.
           items:
             type: object
             required: [service, changes, finalReturn]

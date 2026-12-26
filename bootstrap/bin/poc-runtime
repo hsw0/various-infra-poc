@@ -28,61 +28,23 @@ wait_login() {
     --expect-header 'Location=^https://sso[.]poc[.]localhost:8443/realms/world/protocol/openid-connect/auth[?]'
 }
 
-db_password() {
-  grep -m1 "^$2=" "$root/$1.env" | cut -d= -f2-
-}
-
 case "$1" in
-  env)
-    cat "$root/"*.env
-    kubectl -n external-secrets get secret/runtime-keys -o json | jq -er '
-      .data | "BACKSTAGE_SESSION=\(."backstage-session" | @base64d)\nGO_CURSOR_SECRET=\(."scim-cursor" | @base64d)"'
-    ;;
   grouper-oidc)
     kubectl -n grouper get secret/grouper-credentials -o 'jsonpath={.data.grouper-oidc}' | base64 -d
     ;;
   psql)
     shift
     cd /run/configmaps/postgres
-    export PGHOST=postgres.poc-datastore.svc.cluster.local PGDATABASE=postgres PGUSER=svc_toolbox PGCONNECT_TIMEOUT=5
+    export PGDATABASE=postgres PGUSER=svc_toolbox PGCONNECT_TIMEOUT=5
     export PGPASSWORD
-    PGPASSWORD=$(db_password postgres TOOLBOX_DB_PASSWORD)
-    # Only the script creating each role needs the application's password.
-    case "${1-} ${2-}" in
-      '-f grouper/init.sql')
-        export GROUPER_DATABASE_PASSWORD LICENSE_DATABASE_PASSWORD
-        GROUPER_DATABASE_PASSWORD=$(db_password grouper GROUPER_DATABASE_PASSWORD)
-        LICENSE_DATABASE_PASSWORD=$(db_password license LICENSE_DATABASE_PASSWORD)
-        ;;
-      '-f grouper/relay.sql')
-        export RELAY_DB_PASSWORD
-        RELAY_DB_PASSWORD=$(grep -m1 '^PGPASSWORD=' "$root/relay-keys" | cut -d= -f2-)
-        ;;
-      '-f keycloak/init.sql')
-        export KC_DB_PASSWORD
-        KC_DB_PASSWORD=$(db_password keycloak KC_DB_PASSWORD)
-        ;;
-      '-f backstage/init.sql')
-        export BACKSTAGE_DB
-        BACKSTAGE_DB=$(db_password backstage-db BACKSTAGE_DB)
-        ;;
-      '-f vaultwarden/init.sql')
-        export VAULTWARDEN_DB_PASSWORD
-        VAULTWARDEN_DB_PASSWORD=$(db_password vaultwarden VAULTWARDEN_DB_PASSWORD)
-        ;;
-      '-f scim/check.sql')
-        file=/var/lib/poc/kube/permissions.json
-        if [[ -s /var/lib/poc/kube/candidate/permissions.json ]]; then file=/var/lib/poc/kube/candidate/permissions.json; fi
-        export SCIM_PROPOSAL
-        SCIM_PROPOSAL=$(jq -ec '[.directories[] | select(.usesSandbox != false) | {service, workspace_id: .workspace, label: .directory}]' "$file")
-        ;;
-      '-f scim/init.sql')
-        export SCIM_DIRECTORIES SCIM_DB_PASSWORD SCIM_UI_DB_PASSWORD
-        SCIM_DB_PASSWORD=$(db_password scim GO_DATASOURCE_PASSWORD)
-        SCIM_UI_DB_PASSWORD=$(db_password scim-ui SPRING_DATASOURCE_PASSWORD)
-        SCIM_DIRECTORIES=$(<"$root/scim-directories.json")
-        ;;
-    esac
+    PGPASSWORD=$(kubectl -n toolbox get secret/database-init -o 'jsonpath={.data.PGPASSWORD}' | base64 -d)
+    test -n "$PGPASSWORD"
+    if [[ ${1-} == -f && ${2-} == scim/check.sql ]]; then
+      file=/var/lib/poc/kube/permissions.json
+      if [[ -s /var/lib/poc/kube/candidate/permissions.json ]]; then file=/var/lib/poc/kube/candidate/permissions.json; fi
+      export SCIM_PROPOSAL
+      SCIM_PROPOSAL=$(jq -ec '[.directories[] | select(.usesSandbox != false) | {service, workspace_id: .workspace, label: .directory}]' "$file")
+    fi
     exec psql -X -w -v ON_ERROR_STOP=1 "$@"
     ;;
   keycloak-admin|samba-admin|demo-accounts)
@@ -91,7 +53,7 @@ case "$1" in
   scim-*-token)
     [[ $1 =~ ^scim-([a-z][a-z0-9-]{0,45}[a-z0-9])-token$ ]]
     jq -e --arg service "${BASH_REMATCH[1]}" 'any(.[]; .service == $service)' "$root/scim-directories.json" >/dev/null
-    kubectl -n grouper get secret/grouper-credentials -o json |
+    kubectl -n grouper get secret/grouper-provisioning -o json |
       jq -erj --arg key "$1" '.data[$key] | @base64d | select(length > 0)'
     ;;
   gateway-ca) cat "$trust/gateway.pem" ;;
@@ -108,7 +70,7 @@ case "$1" in
   scim-directory-revision) sha256sum "$root/scim-directories.json" ;;
   valkey-admin|valkey-default|valkey-fault|valkey-rls|valkey-quota)
     user=${1#valkey-}
-    VALKEYCLI_AUTH=$(kubectl -n external-secrets get secret/runtime-keys -o "jsonpath={.data.$1}" | base64 -d)
+    VALKEYCLI_AUTH=$(kubectl -n poc-gateway get secret/valkey-users -o "jsonpath={.data.$user}" | base64 -d)
     test -n "$VALKEYCLI_AUTH"
     shift
     export VALKEYCLI_AUTH

@@ -1,6 +1,7 @@
 """Validate both HR files before preparing AD, demo sign-ins and the Backstage directory."""
 import csv
 import json
+import os
 from pathlib import Path
 import re
 
@@ -134,10 +135,9 @@ def publish(path, text, mode=0o600):
     pending.replace(path)
 
 
-def prepare(*, source=SOURCE, state=STATE):
+def prepare(password, *, source=SOURCE, state=STATE):
     people = validate_catalog(current_catalog(state), source=source, state=state)
     root = state / "credentials"
-    password = (root / "demo-password").read_text()
     accounts = "".join(f"{login}@{row['suffix']} {password}\n" for login, row in people.items()
                        if row["status"] == "active" and login != "admin")
     users = yaml.safe_dump_all(backstage_people(people), allow_unicode=True, sort_keys=False)
@@ -151,4 +151,4 @@ def prepare(*, source=SOURCE, state=STATE):
 
 
 if __name__ == "__main__":
-    prepare()
+    prepare(os.environ["DEMO_PASSWORD"])

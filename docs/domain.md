@@ -121,6 +121,10 @@ hana.lee|하나|이|이하나|Technology|Data|Pipelines|Data Engineer|선임|개
 
 [계정 상태 매퍼](../keycloak/mounts/realms/world/federation.yaml)는 AD의 `userAccountControl`에서 비활성화 비트(`2`)를 읽습니다. 이 속성을 읽지 못하면 Keycloak에 비활성 사용자가 활성 상태로 표시될 수 있습니다. 휴직 처리 후에는 [상태와 로그인 확인](ad-identity.md#같은-조건에서-재현하기) 절차도 따르세요. 이미 발급한 토큰과 세션은 별도로 처리합니다.
 
+### 암호 정책
+
+[도메인 시작 설정](../ad/mounts/ad.sh)은 암호의 최소 길이를 8자로 정하고 문자 종류를 섞도록 강제하지 않습니다. [ESO](../external-secrets/config/generators.yaml)가 발급하는 초기 암호는 12자입니다. Samba는 도메인 정책을 적용하기 전에 최초 `Administrator` 암호를 별도로 검사하므로 생성기가 영문자, 숫자와 기호를 무작위 위치에 넣습니다. 서비스를 다시 시작해도 기존 사용자 암호는 바꾸지 않습니다.
+
 ### 기본 그룹과 조회 권한
 
 - [Pre-Windows 2000 Compatible Access](https://learn.microsoft.com/en-us/windows-server/identity/ad-ds/manage/understand-security-groups#prewindows-2000-compatible-access)에서 `Authenticated Users`를 뺍니다. 이 그룹을 통해 받던 [Group Membership](https://learn.microsoft.com/en-us/windows/win32/adschema/r-membership) 속성 읽기 권한이 사라지면 그룹의 `member`는 보여도 사용자 조회 결과에서 `memberOf`가 빠질 수 있습니다. [위임 스크립트](../ad/mounts/service-access.sh)가 Grouper에 필요한 속성의 읽기 권한만 추가합니다.

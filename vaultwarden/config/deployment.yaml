@@ -8,6 +8,7 @@ metadata:
     app.kubernetes.io/part-of: infra-poc
 spec:
   replicas: 1
+  revisionHistoryLimit: 2
   strategy:
     type: Recreate
   selector:
@@ -22,6 +23,9 @@ spec:
       automountServiceAccountToken: false
       enableServiceLinks: false
       securityContext:
+        sysctls:
+          - name: net.ipv4.ip_unprivileged_port_start
+            value: "80"
         runAsNonRoot: true
         runAsUser: 10001
         runAsGroup: 10001
@@ -34,19 +38,18 @@ spec:
           imagePullPolicy: IfNotPresent
           envFrom:
             - secretRef:
+                name: vaultwarden-env
+            - secretRef:
                 name: vaultwarden-oidc
           env:
+            - name: SSO_AUTHORITY
+              value: ${OIDC_ISSUER}
             - name: ENV_FILE
               value: /run/configmaps/vaultwarden/vaultwarden.env
             - name: ROCKET_PORT
-              value: "8080"
-            - name: VAULTWARDEN_DB_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: vaultwarden-env
-                  key: VAULTWARDEN_DB_PASSWORD
+              value: "80"
             - name: DATABASE_URL
-              value: postgresql://svc_vaultwarden:$(VAULTWARDEN_DB_PASSWORD)@postgres.poc-datastore.svc.cluster.local:5432/vaultwarden
+              value: postgresql://svc_vaultwarden:$(VAULTWARDEN_DB_PASSWORD)@${PGHOST}:5432/vaultwarden
             - name: UMASK
               value: "0077"
             - name: SSL_CERT_FILE
@@ -55,7 +58,7 @@ spec:
               value: /etc/ssl/certs
           ports:
             - name: http
-              containerPort: 8080
+              containerPort: 80
           startupProbe:
             httpGet: &http-check
               path: /alive
@@ -101,9 +104,6 @@ spec:
         - name: config
           configMap:
             name: vaultwarden-config
-            items:
-              - key: vaultwarden.env
-                path: vaultwarden.env
         - name: ca-trust
           projected:
             sources:

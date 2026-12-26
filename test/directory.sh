@@ -29,8 +29,11 @@ config = LoadParm()
 config.load_default()
 db = SamDB(session_info=system_session(), lp=config)
 assert str(db.get_root_basedn()).lower() == "dc=directory,dc=poc,dc=test"
-(domain,) = db.search(base=db.domain_dn(), scope=ldb.SCOPE_BASE, attrs=["ms-DS-MachineAccountQuota"])
+(domain,) = db.search(base=db.domain_dn(), scope=ldb.SCOPE_BASE,
+                     attrs=["ms-DS-MachineAccountQuota", "pwdProperties", "minPwdLength"])
 assert str(domain["ms-DS-MachineAccountQuota"]) == "0"
+assert not int(domain["pwdProperties"][0]) & 1  # DOMAIN_PASSWORD_COMPLEX
+assert int(domain["minPwdLength"][0]) == 8
 partitions = "CN=Partitions," + str(db.get_config_basedn())
 (entry,) = db.search(base=partitions, scope=ldb.SCOPE_BASE, attrs=["uPNSuffixes"])
 assert {b"example.org", b"xwf.example.org"} <= set(entry["uPNSuffixes"])
@@ -83,11 +86,12 @@ echo 'Forest, UPN suffixes, contractor profiles and Employee membership verified
 "$engine" exec -T toolbox /poc/.venv/bin/python - <<'PY' |
 import json
 from pathlib import Path
+from bootstrap.kube import generated
 root = Path("/var/lib/poc/credentials")
-env = dict(line.split("=", 1) for line in (root / "ad.env").read_text().splitlines())
+env = {name: value.decode() for name, value in generated("directory-init", "toolbox").items()}
 accounts = dict(line.split() for line in (root / "demo-accounts").read_text().splitlines())
 print(json.dumps([accounts["alice@example.org"], env["DOMAIN_ADMIN_PASSWORD"],
-                  (root / "keycloak-ldap").read_text(), env["GROUPER_LDAP_PASSWORD"]]))
+                  env["KEYCLOAK_LDAP_PASSWORD"], env["GROUPER_LDAP_PASSWORD"]]))
 PY
   "$engine" exec -T ad python3 -c "$(<test/machine-account.py)"
 AD_IDENTIFIERS="$identifiers" AD_GROUP_IDS="$group_ids" python3 test/keycloak-directory.py

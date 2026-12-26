@@ -95,13 +95,31 @@ jobs:
           python3 -m scripts.k8s.images check
           ./start.sh backstage 2>&1 | tee "$RUNNER_TEMP/portal.log" | grep --line-buffered -E '^\[|^Ready:|^Startup stopped|^Creating cluster|^ERROR:'
           grep -Fx '[kind] Using ${{ matrix.runtime }}' "$RUNNER_TEMP/portal.log"
+          # The full worker must never run before the seed, even on an empty registry.
+          check_start_order() {
+            local completed
+            completed=$(./poc kubectl -n "$1" get jobs -o json |
+              jq -er --arg prefix "$2-" '.items[] | select(.metadata.name | startswith($prefix)) | .status.completionTime')
+            ./poc kubectl -n "$3" get "deployment/$4" -o json |
+              jq -e --arg ready "$completed" '.metadata.creationTimestamp >= $ready'
+          }
+          check_start_order toolbox init-workflows grouper grouper-worker
+          check_start_order keycloak init-keycloak scimsandbox scim-server-ui-spring
+          ./poc kubectl -n rabbitmq-system get deployment rabbitmq-cluster-operator messaging-topology-operator -o json |
+            jq -e '[.items[].spec.template.spec.containers[0].resources] |
+              all(.requests.cpu == "50m") and (map(.limits.cpu) | sort == ["200m", "500m"])'
           .local/kind/venv/bin/python3 -c 'import yaml'
           pull_policy='jsonpath={.spec.template.spec.containers[0].imagePullPolicy}'
           ./poc kubectl -n httpbun patch deployment/httpbun --field-manager=kubectl-edit \
             -p '{"spec":{"template":{"spec":{"containers":[{"name":"httpbun","imagePullPolicy":"Always"}]}}}}'
           test "$(./poc kubectl -n httpbun get deployment/httpbun -o "$pull_policy")" = Always
-          ./poc run ./scripts/k8s/engine.py deploy --wait httpbun
+          stamp=$(date +%s)
+          ./poc kubectl -n httpbun annotate --overwrite kustomization/httpbun reconcile.fluxcd.io/requestedAt="$stamp"
+          ./poc kubectl -n httpbun wait kustomization/httpbun \
+            --for="jsonpath={.status.lastHandledReconcileAt}=$stamp" --for=condition=Ready --timeout=120s
           test "$(./poc kubectl -n httpbun get deployment/httpbun -o "$pull_policy")" = IfNotPresent
+          ./poc kubectl -n cert-manager get deploy -o json |
+            jq -e 'all(.items[].spec.template.metadata.annotations // {} | keys[]; startswith("prometheus.io/") | not)'
           cp .local/kind/ca.pem "$RUNNER_TEMP/ca.pem"
           ./poc kubectl get pvc -A -l "$STATEFUL_CLAIMS" --no-headers \
             -o custom-columns=CLAIM:.metadata.name,PV:.spec.volumeName | sort > "$RUNNER_TEMP/volumes"
@@ -130,12 +148,29 @@ jobs:
       - name: Restart with the portal and Gateway test services
         run: |
           ./start.sh all 2>&1 | tee "$RUNNER_TEMP/all.log" | grep --line-buffered -E '^\[|^Ready:|^Startup stopped'
+          # A second rollout with the new keytab interrupts OIDC discovery during OpenBao initialization.
+          ./poc kubectl -n keycloak get deploy/keycloak -o json |
+            jq -e '.metadata.annotations["deployment.kubernetes.io/revision"] == "1"'
+          # A retained database must not bring back the directory-only worker before the full one.
+          ./poc kubectl -n grouper get deploy/grouper-worker -o json |
+            jq -e '.metadata.annotations["deployment.kubernetes.io/revision"] == "1"'
           cmp "$RUNNER_TEMP/ca.pem" .local/kind/ca.pem
           ./poc kubectl get pvc -A -l "$STATEFUL_CLAIMS" --no-headers \
             -o custom-columns=CLAIM:.metadata.name,PV:.spec.volumeName | sort | cmp "$RUNNER_TEMP/volumes" -
           ./poc kubectl get nodes
+          ./poc kubectl get deployments,statefulsets,daemonsets -A -o json |
+            jq -e '[.items[] | select(.metadata.annotations["meta.helm.sh/release-name"])] |
+              length > 0 and all(.spec.revisionHistoryLimit <= 2)'
           ./poc kubectl -n portal rollout status deployment/backstage --timeout=90s
           test ! -e "$KUBECONFIG"
+      - name: Check read-only filesystems and mounted data
+        run: ./poc run bash test/container-filesystems.sh
+      - name: Check the Flux plugin served by Headlamp
+        run: |
+          curl --noproxy '*' --cacert .local/kind/ca.pem \
+            --resolve headlamp.poc.localhost:8443:127.0.0.1 -fsS \
+            https://headlamp.poc.localhost:8443/plugins |
+            jq -e 'any(.[]; .path == "plugins/flux")'
       - name: Check Vaultwarden through the HTTPS Gateway
         run: |
           curl --noproxy '*' --cacert .local/kind/ca.pem \
@@ -150,6 +185,16 @@ jobs:
             jq -Rre 'capture("set_oauth_settings\\((?<settings>\\{.*\\})\\);").settings | fromjson |
               .oauth_enabled == true and .oauth_client_id == "rabbitmq"'
           ./poc exec -T toolbox /poc/.venv/bin/python - --native-apps < tests/verify_oidc.py
+      - name: Check Knative probes after the Operator reconciles the workloads
+        run: |
+          ./poc kubectl get deployments -A -o json |
+            jq -e '[.items[] | select(.metadata.namespace | startswith("knative-")) |
+              .spec.template.spec.containers[] | select(.livenessProbe)] |
+              all(.livenessProbe.timeoutSeconds >= 5) and
+              (["job-sink", "dispatcher", "filter", "ingress"] -
+                [.[] | select(.livenessProbe.initialDelaySeconds == 30) | .name] == []) and
+              any(.name == "filter" and .readinessProbe.timeoutSeconds == 1) and
+              any(.name == "operator-webhook" and .readinessProbe.timeoutSeconds == 1)'
       - name: Deliver a Grouper membership change through RabbitMQ
         run: |
           group="app:ci-event-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
@@ -164,19 +209,55 @@ jobs:
           done
           ./poc kubectl -n rabbitmq get rabbitmqsource,ksvc -o wide
           exit 1
+      - name: Replace one origin before checking live PodMetrics
+        if: matrix.arch == 'amd64'
+        run: |
+          ./poc kubectl -n mock-metrics delete pod -l app.kubernetes.io/instance=origin-a --timeout=90s
+          ./poc kubectl -n mock-metrics rollout status deployment/origin-a --timeout=90s
       - name: Test Gateway, metrics and login
         run: |
           ./poc test 2>&1 | tee "$RUNNER_TEMP/test.log" | grep --line-buffered -E '^HTTP/[23] 200$|^GatewayErrorPolicy:|^Ready:'
+      - name: Recover all application workloads without another bootstrap
+        if: github.event_name == 'workflow_dispatch' && matrix.runtime == 'docker'
+        run: ./poc run python3 test/recovery.py --stack
+      - name: Identify restarts requested by Knative liveness probes
+        if: always()
+        run: |
+          ./poc kubectl get events -A --field-selector=involvedObject.kind=Pod -o json |
+            jq -r '[.items[] | select(.metadata.namespace | startswith("knative-"))] |
+              group_by(.involvedObject.uid)[] |
+              select(any(.reason == "Killing" and (.message | contains("failed liveness probe")))) |
+              sort_by(.firstTimestamp)[] |
+              select(.reason == "Started" or (.message | test("liveness probe"; "i"))) |
+              [.involvedObject.name, .firstTimestamp, .lastTimestamp, (.count // 1),
+               .reason, .message] | @tsv'
       - name: Show progress and workload status on failure
         if: failure()
         run: |
           df -h /var/lib/docker
           for log in "$RUNNER_TEMP"/{portal,all,test}.log; do
             if [[ -f $log ]]; then
+              # A bare AssertionError has no message. Show test locations without source lines or request data.
+              grep -E '^  File "([^"]*/tests/[a-z_]+\.py|<stdin>)", line [0-9]+, in [[:alnum:]_<>]+$|^AssertionError$' "$log" | tail -6 || true
+              grep -Eo 'load\.poc\.localhost/(profile|ingest) "HTTP/[^ ]+ [45][0-9]{2}' "$log" | tail -3 || true
               grep -E '^(Error[ :]|error:|ERROR:|Failed to|The .+ is invalid:|command terminated with exit code|[[:alnum:]_.]+Error: |Exception: |[[:alnum:]_.-]+/[[:alnum:].-]+ (condition met|successfully rolled out)|Waiting for deployment|Waiting for statefulset)' "$log" | tail -24 | cut -c1-250 || true
             fi
           done
+          ./poc kubectl -n tests exec deployment/tests -- python -c '
+          import httpx2
+          url = "http://gateway.poc-gateway.svc.cluster.local:19001/stats"
+          print(httpx2.get(url, params={"filter": "ratelimit_cluster.upstream_rq_timeout|ratelimit.error"}, trust_env=False).text)' || true
           ./poc kubectl get pods -A
+          ./poc kubectl get jobs -A
+          # Print lifecycle metadata only. OpenBao audit logs can include request data.
+          ./poc kubectl -n keycloak get replicasets -o wide || true
+          ./poc kubectl -n vault get pod vault-0 -o json 2>/dev/null |
+            jq '.status.containerStatuses[] | {name, restartCount, previous: .lastState.terminated |
+              {reason, exitCode, startedAt, finishedAt}}' || true
+          ./poc kubectl -n vault logs vault-0 -c openbao --previous 2>/dev/null |
+            grep -Eo 'self-initialization failed|refusing to unseal|error checking oidc discovery URL' | sort -u || true
+          ./poc kubectl -n external-secrets get externalsecrets || true
+          ./poc kubectl get -A gitrepositories,artifactgenerators,kustomizations,helmreleases || true
           for service in keycloak grouper-web; do
             echo "Memory events for $service"
             ./poc exec -T "$service" cat /sys/fs/cgroup/memory.events 2>/dev/null || true

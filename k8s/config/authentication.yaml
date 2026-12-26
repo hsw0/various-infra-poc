@@ -1,9 +1,8 @@
-# The node adds the lab's public CA after cert-manager issues it.
+# The node supplies OIDC_ISSUER from endpoints.yaml and cert-manager's public CA.
 apiVersion: apiserver.config.k8s.io/v1
 kind: AuthenticationConfiguration
 jwt:
   - issuer:
-      url: https://sso.poc.localhost:8443/realms/world
       audiences: [kubernetes]
     claimValidationRules:
       - claim: azp

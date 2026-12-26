@@ -1,0 +1,45 @@
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: rabbitmq-portal
+  namespace: rabbitmq
+spec:
+  interval: 10m
+  retryInterval: 10s
+  timeout: 8m
+  sourceRef:
+    kind: ExternalArtifact
+    name: rabbitmq-portal
+  dependsOn:
+    - name: rabbitmq-topology
+  prune: false
+  wait: true
+  postBuild:
+    substitute:
+      QUEUE: grouper-portal
+      ROUTING_KEY: workflow.changed
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: portal-notifications
+  namespace: portal
+spec:
+  interval: 10m
+  retryInterval: 10s
+  timeout: 8m
+  sourceRef:
+    kind: ExternalArtifact
+    name: portal-notifications
+  dependsOn:
+    - name: knative
+      namespace: knative-operator
+    - name: rabbitmq-portal
+      namespace: rabbitmq
+    - name: relay
+  prune: true
+  wait: true
+  postBuild:
+    substitute:
+      QUEUE: grouper-portal
+      SINK_PATH: workflow

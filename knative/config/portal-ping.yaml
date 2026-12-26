@@ -6,4 +6,4 @@ metadata:
 spec:
   schedule: "*/15 * * * * *"
   sink:
-    uri: http://relay.portal.svc.cluster.local:8080/workflow/poll
+    uri: ${RELAY_URL}/workflow/poll

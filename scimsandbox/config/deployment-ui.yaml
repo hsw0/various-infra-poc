@@ -8,6 +8,10 @@ metadata:
     app.kubernetes.io/part-of: infra-poc
 spec:
   replicas: 1
+  revisionHistoryLimit: 2
+  # Flux submits Spring before the first AD sync and Keycloak realm setup.
+  # Leave room for the kubelet's next retry after OIDC discovery becomes available.
+  progressDeadlineSeconds: 1200
   selector:
     matchLabels:
       app.kubernetes.io/name: scim-server-ui-spring
@@ -18,6 +22,11 @@ spec:
         app.kubernetes.io/part-of: infra-poc
     spec:
       securityContext:
+        sysctls:
+          - name: net.ipv4.ip_unprivileged_port_start
+            value: "80"
+        seccompProfile:
+          type: RuntimeDefault
         runAsNonRoot: true
         runAsUser: 65532
         runAsGroup: 65532
@@ -27,7 +36,7 @@ spec:
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
-              containerPort: 8080
+              containerPort: 80
           startupProbe:
             httpGet: &actuator-live
               path: /actuator/health/liveness
@@ -66,19 +75,22 @@ spec:
               memory: 128Mi
             limits:
               memory: 512Mi
+          envFrom:
+            - secretRef:
+                name: scim-server-ui-spring-env
           env:
-            - name: APP_SCIM_API_BASE_URL
-              value: https://scim.poc.localhost:8443
             - name: APP_WEBSITE_URL
-              value: https://scim.poc.localhost:8443
+              value: ${SCIM_URL}
+            - name: APP_SCIM_API_BASE_URL
+              value: $(APP_WEBSITE_URL)
             - name: AUTH0_CLIENT_ID
               value: scim-ui
             - name: AUTH0_CLIENT_SECRET
               value: ''
             - name: AUTH0_ISSUER_URI
-              value: https://sso.poc.localhost:8443/realms/world
+              value: ${OIDC_ISSUER}
             - name: AUTH0_REDIRECT_URI
-              value: https://scim.poc.localhost:8443/login/oauth2/code/auth0
+              value: $(APP_WEBSITE_URL)/login/oauth2/code/auth0
             - name: JAVA_TOOL_OPTIONS
               value: >-
                 -Xms64m -Xmx256m -XX:+UseZGC -XX:ZUncommitDelay=60 -XX:+AlwaysPreTouch
@@ -96,7 +108,7 @@ spec:
             - name: MANAGEMENT_ENDPOINT_HEALTH_GROUP_READINESS_INCLUDE
               value: readinessState,db
             - name: SERVER_PORT
-              value: '8080'
+              value: '80'
             - name: SERVER_SERVLET_SESSION_COOKIE_SECURE
               value: 'true'
             - name: SPRING_DATASOURCE_HIKARI_CONNECTIONTIMEOUT
@@ -109,13 +121,8 @@ spec:
               value: '5'
             - name: SPRING_DATASOURCE_HIKARI_MINIMUMIDLE
               value: '0'
-            - name: SPRING_DATASOURCE_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: scim-server-ui-spring-env
-                  key: SPRING_DATASOURCE_PASSWORD
             - name: SPRING_DATASOURCE_URL
-              value: jdbc:postgresql://postgres.poc-datastore.svc.cluster.local:5432/scim?currentSchema=scim&connectTimeout=2
+              value: jdbc:postgresql://${PGHOST}:5432/scim?currentSchema=scim&connectTimeout=2
             - name: SPRING_DATASOURCE_USERNAME
               value: svc_scim_ui
             - name: SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_AUTH0_CLIENT_AUTHENTICATION_METHOD

@@ -28,6 +28,7 @@ Linux x86-64, UID 1000, rootless Docker와 `/dev/fuse`가 필요하다. 호스�
 | 목적 | 명령 |
 | --- | --- |
 | 라우트와 오류 정책 | `./poc up core` |
+| 알림 없이 Grouper와 SCIM 점검 | `./poc up scim` |
 | 직원 포털 | `./poc up backstage` |
 | 게이트웨이 로그인과 요청 한도 | `./poc up gateway-tests` |
 | 통합 환경 전체 | `./poc up all` |
@@ -35,6 +36,8 @@ Linux x86-64, UID 1000, rootless Docker와 `/dev/fuse`가 필요하다. 호스�
 | Actions 이미지 갱신 | `./poc images <실행-ID>` 후 `git diff -- k8s/images.lock.json` |
 | 소스 수정 후 노드에서 직접 빌드 | `POC_IMAGES=local ./poc up all` |
 | 로컬 빌드 결과 재사용 | `POC_PREBUILT=1 ./poc up all` |
+
+자원이 부족하면 검사할 묶음만 시작한다. 먼저 `./poc up gateway-tests`와 `./poc test`로 Gateway를 확인한다. 이후 Grouper와 SCIM을 점검하려면 `./poc stop limits`와 `./poc stop dashboards`로 앞선 검사에만 쓰인 서비스를 멈추고 `./poc up scim`을 실행한다. 다른 묶음을 시작해도 기존 서비스가 자동으로 멈추지는 않는다.
 
 `./poc test`를 실행하기 전에 `all` 또는 `gateway-tests`를 시작한다. [검증 스크립트](scripts/verify.sh)는 HTTP/2·HTTP/3 지원을 먼저 확인하고 기동과 통합 검사 로그를 로컬에 남긴다. 브라우저 검사는 [테스트 패키지](../../../docs/testing.md#브라우저)를 준비하고 `./poc run node test/backstage-smoke.ts alice`로 실행한다. 실습 계정은 외부에 노출하지 않는다.
 

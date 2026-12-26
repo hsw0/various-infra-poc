@@ -33,13 +33,15 @@ Keycloak은 로그인할 때 **직원이 해당 앱을 열 수 있는지** 확�
 
 ### 데모 로그인 중지하기
 
-1. [데모 공급자](mounts/realms/world/identity-providers.yaml)에서 `alias: demo`의 `enabled`를 `false`로 바꿔 [적용](#적용과-확인)합니다. 관리 콘솔의 **world → Identity providers**에서 `demo`가 꺼졌는지 확인합니다. 공급자 설정 파일을 교체할 때는 [적용 목록](mounts/reconcile.sh)과 [내보내기 목록](../scripts/export-config.sh)도 함께 갱신합니다.
+1. [데모 공급자](mounts/realms/world/identity-providers.yaml)에서 `alias: demo`의 `enabled`를 `false`로 바꿔 [적용](#적용과-확인)합니다. 관리 콘솔의 **world → Identity providers**에서 `demo`가 꺼졌는지 확인합니다. 공급자 설정 파일을 교체할 때는 [적용 목록](mounts/reconcile.sh)과 [공개 파일 목록](kustomization.yaml)도 함께 갱신합니다.
 2. [Gateway 설정](../gateway/config/identity/keycloak.yml)에서 `demo-login`과 `demo-broker` 라우트, `demo-login` 확장 정책, `mock-idp` 백엔드를 제거합니다. `BackendTrafficPolicy`에서도 두 데모 라우트를 가리키는 참조를 지웁니다. 직원용 `keycloak`과 관리자용 `keycloak-admin` 라우트는 유지합니다.
-3. [서비스 묶음](../scripts/k8s/manifests.py)과 [시작 스크립트](../start.sh)에서 `mock-idp`를 기동하는 부분을 제거합니다. 기존 데모 세션과 계정 연결을 정리한 뒤 브라우저를 새로 열어 계정 선택 버튼이 사라졌는지 확인합니다. 실습 명단과 [공용 암호로 만드는 계정](../bootstrap/roster.py)도 운영 환경에 배포하지 않습니다.
+3. [서비스 묶음](../scripts/k8s/runtime.py)의 `SSO`에서 `mock-idp`를 제거합니다. 기존 데모 세션과 계정 연결을 정리한 뒤 브라우저를 새로 열어 계정 선택 버튼이 사라졌는지 확인합니다. 실습 명단과 [공용 암호로 만드는 계정](../bootstrap/roster.py)도 운영 환경에 배포하지 않습니다.
 
 ### 사내 인증 방식 선택하기
 
 **AD로 직접 로그인한다면** [AD 연결](mounts/realms/world/federation.yaml)의 도메인, LDAPS 신뢰 인증서, 사용자·그룹 검색 위치, Kerberos 설정과 서비스 계정을 회사 기준에 맞춥니다. 현재 [브라우저 흐름](mounts/realms/world/authentication.yaml)에서는 사용자 이름을 먼저 입력하고 다음 화면에서 암호를 입력합니다.
+
+[서버 기본 주소와 관리 주소](config/deployment.yaml)에는 모두 `sso-admin.poc.localhost`를 사용합니다. [`master`](mounts/realms/master/realm.yaml)는 같은 주소를 발급자 호스트로 쓰고 [직원용 `world` realm](mounts/realms/world/profile.yaml)에는 별도의 `frontendUrl`을 지정합니다.
 
 직원이 브라우저에서 여는 주소는 `https://sso.poc.localhost:8443`입니다. HTTPS를 써도 웹 서비스의 SPN은 `HTTP/sso.poc.localhost`입니다. [Kerberos KDC](mounts/krb5.conf)와 LDAP 서버에 연결할 때는 도메인 컨트롤러의 주소인 `dc.directory.poc.test`를 씁니다. Keycloak은 로그인 폼에서 받은 암호를 검증할 때 서비스 티켓과 키탭을 사용합니다. 브라우저가 Kerberos 티켓으로 자동 로그인하는 SPNEGO는 꺼져 있습니다.
 
@@ -95,8 +97,8 @@ Keycloak은 로그인할 때 **직원이 해당 앱을 열 수 있는지** 확�
 **별도 로그인 연동이 필요한 앱**은 다음 순서로 등록합니다.
 
 1. [공개 클라이언트](mounts/realms/world/clients/aspire.yaml) 또는 [서버가 시크릿을 보관하는 클라이언트](mounts/realms/world/clients/grouper.yaml)를 참고해 `clients/`에 YAML 파일을 추가합니다. 계정 콘솔에 표시할 이름은 `name`에 넣고 앱의 홈 주소는 `baseUrl`에 넣습니다. 콜백 주소는 앱에서 쓰는 주소와 포트, 경로까지 일치시킵니다. PKCE는 `S256`을 씁니다.
-2. 시크릿이 필요하면 [poc-init](../bootstrap/bin/poc-init)에서 앱과 Keycloak 파일 Vault에 같은 값을 전달합니다. 예를 들어 `${vault.grouper-oidc}`는 `/run/secrets/vault/world_grouper-oidc`를 가리킵니다. YAML에는 참조만 남깁니다.
-3. 앱의 `signin` 역할을 정의하고 `groups.yaml`에서 대상 그룹에 연결합니다. 새 YAML을 Git에 추가하면 [내보내기 스크립트](../scripts/export-config.sh)가 소스 파일을 수집하고 [배포 실행기](../scripts/k8s/manifests.py)가 `clients/`에 마운트합니다. 다음 기동에서 [reconcile.sh](mounts/reconcile.sh)가 해당 파일을 읽습니다.
+2. 시크릿이 필요하면 [ESO 생성기](../external-secrets/config/generators.yaml)에 키를 추가하고 앱의 `config/credentials.yaml`과 [Keycloak 파일 Vault](config/vault.yaml)에서 같은 키를 참조합니다. 예를 들어 `${vault.grouper-oidc}`는 `/run/secrets/vault/world_grouper-oidc`를 가리킵니다. YAML에는 참조만 남깁니다.
+3. 앱의 `signin` 역할을 정의하고 `groups.yaml`에서 대상 그룹에 연결합니다. `clients/`에 작성한 파일을 `git add`로 등록합니다. 다음에 기동하면 [Kustomize](../scripts/k8s/plan.py)가 `keycloak-clients` ConfigMap을 만듭니다. [Keycloak Pod](config/deployment.yaml)는 이를 `/run/configmaps/clients`에 마운트합니다. [reconcile.sh](mounts/reconcile.sh)가 해당 파일을 읽습니다.
 
 **새 앱을 등록할 때는 `defaultClientScopes`와 `optionalClientScopes`를 모두 생략하세요.** 그러면 앱이 `world`의 기본 범위를 상속합니다. AD 계정으로 로그인하면 [토큰의 `sub`](immutable-id.md#앱에서-받는-토큰)에 직원의 `mS-DS-ConsistencyGuid`가 들어갑니다. 앱에서 `subject-from-ConsistencyGuid`를 따로 요청할 필요가 없습니다.
 
@@ -149,7 +151,9 @@ uv run --frozen --package bootstrap python -m unittest discover -s test -p test_
 - **Keycloak 설정이나 앱 클라이언트 템플릿을 바꿨다면** `./start.sh sso`로 적용합니다. 이 명령은 이미 승인된 앱의 클라이언트 설정을 현재 템플릿으로 다시 만듭니다. Keycloak이 실행 중이면 `./poc exec keycloak bash /run/configmaps/keycloak/reconcile.sh`로 이미 마운트한 파일을 다시 적용할 수 있습니다. 기본 이미지에 포함된 [LDAP 공급자 패치](immutable-id.md)를 직접 수정했다면 이미지를 먼저 다시 빌드해야 합니다.
 - **권한 원장에서 앱이나 승인 규칙을 바꿨다면** `./start.sh backstage`로 Grouper 검증을 거쳐 반영합니다.
 
-[reconcile.sh](mounts/reconcile.sh)는 먼저 `master`와 AD 공급자를 준비합니다. 공급자를 만들 때 Keycloak은 `krbPrincipalAttribute=userPrincipalName`을 설정합니다. 이 실습에서는 이메일 도메인과 [Kerberos 영역](mounts/krb5.conf)이 달라 이 설정이 맞지 않습니다. 두 번째로 설정을 적용할 때 `krbPrincipalAttribute`를 비워 `sAMAccountName@DIRECTORY.POC.TEST`로 인증합니다. [그룹과 사용자를 GUID로 동기화](immutable-id.md)한 뒤 클라이언트를 만들고 해당 그룹에 역할을 연결합니다.
+Keycloak 서버가 준비되면 [초기화 Job](config/init-realm.yaml)이 [reconcile.sh](mounts/reconcile.sh)를 `--realm-only`로 실행합니다. 스크립트는 `master`와 `world`의 정책, 인증 흐름, 사용자 프로필, `scim-ui` 클라이언트를 적용합니다. 이어 공개 HTTPS 주소에서 OIDC 검색 문서를 받아 발급자가 [공통 설정](../k8s/config/endpoints.yaml)의 `OIDC_ISSUER`와 같은지 확인합니다. 이 검사가 끝나야 Flux가 SCIM 관리 UI를 배포합니다. 검사에 실패하면 `./poc kubectl -n keycloak get jobs`에서 `init-keycloak-`으로 시작하는 Job을 찾아 로그를 확인하세요.
+
+AD 사용자의 Consistency GUID가 준비되면 `--integrations-only`로 LDAP, 나머지 클라이언트와 데모 IdP를 설정합니다. 공급자를 만들 때 Keycloak은 `krbPrincipalAttribute=userPrincipalName`을 설정합니다. 이 실습에서는 이메일 도메인과 [Kerberos 영역](mounts/krb5.conf)이 달라 이 설정이 맞지 않습니다. 두 번째로 설정을 적용할 때 `krbPrincipalAttribute`를 비워 `sAMAccountName@DIRECTORY.POC.TEST`로 인증합니다. [그룹과 사용자를 GUID로 동기화](immutable-id.md)한 뒤 클라이언트를 만들고 해당 그룹에 역할을 연결합니다.
 
 설정을 다시 적용하면 YAML에 명시한 값은 파일 기준으로 돌아가고 [생략한 값은 유지](https://github.com/adorsys/keycloak-config-cli/blob/v6.6.0/src/main/java/de/adorsys/keycloak/config/service/ClientImportService.java#L229-L239)됩니다. 이미 켜진 서비스 계정을 끄려면 `serviceAccountsEnabled: false`를 명시합니다. `IMPORT_MANAGED_CLIENTSCOPEMAPPING=no-delete`는 Backstage의 역할 범위를 적용할 때 내장 `account-console`의 `view-groups`와 `manage-account`를 보존합니다. 앱을 폐기할 때는 `no-delete`로 남을 수 있는 클라이언트, 그룹, 역할과 역할 범위를 따로 점검합니다.
 

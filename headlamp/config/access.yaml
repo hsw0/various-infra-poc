@@ -1,10 +1,9 @@
-# Local demo only. These two accounts can read Secret values across namespaces.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
   name: poc-headlamp-view
 rules:
-  # Keep interactive and proxy subresources out of the core API allowlist.
+  # RBAC has no exclusions. Keep Secrets, interactive sessions and proxies out.
   - apiGroups: [""]
     resources:
       - componentstatuses
@@ -21,7 +20,6 @@ rules:
       - podtemplates
       - replicationcontrollers
       - resourcequotas
-      - secrets
       - serviceaccounts
       - services
     verbs: [get, list, watch]
@@ -45,15 +43,37 @@ rules:
       - resource.k8s.io
       - scheduling.k8s.io
       - storage.k8s.io
+      - storagemigration.k8s.io
       - acme.cert-manager.io
+      - autoscaling.internal.knative.dev
+      - caching.internal.knative.dev
       - cert-manager.io
+      - eventing.knative.dev
       - extension.envoygateway.syscall.io
       - external-secrets.io
+      - flows.knative.dev
+      - fluxcd.controlplane.io
       - gateway.envoyproxy.io
       - gateway.networking.k8s.io
       - gateway.networking.x-k8s.io
       - generators.external-secrets.io
+      - helm.toolkit.fluxcd.io
+      - image.toolkit.fluxcd.io
+      - infra.contrib.fluxcd.io
+      - k3s.cattle.io
+      - kustomize.toolkit.fluxcd.io
+      - messaging.knative.dev
+      - monitoring.coreos.com
+      - networking.internal.knative.dev
+      - notification.toolkit.fluxcd.io
+      - operator.knative.dev
       - portal.syscall.io
+      - rabbitmq.com
+      - serving.knative.dev
+      - sinks.knative.dev
+      - source.extensions.fluxcd.io
+      - source.toolkit.fluxcd.io
+      - sources.knative.dev
     resources: ["*"]
     verbs: [get, list, watch]
 ---
@@ -69,3 +89,13 @@ subjects:
   - kind: User
     apiGroup: rbac.authorization.k8s.io
     name: "idp:bob"
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: poc-headlamp-admin
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: cluster-admin}
+subjects:
+  - kind: User
+    apiGroup: rbac.authorization.k8s.io
+    name: "idp:admin"

@@ -77,6 +77,9 @@ JOIN ext.portal_reviewers m ON m.group_name = 'app:approvers:' || r.service || '
 WHERE r.state = 'pending';
 
 RESET ROLE;
+-- The SCIM profile needs the approval views, but has no notification relay.
+SELECT to_regnamespace('relay') IS NOT NULL AS has_relay \gset
+\if :has_relay
 -- Only open requests follow the current reviewers. A decision between polls
 -- produces a result for the applicant without sending an obsolete request.
 CREATE OR REPLACE VIEW relay.portal_current_workflow_notifications AS
@@ -142,4 +145,5 @@ GRANT SELECT ON relay.portal_workflow_notifications, relay.portal_pending_notifi
 GRANT SELECT, INSERT ON relay.portal_notification_receipts TO svc_relay;
 GRANT SELECT, INSERT, UPDATE (published_at) ON relay.portal_notification_publications TO svc_relay;
 
+\endif
 COMMIT;

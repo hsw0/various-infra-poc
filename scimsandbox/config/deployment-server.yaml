@@ -8,6 +8,7 @@ metadata:
     app.kubernetes.io/part-of: infra-poc
 spec:
   replicas: 1
+  revisionHistoryLimit: 2
   selector:
     matchLabels:
       app.kubernetes.io/name: scim-server-impl-go
@@ -17,6 +18,12 @@ spec:
         app.kubernetes.io/name: scim-server-impl-go
         app.kubernetes.io/part-of: infra-poc
     spec:
+      securityContext:
+        sysctls:
+          - name: net.ipv4.ip_unprivileged_port_start
+            value: "80"
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: scim-server-impl-go
           image: docker.io/edipal/scim-server-impl-go:0.2.4@sha256:c9f718f29006ecd24c0d4970b8059b767c0beeb595e75093ed2232d0270235b5
@@ -45,31 +52,29 @@ spec:
             periodSeconds: 5
             timeoutSeconds: 3
           securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
             runAsNonRoot: true
             runAsUser: 65532
             runAsGroup: 65532
             readOnlyRootFilesystem: true
+          envFrom:
+            - secretRef:
+                name: scim-server-impl-go-env
           env:
-            - name: GO_CURSOR_SECRET
-              valueFrom:
-                secretKeyRef:
-                  name: scim-server-impl-go-env
-                  key: GO_CURSOR_SECRET
             - name: GO_DATASOURCE_MAX_CONNS
               value: '5'
             - name: GO_DATASOURCE_MIN_CONNS
               value: '0'
-            - name: GO_DATASOURCE_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: scim-server-impl-go-env
-                  key: GO_DATASOURCE_PASSWORD
             - name: GO_DATASOURCE_URL
-              value: jdbc:postgresql://postgres.poc-datastore.svc.cluster.local:5432/scim?search_path=scim&connect_timeout=2&idle_session_timeout=55s
+              value: jdbc:postgresql://${PGHOST}:5432/scim?search_path=scim&connect_timeout=2&idle_session_timeout=55s
             - name: GO_DATASOURCE_USERNAME
               value: svc_scim
+            - name: GO_SERVER_PORT
+              value: '80'
             - name: GO_SERVER_BASE_URL
-              value: https://scim.poc.localhost:8443
+              value: ${SCIM_URL}
             - name: LANG
               value: C
             - name: LC_COLLATE

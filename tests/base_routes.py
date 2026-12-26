@@ -242,8 +242,8 @@ def verify_base_routes(tls):
         assignments = [c["endpoint_config"] for c in response.raise_for_status().json()["configs"]]
         for name, port in (
             (HTTPBUN_CLUSTER, 80),
-            ("service/keycloak/keycloak/8080/http", 8080),
-            ("service/observability/aspire/8080/http", 8080),
+            ("service/keycloak/keycloak/80/http", 80),
+            ("service/observability/aspire/80/http", 80),
             ("ratelimit_cluster", 8081),
         ):
             assert clusters[name]["type"] == "EDS", name

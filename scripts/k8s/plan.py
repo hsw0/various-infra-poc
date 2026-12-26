@@ -1,0 +1,245 @@
+"""Render the desired Flux dependency graph before running any provisioning commands."""
+
+import re
+
+from bootstrap.permissions import COMPONENT_NAME
+from scripts.export_config import config_files
+from . import flux, manifests, upstream
+from .runtime import ROOT
+
+
+def foundation(target):
+    # Service identities, API access and isolation do not require a running workload.
+    paths = ["gateway/config/infrastructure/access.yml", "toolbox/config/catalog-access.yaml"]
+    for filename in ("access.yaml", "service-account.yaml", "network-policy.yaml"):
+        paths.extend(sorted(ROOT.glob(f"*/config/{filename}")))
+    files = flux.group("foundation", [*manifests.services(), *manifests.documents(*paths), manifests.grouper_settings()], prune=False)
+    # WaitForFirstConsumer claims need a Pod. Keep earlier profiles' claims on disk.
+    for claim in manifests.claims(target):
+        files[f"{flux.directory('foundation')}/{claim['metadata']['name']}.yaml"] = flux.manifests([claim])
+    if target != "toolbox":
+        files.update(flux.bundle("certificates"))
+        generators = manifests.documents("external-secrets/config/generators.yaml", *sorted(ROOT.glob("*/config/external-secrets.yaml")))
+        files.update(flux.group("generators", generators, depends=("controllers",), wait=True, prune=False))
+        files.update(flux.application_secrets())
+    return files
+
+
+def configuration(config):
+    # The snapshot itself may be reached through /var -> /private/var on macOS.
+    config = config.resolve()
+    # Stable ConfigMap names also let the bootstrap Jobs mount the same public files.
+    generators = sorted(p.relative_to(config) for p in config.glob("*/kustomization.yaml"))
+    clients = sorted(p.relative_to(config) for p in config.glob("keycloak/mounts/realms/world/clients/*.yaml"))
+    root = {
+        "apiVersion": "kustomize.config.k8s.io/v1beta1", "kind": "Kustomization",
+        "resources": [path.parent.name for path in generators],
+        "generatorOptions": {"disableNameSuffixHash": True},
+        "configMapGenerator": [{"name": "keycloak-clients", "namespace": "keycloak", "files": list(map(str, clients))}],
+    }
+    files = flux.group("configuration", [root], file="kustomization")
+    for path in config_files(config, generators, clients):
+        source = config / path
+        if path.is_absolute() or ".." in path.parts or source.resolve() != source:
+            raise ValueError(f"Invalid public config: {path}")
+        files[f"{flux.directory('configuration')}/{path}"] = source.read_bytes()
+    return files
+
+
+def gateway(workloads, config):
+    paths = sorted(ROOT.glob("*/config/reference-grant.yaml"))
+    paths.extend(["aspire/config/otlp.yaml", "httpbun/config/traffic-policy.yaml",
+                  "gateway/config/infrastructure/system.yml"])
+    # Only the public files selected by export_config.py belong to the static route inventory.
+    paths.extend(sorted((config / "gateway/config").glob("*/*.yml")))
+    files = flux.group("gateway", manifests.documents(*paths))
+    for name in ("vaultwarden", "vault"):
+        if name in workloads:
+            files[f"{flux.directory('gateway')}/{name}.yaml"] = flux.manifests(manifests.documents(f"{name}/config/route.yaml"))
+    return files
+
+
+def bind_job(job, lab, **values):
+    # Flux can receive the policy and the artifact in either order. Freeze the
+    # name and immutable Pod template together, leaving shell $variables alone.
+    values.update(flux.substitutions(lab), RUN_ID=lab["run_id"])
+
+    def bind(value):
+        if isinstance(value, dict):
+            return {k: bind(v) for k, v in value.items()}
+        if isinstance(value, list):
+            return [bind(v) for v in value]
+        if isinstance(value, str):
+            return re.sub(r"\${([A-Z][A-Z0-9_]*)}", lambda m: values[m[1]], value)
+        return value
+
+    return bind(job)
+
+
+def grouper_init(lab):
+    # Use exactly the same database, catalog and AD access as an interactive web GSH.
+    pod = manifests.workload("grouper-web", lab)["spec"]["template"]["spec"]
+    pod["restartPolicy"] = "Never"
+    container, = pod["containers"]
+    for probe in ("startupProbe", "readinessProbe", "livenessProbe"):
+        del container[probe]
+    container.update(name="initialize", args=["initialize"])
+    job = {
+        "apiVersion": "batch/v1", "kind": "Job",
+        "metadata": {"name": "init-grouper-${RUN_ID}", "namespace": "grouper"},
+        "spec": {"backoffLimit": 0, "activeDeadlineSeconds": 1200, "template": {"spec": pod}},
+    }
+    return flux.group("init-grouper", [bind_job(job, lab)], wait=True, depends=("init-database", "init-directory", "runtime"))
+
+
+def workload(name, lab, versions, *, defer=False):
+    # The previous profile can leave world Ready and all Secrets bound before
+    # this run creates the new database roles and refreshes the keytab.
+    if defer and (name in flux.WORLD_CLIENTS or name in ("keycloak", "scim-server-impl-go")
+                  or (name == "grouper-worker" and lab.get("directory"))):
+        return {}
+    obj = manifests.workload(name, lab, directory=lab.get("directory", False))
+    bound = bind_runtime_volumes(obj, versions)
+    if defer and not bound:
+        return {}
+    objects = [obj]
+    if name == "keycloak":
+        # One readiness boundary for the server and the public world issuer.
+        job, = manifests.documents("keycloak/config/init-realm.yaml")
+        objects.insert(0, bind_job(job, lab))
+    # Only the worker may initialize the schema before the web JVM opens it.
+    dependencies = {"grouper-worker": ("init-database",), "grouper-web": ("grouper-worker",)}
+    return flux.group(name, objects, lab=lab, depends=dependencies.get(name, ()), wait=True)
+
+
+def bind_runtime_volumes(workload, versions):
+    """Roll out env and subPath consumers when a generated input changes. Never publish its value."""
+    template = workload["spec"]["template"]
+    refs = set()
+    for container in template["spec"]["containers"]:
+        for source in container.get("envFrom", []):
+            for key, kind in (("secretRef", "Secret"), ("configMapRef", "ConfigMap")):
+                if key in source:
+                    refs.add((kind, source[key]["name"]))
+    for volume in template["spec"].get("volumes", []):
+        for source in volume.get("projected", {}).get("sources", [volume]):
+            if "secret" in source:
+                secret = source["secret"]
+                refs.add(("Secret", secret.get("secretName") or secret["name"]))
+            if "configMap" in source:
+                name = source["configMap"]["name"]
+                if name != "kube-root-ca.crt":
+                    refs.add(("ConfigMap", name))
+    namespace = workload["metadata"]["namespace"]
+    current = [versions.get((namespace, kind, name), "-") for kind, name in sorted(refs)]
+    if current:
+        template["metadata"].setdefault("annotations", {})["poc.localhost/runtime-versions"] = ",".join(current)
+    return "-" not in current
+
+
+def applications(lab, config, versions, *, defer=False):
+    workloads = manifests.GROUPS[lab["target"]]
+    files = {}
+    for name in workloads:
+        if name in upstream.APP_CHARTS:
+            files.update(flux.release(name, lab))
+        elif name in manifests.TEMPLATES:
+            files.update(workload(name, lab, versions, defer=defer))
+    if lab["target"] == "toolbox":
+        return files
+    files.update(gateway(workloads, config))
+    if "otel-collector" in workloads:
+        files.update(flux.release("otel-target-allocator"))
+    if "mock-metrics" in workloads:
+        for name in flux.ORIGINS:
+            files.update(flux.bundle(name, manifests.documents("mock-metrics/config/origins.yaml")))
+        files.update(flux.bundle("metrics-api", manifests.documents("mock-metrics/config/api.yaml")))
+    return files
+
+
+def oidc_clients(catalog):
+    clients = {"client"} | {app["client"] for app in catalog["requests"].values() if "client" in app}
+    for client in sorted(clients - {"rabbitmq"}):  # The management UI uses a public client.
+        if not COMPONENT_NAME.fullmatch(client):
+            raise ValueError("Invalid catalog client")
+        name = ("local" if client == "client" else client) + "-oidc-client"
+        # OpenBao persists its client secret during one-time initialization.
+        yield client, name, "CreatedOnce" if client == "openbao" else "OnChange"
+
+
+def catalog_secrets(catalog):
+    """Only approved clients and directories can acquire credentials."""
+    generators = []
+    vault, = manifests.documents("keycloak/config/vault.yaml")
+    destinations = [vault]
+    inputs = ["runtime-keys"]
+
+    def issue(name, generator, policy="CreatedOnce"):
+        spec = {"refreshPolicy": policy, "dataFrom": [{"sourceRef": {"generatorRef": {
+            "apiVersion": "generators.external-secrets.io/v1alpha1", "kind": "Password", "name": generator,
+        }}}]}
+        generators.append({"apiVersion": "external-secrets.io/v1", "kind": "ExternalSecret",
+                           "metadata": {"namespace": "external-secrets", "name": name}, "spec": spec})
+        return spec
+
+    tokens = set()
+    for directory in catalog["directories"].values():
+        if "secretRef" not in directory:
+            token = f"scim-{directory['service']}-token"
+            issue(token, "scim-token")
+        else:
+            token = directory["secretRef"]["name"]
+        if not token.startswith("scim-"):
+            raise ValueError("Only SCIM credentials can be read by catalog-init")
+        tokens.add(token)
+
+    for client, name, policy in oidc_clients(catalog):
+        key = "OIDC_" + client.upper().replace("-", "_")
+        spec = issue(name, "oidc-client", policy)
+        spec["target"] = {"template": {
+            "metadata": {"labels": {"reconcile.fluxcd.io/watch": "Enabled"}},
+            "data": {key: '{{ index . "client-secret" }}'},
+        }}
+        inputs.append(name)
+        reference = "${" + key + "}"
+        vault["data"][f"world_{client}-oidc"] = reference
+        if client in {"openbao", "vaultwarden"}:
+            component = "vault" if client == "openbao" else client
+            destinations.extend(manifests.documents(f"{component}/config/oidc-secret.yaml"))
+        else:
+            destinations.append(manifests.resource("Secret", name, namespace="poc-gateway",
+                                                   data={"client-secret": reference}))
+
+    # An empty resourceNames list would grant access to every Secret.
+    access = {"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "Role",
+              "metadata": {"namespace": "external-secrets", "name": "catalog-init"},
+              "rules": [{"apiGroups": [""], "resources": ["secrets"], "verbs": ["get"],
+                         "resourceNames": sorted(tokens)}] if tokens else []}
+    files = flux.group("catalog-generators", [access, *generators], depends=("generators",), wait=True, prune=False)
+    files.update(flux.group("catalog-secrets", destinations, depends=("catalog-generators",),
+                            postBuild={"substituteFrom": [{"kind": "Secret", "name": n} for n in inputs]}))
+    return files
+
+
+def messaging(lab):
+    workloads = manifests.GROUPS[lab["target"]]
+    # Both releases include the Namespace already owned by 000-namespace.yaml.
+    operators = manifests.documents(upstream.fetch("rabbitmq-cluster-operator"), upstream.fetch("rabbitmq-topology-operator"))
+    files = flux.bundle("rabbitmq-operators", (o for o in operators if o["kind"] != "Namespace"))
+    files.update(flux.bundle("rabbitmq", manifests.documents("rabbitmq/config/cluster.yaml"), lab=lab))
+    serving = "event-display" in lab["subscriptions"]
+    groups = ["rabbitmq-access", "rabbitmq-topology", "rabbitmq-slack", "slack-notifications"]
+    if "portal-notifications" in lab["subscriptions"]:
+        groups.extend(["rabbitmq-portal", "portal-notifications"])
+    if serving:
+        groups.extend(["rabbitmq-memberships", "event-display"])
+    for name in groups:
+        files.update(flux.bundle(name))
+    files.update(flux.release("knative-operator"))
+    components = [obj for obj in manifests.documents("knative/config/components.yaml")
+                  if serving or obj["kind"] == "KnativeEventing"]
+    if "otel-collector" not in workloads:
+        for component in components:
+            component["spec"].get("config", {}).pop("observability", None)
+    files.update(flux.group("knative", components, depends=("knative-operator",), prune=False, wait=True))
+    return files

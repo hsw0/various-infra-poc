@@ -19,7 +19,7 @@
 
 **서비스 계정을 프로필에 추가할 때**는 `ScimConnection.spec.attributes`에 서비스가 반환하는 필드를 적으세요. [프로필 조회](../docs/grouper-configuration.md#서비스-계정-조회)에서는 서비스별 계정 정보를 같은 `serviceAccounts` 항목에 담으므로 서비스를 추가할 때마다 Java 클래스나 UI 속성을 늘릴 필요가 없습니다.
 
-런타임에 마운트할 파일을 추가하면 [설정 내보내기 목록](../scripts/export-config.sh)도 갱신합니다.
+런타임에 마운트할 파일은 [Kustomize의 `configMapGenerator`](kustomization.yaml)에 등록합니다. 하위 디렉터리가 필요하면 Pod의 `items[].path`도 지정합니다.
 
 ## 빌드하고 확인하기
 
@@ -33,7 +33,11 @@
 
 [출처 검사](../test/grouper-java.gsh)는 실행 중인 컨테이너에서 Grouper Shell(GSH)을 열어 각 클래스를 어느 JAR이나 디렉터리에서 불러왔는지 확인합니다. 검사에 성공하면 `Verified Grouper extension JAR and class overrides`가 출력됩니다. 이미지만 빌드하려면 `./poc build grouper-worker`를 실행합니다.
 
-[시작 스크립트](../start.sh)를 처음 실행하면 워커가 [디렉터리 전용](mounts/connections/directory-loader.properties) 설정으로 먼저 기동합니다. `[identity]` 단계에서 [AD 식별자 작업](../docs/ad-identity.md)이 끝나면 Keycloak과 웹을 시작합니다. `[seed]` 단계에서는 경량 GSH를 한 번 실행해 [조직과 관리자 그룹](mounts/scripts/bootstrap.gsh), [권한과 신청서](mounts/scripts/seed.gsh)를 차례로 준비합니다. [좌석 원장](../grouper/mounts/postgres/licenses.sql)과 신청·알림 테이블까지 준비되면 워커가 [전체 작업](mounts/connections/grouper-loader.properties)을 맡습니다. 포털까지 확인할 때는 `./start.sh backstage`를 사용합니다.
+**Grouper 웹이 포함된 묶음**(`./start.sh scim`, `./start.sh backstage` 등)은 워커가 없고 게시를 기다리는 정책 변경이나 비활성 직원도 없을 때 초기화 Job을 사용합니다. Flux가 `grouper` 네임스페이스에 `init-grouper-…` Job을 만듭니다. [초기화 스크립트](mounts/scripts/initialize.gsh)는 한 번의 GSH 실행으로 스키마를 만들고 [AD 식별자 작업](../docs/ad-identity.md)을 호출한 뒤 [조직과 관리자 그룹](mounts/scripts/bootstrap.gsh), [권한과 신청서](mounts/scripts/seed.gsh)를 준비합니다. [좌석 원장](mounts/postgres/licenses.sql)과 승인용 뷰까지 설치하면 [전체 작업](mounts/connections/grouper-loader.properties)을 맡는 워커를 한 번만 시작합니다. 웹은 워커가 준비된 뒤에 배포합니다.
+
+기존 워커가 있거나 정책 변경, 휴직·퇴사 처리가 남아 있으면 [시작 스크립트](../start.sh)가 AD를 갱신한 뒤 시작된 예약 작업의 성공을 확인합니다. 그런 다음 웹 Pod에서 GSH를 실행해 정책을 검증합니다.
+
+**`./start.sh sso`로 처음 시작하면** [디렉터리 전용 워커](mounts/connections/directory-loader.properties)가 AD 식별자를 관리합니다. 이때는 Grouper 웹을 배포하지 않습니다.
 
 ### 변경한 기능 검증하기
 
@@ -60,6 +64,7 @@ BuildKit은 공식 배포 이미지의 `WEB-INF/lib`를 읽기 전용으로 마�
 | [SeatLedger](image/src/java/io/syscall/identity/grouper/SeatLedger.java) | 서비스별로 변경표를 만들고 검증합니다. 예산을 반영할 때는 `applyBudget`에 서비스 ID, 변경표 번호와 직원별 변경 항목을 전달합니다. Figma는 운영자가 배정을 확정합니다. |
 | [ScimDirectory](image/src/java/io/syscall/identity/grouper/ScimDirectory.java) | Grouper에 등록한 SCIM 연결로 계정과 실제 소속 그룹을 확인합니다. [API 요청](../docs/scim.md#연결과-조회)에 실패하면 반납이나 복직이 끝났다고 표시하지 않습니다. |
 | [GrouperDataSource](image/src/java/io/syscall/identity/grouper/GrouperDataSource.java) | 같은 JVM의 Hibernate와 기본 DB 로더가 HikariCP 연결 풀을 공유합니다. 원장 쓰기에는 [전용 연결](../docs/grouper-configuration.md#원장-연결과-쓰기-권한)을 씁니다. |
+| [NotificationPublisher](image/src/java/io/syscall/identity/grouper/NotificationPublisher.java) | [알림을 켠 앱](mounts/connections/slack-loader.properties)의 가입·탈퇴 이벤트를 RabbitMQ로 보냅니다. 브로커가 발행을 확인해도 메시지를 받을 큐가 없으면 작업을 실패로 기록합니다. |
 
 **두 번째 컴파일에서는 원본 수정이 필요한 클래스만 교체합니다.** BuildKit이 Maven Central에서 [Grouper 7.10.1 소스 JAR](https://repo.maven.apache.org/maven2/edu/internet2/middleware/grouper/grouper/7.10.1/grouper-7.10.1-sources.jar)을 내려받고 `ADD --checksum`으로 SHA-256을 검증합니다. 빌드 스크립트는 지정한 파일만 꺼내 줄바꿈을 LF로 통일한 뒤 `patch --batch --forward --fuzz=0`으로 패치를 적용합니다. 컴파일할 때는 첫 단계에서 만든 확장 JAR도 클래스 경로에 넣습니다.
 

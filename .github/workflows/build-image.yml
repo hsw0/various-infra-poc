@@ -8,6 +8,7 @@ on:
       - .github/workflows/build-image.yml
       - .github/workflows/actions.lock
       - k8s/images.lock.json
+      - k8s/images.toml
       - scripts/k8s/images.py
       - uv.lock
       - toolbox/image/**

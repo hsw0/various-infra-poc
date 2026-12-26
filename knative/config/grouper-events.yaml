@@ -35,11 +35,13 @@ metadata:
   namespace: rabbitmq
 spec:
   rabbitmqClusterReference:
-    name: rabbitmq
+    namespace: rabbitmq
+    connectionSecret:
+      name: grouper-memberships-consumer
   rabbitmqResourcesConfig:
     vhost: world
-    exchangeName: grouper-memberships
     queueName: grouper-memberships
+    predeclared: true
     parallelism: 1
   delivery:
     retry: 5

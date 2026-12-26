@@ -8,6 +8,7 @@ metadata:
     app.kubernetes.io/part-of: infra-poc
 spec:
   replicas: 1
+  revisionHistoryLimit: 2
   selector:
     matchLabels:
       app.kubernetes.io/name: aspire-dashboard
@@ -21,10 +22,13 @@ spec:
         - name: aspire-dashboard
           image: mcr.microsoft.com/aspire/dashboard:17.0.1@sha256:1a5bf5f466464c4e69e4a9c9de1051fd2e21f37376a66abde2625dc3d1170a6b
           imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 80
           startupProbe:
             httpGet: &dashboard-health
               path: /health
-              port: 8080
+              port: http
             periodSeconds: 1
             failureThreshold: 120
           livenessProbe:
@@ -44,6 +48,9 @@ spec:
             - name: run
               mountPath: /run
           securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
             runAsNonRoot: true
             readOnlyRootFilesystem: true
           env:
@@ -56,9 +63,9 @@ spec:
             - name: ASPNETCORE_FORWARDEDHEADERS_ENABLED
               value: 'true'
             - name: ASPNETCORE_URLS
-              value: http://+:8080
+              value: http://+:80
             - name: Authentication__Schemes__OpenIdConnect__Authority
-              value: https://sso.poc.localhost:8443/realms/world
+              value: ${OIDC_ISSUER}
             - name: Authentication__Schemes__OpenIdConnect__ClientId
               value: aspire-dashboard
             - name: Authentication__Schemes__OpenIdConnect__MapInboundClaims
@@ -92,5 +99,10 @@ spec:
       enableServiceLinks: false
       terminationGracePeriodSeconds: 30
       securityContext:
+        sysctls:
+          - name: net.ipv4.ip_unprivileged_port_start
+            value: "80"
+        seccompProfile:
+          type: RuntimeDefault
         supplementalGroups:
           - 10001

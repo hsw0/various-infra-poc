@@ -8,6 +8,7 @@ metadata:
     app.kubernetes.io/part-of: infra-poc
 spec:
   replicas: 1
+  revisionHistoryLimit: 2
   selector:
     matchLabels:
       app.kubernetes.io/name: mailpit
@@ -17,6 +18,10 @@ spec:
         app.kubernetes.io/name: mailpit
         app.kubernetes.io/part-of: infra-poc
     spec:
+      securityContext:
+        sysctls:
+          - name: net.ipv4.ip_unprivileged_port_start
+            value: "80"
       containers:
         - name: mailpit
           image: docker.io/axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
@@ -24,7 +29,7 @@ spec:
           startupProbe:
             httpGet: &mailpit-live
               path: /livez
-              port: 8025
+              port: 80
             periodSeconds: 1
             failureThreshold: 60
           livenessProbe:
@@ -34,7 +39,7 @@ spec:
           readinessProbe:
             httpGet:
               path: /readyz
-              port: 8025
+              port: 80
             periodSeconds: 5
             timeoutSeconds: 2
           volumeMounts:
@@ -49,6 +54,14 @@ spec:
             - name: run
               mountPath: /run
           securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+            seccompProfile:
+              type: RuntimeDefault
             readOnlyRootFilesystem: true
           env:
             - name: LANG
@@ -65,6 +78,8 @@ spec:
               value: /run/secrets/tls/tls.crt
             - name: MP_SMTP_TLS_KEY
               value: /run/secrets/tls/tls.key
+            - name: MP_UI_BIND_ADDR
+              value: '[::]:80'
             - name: TZ
               value: :/etc/localtime
       volumes:

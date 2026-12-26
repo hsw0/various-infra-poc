@@ -1,14 +1,14 @@
 apiTest:
   catalog: /run/configmaps/backstage/examples/catalog.yaml
-  trustedProxy: gateway-pods.poc-gateway.svc.cluster.local
+  trustedProxy: ${GATEWAY_PODS}
 grouper:
-  tokenEndpoint: https://sso.poc.localhost:8443/realms/world/protocol/openid-connect/token
-  wsUrl: http://grouper-web.grouper.svc.cluster.local:8080/grouper/servicesRest/v7_10_001
+  tokenEndpoint: ${OIDC_ISSUER}/protocol/openid-connect/token
+  wsUrl: http://grouper-web.grouper.svc.cluster.local/grouper/servicesRest/v7_10_001
 auth:
   providers:
     oidc:
       production:
-        metadataUrl: https://sso.poc.localhost:8443/realms/world/.well-known/openid-configuration
+        metadataUrl: ${OIDC_ISSUER}/.well-known/openid-configuration
         clientId: backstage
         additionalScopes: [kc-admin-api]
         clientSecret:

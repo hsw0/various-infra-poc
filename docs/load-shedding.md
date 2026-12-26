@@ -100,7 +100,7 @@ API 서버가 메트릭 요청을 전달할 때 쓰는 클라이언트 인증서
   ./poc kubectl -n tests exec -i deployment/tests -- python -m tests.verify_metrics
 ```
 
-첫 번째 명령이 반환한 목록에서 `origin-a`와 `origin-b`를 찾습니다. 목록이 없다면 [메트릭 API 등록](poc-infra.md#podmetrics)을 확인합니다. 두 번째 명령으로 [Pod CPU 테스트](../tests/verify_metrics.py)를 실행하면 아래 표의 시나리오를 검증합니다.
+첫 번째 명령이 반환한 목록에서 이름이 `origin-a-`, `origin-b-`로 시작하는 Pod를 찾습니다. 목록이 없다면 [메트릭 API 등록](poc-infra.md#podmetrics)을 확인합니다. 두 번째 명령으로 [Pod CPU 테스트](../tests/verify_metrics.py)를 실행하면 아래 표의 시나리오를 검증합니다.
 
 | 시나리오 | 표본 | 예상 결과 |
 | --- | --- | --- |
@@ -154,7 +154,7 @@ descriptors[0].entries = [(route_id, route_id), (rule-0-match-0, flash)]
 
 - **리스너와 라우트 이름을 대조하세요.** `XDSNameSchemeV2`에서 `tcp-80`의 RouteConfiguration은 `http-80`입니다. `tcp-443`과 HTTP/3의 `udp-443`은 `poc-gateway/example/https`를 공유합니다. 완료 통지는 두 설정의 `load.poc.localhost`에만 적용합니다. RLS 오류를 503으로 바꾸는 패치는 세 리스너에 적용합니다. `targetRef`는 Gateway를, `jsonPatches[].name`은 정확한 xDS 리소스 이름을 가리킵니다. [이름 규칙](https://github.com/envoyproxy/gateway/blob/v1.10.1/internal/xds/translator/listener.go#L595-L617) · [리소스 일치 조건](https://github.com/envoyproxy/gateway/blob/v1.10.1/internal/xds/translator/translator.go#L1441-L1454)
 - **완료 통지에서 두 값을 함께 확인하세요.** EG 1.10의 [cost.response](https://github.com/envoyproxy/gateway/blob/v1.10.1/api/v1alpha1/ratelimit_types.go)는 수치 또는 동적 메타데이터 한 항목을 받습니다. `%BYTES_RECEIVED%`와 ORCA 원문을 함께 전달하려고 패치를 사용합니다.
-- **컨트롤러가 만든 배포를 확인하세요.** `limits`, `gateway-tests`, `all`은 [컨트롤러 설정](../scripts/k8s/manifests.py)의 `rateLimitDeployment`에 [RLS 템플릿](../gateway/config/controller/values-limits.yml)을 반영합니다. EG가 `envoygateway-system`에 `Deployment/rls`와 `Service/envoy-ratelimit`를 만듭니다.
+- **컨트롤러가 만든 배포를 확인하세요.** `limits`, `gateway-tests`, `all`로 시작하면 [Envoy Gateway의 HelmRelease](../scripts/k8s/flux.py)가 [추가 설정](../gateway/config/controller/values-limits.yml)을 읽습니다. EG는 `rateLimitDeployment`에 따라 `envoygateway-system`에 `Deployment/rls`를 만들고 `Service/envoy-ratelimit`로 연결합니다.
 - **RLS의 xDS 연결에는 mTLS를 사용합니다.** [공식 EG 차트](../gateway/config/controller/values.yml)의 certgen Job이 발급한 `envoy-rate-limit` Secret을 `/run/secrets/rls`에 읽기 전용으로 마운트합니다. Valkey 암호는 별도 볼륨 `/run/secrets/valkey`에서 읽습니다. RLS는 `envoy-gateway.envoygateway-system.svc.cluster.local:18001`에 연결합니다.
 - **Service 포트 이름과 EndpointSlice를 확인하세요.** `envoy-ratelimit` Service가 RLS Pod를 선택합니다. EG 1.10은 포트 이름이 [http인 경우](https://github.com/envoyproxy/gateway/blob/v1.10.1/internal/gatewayapi/globalresources.go#L78-L114) EndpointSlice에서 gRPC 대상 주소를 얻습니다. 실제 프로토콜은 mTLS를 사용하는 gRPC입니다. `./poc kubectl -n envoygateway-system get endpointslice -l kubernetes.io/service-name=envoy-ratelimit`로 확인하세요.
 

@@ -14,4 +14,3 @@ spec:
   service:
     name: mock-metrics
     namespace: mock-metrics
-    port: 19081

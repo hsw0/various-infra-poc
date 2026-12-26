@@ -8,22 +8,31 @@ metadata:
     app.kubernetes.io/part-of: infra-poc
 spec:
   replicas: 1
+  revisionHistoryLimit: 2
   selector:
     matchLabels:
       app.kubernetes.io/name: backstage
   template:
     metadata:
+      annotations:
+        poc.localhost/image-id: ${BACKSTAGE_IMAGE_ID}
       labels:
         app.kubernetes.io/name: backstage
         app.kubernetes.io/part-of: infra-poc
     spec:
+      securityContext:
+        sysctls:
+          - name: net.ipv4.ip_unprivileged_port_start
+            value: "80"
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: backstage
-          image: localhost/envoygateway-poc-backstage:0.1.0
-          imagePullPolicy: Never
+          image: ${BACKSTAGE_IMAGE}
+          imagePullPolicy: ${BACKSTAGE_PULL_POLICY}
           ports:
             - name: http
-              containerPort: 8080
+              containerPort: 80
           startupProbe:
             httpGet:
               path: /.backstage/health/v1/readiness
@@ -68,19 +77,18 @@ spec:
               drop:
                 - ALL
             allowPrivilegeEscalation: false
+          envFrom:
+            - secretRef:
+                name: backstage-env
           env:
+            - name: PGHOST
+              value: ${PGHOST}
+            - name: OIDC_ISSUER
+              value: ${OIDC_ISSUER}
+            - name: GATEWAY_PODS
+              value: ${GATEWAY_PODS}
             - name: BACKSTAGE_BASE_URL
-              value: https://backstage.poc.localhost:8443
-            - name: BACKSTAGE_DB
-              valueFrom:
-                secretKeyRef:
-                  name: backstage-env
-                  key: BACKSTAGE_DB
-            - name: BACKSTAGE_SESSION
-              valueFrom:
-                secretKeyRef:
-                  name: backstage-env
-                  key: BACKSTAGE_SESSION
+              value: https://${BACKSTAGE_HOST}:8443
             - name: NODE_EXTRA_CA_CERTS
               value: /run/configmaps/trust/gateway.pem
       volumes:

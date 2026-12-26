@@ -98,7 +98,10 @@ spec:
   description: 월 매출을 예측합니다.
 ```
 
-연결은 [portal/config/scim-connections.yaml](../portal/config/scim-connections.yaml)에 추가합니다. 실습용 토큰을 자동 발급하려면 [SCIM Sandbox의 ExternalSecret 목록](../scimsandbox/config/external-secrets.yaml)에 `scim-sandbox-forecast-token`을 추가하세요. 이미 받은 값은 참조할 Secret의 `token` 키에 넣습니다.
+아래 `ScimConnection`은 [portal/config/scim-connections.yaml](../portal/config/scim-connections.yaml) 끝에 추가합니다. `secretRef.name`에 쓴 이름으로 토큰도 준비하세요.
+
+- **실습 토큰을 새로 만들려면** [SCIM Sandbox의 ExternalSecret 목록](../scimsandbox/config/external-secrets.yaml) 맨 끝에 `---`를 적고 기존 `ExternalSecret` 한 건을 복사하세요. 복사한 문서의 `metadata.name`만 `scim-sandbox-forecast-token`으로 바꿉니다. `generatorRef.name`은 `scim-token`으로 유지합니다.
+- **발급받은 토큰이 있으면** `external-secrets` 네임스페이스에 같은 이름의 Secret을 준비하고 `token` 키에 저장하세요. 이 경우 같은 이름의 ExternalSecret을 추가하지 않습니다. 토큰 원문은 저장소에 넣지 마세요.
 
 ```yaml
 ---
@@ -172,10 +175,9 @@ spec:
 
 ### 3. 적용하고 확인
 
-처음 설치할 때는 아래 명령 중 **첫 줄을 건너뛰고** `./start.sh backstage`부터 실행합니다. 실행 중인 환경에서 SCIM 연결을 추가하거나 바꿀 때는 [설정 반영 절차](setup.md#설정을-바꾼-뒤-반영하기)에 따라 첫 줄부터 실행합니다. Grouper 웹과 워커를 멈췄다가 다시 시작해야 새 작업 설정을 읽습니다.
+처음 설치할 때나 기존 연결을 바꿀 때나 [같은 시작 명령으로 반영](setup.md#설정을-바꾼-뒤-반영하기)합니다. 시작이 끝나면 두 번째 명령으로 Grouper에 게시한 연결 정보를 확인하세요.
 
 ```sh
-./poc kubectl -n grouper scale deployment/grouper-worker deployment/grouper-web --replicas=0
 ./start.sh backstage
 ./poc exec toolbox sh -c 'poc-runtime permissions | jq ".directories.forecastDirectory"'
 ```
@@ -321,7 +323,7 @@ Grouper는 [공통 매핑](../grouper/templates/scim-provisioner.properties)에 
 | ChatGPT Enterprise | [워크스페이스의 Directory Sync 설정][chatgpt-scim]에서 해당 테넌트용으로 제공하는 SCIM 자격 증명 |
 | AWS IAM Identity Center | [자동 프로비저닝 설정에서 생성한 SCIM 액세스 토큰][aws-provisioning] |
 
-[ScimConnection](../portal/config/scim-connections.yaml)의 `baseUrl`과 `authentication`은 Microsoft Entra의 **Tenant URL**·**Secret Token**, Okta의 **SCIM connector base URL**·**HTTP Header** 입력에 대응합니다. 인증 타입이 Secret에서 읽을 키를 정합니다. 설치 관리자는 공급사가 발급한 토큰을 그대로 저장하고, 기본 실습용 Secret은 [SCIM Sandbox의 ExternalSecret 목록](../scimsandbox/config/external-secrets.yaml)에서 발급합니다. [Microsoft Entra SCIM 설정][entra-client] · [Okta SCIM 설정][okta-client]
+[ScimConnection](../portal/config/scim-connections.yaml)의 `baseUrl`과 `authentication`은 Microsoft Entra의 **Tenant URL**·**Secret Token**, Okta의 **SCIM connector base URL**·**HTTP Header** 입력에 대응합니다. 현재 지원하는 `BearerToken` 방식은 Secret의 `token` 키를 읽습니다. 기본 실습용 Secret은 [SCIM Sandbox의 ExternalSecret 목록](../scimsandbox/config/external-secrets.yaml)에 따라 External Secrets가 만듭니다. [Microsoft Entra SCIM 설정][entra-client] · [Okta SCIM 설정][okta-client]
 
 기존 Component의 인라인 `spec.scim` 설정은 계속 읽습니다. 연결을 별도 리소스로 옮길 때는 Component에서 인라인 설정을 지우고 그 서비스를 가리키는 ScimConnection을 하나 둡니다.
 

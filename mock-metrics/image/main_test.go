@@ -1,13 +1,16 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"net/http/httptest"
 	"os"
 	"testing"
 	"time"
 
-	"k8s.io/apimachinery/pkg/types"
+	core "k8s.io/api/core/v1"
+	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
 	metrics "k8s.io/metrics/pkg/apis/metrics/v1beta1"
 )
 
@@ -19,8 +22,18 @@ func TestAggregatedMetrics(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write("pool.json", `{"origin-a":"a","origin-b":"b"}`)
-	h := handler(dir, dir+"/pool.json")
+	const instance = "app.kubernetes.io/instance"
+	pods := core.PodList{Items: []core.Pod{
+		{ObjectMeta: meta.ObjectMeta{Name: "origin-b-abc-1", UID: "b", Labels: map[string]string{instance: "origin-b"}}},
+		{ObjectMeta: meta.ObjectMeta{Name: "origin-a-def-2", UID: "a", Labels: map[string]string{instance: "origin-a"}}},
+	}}
+	var lookupErr error
+	h := handler(dir, func(_ context.Context, options meta.ListOptions) (*core.PodList, error) {
+		if options.LabelSelector != "app.kubernetes.io/name=shedding-origin" {
+			t.Fatal(options)
+		}
+		return &pods, lookupErr
+	})
 	const url = "/apis/metrics.k8s.io/v1beta1/namespaces/mock-metrics/pods"
 	request := func(method string, code int) metrics.PodMetricsList {
 		t.Helper()
@@ -34,16 +47,16 @@ func TestAggregatedMetrics(t *testing.T) {
 			if err := json.Unmarshal(out.Body.Bytes(), &list); err != nil {
 				t.Fatal(err)
 			}
-			if len(list.Items) != 2 || list.Items[0].UID != "a" || list.Items[1].UID != "b" {
+			if len(list.Items) != 2 || list.Items[1].UID != "b" {
 				t.Fatal(list)
 			}
 		}
 		return list
 	}
 	request("PATCH", 405)
-	if _, err := sample(dir, nil, time.Now()); err == nil {
-		t.Fatal("incomplete pool")
-	}
+	lookupErr = errors.New("API unavailable")
+	request("GET", 503)
+	lookupErr = nil
 	for mode, want := range map[string][2]int64{"": {0, 0}, "full": {500, 1000}, "frozen": {350, 1000}} {
 		write("load", mode)
 		list := request("GET", 200)
@@ -52,7 +65,7 @@ func TestAggregatedMetrics(t *testing.T) {
 				t.Fatal(item)
 			}
 		}
-		later, err := sample(dir, map[string]types.UID{"origin-a": "a", "origin-b": "b"}, time.Now().Add(time.Minute))
+		later, err := sample(dir, pods.Items, time.Now().Add(time.Minute))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -60,4 +73,17 @@ func TestAggregatedMetrics(t *testing.T) {
 			t.Fatal(mode)
 		}
 	}
+	if first := request("GET", 200).Items[0]; first.Name != "origin-a-def-2" || first.UID != "a" {
+		t.Fatal(first)
+	}
+	now := meta.Now()
+	pods.Items[1].DeletionTimestamp = &now
+	request("GET", 503)
+	replacement := core.Pod{ObjectMeta: meta.ObjectMeta{Name: "origin-a-ghi-3", UID: "new", Labels: map[string]string{instance: "origin-a"}}}
+	pods.Items = append([]core.Pod{replacement}, pods.Items...)
+	if next := request("GET", 200).Items[0]; next.Name != replacement.Name || next.UID != replacement.UID {
+		t.Fatal(next)
+	}
+	pods.Items[2].DeletionTimestamp = nil
+	request("GET", 503)
 }

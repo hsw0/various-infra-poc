@@ -16,7 +16,9 @@
 
 Mac이나 Linux PC에 [kind](https://kind.sigs.k8s.io/), Docker 또는 Podman, Git, Python 3.11 이상을 준비하세요. [설치 조건](docs/setup.md#첫-실행)을 확인한 뒤 저장소 루트에서 아래 명령을 실행합니다.
 
-**이전 실습 볼륨은 호환되지 않습니다.** 누구나 데모 계정을 선택해 승인자로 로그인할 수 있습니다. Alice와 Bob은 Headlamp에서 모든 네임스페이스의 Secret 값까지 볼 수 있으니 실습 포트를 외부에 공개하지 마세요.
+**실습 포트를 외부에 공개하지 마세요.** 누구나 데모 계정을 선택해 승인자로 로그인할 수 있습니다. Alice와 Bob은 Headlamp에서 모든 네임스페이스의 Pod 로그까지 읽을 수 있습니다.
+
+이전 버전의 실습 볼륨은 호환되지 않습니다. 기존 데이터를 보관하려면 이전 환경을 중지한 뒤 새 디렉터리에서 시작하세요.
 
 ```sh
 ./start.sh backstage
@@ -63,5 +65,5 @@ Mac이나 Linux PC에 [kind](https://kind.sigs.k8s.io/), Docker 또는 Podman, G
 | 계정 식별자와 이름 변경 | [AD 사용자와 그룹의 Consistency GUID](docs/ad-identity.md) · [SID·GUID와 외부 계정 조회](docs/grouper.md) · [Keycloak의 로그인 식별자](keycloak/immutable-id.md) |
 | 신청과 배정 운영 | [신청 절차와 승인자](docs/workflows.md) · [변경표와 재시도](docs/licenses.md) · [SCIM 동기화](docs/scim.md) |
 | 로그인과 포털 설정 | [Keycloak 클라이언트](keycloak/README.md) · [Grouper 설정](docs/grouper-configuration.md) · [Backstage 플러그인](docs/backstage-configuration.md) |
-| 이미지와 코드 관리 | [Backstage 빌드](backstage/README.md) · [Grouper Java 확장](grouper/README.md) · [기동 오류 해결](docs/setup.md#시작-로그로-원인-찾기) |
+| 이미지와 코드 관리 | [로컬 Git과 Flux](flux/README.md) · [Backstage 빌드](backstage/README.md) · [Grouper Java 확장](grouper/README.md) · [기동 오류 해결](docs/setup.md#시작-로그로-원인-찾기) |
 | 서비스 연결과 운영 | [게이트웨이](docs/gateway.md) · [요청 한도와 과부하](docs/load-shedding.md) · [클러스터와 관측 도구](docs/poc-infra.md) |

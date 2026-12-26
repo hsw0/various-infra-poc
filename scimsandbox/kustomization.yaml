@@ -1,0 +1,15 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+generatorOptions:
+  disableNameSuffixHash: true
+configMapGenerator:
+  - name: scim-sql
+    namespace: toolbox
+    files:
+      - mounts/postgres/init.sql
+      - mounts/postgres/check.sql
+      - mounts/postgres/schema/sql/V1__init_common_schema.sql
+      - mounts/postgres/schema/sql/V2__alter_request_path_to_text.sql
+      - mounts/postgres/schema/sql/V3__add_case_insensitive_user_name_unique_index.sql
+      - mounts/postgres/schema/sql/V4__create_scim_async_events.sql
+      - mounts/postgres/schema/sql/V5__security_integrity_constraints.sql

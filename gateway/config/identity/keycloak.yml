@@ -36,7 +36,7 @@ spec:
               - name: X-Forwarded-For
                 value: "%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%"
             remove: [Forwarded, X-Forwarded-Prefix, X-Forwarded-User, X-Forwarded-Email]
-      backendRefs: &keycloak [{name: keycloak, namespace: keycloak, port: 8080}]
+      backendRefs: &keycloak [{name: keycloak, namespace: keycloak, port: 80}]
     # The admin console embeds the world realm's session check across origins.
     - matches:
         - path: {type: Exact, value: /realms/world/protocol/openid-connect/3p-cookies/step1.html}
@@ -89,7 +89,7 @@ spec:
               - name: X-Forwarded-For
                 value: "%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%"
             remove: [Forwarded, X-Forwarded-Prefix, X-Forwarded-User, X-Forwarded-Email]
-      backendRefs: [{name: keycloak, namespace: keycloak, port: 8080}]
+      backendRefs: [{name: keycloak, namespace: keycloak, port: 80}]
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -110,7 +110,7 @@ spec:
             set:
               - name: Content-Security-Policy
                 value: "sandbox allow-forms allow-scripts"
-      backendRefs: &demo [{name: mock-idp, namespace: mock-idp, port: 8080}]
+      backendRefs: &demo [{name: mock-idp, namespace: mock-idp, port: 80}]
     - matches:
         - method: POST
           path: {type: Exact, value: /mockidp/select/alice}
@@ -186,4 +186,4 @@ spec:
               - X-Forwarded-User
               - X-Forwarded-Email
               - Cookie
-      backendRefs: [{name: mock-idp, namespace: mock-idp, port: 8080}]
+      backendRefs: [{name: mock-idp, namespace: mock-idp, port: 80}]

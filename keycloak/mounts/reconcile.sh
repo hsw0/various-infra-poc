@@ -1,6 +1,6 @@
 #!/bin/bash
-set -eu
-export KEYCLOAK_URL=http://keycloak:8080
+set -euo pipefail
+export KEYCLOAK_URL=http://keycloak
 export KEYCLOAK_USER="$KC_BOOTSTRAP_ADMIN_USERNAME"
 export KEYCLOAK_PASSWORD="$KC_BOOTSTRAP_ADMIN_PASSWORD"
 export IMPORT_CACHE_ENABLED=false
@@ -18,8 +18,8 @@ export IMPORT_MANAGED_CLIENT=no-delete IMPORT_MANAGED_AUTHENTICATIONFLOW=no-dele
 
 cli=/opt/keycloak/bin/keycloak-config-cli.jar
 java_options=(-Xms64m -Xmx128m -XX:+UseZGC -XX:ZUncommitDelay=60 -XX:+AlwaysPreTouch -XX:ActiveProcessorCount=2)
-realms=/run/configmaps/keycloak/realms
-world=$realms/world
+world=/run/configmaps/keycloak
+scim=/run/configmaps/clients/scim-ui.yaml
 catalog=/run/configmaps/catalog/applications.yaml
 
 # The directory and realm setup finished before Grouper approved the catalog.
@@ -27,17 +27,29 @@ if [[ ${1:-} == --catalog-only ]]; then
   exec java "${java_options[@]}" -jar "$cli" "--import.files.locations=$catalog"
 fi
 
-# AD 공급자를 처음 만들면 Keycloak이 krbPrincipalAttribute에 userPrincipalName을 넣는다. federation.yaml을 다시 적용해 이 값을 지운다.
-java "${java_options[@]}" -jar "$cli" "--import.files.locations=$realms/master/realm.yaml,$world/federation.yaml"
+# Spring Security discovers the issuer at startup. No directory sync is needed for discovery.
+if [[ ${1:-} != --integrations-only ]]; then
+  java "${java_options[@]}" -jar "$cli" \
+    "--import.files.locations=$world/master.yaml,$world/realm.yaml,$world/authentication.yaml,$world/profile.yaml,$scim"
+  if [[ ${1:-} == --realm-only ]]; then
+    # curl treats .localhost as loopback. Check the same TLS endpoint and issuer as the UI.
+    curl -fsS --noproxy '*' --connect-to "::$GATEWAY_PODS:" --cacert /run/configmaps/trust/gateway.pem \
+      --retry 8 --retry-all-errors --retry-delay 3 --connect-timeout 3 --max-time 8 \
+      "$OIDC_ISSUER/.well-known/openid-configuration" | grep -F "\"issuer\":\"$OIDC_ISSUER\"" >/dev/null
+    exit 0
+  fi
+fi
 
-# 첫 동기화 전에 Kerberos 기본값을 지워야 사용자의 이메일 주소가 principal로 남지 않는다.
-# LDAP 동기화가 끝나 그룹 ID가 GUID로 정해지면 config-cli가 각 그룹에 클라이언트 역할을 연결한다.
-world_files=(
-  "$world/realm.yaml"
-  "$world/authentication.yaml"
-  "$world/profile.yaml"
-  "$world/federation.yaml"
-  "$world/clients/*.yaml"
+# AD 공급자를 처음 만들면 Keycloak이 krbPrincipalAttribute에 userPrincipalName을 넣는다.
+# 첫 동기화 전에 federation.yaml을 다시 적용해 이 값을 지운다.
+java "${java_options[@]}" -jar "$cli" "--import.files.locations=$world/federation.yaml"
+
+# LDAP 동기화로 그룹 ID가 GUID로 정해진 뒤 각 그룹에 클라이언트 역할을 연결한다.
+world_files=("$world/federation.yaml")
+for client in /run/configmaps/clients/*.yaml; do
+  if [[ $client != "$scim" ]]; then world_files+=("$client"); fi
+done
+world_files+=(
   "$world/groups.yaml"
   "$catalog"
   "$world/api-scopes.yaml"

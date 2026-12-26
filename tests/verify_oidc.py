@@ -92,11 +92,19 @@ def authorization_code(result, redirect, state):
     return query["code"][0]
 
 
+def admin_credentials():
+    user, password = Path("/var/lib/poc/credentials/samba-admin").read_text().split()
+    return user + "@example.org", password
+
+
 def login(user, client, redirect):
     params, verifier = authorization_params(client, redirect, "openid profile")
     with gateway_browser("sso.poc.localhost") as browser:
         page = browser.get(OIDC + "/auth", params=params)
-        result = password_login(browser, page, user, "/var/lib/poc/credentials/demo-accounts", follow_redirects=False)
+        if user == "admin":
+            result = submit_password(browser, page, *admin_credentials())
+        else:
+            result = password_login(browser, page, user, "/var/lib/poc/credentials/demo-accounts", follow_redirects=False)
         form = {
             "grant_type": "authorization_code", "code": authorization_code(result, redirect, params["state"]),
             "code_verifier": verifier,
@@ -113,8 +121,7 @@ def login(user, client, redirect):
 
 
 def verify_native_apps():
-    admin, password = Path("/var/lib/poc/credentials/samba-admin").read_text().split()
-    email = admin + "@example.org"
+    email, password = admin_credentials()
     vault = "https://vaultwarden.poc.localhost:8443"
     rabbit = "https://rabbitmq.poc.localhost:8443"
     with gateway_browser("sso.poc.localhost", "vaultwarden.poc.localhost", "rabbitmq.poc.localhost") as browser:
@@ -206,13 +213,33 @@ def main():
         quotas = check(token, "api/v1/namespaces/kube-system/resourcequotas", 200)
         assert quotas["kind"] == "ResourceQuotaList"
         assert_headlamp_view(check(token, HEADLAMP_BINDING, 200))
+        # Flux Overview reads the distribution version and bootstrap owner from this CRD.
+        crds = "apis/apiextensions.k8s.io/v1/customresourcedefinitions"
+        labels = check(token, f"{crds}/gitrepositories.source.toolkit.fluxcd.io", 200)["metadata"]["labels"]
+        assert labels["app.kubernetes.io/version"]
+        assert labels["kustomize.toolkit.fluxcd.io/name"] == "flux-system"
+        assert labels["kustomize.toolkit.fluxcd.io/namespace"] == "flux-system"
+        for api, resource in (
+            ("source.toolkit.fluxcd.io/v1", "gitrepositories"),
+            ("source.extensions.fluxcd.io/v1beta1", "artifactgenerators"),
+            ("kustomize.toolkit.fluxcd.io/v1", "kustomizations"),
+            ("helm.toolkit.fluxcd.io/v2", "helmreleases"),
+        ):
+            assert check(token, f"apis/{api}/{resource}", 200)["items"]
+            assert not allowed(token, "patch", resource, api.split("/")[0])
         assert allowed(token, "list", "nodes", "metrics.k8s.io")
-        assert allowed(token, "get", "secrets")
+        for verb in ("get", "list", "watch"):
+            assert allowed(token, verb, "providers", "notification.toolkit.fluxcd.io")
+            assert not allowed(token, verb, "secrets")
         assert not allowed(token, "patch", "deployments", "apps")
+        assert not allowed(token, "patch", "providers", "notification.toolkit.fluxcd.io")
         assert not allowed(token, "delete", "secrets")
         assert not allowed(token, "create", "pods/exec")
         assert not allowed(token, "get", "nodes/proxy")
-        print(user, "has read access to Secrets and node metrics but cannot patch Deployments or exec into Pods")
+        print(user, "can inspect Flux and node metrics without access to Secrets, writes or Pod exec")
+    admin = login("admin", "kubernetes", "http://localhost:8000")
+    assert allowed(admin, "*", "*", "*")
+    print("Kubernetes grants admin cluster-wide access")
     check(login("bob", "shedding-client", "https://app.poc.localhost:8443" + CALLBACK), routes, 401)
 
 

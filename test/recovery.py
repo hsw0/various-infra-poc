@@ -16,11 +16,10 @@ root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(root))
 engine = os.environ.get("CONTAINER_ENGINE", str(root / "scripts/k8s/engine.py"))
 from scripts.k8s.engine import WORKLOADS
-from scripts.k8s.manifests import by_namespace, namespace_for, workload_name, workload_ref
+from scripts.k8s.manifests import NAMESPACES, by_namespace, workload_name, workload_ref
 
 kube = [engine, "kubectl"]
 toolbox = [engine, "exec", "toolbox"]
-NAMESPACES = {name: namespace_for(name) for name in WORKLOADS}
 
 
 def read(*cmd):
@@ -61,23 +60,25 @@ def pods():
     result = {}
     for item in items:
         meta, status = item["metadata"], item["status"]
-        # The primary container matches the workload name, including both Grouper components.
-        name = item["spec"]["containers"][0]["name"]
         if (
-            meta["namespace"] != NAMESPACES.get(name)
-            or "deletionTimestamp" in meta
+            "deletionTimestamp" in meta
+            or any(ref["kind"] == "Job" for ref in meta.get("ownerReferences", []))
             or status["phase"] != "Running"
         ):
             continue
         containers = status.get("containerStatuses", [])
         if containers and all(c["ready"] for c in containers):
-            result[name] = (meta["uid"], sum(c["restartCount"] for c in containers))
+            for container in item["spec"]["containers"]:
+                name = workload_name(container["name"])
+                if name in WORKLOADS and meta["namespace"] == NAMESPACES[name]:
+                    result[name] = (meta["uid"], sum(c["restartCount"] for c in containers))
+                    break
     return result
 
 
 def stack_pods():
     ids = pods()
-    missing = sorted(NAMESPACES.keys() - ids.keys())
+    missing = sorted(WORKLOADS - ids.keys())
     if missing:
         raise SystemExit("Start the complete stack first. Missing " + ", ".join(missing))
     return ids
@@ -234,9 +235,14 @@ def main():
             check_running(ids)
             print("Stopping and starting application workloads", flush=True)
             try:
-                subprocess.run([engine, "stop", *services], check=True)
+                subprocess.run([engine, "pause", *services], check=True)
             finally:
                 resume(services, ids)
+            for namespace, sources in (
+                ("rabbitmq", ["rabbitmqsource/grouper-slack", "rabbitmqsource/grouper-portal", "rabbitmqsource/grouper-memberships"]),
+                ("portal", ["pingsource/portal-notifications"]),
+            ):
+                subprocess.run([*kube, "-n", namespace, "wait", *sources, "--for=condition=Ready", "--timeout=240s"], check=True)
         for name in order:
             check_running(ids)
             start = time.monotonic()

@@ -1,0 +1,38 @@
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: rabbitmq-memberships
+  namespace: rabbitmq
+spec:
+  interval: 10m
+  retryInterval: 10s
+  timeout: 8m
+  sourceRef:
+    kind: ExternalArtifact
+    name: rabbitmq-memberships
+  dependsOn:
+    - name: rabbitmq-topology
+  prune: false
+  wait: true
+  postBuild:
+    substitute:
+      QUEUE: grouper-memberships
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: event-display
+  namespace: rabbitmq
+spec:
+  interval: 10m
+  retryInterval: 10s
+  timeout: 8m
+  sourceRef:
+    kind: ExternalArtifact
+    name: event-display
+  dependsOn:
+    - name: knative
+      namespace: knative-operator
+    - name: rabbitmq-memberships
+  prune: true
+  wait: true

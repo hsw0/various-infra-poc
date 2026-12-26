@@ -11,6 +11,7 @@ spec:
     app.kubernetes.io/name: envoy-ratelimit
     app.kubernetes.io/component: ratelimit
   ports:
-    - name: http-admin
-      port: 6070
+    - name: http
+      port: 80
+      targetPort: 6070
       protocol: TCP

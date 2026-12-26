@@ -1,0 +1,27 @@
+# The chart has no container securityContext setting.
+- kustomize:
+    patches:
+      - target:
+          group: apps
+          kind: Deployment
+          name: otel-ta
+        patch: |
+          apiVersion: apps/v1
+          kind: Deployment
+          metadata:
+            name: otel-ta
+          spec:
+            template:
+              spec:
+                containers:
+                  - name: targetallocator
+                    securityContext:
+                      runAsNonRoot: true
+                      runAsUser: 65532
+                      runAsGroup: 65532
+                      readOnlyRootFilesystem: true
+                      allowPrivilegeEscalation: false
+                      capabilities:
+                        drop: [ALL]
+                      seccompProfile:
+                        type: RuntimeDefault

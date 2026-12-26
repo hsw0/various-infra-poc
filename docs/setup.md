@@ -2,11 +2,11 @@
 
 포털을 설치하면 직원은 Backstage에서 업무 도구를 신청하고 담당자는 신청을 승인할 수 있습니다. 로그인한 뒤 [첫 신청 실습](../README.md#경영-지표-열람을-신청하고-승인해-보세요)을 따라 해 보세요. 다른 업무는 [직원 포털 사용법](portal.md)에서 확인할 수 있습니다. 대시보드와 PC 도메인 가입은 선택 사항입니다.
 
-**개인 실습 환경에서만 실행하세요.** 데모 로그인 화면에서 직원을 고르면 암호 없이 신청자나 승인자로 로그인할 수 있습니다. Alice와 Bob은 Headlamp에서 클러스터의 모든 Secret 값을 읽을 수 있습니다. 실습 포트를 외부에 공개하거나 실제 서비스의 비밀값을 저장하지 마세요. ChatGPT Enterprise, Figma, AWS 권한은 로컬에서 시험하므로 실제 서비스 계정이나 결제 정보가 필요 없습니다.
+**개인 실습 환경에서만 실행하세요.** 데모 로그인 화면에서 직원을 고르면 암호 없이 신청자나 승인자로 로그인할 수 있습니다. Alice와 Bob은 Headlamp에서 클러스터의 Pod 로그와 ConfigMap을 읽을 수 있습니다. 실습 포트를 외부에 공개하거나 실제 서비스의 비밀값을 저장하지 마세요. ChatGPT Enterprise, Figma, AWS 권한은 로컬에서 시험하므로 실제 서비스 계정이나 결제 정보가 필요 없습니다.
 
 ## 첫 실행
 
-Mac이나 Linux PC에서 [kind v0.33.0](https://kind.sigs.k8s.io/docs/user/quick-start/#installation)과 Python 3.11 이상을 준비하세요. kind 노드가 작업 디렉터리의 파일을 마운트하므로 Docker나 Podman을 같은 컴퓨터에서 실행하세요. kubectl과 Helm은 따로 설치할 필요가 없습니다.
+Mac이나 Linux PC에서 [kind v0.33.0](https://kind.sigs.k8s.io/docs/user/quick-start/#installation), Git과 Python 3.11 이상을 준비하세요. kind 노드가 작업 디렉터리의 파일을 마운트하므로 Docker나 Podman을 같은 컴퓨터에서 실행하세요. kubectl과 Helm은 따로 설치할 필요가 없습니다.
 
 - **Mac**에서는 [Docker Desktop](https://docs.docker.com/desktop/setup/install/mac-install/)이나 [Podman 머신](https://docs.podman.io/en/latest/markdown/podman-machine-start.1.html)을 시작하고 가상 머신에서 저장소 경로를 읽을 수 있는지 확인하세요. Homebrew를 쓴다면 `brew install kind python`으로 나머지 도구를 준비할 수 있습니다. Apple Silicon에서는 Linux ARM64 이미지를 그대로 실행하므로 Rosetta 설정이 필요 없습니다.
 - **Linux**에서는 [Docker Engine](https://docs.docker.com/engine/install/)이나 Podman과 Bash, tar, curl, sha256sum을 사용합니다. AMD64와 ARM64를 지원합니다.
@@ -20,11 +20,11 @@ kind version
 ./start.sh backstage
 ```
 
-기존 kind 클러스터나 현재 `KUBECONFIG`는 그대로 둡니다. 처음 실행하면 [kind 설정](../k8s/kind.yaml)에 지정한 공식 노드 이미지로 Kubernetes v1.37.0 클러스터를 만듭니다. 앱은 노드가 [잠금 파일](../k8s/images.lock.json)에 적힌 다이제스트로 내려받습니다. GitHub 로그인이나 로컬 빌드는 필요 없습니다. `Ready: backstage`가 표시된 뒤에도 CA 저장과 배포 검사가 남아 있으니 명령이 끝날 때까지 기다리세요.
+명령이 끝날 때 마지막 줄이 `Ready:`로 시작하고 `(backstage)`로 끝나면 [실습용 CA를 등록하고 로그인](#로컬-계정과-tls)하세요. 그 전에 멈췄다면 [마지막으로 출력된 단계](#시작-로그로-원인-찾기)를 확인합니다.
 
-[실행기](../poc)는 클러스터 관리자 설정을 `.local/kind/kubeconfig`에 저장하고 사용자 계정의 기본 kubeconfig는 변경하지 않습니다. 이 파일과 `.local/`의 실습 암호는 공유하지 마세요. `./poc kubectl get pods -A`로 현재 실습 노드만 조회할 수 있습니다. 별도 클러스터에 설치하려면 [Kubernetes 환경별 점검 항목](kubernetes.md#로컬-클러스터에서-확인할-항목)을 참고하세요.
+처음 실행하면 [kind 설정](../k8s/kind.yaml)에 지정한 공식 노드 이미지로 Kubernetes v1.37.0 클러스터를 만들고 [Flux와 로컬 Git 서버](../flux/README.md)를 설치합니다. 앱 이미지는 [잠금 파일](../k8s/images.lock.json)에 적힌 다이제스트로 내려받습니다. GitHub 로그인이나 로컬 빌드는 필요 없습니다.
 
-기존 `local/`의 `kind` 또는 `codex-cloud` 디렉터리는 `.local/`에 같은 이름이 없을 때 옮길 수 있습니다. 이전 경로를 마운트한 노드를 계속 쓸 경우, 빈 `local/`을 제거한 뒤 `ln -s .local local`로 기존 마운트 경로를 연결하세요. 새 노드는 `.local/`을 직접 마운트합니다.
+[실행기](../poc)는 이 실습의 클러스터 관리자 설정을 `.local/kind/kubeconfig`에 저장합니다. 기존 kind 클러스터와 사용자의 기본 kubeconfig, `KUBECONFIG`는 그대로 둡니다. `./poc kubectl get pods -A`를 실행하면 이 실습 클러스터의 모든 네임스페이스에서 Pod를 조회합니다. 다른 클러스터에서 운영할 계획이라면 [Kubernetes 환경별 점검 항목](kubernetes.md#로컬-클러스터에서-확인할-항목)을 참고하세요.
 
 ### 기존 실습 데이터를 보존하고 새 프로젝트로 시작하기
 
@@ -46,7 +46,7 @@ kind version
 | 로그인 이름 | 사용자 | 용도 |
 | --- | --- | --- |
 | 직원·외주 이메일 | Alice, Bob, 직원과 외주 인력 | 윤서진의 외주 계정으로 [개인 계정](https://sso.poc.localhost:8443/)에 로그인할 수 있지만 Grouper에 접속하면 403을 받습니다. |
-| `admin@example.org` | AD 관리자 | Grouper, [SCIM 관리 화면](https://scim.poc.localhost:8443/), [world 관리 콘솔](https://sso-admin.poc.localhost:8443/admin/world/console/)에 로그인합니다. |
+| `admin@example.org` | AD·Kubernetes 관리자 | [Headlamp와 kubelogin](oidc.md#headlamp에서-라우트-보기)에서 `cluster-admin` 권한을 사용합니다. Grouper, [SCIM 관리 화면](https://scim.poc.localhost:8443/), [world 관리 콘솔](https://sso-admin.poc.localhost:8443/admin/world/console/)에도 로그인할 수 있습니다. |
 | `poc-admin` | Keycloak 관리자 | [master 관리 콘솔](https://sso-admin.poc.localhost:8443/)에서 realm을 관리합니다. |
 
 `admin@example.org`에는 실습 서비스의 기본 접근 권한과 라이선스 운영 권한이 있습니다. 사용자별 유료 좌석은 서비스의 좌석 배정 절차에 따라 관리합니다.
@@ -55,17 +55,18 @@ kind version
 
 ## 서비스 묶음
 
-한 번에 한 묶음을 선택합니다. 각 명령은 해당 묶음에 필요한 서비스를 시작합니다. 다른 묶음에서 이미 실행한 서비스는 그대로 둡니다. 기존 묶음 전체에 설정 변경을 적용하려면 같은 묶음 이름으로 다시 실행하세요.
+한 번에 한 묶음을 선택합니다. 실행기는 [묶음별 워크로드 목록](../scripts/k8s/runtime.py)을 보고 내려받을 이미지와 배포할 서비스를 정합니다. DB 초기화와 후처리 대상도 같은 목록에 따릅니다. 다른 묶음에서 이미 실행한 서비스는 그대로 둡니다. 기존 묶음 전체에 설정 변경을 적용하려면 같은 묶음 이름으로 다시 실행하세요.
 
-`./start.sh`를 다시 실행하면 저장소가 직접 배포하는 Deployment와 StatefulSet의 필드를 매니페스트 값으로 되돌립니다. `kubectl edit`으로 바꾼 환경 변수 등을 계속 사용하려면 매니페스트에도 반영하세요.
+인자를 생략하면 kind에서는 전체 묶음인 `all`을 시작합니다. 자원이 제한된 Codex Cloud에서는 `POC_PROVIDER=codex-cloud ./start.sh`의 기본값이 `core`입니다. Flux는 배포 후에도 수동 변경을 되돌립니다. `kubectl edit`으로 바꾼 값을 유지하려면 원본에 반영하고 같은 묶음을 다시 실행하세요.
 
 | 명령 | 포함하는 서비스 |
 | --- | --- |
 | `./start.sh backstage` | `grouper`와 Backstage 직원 포털 |
-| `./start.sh grouper` | `sso`와 Grouper 웹·워커, SCIM 서버·관리 화면, 알림 중계기 |
+| `./start.sh grouper` | `scim`과 RabbitMQ, Knative Eventing, 알림 중계기 |
+| `./start.sh scim` | `sso`와 Grouper 웹, SCIM 서버·관리 화면 |
 | `./start.sh sso` | `ad`와 PostgreSQL, Mailpit, [AD 식별자를 채우는 Grouper 워커](ad-identity.md), Keycloak, 데모 로그인 제공자 |
 | `./start.sh ad` | `core`와 [Samba AD 계정·그룹](domain.md) |
-| `./start.sh` | Toolbox, 오류 처리 확장, Envoy Gateway, HTTPbun (`core`) |
+| `./start.sh core` | Toolbox, 오류 처리 확장, Envoy Gateway, HTTPbun |
 | `./start.sh toolbox` | [Toolbox](toolbox.md)만 시작합니다. 다른 묶음과 함께 지정할 수 없습니다. |
 | `./start.sh dashboards` | `sso`와 Headlamp, OpenTelemetry Collector, Aspire |
 | `./start.sh limits` | `core`와 Valkey, 요청 제한 서비스(RLS), 모의 메트릭 서버, 부하 실험용 `tests` Pod |
@@ -76,13 +77,23 @@ kind version
 | `./start.sh knative` | `grouper`에 [Knative Serving과 멤버십 이벤트 실습](../knative/README.md), OpenTelemetry Collector, Aspire를 추가합니다. |
 | `./start.sh all` | 위 서비스를 모두 시작합니다. [통합 테스트](testing.md)는 별도로 실행합니다. |
 
-같은 명령 안에서 Envoy Gateway 설정과 AD 초기화를 병렬로 진행합니다. `all`에서는 RabbitMQ·Knative를 준비하는 동안 Keycloak과 Grouper 웹을 시작하고, 카탈로그 적용 뒤 Vaultwarden과 Backstage를 함께 시작합니다. 선택한 서비스가 모두 준비되면 `Ready`가 표시됩니다.
+처음에는 Pod가 Secret이나 ConfigMap을 기다릴 수 있습니다. 카탈로그를 만든 뒤 PostgreSQL과 AD가 각각 준비되는 대로 Flux가 초기화 Job을 실행합니다. SCIM API와 관리 화면은 이번 실행에서 DB 계정을 만든 뒤 배포합니다. 관리 화면은 [Keycloak 초기화 Job](../keycloak/README.md#적용과-확인)이 `world`의 OIDC 발급자를 확인할 때까지 기다립니다.
+
+한 묶음에서 다른 묶음으로 바꿔도 앞서 띄운 서비스는 계속 실행됩니다. 예를 들어 `gateway-tests`를 마치고 `scim`을 점검할 때는 다음 순서로 공통 서비스만 남겨 둘 수 있습니다.
+
+```sh
+./stop.sh limits
+./stop.sh dashboards
+./start.sh scim
+```
 
 ### 종료와 재시작
 
-- `./stop.sh`는 실습 앱의 Deployment와 StatefulSet, Envoy Gateway·Headlamp·Valkey 릴리스를 제거한 뒤 kind 노드를 중지합니다. 노드 컨테이너와 CA, PVC는 유지합니다. `./start.sh backstage`로 다시 시작하면 DB와 로그인 서비스가 준비된 뒤 Grouper와 Backstage가 올라옵니다.
+- `./stop.sh`는 Flux에서 앱과 해당 Helm 릴리스를 정리한 뒤 kind 노드를 중지합니다. 노드 컨테이너와 CA, PVC를 유지하므로 `./start.sh backstage`로 기존 데이터를 다시 사용할 수 있습니다.
 - `./start.sh backstage` 다음에 `./start.sh rabbitmq`를 실행해도 포털 알림은 계속 전달됩니다. `./stop.sh backstage`는 포털과 포털 알림용 Knative 소스를 중지하고 Slack 알림과 RabbitMQ 큐는 유지합니다.
-- `./stop.sh dashboards`는 대시보드만 중지합니다. `./stop.sh limits`는 요청 제한 서비스를 중지하고 메트릭 API와 실험용 Pod를 정리합니다. `./stop.sh vaultwarden`과 `./stop.sh openbao`는 각 금고 서버를 중지합니다. `./stop.sh extras`는 기본 서비스만 남깁니다.
+- `./start.sh rabbitmq` 뒤에 `./start.sh sso`를 실행해도 Grouper 워커는 기존 Slack 구독에 이벤트를 계속 발행합니다. `knative`나 `all`에서 시작한 멤버십 구독도 유지됩니다. `./stop.sh grouper`는 워커와 릴레이, 세 구독을 함께 중지합니다.
+- `./stop.sh dashboards`는 Headlamp, Aspire, OpenTelemetry Collector와 Target Allocator를 중지합니다. `./stop.sh limits`는 요청 제한 서비스를 중지하고 메트릭 API와 실험용 Pod를 정리합니다. `./stop.sh vaultwarden`과 `./stop.sh openbao`는 각 금고 서버를 중지합니다.
+- `./stop.sh extras`는 기본 서비스 외의 앱과 알림 구독을 중지합니다. 이미 설치한 RabbitMQ 브로커와 큐, RabbitMQ·Knative 운영자와 컨트롤러는 그대로 남아 CPU와 메모리를 계속 사용합니다. 노드 자원까지 회수하려면 `./stop.sh`를 실행하세요.
 - **`kind delete cluster`로 클러스터를 삭제하거나 중지된 노드 컨테이너를 정리하면 데이터가 사라집니다.** `docker system prune`을 실행할 때도 주의하세요.
 
 ### 업데이트 전 백업
@@ -101,11 +112,19 @@ kind version
 | --- | --- |
 | `[node]` · `[pull]` · `[build]` | 시작 로그에서 `[kind] Using`을 찾은 뒤 `docker ps -a` 또는 `podman ps -a`로 노드 상태를 확인합니다. [이미지와 디스크 사용량](poc-infra.md#빌드가-느리거나-공간이-부족할-때)도 살펴보세요. |
 | `[init]` | Toolbox 상태와 CRD 설치 결과, API 권한과 포털 정책을 확인합니다. `cluster` 모드로 처음 실행할 때는 미리 게시한 카탈로그가 필요합니다. |
-| `[core]` · `[limits]` | [Gateway 준비 상태](poc-infra.md#gateway-준비-상태)와 [메트릭 API](poc-infra.md#podmetrics)를 확인합니다. |
-| `[ad]` · `[database]` | AD와 PostgreSQL Pod의 로그, 인증서와 DB 초기화 결과를 확인합니다. |
+| `[flux]` | `./poc kubectl get gitrepositories,artifactgenerators,kustomizations,helmreleases -A` 출력에서 대기 중인 컴포넌트와 의존성을 찾습니다. |
+| `[data]` · `[ad]` | `./poc kubectl -n toolbox get jobs`로 `init-database-…`와 `init-directory-…`의 완료 여부를 확인합니다. 실패한 Job은 아래 명령으로 로그를 확인하세요. `[ad]`에서 멈추면 AD Pod의 로그와 Keycloak 키탭 생성 결과도 살펴보세요. |
 | `[identity]` | [예약된 AD 식별자 작업](ad-identity.md#실행-결과와-조치)을 확인하고 `./poc kubectl -n grouper logs deploy/grouper-worker --tail=60`으로 워커 로그를 조회합니다. |
 | `[sso]` | `./poc exec toolbox poc-runtime verify-issuers`로 두 호스트의 발급자 주소를 점검합니다. |
-| `[grouper]` · `[seed]` · `[worker]` | Grouper 로그와 시작 스크립트의 오류를 함께 확인합니다. [권한 정책](workflows.md) 검증이 실패하면 기존 카탈로그가 유지됩니다. |
+| `[grouper]` · `[seed]` · `[worker]` | `./poc kubectl -n grouper get jobs`에서 `init-grouper-…`를 찾습니다. 워커가 이미 실행 중이면 웹과 워커의 로그도 확인합니다. [권한 정책](workflows.md) 검증에 실패하면 기존 카탈로그가 유지됩니다. |
+| `[access]` | `directoryGroups` 작업이 이번 실행에서 끝났는지 [Grouper 작업 기록](ad-identity.md#실행-결과와-조치)을 확인합니다. |
+| `[backstage]` | [포털 로그와 그룹 API 응답](#backstage가-열리지-않을-때)을 확인합니다. |
+
+실패한 Job의 네임스페이스와 전체 이름을 사용하세요. 예를 들어 `toolbox`에서 `init-database-…`가 실패했다면 다음 명령의 `JOB_NAME`을 `get jobs`에 나온 이름으로 바꿉니다.
+
+```sh
+./poc kubectl -n toolbox logs job/JOB_NAME --tail=80
+```
 
 ### Podman에서 프로세스를 만들 수 없을 때
 
@@ -130,7 +149,7 @@ podman exec "$node" sh -c 'cd /sys/fs/cgroup && cat pids.current pids.max pids.e
 
 ### 설정 파일을 찾지 못할 때
 
-[공개 파일 목록](../scripts/export-config.sh)에 해당 파일이 있는지 확인한 뒤 같은 서비스 묶음을 다시 시작합니다. `./poc exec toolbox ls -l /run/configmaps/postgres/grouper/init.sql`처럼 실제 마운트된 경로를 점검합니다. `.local/`이나 인증 정보를 내보내기 목록에 추가하지 마세요.
+컴포넌트별 `kustomization.yaml`의 `configMapGenerator`에 해당 파일이 등록됐는지 확인한 뒤 같은 서비스 묶음을 다시 시작합니다. 파일을 마운트한 경로는 `./poc exec toolbox ls -l /run/configmaps/postgres/grouper/init.sql` 같은 명령으로 점검합니다. `.local/`이나 인증 정보를 내보내기 목록에 추가하지 마세요.
 
 ### 브라우저가 주소를 찾지 못할 때
 
@@ -148,7 +167,7 @@ TLS 경고가 보이면 해당 환경의 최신 공개 CA를 가져왔는지 확
 
 ## 설정을 바꾼 뒤 반영하기
 
-- [워크로드 정의](../k8s/README.md)와 [공개 설정](../scripts/export-config.sh)은 실행할 때마다 읽습니다. `./start.sh all`을 다시 실행하면 같은 이미지를 재사용합니다.
+- [워크로드 정의](../k8s/README.md)나 [공개 설정](../scripts/export_config.py)을 바꿨다면 같은 묶음으로 `./start.sh`를 다시 실행하세요. 실행기가 로컬 Git에 새 설정을 게시하면 Flux가 배포합니다. 이미지 입력이 그대로면 기존 이미지를 다시 씁니다.
 - [시스템 목록과 권한 정책](workflows.md)은 기본적으로 파일에서 읽습니다. 클러스터의 리소스를 직접 관리하면 `PORTAL_CATALOG_SOURCE=cluster ./start.sh backstage`를 사용하세요.
 - 이미지에 포함된 소스를 바꿨다면 [프로젝트 이미지 갱신](../k8s/README.md#프로젝트-이미지-갱신)을 참고하세요. PC에서 직접 빌드하려면 Docker Buildx를 설치한 뒤 `POC_IMAGES=local ./start.sh backstage`를 실행합니다.
 - 클러스터를 만들 때만 [kind 설정](../k8s/kind.yaml)에 지정한 노드 이미지, 마운트, 포트와 kubeadm 설정이 적용됩니다. 기존 환경을 보존하려면 해당 환경을 중지한 뒤 새 디렉터리에서 시작하세요.
@@ -169,7 +188,7 @@ TLS 경고가 보이면 해당 환경의 최신 공개 CA를 가져왔는지 확
 ./poc exec toolbox poc-runtime verify-issuers
 ```
 
-[External Secrets Operator](../external-secrets/config/generators.yaml)가 Grouper용 OIDC 클라이언트 암호를 발급합니다. Toolbox는 이 값을 Keycloak의 파일 Vault와 Grouper의 `/run/secrets/grouper-oidc`에 배포합니다.
+[External Secrets Operator](../external-secrets/config/generators.yaml)가 Grouper용 OIDC 클라이언트 암호를 발급합니다. Flux는 이 값을 [Keycloak의 파일 Vault](../keycloak/config/vault.yaml)와 [Grouper의 Secret](../grouper/config/credentials.yaml)에 넣습니다. Grouper는 `/run/secrets/grouper-oidc`에서 암호를 읽습니다.
 
 Keycloak과 Grouper는 `mailpit.mailpit.svc.cluster.local:1025`에 TLS로 연결하고 각각 `svc_keycloak`과 `svc_grouper`로 인증합니다. 두 앱은 `gateway` 신뢰 번들로 [Mailpit의 SMTP 인증서](../mailpit/config/certificate.yaml)를 검증합니다. [서버 인증서가 갱신되면](poc-infra.md#인증서와-키-갱신) Mailpit만 재시작하면 됩니다.
 
@@ -179,7 +198,7 @@ Keycloak과 Grouper는 `mailpit.mailpit.svc.cluster.local:1025`에 TLS로 연결
 
 | 바꾸려는 값 | 함께 확인할 설정 |
 | --- | --- |
-| UI 주소와 발급자 | `GROUPER_UI_URL`과 `OIDC_ISSUER`의 끝에는 슬래시를 붙이지 않습니다. Keycloak의 [리다이렉트 URI](../keycloak/mounts/realms/world/clients/grouper.yaml)와 [HTTPRoute](../gateway/config/routes/grouper.yml)도 이에 맞춥니다. |
+| UI 주소와 발급자 | `GROUPER_UI_URL`과 [공통 설정의 `OIDC_ISSUER`](../k8s/config/endpoints.yaml) 끝에는 슬래시를 붙이지 않습니다. Keycloak의 [리다이렉트 URI](../keycloak/mounts/realms/world/clients/grouper.yaml)와 [HTTPRoute](../gateway/config/routes/grouper.yml)도 이에 맞춥니다. |
 | API 접근 | 로그인 클라이언트 ID인 `OIDC_CLIENT_ID`는 API에서 audience를 검사할 때도 사용합니다. 허용할 호출자는 [grouper.properties](../grouper/mounts/connections/grouper.properties)의 `wsAccessTokenAllowedClientIds`에서 정합니다. |
 | AD 서버와 계정 | `POC_GROUPER_LDAP_URL`의 기본값은 `ldaps://dc.directory.poc.test:636`입니다. 인증서에 포함된 호스트명을 확인하고 `POC_GROUPER_LDAP_BIND_USER`에 전체 UPN 또는 DN을 지정했는지 살핍니다. |
 | 사용자·그룹 검색 | `AD_DOMAIN`은 Samba의 `REALM`과 같은 값입니다. [사용자 OU](../grouper/mounts/connections/subject.properties)와 [그룹 OU](../grouper/mounts/connections/ad.properties)는 `$$deployment.ad.baseDn$$`과 LDAP 연결 `ad`를 공유합니다. 검색 범위를 바꾸면 [Keycloak의 LDAP 설정](../keycloak/mounts/realms/world/federation.yaml)과 [속성 위임](ad-delegation.md)도 함께 확인합니다. |
@@ -189,10 +208,10 @@ Keycloak과 Grouper는 `mailpit.mailpit.svc.cluster.local:1025`에 TLS로 연결
 PostgreSQL 17 인스턴스 하나에 서비스별 DB와 역할을 만듭니다. 새 DB는 UTF-8 인코딩, `LC_CTYPE=C.UTF-8`, `LC_COLLATE=C`를 사용합니다. 기존 DB는 생성할 때 지정한 로캘을 유지합니다.
 
 - PostgreSQL 공식 이미지는 **데이터 디렉터리가 비어 있을 때만** [`init-toolbox.sql`](../postgres/mounts/init-toolbox.sql)을 실행합니다. `svc_toolbox`는 DB와 역할을 만들 수 있습니다. 직접 만든 역할의 권한을 상속받으며 해당 역할로 전환할 수도 있습니다. 슈퍼유저 권한은 없습니다.
-- [시작 스크립트](../start.sh)는 [Toolbox](../toolbox/config/deployment.yaml)의 `poc-runtime psql`로 PostgreSQL Service에 접속합니다. `/run/configmaps/postgres/<서비스>/`에 마운트된 SQL을 읽어 서비스별 역할과 DB, 스키마를 준비합니다. PostgreSQL Pod에는 `postgres`와 `svc_toolbox`의 암호만 전달합니다.
+- [DB 초기화 Job](../postgres/config/init-database.yaml)은 `toolbox` 네임스페이스에서 실행됩니다. `svc_toolbox`로 PostgreSQL에 접속해 `/sql/<서비스>/init.sql`을 실행하고 서비스별 역할과 DB, 스키마를 만듭니다. PostgreSQL Pod에는 `postgres`와 `svc_toolbox`의 암호만 전달합니다.
 - SSO를 시작하면 [Grouper](../grouper/mounts/postgres/init.sql)와 [Keycloak](../keycloak/mounts/postgres/init.sql)의 DB를 만듭니다. Grouper 웹을 함께 실행하면 [SCIM 초기화](../scimsandbox/mounts/postgres/init.sql) 과정에서 새 스키마에 필요한 마이그레이션을 하나의 트랜잭션으로 실행합니다. 클라이언트별 스키마를 정할 때 JDBC는 `currentSchema`를, pgx는 `search_path`를 사용합니다.
 - [Backstage SQL](../backstage/mounts/postgres/init.sql)이 별도 DB와 `svc_backstage`를 준비합니다. [백엔드 설정](../backstage/mounts/app-config.backend.yaml)은 플러그인별로 스키마를 나눕니다. [알림](backstage-configuration.md#저장-위치와-반영-시점)은 [알림 중계기](../knative/README.md)가 Backstage API로 보냅니다.
-- DB에 연결할 때는 최대 2초까지 기다립니다. 유휴 연결을 정리하는 기준은 55초지만 실제 정리 시점은 풀마다 다릅니다. Keycloak은 55초마다 검사합니다. SCIM 서버 0.2.4는 자체 풀의 유휴 시간이 30분으로 고정돼 있어 URL에 `idle_session_timeout=55s`를 지정합니다.
+- Grouper, Keycloak, Backstage와 SCIM은 DB에 연결할 때 최대 2초까지 기다립니다. 초기화 Job의 `PGCONNECT_TIMEOUT`은 5초입니다. 유휴 연결은 55초를 기준으로 정리하지만 실제 정리 시점은 풀마다 다릅니다. Keycloak은 55초마다 유휴 연결을 검사합니다. SCIM 서버 0.2.4는 자체 풀의 유휴 시간이 30분으로 고정돼 있어 URL에 `idle_session_timeout=55s`를 지정합니다.
 
 Grouper 웹과 워커는 JVM마다 연결 풀을 따로 만듭니다. 기본 설정에서 웹과 워커가 각각 아래 두 풀을 모두 쓰면 PostgreSQL 연결 수는 두 프로세스를 합쳐 최대 **68개**입니다. 별도로 실행한 GSH와 Keycloak, Backstage 등 다른 서비스의 연결은 따로 계산하세요.
 

@@ -7,7 +7,7 @@
 | [김민지가 VPN을 승인받고 반납하면 언제부터 접속이 거절되나요?](#업무-도구별-로그인-확인) | `./start.sh backstage` |
 | [앱이 로그인한 직원과 소속을 어떻게 구별하나요?](#브라우저에서-로그인하기) | `./start.sh gateway-tests` |
 | [사무실 IP가 같으면 요청 한도도 함께 쓰나요?](#공유-ip-한도) | `./start.sh gateway-tests` |
-| [Alice와 Bob은 Headlamp에서 무엇을 볼 수 있나요?](#headlamp에서-라우트-보기) | `./start.sh dashboards` |
+| [Headlamp에서 계정별로 어떤 작업을 할 수 있나요?](#headlamp에서-라우트-보기) | `./start.sh dashboards` |
 | [kubectl에서도 직원 계정으로 로그인할 수 있나요?](#kubernetes-로그인-확인) | `./start.sh dashboards` |
 
 전체 실습은 `./start.sh all`로 시작합니다. 게이트웨이와 로그인만 확인하려면 [`gateway-tests`](gateway.md#빠른-실행)를 선택하세요.
@@ -122,9 +122,16 @@ Envoy의 `remote_address`에서 IP 대역을 구합니다. IPv4 매핑 IPv6 주�
 
 [Headlamp가 클러스터 접속 정보를 만들 때](https://github.com/kubernetes-sigs/headlamp/blob/v0.46.0/backend/pkg/kubeconfig/kubeconfig.go#L1270-L1345) `InClusterConfig()`가 토큰 파일을 읽습니다. 파일이 없으면 Pod가 준비 상태여도 `main` 컨텍스트가 생기지 않습니다. 그래서 수신자가 `headlamp`인 10분짜리 서비스 계정 토큰을 마운트합니다. API 서버는 이 토큰을 받지 않습니다. 사용자가 화면에서 리소스를 조회하면 API 서버는 Keycloak이 발급한 ID 토큰으로 사용자별 권한을 확인합니다.
 
-1. Alice나 Bob으로 로그인한 뒤 **Overview**에서 노드와 이벤트를 확인합니다. 경고가 없을 때는 **Only warnings**를 끄면 일반 이벤트도 표시됩니다.
+**클러스터를 관리하려면** Keycloak 로그인 화면에서 `admin@example.org`와 [실습 암호](setup.md#로컬-계정과-tls)를 입력하세요. Kubernetes는 이 계정을 `idp:admin`으로 인식합니다. [관리자 바인딩](../headlamp/config/access.yaml)이 `cluster-admin` 역할을 부여하므로 Headlamp와 kubelogin에서 모든 네임스페이스의 Secret을 읽고 리소스를 변경하거나 삭제할 수 있습니다.
+
+**조회만 하려면** 데모 로그인 화면에서 Alice나 Bob을 선택하세요.
+
+1. **Overview**에서 노드와 이벤트를 확인합니다. 경고가 없을 때는 **Only warnings**를 끄면 일반 이벤트도 표시됩니다.
 2. [HTTPRoute 목록](https://headlamp.poc.localhost:8443/c/main/httproutes)에서 `poc-gateway` 네임스페이스의 라우트를 찾습니다. 두 계정 모두 워크로드와 Pod 로그, 네트워크, 스토리지, RBAC 설정을 조회할 수 있습니다.
-3. [데모 조회 역할](../headlamp/config/access.yaml)은 `idp:alice`와 `idp:bob`에만 연결됩니다. 리소스 변경이나 Pod 안에서 명령 실행은 허용하지 않습니다. **모든 네임스페이스에서 Secret의 값까지 읽을 수 있으므로 개인 실습 클러스터에서만 사용하세요.**
+3. [Flux 플러그인](https://github.com/headlamp-k8s/plugins/tree/main/flux#readme)의 **Overview**는 `GitRepository` CRD에서 Flux 버전과 관리 주체를 읽어 `Bootstrapped` 상태를 표시합니다. 다른 네임스페이스의 Helm 릴리스가 보이지 않으면 **Show → All Resources**를 선택하세요. **Kustomizations**와 **HelmReleases**에서 개별 배포 상태를 확인할 수 있습니다.
+4. [데모 조회 역할](../headlamp/config/access.yaml)은 `idp:alice`와 `idp:bob`에만 연결됩니다. 두 계정은 코어 API를 제외하고 이 역할에 명시한 API 그룹의 모든 리소스를 읽을 수 있습니다. 코어 API에서는 읽을 리소스를 명시해 Secret과 대화형 세션, 프록시를 제외합니다. Flux 동기화 요청이나 리소스 변경은 할 수 없습니다.
+
+플러그인은 구버전 API와 설치하지 않은 선택 API도 조회합니다. 예를 들어 HelmRelease의 `v2beta1` 요청이 `404`여도 `v2`가 `200`이면 목록이 표시됩니다. 알림 컨트롤러가 없는 클러스터에서는 `providers` 요청도 `404`입니다.
 
 노드 메트릭을 조회할 권한이 있어도 CPU와 메모리 그래프는 비어 있을 수 있습니다. 이 실습에는 Metrics Server가 없습니다. [부하 실험용 API](poc-infra.md#podmetrics)는 실험 대상 Pod 두 개의 CPU 값만 반환합니다.
 
@@ -159,7 +166,7 @@ KUBECONFIG="$login:$PWD/.local/kind/kubeconfig" kubectl --user=employee auth who
 ./poc exec toolbox /poc/.venv/bin/python - < tests/verify_oidc.py
 ```
 
-[로그인 검사](../tests/verify_oidc.py)는 Alice와 Bob이 각각 라우트와 네임스페이스를 조회하는지 확인합니다. Secret 열람과 노드 메트릭 조회, 변경 작업의 허용 여부는 `SelfSubjectAccessReview`로 확인하므로 Secret 값은 읽지 않습니다. 다른 클라이언트용 토큰으로 Kubernetes API를 호출하면 401이 반환됩니다.
+[로그인 검사](../tests/verify_oidc.py)는 Alice와 Bob으로 각각 라우트와 네임스페이스를 조회합니다. 두 계정은 노드 메트릭을 볼 수 있지만 Secret을 읽거나 리소스를 변경할 수 없어야 합니다. `admin@example.org`에는 클러스터 전체 관리 권한이 있어야 합니다. 이 권한은 `SelfSubjectAccessReview`로 확인하므로 Secret 값을 읽거나 리소스를 변경하지 않습니다. 다른 클라이언트용 토큰으로 Kubernetes API를 호출하면 401이 반환됩니다.
 
 노드는 Keycloak보다 먼저 시작합니다. [초기화 단계](../scripts/k8s/engine.py)에서 인증 설정 파일에 발급자 URL과 공개 CA를 넣습니다. 토큰의 대상(`aud`)과 발급을 요청한 클라이언트(`azp`)는 둘 다 `kubernetes`여야 합니다. API 서버는 사용자 이름을 `idp:<preferred_username>`으로 매핑합니다. 인증 설정 파일이 갱신되면 API 서버가 파일을 다시 읽습니다. 401이 계속되면 [발급자 정보](https://sso.poc.localhost:8443/realms/world/.well-known/openid-configuration)의 `issuer`, 토큰 대상과 [CA 갱신](poc-infra.md#인증서와-키-갱신) 여부를 점검하세요.
 

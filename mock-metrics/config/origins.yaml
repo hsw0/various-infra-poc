@@ -1,31 +1,28 @@
-# Keep two distinct Pod identities for the mock CPU metrics API.
-apiVersion: v1
-kind: List
-items:
-  - apiVersion: v1
-    kind: Service
+# Flux supplies one instance name and CPU budget per Deployment.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ${ORIGIN_NAME}
+  namespace: mock-metrics
+  labels: &labels
+    app.kubernetes.io/name: shedding-origin
+    app.kubernetes.io/instance: ${ORIGIN_NAME}
+    app.kubernetes.io/part-of: infra-poc
+spec:
+  replicas: 1
+  revisionHistoryLimit: 2
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: shedding-origin
+      app.kubernetes.io/instance: ${ORIGIN_NAME}
+  template:
     metadata:
-      name: shedding-origin
-      namespace: mock-metrics
-      labels:
-        app.kubernetes.io/part-of: infra-poc
-    spec:
-      selector:
-        app.kubernetes.io/name: shedding-origin
-      ports:
-        - name: http
-          port: 80
-  - apiVersion: v1
-    kind: Pod
-    metadata:
-      name: origin-a
-      namespace: mock-metrics
-      labels: &originLabels
-        app.kubernetes.io/name: shedding-origin
-        app.kubernetes.io/part-of: infra-poc
+      labels: *labels
       annotations:
-        poc.localhost/cpu-budget: 500m
-    spec: &originSpec
+        poc.localhost/cpu-budget: ${CPU_BUDGET}
+    spec:
       automountServiceAccountToken: false
       enableServiceLinks: false
       terminationGracePeriodSeconds: 30
@@ -61,12 +58,3 @@ items:
         - name: run
           emptyDir:
             medium: Memory
-  - apiVersion: v1
-    kind: Pod
-    metadata:
-      name: origin-b
-      namespace: mock-metrics
-      labels: *originLabels
-      annotations:
-        poc.localhost/cpu-budget: "1"
-    spec: *originSpec

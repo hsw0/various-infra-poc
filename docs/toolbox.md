@@ -68,7 +68,7 @@ SSH 호스트 키와 머신 keytab은 [`toolbox-state` PVC](../toolbox/config/st
 
 ## 앱 DB 확인
 
-[Toolbox는 선택한 서비스에 맞춰 앱별 SQL을 실행](../k8s/README.md#db-초기화)합니다. `poc-runtime psql`은 `svc_toolbox`로 PostgreSQL에 접속합니다. DB를 지정하지 않으면 `postgres`에 연결합니다. SQL 오류가 나면 실행을 중단합니다. 다음 명령으로 접속 계정과 각 DB의 소유자를 확인합니다.
+`./start.sh sso`나 `./start.sh backstage`처럼 PostgreSQL이 포함된 묶음을 시작하세요. `toolbox` 네임스페이스에서 [DB 초기화 Job](../k8s/README.md#db-초기화)이 선택한 앱의 SQL을 실행합니다. `poc-runtime psql`은 `svc_toolbox`로 PostgreSQL에 접속합니다. 기본 DB는 `postgres`입니다. SQL 오류가 나면 실행을 중단합니다. 다음 명령으로 접속 계정과 각 DB의 소유자를 확인합니다.
 
 ```sh
 ./poc exec toolbox poc-runtime psql -c 'SELECT current_user, current_database()'

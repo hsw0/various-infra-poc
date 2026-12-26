@@ -11,8 +11,8 @@
 로컬 PC에서 `./start.sh`는 현재 저장소에 연결된 [kind 클러스터](../k8s/kind.yaml)를 사용합니다. 현재 kubectl 컨텍스트는 바꾸지 않습니다. 별도 Kubernetes 클러스터에 배포할 때는 아래 항목을 먼저 확인하세요.
 
 - `ClusterTrustBundle` API를 지원하고 공개 인증서를 Pod의 볼륨에 투영할 수 있는지 확인합니다. [인증 설정](../k8s/config/authentication.yaml)에 지정한 Keycloak 발급자 주소와 CA를 API 서버에 등록하고 Keycloak에서 ServiceAccount 토큰 발급자의 JWKS에 접근할 수 있도록 설정해야 합니다.
-- [공개 파일 목록](../scripts/export-config.sh)을 기준으로 Pod 템플릿의 `configMap.items`에 맞춰 설정을 준비합니다. 앱 이미지의 `localhost/` 참조에는 [GHCR 다이제스트](../k8s/images.lock.json)를 적용합니다. 서비스에 필요한 계정과 Secret도 준비합니다.
-- 실습과 같은 키 발급 과정을 쓰려면 [External Secrets Operator의 CRD 세 개와 컨트롤러](../k8s/README.md#공유-키와-인증-정보)를 먼저 설치합니다. 기존 비밀 관리 시스템이 있다면 각 앱이 참조하는 Secret을 해당 앱의 네임스페이스에 만듭니다.
+- 로컬에서는 Flux가 컴포넌트별 `kustomization.yaml`에서 공개 설정을 ConfigMap으로 만듭니다. 앱별 `postBuild`에서 [GHCR 다이제스트](../k8s/images.lock.json) 또는 [로컬 빌드 태그](../k8s/images.toml)와 이미지 ID를 치환합니다. 앱별 Secret은 [External Secrets Operator(ESO)와 Flux](../flux/README.md#자격-증명과-초기화)가 준비합니다.
+- 실습과 같은 키 발급 과정을 쓰려면 [External Secrets Operator의 CRD 세 개와 컨트롤러](../k8s/README.md#공유-키와-인증-정보)를 먼저 설치합니다. 실습용 ESO는 `kube-system`을 포함한 모든 네임스페이스의 Secret을 읽고 쓸 수 있습니다. 공유 클러스터에서는 감시 대상과 권한을 제한하세요. 기존 비밀 관리 시스템이 있다면 각 앱이 참조하는 Secret을 해당 앱의 네임스페이스에 만듭니다.
 - `kubectl get storageclass`로 기본 StorageClass를 확인합니다. [앱별 PVC 목록](../k8s/README.md#영속-데이터)을 보고 용량과 보존 정책을 정합니다. Samba용 볼륨은 POSIX ACL을 지원해야 합니다.
 - [노드 경로](../k8s/README.md#노드에-남은-경로)는 확장 소켓과 메트릭 실험의 실시간 공유 파일에만 씁니다. 노드가 여러 대라면 그 경로를 공유하는 Pod를 한 노드에 배치하세요.
 - [진입점 Service](../gateway/config/infrastructure/services.yml)의 HTTPS NodePort는 TCP와 UDP를 함께 사용합니다. kind의 `extraPortMappings`를 쓴다면 TCP와 UDP 모두 노드의 30443번 포트와 호스트의 `127.0.0.1:8443`을 연결합니다.
@@ -61,23 +61,23 @@ done
 
 ## 배포 순서와 확인 기준
 
-[시작 스크립트](../start.sh)가 로컬에서 실행하던 작업을 아래 순서로 나눕니다. 초기화 작업은 별도 Job으로 분리해 Pod를 재시작할 때마다 계정을 다시 만들거나 예제 신청서를 등록하지 않도록 합니다. 같은 초기화 작업이 동시에 실행되지 않도록 하고 중간에 멈췄을 때 어느 단계부터 다시 실행할 수 있는지 확인하세요.
+아래 표는 다른 클러스터에서 단계별로 확인할 기준입니다. 로컬에서는 [시작 스크립트](../start.sh)와 [Flux](../flux/README.md)가 준비된 작업부터 병렬로 실행합니다. 초기화 Job이 중간에 멈췄을 때 어느 단계부터 다시 실행할 수 있는지 확인하세요. 앱이 재시작될 때마다 예제 데이터가 다시 들어가지 않도록 합니다.
 
 | 순서 | 준비할 작업 | 다음 단계로 넘어갈 기준 |
 | --- | --- | --- |
 | 1. 클러스터와 네트워크 | Gateway API와 Envoy Gateway CRD, [포털 CRD](#카탈로그와-권한-정책을-옮길-때), 컨트롤러, ServiceAccount와 RBAC를 준비합니다. | Gateway가 주소를 받고 테스트 호스트의 HTTPS 요청을 전달합니다. 카탈로그와 정책을 적용하고 다시 읽을 수 있습니다. |
 | 2. 데이터와 디렉터리 | [Toolbox DB 계정](../postgres/mounts/init-toolbox.sql)과 [앱별 DB 초기화](setup.md#postgresql과-연결-풀)를 환경에 맞춰 준비하고 AD·메일 서버의 접속 정보와 CA를 배포합니다. | 서비스별 DB 연결, LDAPS 사용자 조회와 메일 발송이 각각 성공합니다. |
-| 3. 로그인 | Keycloak을 시작한 뒤 관리 API가 응답하면 [realm과 클라이언트](../keycloak/README.md)를 적용합니다. | 브라우저와 Pod에서 확인한 `issuer`가 같습니다. 외주 인력도 Keycloak 개인 계정 화면에 로그인할 수 있습니다. |
-| 4. 신청과 승인 | Grouper 웹의 초기 스키마가 준비되면 [조직 로더](../grouper/mounts/scripts/bootstrap.gsh)와 업무 정책을 적용합니다. 워커와 예약 작업을 확인합니다. | 직원은 Grouper에 접속할 수 있고 외주 인력은 403을 받습니다. 조직에 맞게 구성한 항목을 직원이 신청하고 다른 담당자가 승인하면 두 기록이 모두 남습니다. |
+| 3. 로그인 | Keycloak의 [초기화 Job](../keycloak/config/init-realm.yaml)이 `world`를 만들고 [디렉터리와 클라이언트 설정](../keycloak/README.md)이 반영됐는지 확인합니다. | 브라우저와 Pod에서 확인한 `issuer`가 같습니다. 외주 인력도 Keycloak 개인 계정 화면에 로그인할 수 있습니다. |
+| 4. 신청과 승인 | 초기 스키마와 [조직 로더](../grouper/mounts/scripts/bootstrap.gsh), 업무 정책을 준비하고 워커의 예약 작업을 확인합니다. 워커가 준비된 뒤 Grouper 웹을 시작합니다. | 직원은 Grouper에 접속할 수 있고 외주 인력은 403을 받습니다. 조직에 맞게 구성한 항목을 직원이 신청하고 다른 담당자가 승인하면 두 기록이 모두 남습니다. |
 | 5. 직원 포털 | [Backstage DB 권한](../backstage/mounts/postgres/init.sql), 인증 클라이언트와 Grouper API 주소를 설정합니다. | 직원 계정으로 **업무 도구**를 열어 [재시작 직후 첫 조회](poc-infra.md#업무-도구-목록이-늦게-열릴-때)까지 확인합니다. 목록 조회 제한 시간은 75초입니다. 앞단 프록시의 제한 시간이 이보다 짧으면 조회가 도중에 끊길 수 있습니다. |
 | 6. 외부 연동 | [SCIM](scim.md)과 [라이선스](licenses.md)의 대상을 전용 테스트 조직으로 한정해 추가·변경·회수를 검증합니다. | 같은 변경을 다시 처리해도 좌석이 중복 배정되지 않고 반납 결과가 실제 대상에 반영됩니다. |
 | 7. 포털 알림 | [RabbitMQ](../rabbitmq/README.md)와 [Knative Eventing](../knative/README.md#포털-신청승인반려-알림), 중계기의 DB 접근 권한을 확인합니다. | 새 신청은 승인자에게, 승인·반려 결과는 신청자에게 도착합니다. 전송이 실패한 메시지는 실패 큐에서 찾을 수 있습니다. |
 
 [직원 명단 등록 코드](../bootstrap/directory.py)와 [예제 데이터](../grouper/mounts/scripts/seed.gsh)는 실습 전용입니다. 별도 실습 클러스터에서 재현할 때는 다음 순서를 따릅니다.
 
-1. Toolbox에 초기화 코드, 명단, 실습용 자격 증명과 도메인 컨트롤러(DC)의 CA를 제공합니다. Toolbox가 앱별 AD 그룹 목록을 읽을 수 있도록 미리 생성한 `/var/lib/poc/kube/permissions.json`도 준비합니다. 명단 변경 이력을 기록하는 `/var/lib/poc`에는 쓰기 권한이 필요합니다.
-2. DC가 준비되면 `python -m bootstrap.directory`로 계정과 그룹을 만듭니다. [시작 스크립트](../start.sh)처럼 `poc-runtime application-groups`의 출력을 `PORTAL_GROUPS`로 DC에 전달합니다. 이어서 [그룹 권한 위임과 keytab 내보내기](../ad/mounts/service-access.sh)를 실행하고 [서비스 계정별 권한](domain.md#서비스-계정이-읽고-쓰는-정보)을 확인합니다.
-3. Grouper를 초기화하고 예제를 등록할 때는 실행 중인 Grouper 웹과 같은 버전의 GSH를 사용합니다.
+1. [카탈로그 초기화 Job](../toolbox/config/init-catalog.yaml)과 Toolbox가 `/var/lib/poc`을 공유합니다. 여기에 명단 변경 이력과 앱별 AD 그룹을 조회할 때 쓰는 `kube/permissions.json`을 보관합니다.
+2. 도메인 컨트롤러(DC)가 준비되면 [디렉터리 초기화 Job](../ad/config/init-directory.yaml)이 계정과 그룹을 만듭니다. [시작 스크립트](../start.sh)처럼 `poc-runtime application-groups`의 출력을 `PORTAL_GROUPS`로 DC에 전달합니다. 이어서 [그룹 권한 위임과 keytab 내보내기](../ad/mounts/service-access.sh)를 실행하고 [서비스 계정별 권한](domain.md#서비스-계정이-읽고-쓰는-정보)을 확인합니다.
+3. [Grouper 초기화 Job](../scripts/k8s/plan.py)은 웹과 같은 이미지에서 GSH를 실행합니다. 기존 신청이 있거나 승인자가 바뀐 환경에서는 [정책 인계 절차](workflows.md)를 먼저 확인합니다.
 
 ## 라우팅과 이름 해석
 

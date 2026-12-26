@@ -1,0 +1,15 @@
+# Apply only to the selected workload's Kustomization. Jobs and stored data stay intact.
+- target:
+    group: apps
+    kind: Deployment|StatefulSet
+  patch: |
+    - op: add
+      path: /spec/replicas
+      value: 0
+- target:
+    group: helm.toolkit.fluxcd.io
+    kind: HelmRelease
+  patch: |
+    - op: add
+      path: /spec/suspend
+      value: true

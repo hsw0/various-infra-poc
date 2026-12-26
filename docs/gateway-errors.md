@@ -123,12 +123,10 @@ X-Content-Type-Options: nosniff
 ./poc exec toolbox /poc/.venv/bin/python - < tests/verify_reload.py
 ```
 
-직접 수정할 때는 저장소의 `gateway/mounts/errors.lua`를 바꾼 다음 아래 명령으로 반영합니다. 초기화할 때도 이 파일을 다시 적용합니다. ConfigMap에 쓰기 권한이 있으면 Envoy에서 실행되는 코드도 바꿀 수 있으므로 관리자만 수정합니다.
+저장소의 `gateway/mounts/errors.lua`를 바꾼 다음 사용 중인 묶음을 다시 실행합니다. 아래는 `core` 묶음의 예입니다. Flux가 ConfigMap을 저장소의 내용으로 되돌리므로 변경은 원본에 남기세요. ConfigMap 쓰기 권한은 Envoy에서 실행하는 코드를 바꿀 수 있는 관리자에게만 부여하세요.
 
 ```sh
-./poc exec toolbox kubectl -n poc-gateway create configmap gateway-errors \
-  --from-file=errors.lua=/dev/stdin --dry-run=client -o yaml < gateway/mounts/errors.lua | \
-  ./poc exec toolbox kubectl apply --server-side -f -
+./start.sh core
 ./poc exec toolbox kubectl -n poc-gateway get gatewayerrorpolicy gateway-errors -o yaml
 curl -siS --cacert .local/kind/ca.pem --noproxy '*' https://app.poc.localhost:8443/missing
 ```
@@ -137,7 +135,7 @@ curl -siS --cacert .local/kind/ca.pem --noproxy '*' https://app.poc.localhost:84
 
 ### 변경이 반영되지 않을 때
 
-1. [노드 초기화](../scripts/k8s/engine.py)가 [CRD](../gateway/config/crds/gatewayerrorpolicy.yml)를 설치합니다. [Toolbox](../bootstrap/policies.sh)는 `poc-gateway/gateway-errors` ConfigMap의 `data["errors.lua"]`에 원문을 넣습니다. [GatewayErrorPolicy](../gateway/config/errors/gateway-errors.yml)는 같은 네임스페이스의 Gateway를 지정하며 `spec.lua.configMapRef.key`로 원문을 선택합니다.
+1. [Flux](../flux/README.md)가 [CRD](../gateway/config/crds/gatewayerrorpolicy.yml)를 설치하고 `poc-gateway/gateway-errors` ConfigMap의 `data["errors.lua"]`에 원문을 넣습니다. [GatewayErrorPolicy](../gateway/config/errors/gateway-errors.yml)는 같은 네임스페이스의 Gateway를 지정하며 `spec.lua.configMapRef.key`로 원문을 선택합니다.
 2. `envoygateway-system`의 [확장 서버](../eg-extension/config/deployment.yaml) `custom-extension`은 `poc-gateway`의 `gateway-errors` ConfigMap을 감시합니다. [RoleBinding](../eg-extension/config/access.yaml)은 확장 서버의 서비스 계정에 이 ConfigMap을 읽고 같은 이름의 오류 정책을 패치할 권한을 부여합니다. 서버가 ConfigMap의 `resourceVersion`을 정책의 `spec.configMapVersion`에 기록하면 Envoy Gateway가 설정을 다시 변환합니다. `spec.configMapVersion`은 확장 서버가 관리합니다.
 3. 정적 패치를 적용한 뒤 [Translation 훅](../gateway/config/controller/values.yml)이 공유 Unix 소켓 `/eg-extension/server.sock`으로 리스너와 정책을 보냅니다. 라우트, 클러스터, Secret 목록은 제외합니다. 제한 시간은 3초입니다. `failOpen: false`이므로 최초 배포 때는 훅을 처리할 서버가 필요합니다. 이후에 훅이 실패하면 이전 설정을 유지합니다.
 4. 서버는 기본 필터 체인과 일반 필터 체인에서 RDS를 사용하는 HTTP 연결 관리자를 찾습니다. 각 연결 관리자에 [오류 필터와 진단 설정](../eg-extension/image/filters.yaml)을 추가합니다. Envoy Gateway가 변환한 설정을 Envoy에 배포합니다. 준비 상태 확인용 인라인 라우트는 유지합니다.

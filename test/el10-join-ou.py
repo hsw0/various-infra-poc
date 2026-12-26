@@ -24,7 +24,7 @@ login = "join-" + label
 db.transaction_start()
 try:
   if action == "create":
-    password = "Aa1-" + secrets.token_urlsafe(32)
+    password = secrets.token_urlsafe(9)
     db.create_ou(dn)
     db.newuser(login, password, userou=ou)
     (user,) = db.search(base=dn, expression="(sAMAccountName=" + login + ")", attrs=["objectSid"])

@@ -1,0 +1,59 @@
+apiVersion: rabbitmq.com/v1beta1
+kind: Exchange
+metadata:
+  name: ${QUEUE}
+  namespace: rabbitmq
+spec:
+  name: ${QUEUE}
+  vhost: world
+  type: direct
+  durable: true
+  rabbitmqClusterReference:
+    name: rabbitmq
+---
+apiVersion: rabbitmq.com/v1beta1
+kind: Queue
+metadata:
+  name: ${QUEUE}
+  namespace: rabbitmq
+spec:
+  name: ${QUEUE}
+  vhost: world
+  durable: true
+  deletionPolicy: retain
+  type: quorum
+  arguments:
+    x-dead-letter-exchange: ""
+    x-dead-letter-routing-key: ${QUEUE}-failed
+    x-dead-letter-strategy: at-least-once
+    x-overflow: reject-publish
+  rabbitmqClusterReference:
+    name: rabbitmq
+---
+apiVersion: rabbitmq.com/v1beta1
+kind: Queue
+metadata:
+  name: ${QUEUE}-failed
+  namespace: rabbitmq
+spec:
+  name: ${QUEUE}-failed
+  vhost: world
+  durable: true
+  deletionPolicy: retain
+  type: quorum
+  rabbitmqClusterReference:
+    name: rabbitmq
+---
+apiVersion: rabbitmq.com/v1beta1
+kind: Binding
+metadata:
+  name: ${QUEUE}
+  namespace: rabbitmq
+spec:
+  vhost: world
+  source: ${QUEUE}
+  destination: ${QUEUE}
+  destinationType: queue
+  routingKey: ${ROUTING_KEY}
+  rabbitmqClusterReference:
+    name: rabbitmq

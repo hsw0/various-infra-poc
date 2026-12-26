@@ -14,7 +14,7 @@ spec:
         - path:
             type: PathPrefix
             value: /ingest
-      backendRefs: [{name: tests, namespace: tests, port: 19181}]
+      backendRefs: [{name: tests, namespace: tests, port: 80}]
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -32,7 +32,7 @@ spec:
         - path:
             type: PathPrefix
             value: /profile
-      backendRefs: [{name: tests, namespace: tests, port: 19181}]
+      backendRefs: [{name: tests, namespace: tests, port: 80}]
 ---
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: SecurityPolicy

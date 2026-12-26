@@ -56,7 +56,7 @@ spec:
                 value: SAMEORIGIN
               - name: Referrer-Policy
                 value: same-origin
-      backendRefs: [{name: grouper-web, namespace: grouper, port: 8080}]
+      backendRefs: [{name: grouper-web, namespace: grouper, port: 80}]
 ---
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: EnvoyExtensionPolicy
@@ -119,7 +119,7 @@ spec:
                 value: no-referrer
               - name: X-Content-Type-Options
                 value: nosniff
-      backendRefs: &backstageBackend [{name: backstage, namespace: portal, port: 8080}]
+      backendRefs: &backstageBackend [{name: backstage, namespace: portal, port: 80}]
     - timeouts: {request: 45s}
       filters: *backstageHeaders
       backendRefs: *backstageBackend
@@ -162,7 +162,7 @@ spec:
                 value: SAMEORIGIN
               - name: Referrer-Policy
                 value: same-origin
-      backendRefs: [{name: mailpit, namespace: mailpit, port: 8025}]
+      backendRefs: [{name: mailpit, namespace: mailpit, port: 80}]
 ---
 # bootstrap.tool_routes publishes the SCIM API route from the approved workspace list.
 apiVersion: gateway.networking.k8s.io/v1
@@ -203,7 +203,7 @@ spec:
                 value: SAMEORIGIN
               - name: Referrer-Policy
                 value: same-origin
-      backendRefs: [{name: scim-ui, namespace: scimsandbox, port: 8080}]
+      backendRefs: [{name: scim-ui, namespace: scimsandbox, port: 80}]
 ---
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: EnvoyExtensionPolicy

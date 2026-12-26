@@ -1,0 +1,68 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: init-${STAGE}-${RUN_ID}
+  namespace: toolbox
+spec:
+  backoffLimit: 2
+  activeDeadlineSeconds: 300
+  template:
+    spec:
+      restartPolicy: Never
+      enableServiceLinks: false
+      serviceAccountName: catalog-init
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: catalog
+          image: '${TOOLBOX_IMAGE}'
+          imagePullPolicy: ${TOOLBOX_PULL_POLICY}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 192Mi
+          envFrom:
+            - secretRef:
+                name: catalog-init
+          command: ["/bin/bash", "/poc/bootstrap/poc-init"]
+          env:
+            - name: HOME
+              value: /tmp
+            - name: STAGE
+              value: '${STAGE}'
+          volumeMounts:
+            - name: scripts
+              mountPath: /poc/bootstrap
+              readOnly: true
+            - name: roster
+              mountPath: /opt/poc/ad
+              readOnly: true
+            - name: state
+              mountPath: /var/lib/poc
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: scripts
+          configMap:
+            name: toolbox-bootstrap
+        - name: roster
+          configMap:
+            name: ad-roster
+        - name: state
+          persistentVolumeClaim:
+            claimName: toolbox-state
+        - name: tmp
+          emptyDir:
+            medium: Memory
+            sizeLimit: 32Mi

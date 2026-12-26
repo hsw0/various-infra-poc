@@ -19,11 +19,38 @@
 
 공식 이미지에 들어 있는 플러그인 파일의 권한은 `0644`입니다. Kubernetes 이미지 볼륨은 읽기 전용이므로 초기화 컨테이너가 이 파일들을 `emptyDir`로 복사해 `0555`로 바꿉니다. 서버는 이 디렉터리를 읽기 전용으로 마운트합니다.
 
-자동 언실 키는 `vault` 네임스페이스의 `vault-seal` Secret에 있고 Raft 데이터는 `data-vault-0` PVC에 있습니다. 복구 시 둘을 함께 복원해야 합니다. 기존 PVC가 있고 키가 사라졌으면 기동이 중지됩니다. 이전 `openbao` 네임스페이스에서 전환하면 `vault`에 새 금고가 만들어집니다. 선언적 초기화는 최초 한 번 실행되고 초기 root 토큰을 폐기합니다. OpenBao의 OIDC 클라이언트 비밀은 `RENEW_POC_KEYS` 일괄 갱신에서 제외합니다. 이 비밀을 바꿀 때는 관리자 세션에서 Keycloak과 OpenBao의 OIDC 설정을 함께 갱신합니다.
+## 봉인 키와 Raft 데이터
+
+[ESO](config/external-secrets.yaml)가 `external-secrets/vault-seal`에 32바이트 봉인 키를 생성합니다. [Flux](../flux/sync/application-secrets.yaml)가 이 키를 [`vault/vault-seal`](config/credentials.yaml)에 전달합니다. 두 Secret은 모두 변경할 수 없습니다. Flux는 기존 키를 덮어쓰지 않습니다. 전달용 Secret만 지워지면 원본에서 다시 만듭니다. 키는 Git에 넣지 않습니다.
+
+Raft 데이터는 `data-vault-0` PVC에 있습니다. 복구하려면 볼륨과 원래 봉인 키가 모두 필요합니다. ESO 원본을 삭제하면 새 값이 생성될 수 있습니다. 이때는 `vault/vault-seal`을 보존하고 같은 키로 원본을 복원하세요. 두 사본과 백업을 모두 잃으면 새 키로 이전 데이터를 열 수 없습니다. 시작할 때 PVC가 있는지는 따로 확인하지 않습니다.
+
+OpenBao는 선언적 초기화를 한 번만 실행하고 초기 root 토큰을 폐기합니다. OpenBao의 OIDC 클라이언트 비밀은 `RENEW_POC_KEYS` 일괄 갱신에서 제외합니다. 이 비밀을 바꿀 때는 관리자 세션에서 Keycloak과 OpenBao의 OIDC 설정을 함께 갱신합니다.
 
 ```sh
 ./poc kubectl -n vault exec vault-0 -- bao status
 ./poc kubectl -n vault logs vault-0 --tail=50
+```
+
+## 첫 초기화가 중단된 경우
+
+OpenBao는 `auth/oidc/config`를 처음 설정할 때 Keycloak의 OIDC 검색 문서를 읽습니다. Flux는 [Keycloak 초기화 Job](../keycloak/config/init-realm.yaml)이 `world`의 발급자를 확인하고 서버가 준비된 뒤에 `vault` HelmRelease를 적용합니다.
+
+`self-initialization failed: refusing to unseal`은 [초기화 중에 기록한 표시](https://github.com/openbao/openbao/blob/v2.7.4/internal/vault/self_init.go)가 Raft에 남아 있다는 뜻입니다. 봉인 키를 교체하거나 Pod만 재시작해도 이 표시는 유지됩니다. 최초 실패 로그에 `request.[keycloak (9)]`와 `error checking oidc discovery URL`이 있으면 발급자와 Gateway의 TLS 연결부터 확인합니다. 여러 번 재시작했다면 `--previous`로도 최초 오류를 확인하지 못할 수 있습니다.
+
+```sh
+./poc kubectl -n vault logs vault-0 -c openbao --previous | grep -F 'failed to initialize'
+./poc kubectl -n keycloak get kustomizations,jobs
+```
+
+**보존할 데이터가 있거나 불확실하면 PVC를 삭제하지 마세요.** Raft 데이터와 원래의 `vault-seal`을 함께 보존하고 정상 시점의 백업에서 복원합니다.
+
+**처음 설치에 실패했고 빈 금고를 폐기해도 되는 경우에만** 다음 절차로 [자체 초기화](https://openbao.org/docs/configuration/self-init/)를 다시 실행합니다. 해당 PVC의 내용은 모두 사라집니다. 먼저 최초 오류를 해결하고 `./start.sh sso`로 Keycloak의 `world` 발급자가 준비됐는지 확인하세요.
+
+```sh
+./stop.sh openbao &&
+  ./poc kubectl -n vault delete pvc/data-vault-0 &&
+  ./start.sh openbao
 ```
 
 ## 감사 로그

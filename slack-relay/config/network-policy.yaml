@@ -30,5 +30,5 @@ spec:
             matchLabels:
               app.kubernetes.io/component: pingsource-mt-adapter
       ports:
-        - port: 8080
+        - port: 80
           protocol: TCP

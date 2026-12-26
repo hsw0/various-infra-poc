@@ -1,0 +1,46 @@
+# Local builds and the Actions matrix use the same contexts and Dockerfiles.
+# Only the two builds with inputs outside image/ need a separate source list.
+[backstage]
+tag = "localhost/envoygateway-poc-backstage:0.1.0"
+context = "backstage"
+dockerfile = "image/Dockerfile"
+sources = [
+    "backstage/image/",
+    "backstage/mounts/app-config.backend.yaml",
+    "backstage/mounts/app-config.integrations.yaml",
+]
+
+[relay]
+tag = "localhost/envoygateway-poc-relay:0.1.0"
+context = "slack-relay/image"
+
+[toolbox]
+tag = "localhost/envoygateway-poc-toolbox:0.1.0"
+context = "."
+dockerfile = "toolbox/image/Dockerfile"
+sources = ["uv.lock", "toolbox/image/"]
+aliases = ["tests"]
+
+[eg-extension]
+tag = "localhost/envoygateway-poc-gateway-errors:0.1.0"
+context = "eg-extension/image"
+package = "envoygateway-extension"
+aliases = ["custom-extension"]
+
+[mock-metrics]
+tag = "localhost/envoygateway-poc-mock-metrics:0.1.0"
+context = "mock-metrics/image"
+
+[rls]
+tag = "localhost/envoygateway-poc-rls:0.1.0"
+context = "loadshed/image"
+
+[keycloak]
+tag = "localhost/envoygateway-poc-keycloak:0.1.0"
+context = "keycloak/image"
+
+[grouper-worker]
+tag = "localhost/envoygateway-poc-grouper:7.10.1"
+context = "grouper/image"
+package = "grouper"
+aliases = ["grouper-web"]

@@ -16,4 +16,4 @@ spec:
                 value: https
             remove:
               - X-Forwarded-Host
-      backendRefs: [{name: aspire, namespace: observability, port: 8080}]
+      backendRefs: [{name: aspire, namespace: observability, port: 80}]

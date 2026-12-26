@@ -12,30 +12,56 @@ spec:
         - container: activator
           requests:
             cpu: 100m
+      livenessProbes:
+        - container: activator
+          timeoutSeconds: 5
     - name: autoscaler
       resources:
         - container: autoscaler
           requests:
             cpu: 50m
+      livenessProbes:
+        - container: autoscaler
+          timeoutSeconds: 5
+    - name: autoscaler-hpa
+      livenessProbes:
+        - container: autoscaler-hpa
+          timeoutSeconds: 5
     - name: controller
       resources:
         - container: controller
           requests:
             cpu: 50m
+      livenessProbes:
+        - container: controller
+          timeoutSeconds: 5
     - name: webhook
       resources:
         - container: webhook
           requests:
             cpu: 50m
+      livenessProbes:
+        - container: webhook
+          timeoutSeconds: 5
     - name: net-gateway-api-controller
       resources:
         - container: controller
           requests:
             cpu: 50m
+      livenessProbes:
+        - container: controller
+          timeoutSeconds: 5
+    - name: net-gateway-api-webhook
+      livenessProbes:
+        - container: webhook
+          timeoutSeconds: 5
   ingress:
     gateway-api:
       enabled: true
   config:
+    gc:
+      min-non-active-revisions: "2"
+      max-non-active-revisions: "2"
     features:
       secure-pod-defaults: enabled
     domain:
@@ -46,11 +72,11 @@ spec:
       default-external-scheme: https
     observability:
       metrics-protocol: http/protobuf
-      metrics-endpoint: http://otel-collector.observability.svc.cluster.local:4318/v1/metrics
+      metrics-endpoint: http://${OTEL_HOST}:4318/v1/metrics
       request-metrics-protocol: http/protobuf
-      request-metrics-endpoint: http://otel-collector.observability.svc.cluster.local:4318/v1/metrics
+      request-metrics-endpoint: http://${OTEL_HOST}:4318/v1/metrics
       tracing-protocol: http/protobuf
-      tracing-endpoint: http://otel-collector.observability.svc.cluster.local:4318/v1/traces
+      tracing-endpoint: http://${OTEL_HOST}:4318/v1/traces
       tracing-sampling-rate: "1"
     gateway:
       external-gateways: &gateway |
@@ -74,21 +100,50 @@ spec:
         - container: job-sink
           requests:
             cpu: 75m
+      livenessProbes:
+        - container: job-sink
+          initialDelaySeconds: 30
+          timeoutSeconds: 5
+    - name: eventing-webhook
+      livenessProbes:
+        - container: eventing-webhook
+          timeoutSeconds: 5
+    - name: imc-controller
+      livenessProbes:
+        - container: controller
+          timeoutSeconds: 5
+    - name: imc-dispatcher
+      livenessProbes:
+        - container: dispatcher
+          initialDelaySeconds: 30
+          timeoutSeconds: 5
     - name: mt-broker-filter
       resources:
         - container: filter
           requests:
             cpu: 50m
+      livenessProbes:
+        - container: filter
+          initialDelaySeconds: 30
+          timeoutSeconds: 5
     - name: mt-broker-ingress
       resources:
         - container: ingress
           requests:
             cpu: 50m
+      livenessProbes:
+        - container: ingress
+          initialDelaySeconds: 30
+          timeoutSeconds: 5
     - name: mt-broker-controller
       resources:
         - container: mt-broker-controller
           requests:
             cpu: 50m
+    - name: rabbitmq-webhook
+      livenessProbes:
+        - container: rabbitmq-webhook
+          timeoutSeconds: 5
   source:
     ceph: {enabled: false}
     github: {enabled: false}
@@ -100,7 +155,7 @@ spec:
   config:
     observability:
       metrics-protocol: http/protobuf
-      metrics-endpoint: http://otel-collector.observability.svc.cluster.local:4318/v1/metrics
+      metrics-endpoint: http://${OTEL_HOST}:4318/v1/metrics
       tracing-protocol: http/protobuf
-      tracing-endpoint: http://otel-collector.observability.svc.cluster.local:4318/v1/traces
+      tracing-endpoint: http://${OTEL_HOST}:4318/v1/traces
       tracing-sampling-rate: "1"

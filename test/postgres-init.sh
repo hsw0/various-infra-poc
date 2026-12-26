@@ -86,8 +86,7 @@ tar -cf - {backstage,grouper,keycloak,scimsandbox}/mounts/postgres/*.sql scimsan
   for service in grouper keycloak scimsandbox; do
     psql -Xq -v ON_ERROR_STOP=1 -f "$service/mounts/postgres/init.sql"
   done
-  psql -Xq -v ON_ERROR_STOP=1 -f "$sql/relay.sql"
-  psql -Xq -v ON_ERROR_STOP=1 -v license_sql="$sql/licenses.sql" \
+  psql -Xq -v ON_ERROR_STOP=1 -v license_sql="$sql/licenses.sql" -v relay_sql="$sql/relay.sql" \
     -v seats_sql="$sql/seat-requests.sql" -v notifications_sql="$sql/workflow-notifications.sql" \
     -v backstage_sql="$PWD/backstage/mounts/postgres/init.sql" -f test/licenses.sql \
     -c "\connect postgres" -c "CREATE DATABASE ledger WITH TEMPLATE grouper OWNER svc_grouper" \

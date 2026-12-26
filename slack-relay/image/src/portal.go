@@ -18,11 +18,7 @@ import (
   "time"
 )
 
-const (
-  portalStream = "grouper-portal"
-  tokenEndpoint = "https://sso.poc.localhost:8443/realms/world/protocol/openid-connect/token"
-  notificationsEndpoint = "https://backstage.poc.localhost/api/notifications"
-)
+const portalStream = "grouper-portal"
 
 type workflowEvent struct {
   ID, Action, Recipient string
@@ -96,6 +92,9 @@ func postPortal(ctx context.Context, client *http.Client, endpoint, contentType,
   if err != nil {
     return nil, err
   }
+  if req.URL.Scheme != "https" || req.URL.Hostname() == "" || req.URL.User != nil {
+    return nil, errors.New("expected an HTTPS endpoint without credentials")
+  }
   req.Header.Set("Content-Type", contentType)
   if token != "" {
     req.Header.Set("Authorization", "Bearer " + token)
@@ -117,7 +116,7 @@ func sendPortalNotification(ctx context.Context, client *http.Client, assertion 
     "client_assertion_type": {"urn:ietf:params:oauth:client-assertion-type:jwt-bearer"},
     "client_assertion": {assertion},
   }
-  body, err := postPortal(ctx, client, tokenEndpoint, "application/x-www-form-urlencoded", "", strings.NewReader(form.Encode()))
+  body, err := postPortal(ctx, client, os.Getenv("TOKEN_ENDPOINT"), "application/x-www-form-urlencoded", "", strings.NewReader(form.Encode()))
   if err != nil {
     return err
   }
@@ -143,7 +142,7 @@ func sendPortalNotification(ctx context.Context, client *http.Client, assertion 
   if err != nil {
     return err
   }
-  body, err = postPortal(ctx, client, notificationsEndpoint, "application/json", grant.AccessToken, bytes.NewReader(payload))
+  body, err = postPortal(ctx, client, os.Getenv("NOTIFICATIONS_ENDPOINT"), "application/json", grant.AccessToken, bytes.NewReader(payload))
   if err != nil {
     return err
   }

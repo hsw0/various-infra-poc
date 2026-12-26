@@ -1,0 +1,31 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+generatorOptions:
+  disableNameSuffixHash: true
+configMapGenerator:
+  - name: keycloak-config
+    namespace: keycloak
+    files:
+      - mounts/krb5.conf
+      - master.yaml=mounts/realms/master/realm.yaml
+      - mounts/realms/world/api-scopes.yaml
+      - mounts/realms/world/application.yaml
+      - mounts/realms/world/authentication.yaml
+      - mounts/realms/world/federation.yaml
+      - mounts/realms/world/groups.yaml
+      - mounts/realms/world/identity-providers.yaml
+      - mounts/realms/world/profile.yaml
+      - mounts/realms/world/realm.yaml
+      - mounts/realms/world/workloads.yaml
+      - mounts/reconcile.sh
+  - name: keycloak-config
+    namespace: toolbox
+    files:
+      - mounts/realms/world/application.yaml
+      - mounts/realms/world/application-vaultwarden.yaml
+      - mounts/realms/world/application-rabbitmq.yaml
+      - mounts/realms/world/application-openbao.yaml
+  - name: keycloak-sql
+    namespace: toolbox
+    files:
+      - mounts/postgres/init.sql

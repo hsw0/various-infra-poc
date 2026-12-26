@@ -9,6 +9,9 @@ metadata:
     app.kubernetes.io/part-of: infra-poc
 spec:
   replicas: 1
+  revisionHistoryLimit: 2
+  # First startup also creates and checks the Grouper schema.
+  progressDeadlineSeconds: 1200
   # Do not overlap the directory-only scheduler with the full provisioning job set.
   strategy:
     type: Recreate
@@ -18,15 +21,23 @@ spec:
       app.kubernetes.io/component: daemon
   template:
     metadata:
+      annotations:
+        poc.localhost/image-id: ${GROUPER_WORKER_IMAGE_ID}
       labels:
         app.kubernetes.io/name: grouper
         app.kubernetes.io/component: daemon
         app.kubernetes.io/part-of: infra-poc
     spec:
+      securityContext:
+        sysctls:
+          - name: net.ipv4.ip_unprivileged_port_start
+            value: "80"
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: grouper-worker
-          image: localhost/envoygateway-poc-grouper:7.10.1
-          imagePullPolicy: Never
+          image: ${GROUPER_WORKER_IMAGE}
+          imagePullPolicy: ${GROUPER_WORKER_PULL_POLICY}
           volumeMounts:
             - name: run-secrets
               mountPath: /run/secrets
@@ -60,7 +71,7 @@ spec:
           startupProbe:
             httpGet:
               path: /grouper/status?diagnosticType=db
-              port: 8080
+              port: 80
             initialDelaySeconds: 12
             periodSeconds: 1
             timeoutSeconds: 5
@@ -68,7 +79,7 @@ spec:
           livenessProbe:
             httpGet: &grouper-status
               path: /grouper/status?diagnosticType=trivial
-              port: 8080
+              port: 80
             periodSeconds: 10
             timeoutSeconds: 5
           readinessProbe:
@@ -76,6 +87,9 @@ spec:
             periodSeconds: 10
             timeoutSeconds: 5
           securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
             runAsNonRoot: true
             readOnlyRootFilesystem: true
           resources:
@@ -84,64 +98,25 @@ spec:
               memory: 256Mi
             limits:
               memory: 2Gi
-          env:
-            - name: AD_DOMAIN
-              value: DIRECTORY.POC.TEST
-            - name: GROUPER_DATABASE_CONNECTION_POOL_SIZE
-              value: '32'
-            - name: GROUPER_DATABASE_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: grouper-worker-env
-                  key: GROUPER_DATABASE_PASSWORD
-            - name: GROUPER_DATABASE_URL
-              value: jdbc:postgresql://postgres.poc-datastore.svc.cluster.local:5432/grouper?currentSchema=grouper&connectTimeout=2
-            - name: GROUPER_DATABASE_USERNAME
-              value: svc_grouper
-            - name: GROUPER_LDAP_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: grouper-worker-env
-                  key: GROUPER_LDAP_PASSWORD
-            - name: GROUPER_MORPHSTRING_ENCRYPT_KEY
-              valueFrom:
-                secretKeyRef:
-                  name: grouper-worker-env
-                  key: GROUPER_MORPHSTRING_ENCRYPT_KEY
-            - name: GROUPER_UI_URL
-              value: https://grouper.poc.localhost:8443/grouper
-            - name: JAVA_TOOL_OPTIONS
-              value: >-
-                -XX:+UseZGC -XX:ZUncommitDelay=60 -XX:+AlwaysPreTouch
-                -Djavax.net.ssl.trustStore=/tmp/grouper-runtime/cacerts -Duser.home=/tmp
-            # The distribution's Tomcat and GSH launchers explicitly enable G1.
-            - name: GROUPER_EXTRA_CATALINA_OPTS
-              value: -XX:-UseG1GC -Xms128m -Xmx768m
-            - name: GROUPER_GSH_JVMARGS
-              value: -XX:-UseG1GC -Xms64m -Xmx384m -XX:ActiveProcessorCount=2
-            - name: LDAP_BIND_USER
-              value: svc_grouper@directory.poc.test
-            - name: LDAP_URL
-              value: ldaps://dc.directory.poc.test:636
-            - name: LICENSE_DATABASE_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: grouper-worker-env
-                  key: LICENSE_DATABASE_PASSWORD
-            - name: OIDC_CLIENT_ID
-              value: grouper
-            - name: OIDC_CLIENT_SECRET_FILE
-              value: /run/secrets/grouper-oidc
-            - name: OIDC_ISSUER
-              value: https://sso.poc.localhost:8443/realms/world
-            - name: SMTP_PASSWORD_FILE
-              value: /run/secrets/grouper-smtp
+          envFrom:
+            - configMapRef:
+                name: grouper-settings
+            - secretRef:
+                name: grouper-env
+            # Only the publishing worker needs the AMQP account and signing key.
+            - prefix: GROUPER_RABBITMQ_
+              secretRef:
+                name: grouper-events-user-credentials
+            - secretRef:
+                name: notification-publisher
       volumes:
         - name: run-secrets
           projected:
             sources:
               - secret:
                   name: grouper-credentials
+              - secret:
+                  name: grouper-provisioning
         - name: catalog
           configMap:
             name: grouper-catalog
@@ -157,19 +132,6 @@ spec:
         - name: run-configmaps-grouper
           configMap:
             name: grouper-connections
-            items:
-              - key: ad.properties
-                path: ad.properties
-              - key: directory-loader.properties
-                path: directory-loader.properties
-              - key: grouper-loader.properties
-                path: grouper-loader.properties
-              - key: grouper-ui.properties
-                path: grouper-ui.properties
-              - key: grouper.properties
-                path: grouper.properties
-              - key: subject.properties
-                path: subject.properties
         - name: run-grouper-scripts
           configMap:
             name: grouper-scripts
@@ -184,6 +146,8 @@ spec:
                 path: employment.gsh
               - key: licenseDesk.gsh
                 path: forms/licenseDesk.gsh
+              - key: initialize.gsh
+                path: initialize.gsh
               - key: organization.gsh
                 path: organization.gsh
               - key: portal-licenses.gsh
@@ -197,11 +161,6 @@ spec:
         - name: grouper-events
           configMap:
             name: grouper-events
-            items:
-              - key: grouper-loader.properties
-                path: grouper-loader.properties
-              - key: grouper.client.properties
-                path: grouper.client.properties
         - name: tmp
           emptyDir:
             medium: Memory

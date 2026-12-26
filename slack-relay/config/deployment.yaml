@@ -8,20 +8,27 @@ metadata:
     app.kubernetes.io/part-of: infra-poc
 spec:
   replicas: 1
+  revisionHistoryLimit: 2
   selector:
     matchLabels:
       app.kubernetes.io/name: relay
   template:
     metadata:
+      annotations:
+        poc.localhost/image-id: ${RELAY_IMAGE_ID}
       labels:
         app.kubernetes.io/name: relay
         app.kubernetes.io/part-of: infra-poc
     spec:
+      securityContext:
+        sysctls:
+          - name: net.ipv4.ip_unprivileged_port_start
+            value: "80"
       serviceAccountName: relay
       containers:
         - name: relay
-          image: localhost/envoygateway-poc-relay:0.1.0
-          imagePullPolicy: Never
+          image: ${RELAY_IMAGE}
+          imagePullPolicy: ${RELAY_PULL_POLICY}
           args:
             - --portal
           envFrom:
@@ -31,8 +38,14 @@ spec:
               secretRef:
                 name: portal-notifications-user-credentials
           env:
+            - name: TOKEN_ENDPOINT
+              value: ${OIDC_ISSUER}/protocol/openid-connect/token
+            - name: NOTIFICATIONS_ENDPOINT
+              value: https://${BACKSTAGE_HOST}/api/notifications
+            - name: RABBITMQ_ADDRESS
+              value: ${RABBITMQ_HOST}:5671
             - name: PGHOST
-              value: postgres.poc-datastore.svc.cluster.local
+              value: ${PGHOST}
             - name: PGDATABASE
               value: grouper
             - name: PGUSER
@@ -44,7 +57,7 @@ spec:
           startupProbe:
             httpGet: &relay-health
               path: /healthz
-              port: 8080
+              port: 80
             periodSeconds: 1
             failureThreshold: 60
           livenessProbe:
@@ -83,7 +96,7 @@ spec:
           projected:
             sources:
               - serviceAccountToken:
-                  audience: https://sso.poc.localhost:8443/realms/world
+                  audience: ${OIDC_ISSUER}
                   expirationSeconds: 600
                   path: token
         - name: ca-trust

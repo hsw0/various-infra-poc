@@ -9,6 +9,7 @@ metadata:
 spec:
   serviceName: postgres-pods
   replicas: 1
+  revisionHistoryLimit: 2
   selector:
     matchLabels:
       app.kubernetes.io/name: postgres
@@ -22,6 +23,10 @@ spec:
         - name: postgres
           image: docker.io/library/postgres:17.12-bookworm@sha256:b05ed042e6779f57c6a9b67eb475035c254a7ac8b6dfb1280491aa5bd83da3b8
           imagePullPolicy: IfNotPresent
+          resources:
+            requests:
+              cpu: 50m
+              memory: 192Mi
           volumeMounts:
             - name: var-lib-postgresql-data
               mountPath: /var/lib/postgresql/data
@@ -60,6 +65,9 @@ spec:
             timeoutSeconds: 3
           securityContext:
             readOnlyRootFilesystem: true
+          envFrom:
+            - secretRef:
+                name: postgres-env
           env:
             - name: PGDATA
               value: /var/lib/postgresql/data/pgdata
@@ -71,16 +79,6 @@ spec:
               value: C.UTF8
             - name: POSTGRES_INITDB_ARGS
               value: --encoding=UTF8 --lc-ctype=C.UTF-8 --lc-collate=C
-            - name: POSTGRES_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: postgres-env
-                  key: POSTGRES_PASSWORD
-            - name: TOOLBOX_DB_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: postgres-env
-                  key: TOOLBOX_DB_PASSWORD
             - name: TZ
               value: :/etc/localtime
       volumes:
@@ -90,9 +88,6 @@ spec:
         - name: initdb
           configMap:
             name: postgres-init
-            items:
-              - key: init-toolbox.sql
-                path: init-toolbox.sql
         - name: tmp
           emptyDir:
             medium: Memory

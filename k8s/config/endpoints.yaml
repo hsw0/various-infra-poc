@@ -1,0 +1,9 @@
+# Public Flux substitutions. Keep credentials in the namespaced Secret templates.
+PGHOST: postgres.poc-datastore.svc.cluster.local
+OIDC_ISSUER: https://sso.poc.localhost:8443/realms/world
+SCIM_URL: https://scim.poc.localhost:8443
+GATEWAY_PODS: gateway-pods.poc-gateway.svc.cluster.local
+OTEL_HOST: otel-collector.observability.svc.cluster.local
+RELAY_URL: http://relay.portal.svc.cluster.local
+RABBITMQ_HOST: rabbitmq.rabbitmq.svc.cluster.local
+BACKSTAGE_HOST: backstage.poc.localhost

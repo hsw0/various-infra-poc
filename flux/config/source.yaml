@@ -1,0 +1,53 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: gitops
+---
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: GitRepository
+metadata:
+  name: workspace
+  namespace: gitops
+spec:
+  interval: 1m
+  timeout: 30s
+  url: http://git.flux-system.svc.cluster.local/cgi-bin/git/infra.git
+  ref:
+    branch: cluster
+  # Flux normally ignores packaged Helm charts.
+  ignore: |
+    !/charts/*.tgz
+---
+# Reconcile only the directories that changed, especially the large CRD bundles.
+apiVersion: source.extensions.fluxcd.io/v1beta1
+kind: ArtifactGenerator
+metadata:
+  name: workspace
+  namespace: gitops
+spec:
+  sources:
+    - alias: repo
+      kind: GitRepository
+      name: workspace
+  pathPattern: "@repo/resources/{namespace}/{component}"
+  artifacts:
+    - name: "{component}"
+      namespace: "{namespace}"
+      originRevision: "@repo"
+      copy:
+        - from: "@repo/resources/{namespace}/{component}/**"
+          to: "@artifact/"
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: workspace
+  namespace: gitops
+spec:
+  interval: 5m
+  retryInterval: 5s
+  path: ./sync
+  prune: true
+  sourceRef:
+    kind: GitRepository
+    name: workspace

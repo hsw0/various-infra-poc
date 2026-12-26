@@ -1,4 +1,13 @@
 # Independent upstream releases. The checksums cover the unmodified files.
+flux:
+  version: v2.10.2
+  url: https://github.com/fluxcd/flux2/releases/download/v2.10.2/install.yaml
+  sha256: 428a968ef6b2bcb3c2b9b99ec03add8cf2384374c2df3fedb2e8c32e3c8fc374
+  controllers:
+    source-controller: sha256:bd319b86a104e1e9ead3b72031f6c34effb667d05392e5ac6dda2b3ada53637d
+    source-watcher: sha256:3246d3c0fb6472bddbd9d4c6d85c1c547496ba0528af3b1b155cbde6ad47f48c
+    kustomize-controller: sha256:1602681c9415de22d3dd9164b9e12713716e82856e1010c383b5f6dd3d5ccf4d
+    helm-controller: sha256:c242ddc0cc273b3c9c40081e67245c5f3e943f24276792938a3185418f9d4ebd
 gateway-api-crds:
   url: https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.7.1/experimental-install.yaml
   sha256: 4ad1573922c39c36a5806212862d913729b7d7d2c99fad09966ccfad5505da4a
@@ -22,14 +31,18 @@ helm-darwin-amd64:
   sha256: 5507653dc84c6df03802241446486777b421737ea15cf16f5bc59db8b31244fe
   executable: 1528dd1377a5302f20d7c300dce1124887ef0a4986e53f263191211c25f0cbe4
 envoy-gateway:
+  namespace: envoygateway-system
+  values: gateway/config/controller/values.yml
   url: oci://docker.io/envoyproxy/gateway-helm
   version: v1.10.1
   sha256: dfbd40989c21e3a75434e45c5bbf0ecd4cdf5a05443861eaa4f1d80782cc3148
 headlamp:
+  namespace: headlamp
   url: https://github.com/kubernetes-sigs/headlamp/releases/download/headlamp-helm-0.46.0/headlamp-0.46.0.tgz
   version: 0.46.0
   sha256: faa471a8c5c55125b3dceed1cf73000e1ced18f07e2088e5e12e75292fb9ae62
 valkey:
+  namespace: poc-gateway
   url: https://github.com/valkey-io/valkey-helm/releases/download/valkey-1.1.1/valkey-1.1.1.tgz
   version: 1.1.1
   sha256: 89b798eca9e9aac3a7cd5e168bd4c79131210fbcffb10a8548f8ac46665bf106
@@ -37,10 +50,20 @@ cert-manager-crds:
   url: https://github.com/cert-manager/cert-manager/releases/download/v1.22.0/cert-manager.crds.yaml
   sha256: 176cc64b25b0fe068bc2e5f474d29e0e2f11114d1cc9e313dd5e5035be48cf1c
 cert-manager:
+  namespace: cert-manager
+  postRenderers: cert-manager/config/post-renderers.yaml
   url: https://charts.jetstack.io/charts/cert-manager-v1.22.0.tgz
   version: v1.22.0
   sha256: 32282a777ad6a5719960dc9792877520bfa209dd5344e27f642860f28bd19301
+external-secrets-crds:
+  url: https://raw.githubusercontent.com/external-secrets/external-secrets/v3.0.0/deploy/crds/bundle.yaml
+  sha256: 006bc6feedb21c95b75e83f5548f9977d4db7f9537a50945c2d9ac429944697b
+  include:
+    - externalsecrets.external-secrets.io
+    - passwords.generators.external-secrets.io
+    - generatorstates.generators.external-secrets.io
 external-secrets:
+  namespace: external-secrets
   url: https://github.com/external-secrets/external-secrets/releases/download/helm-chart-3.0.0/external-secrets-3.0.0.tgz
   version: 3.0.0
   sha256: 94fd12937d82a2c26b809b1bf4b1d1425f89ee10d9e9ff420d45891f3cbed56a
@@ -51,10 +74,14 @@ rabbitmq-topology-operator:
   url: https://github.com/rabbitmq/messaging-topology-operator/releases/download/v1.20.6/messaging-topology-operator-with-certmanager.yaml
   sha256: 1c58de4f838fe49a156cd67b3c6f00ecb2782eef4f6fa9cf95f664fc19f4164f
 knative-operator:
+  namespace: knative-operator
+  postRenderers: knative/config/post-renderers.yaml
+  values: knative/config/values.yaml
   url: https://github.com/knative/operator/releases/download/knative-v1.24.3/knative-operator-v1.24.3.tgz
   version: 1.24.3
   sha256: 6bc4f01af4b0f17c1f404b3859a4c90879e24eeb8d1063eb06c66d042620d95a
 otel-collector:
+  namespace: observability
   url: https://github.com/open-telemetry/opentelemetry-helm-charts/releases/download/opentelemetry-collector-0.185.0/opentelemetry-collector-0.185.0.tgz
   version: 0.185.0
   sha256: 1e08fcd694075ee659d50ff4e48e5757d08481861e2c3bd3d7785b55b430dcd1
@@ -62,10 +89,14 @@ podmonitor-crds:
   url: https://raw.githubusercontent.com/prometheus-operator/prometheus-operator/v0.96.0/example/prometheus-operator-crd/monitoring.coreos.com_podmonitors.yaml
   sha256: c5c36f8972d1a4e61a1c24394c401fbb2b872698e7630268aff3dae9a303a86c
 otel-target-allocator:
+  namespace: observability
+  values: otel-collector/config/target-allocator-values.yaml
+  postRenderers: otel-collector/config/target-allocator-post-renderers.yaml
   url: https://github.com/open-telemetry/opentelemetry-helm-charts/releases/download/opentelemetry-target-allocator-0.165.1/opentelemetry-target-allocator-0.165.1.tgz
   version: 0.165.1
   sha256: 4be820528602f86bc9111966af1505ffde34787d64b75158934bcd915428fe6a
 vault:
+  namespace: vault
   url: https://github.com/openbao/openbao-helm/releases/download/openbao-0.30.9/openbao-0.30.9.tgz
   version: 0.30.9
   sha256: 02663a5937d32ed7ac30d1979c7c33104a0d4802d6148cda9c7bdb8b187b6bf1
