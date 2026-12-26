@@ -84,7 +84,7 @@ Envoy Gateway의 `NamespaceSelector`는 `kubernetes.io/metadata.name`에 `NotIn`
 
 ## CRD와 Helm 릴리스
 
-[공통 설치 절차](../k8s/README.md#crd와-helm-릴리스)를 따릅니다. Codex Cloud에서 `./poc down`은 Envoy Gateway, Headlamp, Valkey 릴리스를 제거합니다. cert-manager, External Secrets Operator, CRD와 데이터는 유지합니다.
+[공통 설치 절차](../k8s/README.md#crd와-helm-릴리스)에 따라 Flux가 차트와 관련 매니페스트를 함께 적용합니다. `./poc down`은 앱과 부하 실험 리소스를 정리한 뒤 노드 컨테이너를 제거합니다. CRD, 발급한 인증 정보와 PVC 데이터는 [노드 볼륨](#데이터와-종료)에 남습니다.
 
 ## Secret과 파일 마운트
 

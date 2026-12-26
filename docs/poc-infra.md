@@ -310,7 +310,9 @@ RLS는 `envoy-gateway.envoygateway-system.svc.cluster.local:18001`에서 mTLS로
 
 [Aspire UI 경로](../gateway/config/observability/aspire.yml)는 `observability` 네임스페이스의 `aspire` Service의 80번 포트로 연결됩니다. Envoy는 [OTLP Backend](../aspire/config/otlp.yaml)를 통해 로그·트레이스·메트릭을 Collector로 보냅니다. Knative Serving과 Eventing은 메트릭과 트레이스를 같은 Collector로 보냅니다.
 
-[`otel-collector` Helm 릴리스](../otel-collector/config/values.yaml)는 Deployment 모드에서 gRPC 4317번과 HTTP 4318번으로 OTLP를 수신합니다. [`k8s_attributes` 프로세서](../otel-collector/mounts/collector.yaml)는 연결의 출발지 IP를 Kubernetes API의 Pod IP와 대조하여 Pod 이름·UID, 네임스페이스, 노드와 워크로드 정보를 붙입니다. Collector는 세 신호를 배치로 묶어 `aspire-otlp.observability.svc.cluster.local:4317`로 내보냅니다.
+[`otel-collector` Helm 릴리스](../otel-collector/config/values.yaml)는 Deployment 모드에서 gRPC 4317번과 HTTP 4318번으로 OTLP를 수신합니다. [`k8s_attributes` 프로세서](../otel-collector/config/values.yaml)는 연결의 출발지 IP를 Kubernetes API의 Pod IP와 대조하여 Pod 이름·UID, 네임스페이스, 노드와 워크로드 정보를 붙입니다. Collector는 세 신호를 배치로 묶어 `aspire-otlp.observability.svc.cluster.local:4317`로 내보냅니다.
+
+Envoy의 `GET`·`HEAD` 중 CSS, 자바스크립트, 이미지, 글꼴 등 [필터에 등록한 확장자](../otel-collector/config/values.yaml)로 끝나는 경로가 200이나 304를 반환하면 Collector가 접근 로그를 버립니다. 실패한 요청의 로그와 트레이스, 메트릭은 이 필터의 영향을 받지 않습니다. 위의 `/robots.txt`는 필터를 통과합니다.
 
 [관측용 NetworkPolicy](../otel-collector/config/network-policy.yaml)는 송신 워크로드에서 Collector로, Collector에서 Aspire로 가는 접속을 허용합니다. 네트워크 정책을 적용하는 CNI가 이 제한을 강제합니다.
 

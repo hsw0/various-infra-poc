@@ -119,44 +119,30 @@ def build_refs(target):
     }
 
 
-def chart_values(name, lab, *, config=ROOT):
-    """Helm receives public settings only, never the generated ACL or client passwords."""
-    values = values_file(name)
-    if name == "otel-collector":
-        values["alternateConfig"] = yaml.safe_load((config / "otel-collector/mounts/collector.yaml").read_bytes())
-        values["extraManifests"] = [read(path) for path in sorted(ROOT.glob("*/config/pod-monitor.yaml"))]
-    if name == "otel-target-allocator":
-        access = ROOT / "otel-collector/config/target-allocator-access.yaml"
-        values["extraObjects"] = list(yaml.safe_load_all(access.read_bytes()))
-    if name == "headlamp":
-        values["hostAliases"] = lab["aliases"]
-        # Keep the cross-namespace route and its optional Service in the same release.
-        values["extraManifests"] = [(GATEWAY / "observability/headlamp.yml").read_text()]
-    if name == "vault":
-        server = values["server"]
-        server["hostAliases"] = [alias for alias in lab["aliases"] if "sso.poc.localhost" in alias["hostnames"]]
-        server["standalone"]["config"] = (ROOT / "vault/config/server.hcl").read_text()
-    if name != "envoy-gateway":
-        return values
+def bind_images(template, lab):
+    for container in template["spec"]["containers"]:
+        name = container["name"]
+        image = lab["images"][name]
+        container["image"] = image
+        container["imagePullPolicy"] = "IfNotPresent" if "@sha256:" in image else "Never"
+        if revision := lab.get("revisions", {}).get(image):
+            template["metadata"].setdefault("annotations", {})[f"poc.localhost/{name}-image"] = revision
+
+
+def gateway_values(lab):
+    values = values_file("envoy-gateway")
     settings = values["config"]["envoyGateway"]
     if lab is None:
         # Install the controller on its own before eg-extension is deployed.
         settings.pop("extensionManager")
     elif "rls" in lab["images"]:
         overlay = values_file("rls")["config"]["envoyGateway"]
-        settings["rateLimit"] = overlay["rateLimit"]
         rls = overlay["provider"]["kubernetes"]["rateLimitDeployment"]
-        image = lab["images"]["rls"]
-        values["global"]["images"]["ratelimit"]["image"] = image
-        tpl = rls["patch"]["value"]["spec"]["template"]
-        container = tpl["spec"]["containers"][0]
-        container["image"] = image
-        if "@sha256:" in image:
-            container["imagePullPolicy"] = "IfNotPresent"
-        if image in lab.get("revisions", {}):
-            tpl["metadata"]["annotations"]["poc.localhost/rls-image"] = lab["revisions"][image]
+        bind_images(rls["patch"]["value"]["spec"]["template"], lab)
+        values["global"]["images"]["ratelimit"]["image"] = lab["images"]["rls"]
+        settings["rateLimit"] = overlay["rateLimit"]
         settings["provider"]["kubernetes"]["rateLimitDeployment"] = rls
-    # The upstream chart mounts its ConfigMap but does not restart the controller on changes.
+    # The chart mounts its ConfigMap but does not restart the controller on changes.
     checksum = hashlib.sha256(json.dumps(values, sort_keys=True).encode()).hexdigest()
     values["deployment"]["pod"]["annotations"]["poc.localhost/controller-config"] = checksum
     return values
@@ -240,14 +226,5 @@ def workload(name, lab, *, directory=False):
             # Recreate it with required projections before running bootstrap.
             for source in volume["projected"]["sources"]:
                 source["clusterTrustBundle"].pop("optional", None)
-    annotations = {}
-    for ct in pod["containers"]:
-        service = ct["name"]
-        ref = lab["images"][service]
-        ct["image"] = ref
-        ct["imagePullPolicy"] = "IfNotPresent" if "@sha256:" in ref else "Never"
-        if ref in lab.get("revisions", {}):
-            annotations[f"poc.localhost/{service}-image"] = lab["revisions"][ref]
-    if annotations:
-        tpl["metadata"].setdefault("annotations", {}).update(annotations)
+    bind_images(tpl, lab)
     return obj

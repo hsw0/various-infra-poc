@@ -63,16 +63,6 @@ def gateway(workloads, config):
     return files
 
 
-def charts(lab, config):
-    files = {}
-    names = [name for name in manifests.GROUPS[lab["target"]] if name in upstream.APP_CHARTS]
-    if "otel-collector" in names:
-        names.append("otel-target-allocator")
-    for name in names:
-        files.update(flux.release(name, manifests.chart_values(name, lab, config=config)))
-    return files
-
-
 def grouper_init(lab):
     # Use exactly the same database, catalog and AD access as an interactive web GSH.
     pod = manifests.workload("grouper-web", lab)["spec"]["template"]["spec"]
@@ -152,12 +142,15 @@ def applications(lab, config, versions, *, unbound=None):
     workloads = manifests.GROUPS[lab["target"]]
     files = {}
     for name in workloads:
-        if name in manifests.WORKLOAD_FILES:
+        if name in upstream.APP_CHARTS:
+            files.update(flux.release(name, lab))
+        elif name in manifests.WORKLOAD_FILES:
             files.update(workload(name, lab, versions, unbound=unbound))
     if lab["target"] == "toolbox":
         return files
     files.update(gateway(workloads, config))
-    files.update(charts(lab, config))
+    if "otel-collector" in workloads:
+        files.update(flux.release("otel-target-allocator"))
     if "mock-metrics" in workloads:
         files.update(metrics())
     return files
@@ -292,7 +285,7 @@ def messaging(lab):
                                 depends=("knative", "rabbitmq-topology", "relay"), wait=True))
     files.update(flux.group("rabbitmq-topology", topology, depends=("rabbitmq-access", "application-secrets"),
                             prune=False, wait=True))
-    files.update(flux.release("knative-operator", manifests.chart_values("knative-operator", lab)))
+    files.update(flux.release("knative-operator"))
     components = [obj for obj in flux.read("knative/config/components.yaml")
                   if serving or obj["kind"] == "KnativeEventing"]
     if "otel-collector" not in workloads:

@@ -110,7 +110,7 @@ def prepare(target):
         paths = sorted((ROOT / "portal/config/crds").glob("*.yaml")) + [ROOT / "gateway/config/crds/gatewayerrorpolicy.yml"]
         files.update(flux.group("crds", flux.read(*paths), prune=False, file="portal-and-gateway"))
         for name in ("cert-manager", "external-secrets"):
-            files.update(flux.release(name, manifests.chart_values(name, None)))
+            files.update(flux.release(name))
     # Resolve the first Secret versions before stamping Pod templates. Otherwise a
     # second start needlessly restarts Postgres and AD as their inputs go from "-" to present.
     prerequisites = ["foundation", "configuration"]
@@ -231,7 +231,7 @@ def install(name):
             sys.exit(f"Missing {', '.join(sorted(missing))}. Run ./start.sh limits first.")
     if name == "envoy-gateway" and lab and "custom-extension" not in lab["images"]:
         lab = None
-    flux.publish(flux.release(name, manifests.chart_values(name, lab)))
+    flux.publish(flux.release(name, lab))
     flux.wait_releases(name)
     if name == "cert-manager":
         flux.publish(plan.certificates())

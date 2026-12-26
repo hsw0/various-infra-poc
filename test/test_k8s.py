@@ -20,6 +20,12 @@ from scripts.k8s.manifests import GROUPS, image_refs, services, workload
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def release_values(name, lab):
+    files = flux.release(name, lab)
+    path = next(path for path in files if path.startswith("resources/"))
+    return json.loads(files[path])["spec"]["values"]
+
+
 def helm_resources(name, values):
     content = subprocess.check_output(
         [
@@ -46,7 +52,7 @@ class NativeResources(unittest.TestCase):
         namespace = "vault"
         self.assertIn("vault", GROUPS[target])
         self.assertEqual(manifests.namespace_for("vault"), namespace)
-        chart = helm_resources("vault", manifests.chart_values("vault", {"aliases": []}))
+        chart = helm_resources("vault", release_values("vault", {"aliases": []}))
         server = next(obj for obj in chart if obj["kind"] == "StatefulSet")
         service = next(obj for obj in chart if obj["kind"] == "Service" and obj["metadata"]["name"] == "vault")
         self.assertEqual(server["metadata"]["name"], "vault")
@@ -213,7 +219,7 @@ class NativeResources(unittest.TestCase):
         self.assertIn({"name": management_port, "containerPort": 80}, broker_container["ports"])
         self.assertEqual(broker_container["startupProbe"]["periodSeconds"], 1)
         for chart in ("headlamp", "vault"):
-            for obj in helm_resources(chart, manifests.chart_values(chart, {"aliases": []})):
+            for obj in helm_resources(chart, release_values(chart, {"aliases": []})):
                 if obj["kind"] == "Service":
                     ports[upstream.CHARTS[chart], obj["metadata"]["name"]] = {p["port"] for p in obj["spec"]["ports"]}
         grants = set()
@@ -600,7 +606,7 @@ class NodeRuntime(unittest.TestCase):
         self.assertLessEqual(cpu(server) + sum(map(cpu, controllers)) + int(request["value"].removesuffix("m")), 100)
 
     def test_flux_keeps_chart_bytes_and_helm_release_identity(self):
-        files = flux.release("cert-manager", manifests.chart_values("cert-manager", None))
+        files = flux.release("cert-manager")
         spec = json.loads(files["resources/gitops/controllers/cert-manager.yaml"])["spec"]
         self.assertEqual(spec["releaseName"], "cert-manager")
         self.assertEqual(spec["targetNamespace"], spec["storageNamespace"])
@@ -609,7 +615,7 @@ class NodeRuntime(unittest.TestCase):
         self.assertEqual(files[chart["chart"].removeprefix("./")], upstream.chart("cert-manager").read_bytes())
         self.assertEqual(spec["driftDetection"]["mode"], "enabled")
         self.assertIn("postRenderers", spec)
-        collector = flux.release("otel-collector", {})
+        collector = flux.release("otel-collector")
         spec = json.loads(collector[flux.directory("otel-collector") + "/otel-collector.yaml"])["spec"]
         for action in ("install", "upgrade"):
             self.assertTrue(spec[action]["disableTakeOwnership"])
@@ -632,7 +638,7 @@ class NodeRuntime(unittest.TestCase):
             publish.assert_called_once()
 
     def test_standalone_headlamp_update_keeps_the_world_dependency(self):
-        files = flux.release("headlamp", manifests.chart_values("headlamp", {"aliases": []}))
+        files = flux.release("headlamp", {"aliases": []})
         spec = yaml.safe_load(files["sync/headlamp.yaml"])["spec"]
         self.assertEqual(spec["dependsOn"], [{"name": "keycloak", "namespace": "keycloak"}])
 
@@ -856,14 +862,14 @@ class KubernetesLab(unittest.TestCase):
         cls.lab = {"target": "all", "images": image_refs("all"), "aliases": [], "portal": True}
         cls.charts = {}
         for name in upstream.CHARTS:
-            rendered = helm_resources(name, manifests.chart_values(name, cls.lab))
+            rendered = helm_resources(name, release_values(name, cls.lab))
             cls.charts[name] = {(o["kind"], o["metadata"]["name"]): o for o in rendered}
 
     def pod_spec(self, name):
         if name in upstream.CHARTS:
             return self.charts[name][manifests.workload_kind(name), name]["spec"]["template"]["spec"]
         if name == "rls":
-            values = manifests.chart_values("envoy-gateway", self.lab)
+            values = manifests.gateway_values(self.lab)
             rls = values["config"]["envoyGateway"]["provider"]["kubernetes"]["rateLimitDeployment"]
             return rls["patch"]["value"]["spec"]["template"]["spec"]
         return workload(name, self.lab)["spec"]["template"]["spec"]
@@ -904,7 +910,7 @@ class KubernetesLab(unittest.TestCase):
     def test_controller_uses_registry_image_for_rls(self):
         refs = images.resolve(manifests.image_refs("limits"))
         lab = {"images": refs, "target": "limits", "aliases": []}
-        values = manifests.chart_values("envoy-gateway", lab)
+        values = manifests.gateway_values(lab)
         config = next(o for o in helm_resources("envoy-gateway", values) if o["kind"] == "ConfigMap")
         provider = yaml.safe_load(config["data"]["envoy-gateway.yaml"])["provider"]["kubernetes"]
         rls = provider["rateLimitDeployment"]
@@ -1237,7 +1243,7 @@ class KubernetesLab(unittest.TestCase):
             self.assertNotIn("gateway.envoyproxy.io/owning-gateway-name", resource["metadata"]["labels"])
         for target in ("core", "limits", "all"):
             lab = dict(self.lab, target=target, images=image_refs(target))
-            values = manifests.chart_values("envoy-gateway", lab)
+            values = manifests.gateway_values(lab)
             config = next(o for o in helm_resources("envoy-gateway", values) if o["kind"] == "ConfigMap")
             settings = yaml.safe_load(config["data"]["envoy-gateway.yaml"])
             self.assertEqual(settings["provider"]["type"], "Kubernetes")
@@ -1392,10 +1398,11 @@ class KubernetesLab(unittest.TestCase):
         hook = chart["Job", "cert-manager-startupapicheck"]
         self.assertEqual(hook["metadata"]["annotations"]["helm.sh/hook"], "post-install,post-upgrade")
 
-    def test_headlamp_chart_uses_user_identity_and_owns_its_route(self):
+    def test_headlamp_route_and_release_share_a_kustomization(self):
         chart = self.charts["headlamp"]
-        self.assertFalse({"ClusterRoleBinding", "Secret"} & {kind for kind, _ in chart})
-        route = chart["HTTPRoute", "headlamp"]
+        self.assertFalse({"ClusterRoleBinding", "Secret", "HTTPRoute"} & {kind for kind, _ in chart})
+        release = flux.release("headlamp", self.lab)
+        route = yaml.safe_load(release[flux.directory("headlamp") + "/gateway/config/observability/headlamp.yml"])
         self.assertEqual(route["metadata"]["namespace"], "poc-gateway")
         (backend,) = route["spec"]["rules"][0]["backendRefs"]
         service = chart["Service", backend["name"]]
@@ -1440,13 +1447,13 @@ class KubernetesLab(unittest.TestCase):
         self.assertIsNone(annotations["prometheus.io/scrape"])
         self.assertFalse(manifests.values_file("envoy-gateway")["crds"]["enabled"])
         self.assertNotIn("deploymentStrategy", manifests.values_file("valkey"))
-        self.assertNotIn("extensionManager", manifests.chart_values("envoy-gateway", None)["config"]["envoyGateway"])
+        self.assertNotIn("extensionManager", manifests.gateway_values(None)["config"]["envoyGateway"])
 
     def test_target_allocator_assigns_declared_pod_monitors(self):
         allocator = self.charts["otel-target-allocator"]
         name = manifests.workload_ref("otel-target-allocator").split("/")[1]
         deployment = allocator["Deployment", name]
-        release = flux.release("otel-target-allocator", manifests.chart_values("otel-target-allocator", self.lab))
+        release = flux.release("otel-target-allocator")
         spec = json.loads(release[flux.directory("otel-target-allocator") + "/otel-target-allocator.yaml"])["spec"]
         patch, = spec["postRenderers"][-1]["kustomize"]["patches"]
         self.assertEqual(patch["target"]["name"], name)
@@ -1456,12 +1463,15 @@ class KubernetesLab(unittest.TestCase):
         service = allocator["Service", name]
         self.assertTrue(service["spec"]["selector"].items() <= deployment["spec"]["template"]["metadata"]["labels"].items())
         allocation = yaml.safe_load(allocator["ConfigMap", name + "-configmap"]["data"]["targetallocator.yaml"])
-        monitor = self.charts["otel-collector"]["PodMonitor", "rabbitmq"]
+        collector = flux.release("otel-collector", self.lab)
+        monitor = yaml.safe_load(collector[flux.directory("otel-collector") + "/rabbitmq/config/pod-monitor.yaml"])
         self.assertEqual(monitor["metadata"]["namespace"], "rabbitmq")
         self.assertEqual(allocation["prometheus_cr"]["pod_monitor_selector"], {})
-        receiver = manifests.chart_values("otel-collector", self.lab)["alternateConfig"]["receivers"]["prometheus"]
+        values = release_values("otel-collector", self.lab)
+        receiver = values["alternateConfig"]["receivers"]["prometheus"]
         self.assertEqual(receiver["target_allocator"]["endpoint"], f"http://{name}.observability.svc.cluster.local")
-        self.assertEqual(manifests.chart_values("otel-collector", {"images": {}})["extraManifests"], [monitor])
+        self.assertNotIn(("PodMonitor", "rabbitmq"), self.charts["otel-collector"])
+        self.assertNotIn(("ClusterRole", "otel-target-allocator"), allocator)
 
     def test_helm_workload_startup_probes_run_every_second(self):
         for name, resources in self.charts.items():

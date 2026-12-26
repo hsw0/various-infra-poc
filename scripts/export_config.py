@@ -31,8 +31,7 @@ def snapshot(parent):
                          tracked(":(glob)keycloak/mounts/realms/world/clients/*.yaml"))
     files.update(tracked(":(glob)gateway/config/routes/*.yml", ":(glob)gateway/config/limits/*.yml",
                          ":(glob)gateway/config/identity/*.yml", ":(glob)gateway/config/errors/*.yml"))
-    files.update(map(Path, ["gateway/config/observability/aspire.yml", "ad/mounts/service-access.sh",
-                            "otel-collector/mounts/collector.yaml"]))
+    files.update(map(Path, ["gateway/config/observability/aspire.yml", "ad/mounts/service-access.sh"]))
     digest = hashlib.sha256()
     parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=parent) as tmp:

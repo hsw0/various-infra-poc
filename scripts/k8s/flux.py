@@ -12,7 +12,7 @@ from pathlib import Path
 
 import yaml
 
-from . import manifests as lab, upstream
+from . import manifests as inputs, upstream
 from .runtime import ASSETS, KUBECTL, ROOT, STATE_DIR
 
 CONFIG = ROOT / "flux/config"
@@ -33,8 +33,8 @@ WORLD_CLIENTS = {"aspire-dashboard", "backstage", "grouper-web", "headlamp", "ra
 def namespace(name):
     if name == "flux-system":
         return name
-    if name in lab.WORKLOAD_FILES or name in upstream.CHARTS:
-        return lab.namespace_for(name)
+    if name in inputs.WORKLOAD_FILES or name in upstream.CHARTS:
+        return inputs.namespace_for(name)
     if name in {"generators", "application-secrets", "catalog-generators", "catalog-secrets"}:
         return "external-secrets"
     if name in {"trust", "certificates"}:
@@ -168,10 +168,11 @@ def bundle(policy, data, file="resources"):
     }
 
 
-def release(name, values):
+def release(name, lab=None):
     """Use the same verified chart bytes, release name and Helm storage on first install and adoption."""
     archive = upstream.chart(name)
     namespace = upstream.CHARTS[name]
+    values = inputs.gateway_values(lab) if name == "envoy-gateway" else inputs.values_file(name)
     strategy = {"name": "RetryOnFailure", "retryInterval": "30s"}
     action = {"crds": "Skip", "strategy": strategy, "disableTakeOwnership": True}
     spec = {
@@ -184,15 +185,32 @@ def release(name, values):
         }},
         "install": action, "upgrade": action, "waitStrategy": {"name": "legacy"},
         "driftDetection": {"mode": "enabled"}, "values": values,
-        "postRenderers": lab.read(CONFIG / "post-renderers.yaml"),
+        "postRenderers": inputs.read(CONFIG / "post-renderers.yaml"),
     }
     if renderer := upstream.PINS[name].get("postRenderers"):
-        spec["postRenderers"].extend(lab.read(ROOT / renderer))
+        spec["postRenderers"].extend(inputs.read(ROOT / renderer))
     if name == "otel-collector":
         spec["dependsOn"] = [{"name": "otel-target-allocator"}]
+    elif name == "headlamp":
+        values["hostAliases"] = lab["aliases"]
+    elif name == "vault":
+        server = values["server"]
+        server["hostAliases"] = [a for a in lab["aliases"] if "sso.poc.localhost" in a["hostnames"]]
+        server["standalone"]["config"] = (ROOT / "vault/config/server.hcl").read_text()
     controller = name in {"cert-manager", "external-secrets"}
     files = group("controllers" if controller else name, [resource("HelmRelease", name, spec)],
                   depends=("crds",) if controller else (), wait=controller or name == "knative-operator", file=name)
+    overlay = ROOT / "flux/releases" / f"{name}.yaml"
+    if overlay.is_file():
+        folder = directory(name)
+        files[f"{folder}/kustomization.yaml"] = overlay.read_bytes()
+        for path in inputs.read(overlay)["resources"]:
+            if f"{folder}/{path}" in files:
+                continue
+            source = ROOT / path
+            if not source.is_relative_to(ROOT) or source.resolve() != source or "config" not in source.parts:
+                raise ValueError(f"Invalid release manifest: {path}")
+            files[f"{folder}/{path}"] = manifests(read(source))
     files["charts/" + archive.name] = archive.read_bytes()
     return files
 
@@ -369,7 +387,7 @@ def bootstrap():
     reset = not (REPO / "HEAD").exists() or not marker.exists() or marker.read_bytes() != cluster
     # The first apply starts Flux. Its own Kustomization then manages the same distribution.
     files = group("flux-system", controllers(), prune=False, wait=True)
-    files.update(group("namespaces", lab.namespaces(), prune=False))
+    files.update(group("namespaces", inputs.namespaces(), prune=False))
     if reset:
         old = os.umask(0o022)
         try:

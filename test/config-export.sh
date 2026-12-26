@@ -20,7 +20,7 @@ config = Path(sys.argv[1]).resolve()
 # CRDs, RBAC and certificates. Catch a missing allowlist entry for a new route.
 gateway = Path("gateway/config")
 policies = {p for p in gateway.glob("*/*.yml") if p.parent.name not in {"controller", "crds", "infrastructure"}}
-policies.remove(gateway / "observability/headlamp.yml")  # Released with the Headlamp Service by Helm.
+policies.remove(gateway / "observability/headlamp.yml")  # Deployed by the Headlamp Kustomization.
 exported = {p.relative_to(config) for p in (config / gateway).rglob("*") if p.is_file()}
 assert policies == exported, policies ^ exported
 assert not (config / "portal/config/crds").exists()
