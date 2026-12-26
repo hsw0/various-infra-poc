@@ -31,10 +31,10 @@
       "source": "b2403b3e2d8e9e625bf268f956d20e7f439a71d06720ff4232c52671fd5f2a7f"
     },
     "relay": {
-      "digest": "sha256:d23511561b0ee3afb574ea12264c0a0f9610c061ad3d34d78cf82c832fef4fa8",
+      "digest": "sha256:81758c70091e85a3dc04f66a529f96285cac9f415cfd2163456c90e711fa02c7",
       "package": "ghcr.io/hsw0/various-infra-poc/relay",
-      "revision": "5470dc08b23dba76bd92935b87fed87bd07c1778",
-      "source": "a9dca069b112391e824ae4301b1380495677e3265024638670acf736576fd4c2"
+      "revision": "a0609fd86ff1f1a906afe7fd1a0706101686c7df",
+      "source": "5ab8d9a7bb85f6c865fe6ec2abbb32e968aad51dacf4d767b603244487cdcde6"
     },
     "rls": {
       "digest": "sha256:c170b291b53e7fb9130c9c833c792be858f434c220f6993e3bcc71b96c424c1e",

@@ -3,12 +3,42 @@ package main
 import (
   "context"
   "encoding/json"
+  "errors"
   "io"
   "net/http"
   "net/http/httptest"
   "strings"
   "testing"
 )
+
+func TestPartialPortalPublish(t *testing.T) {
+  rejected := errors.New("rejected")
+  failed := errors.New("commit failed")
+  events := []workflowEvent{{ID: "first"}, {ID: "rejected"}, {ID: "later"}}
+  for _, commitErr := range []error{nil, failed} {
+    var attempts, commits int
+    var recorded []string
+    err := publishBatch(events, func(e workflowEvent) error {
+      attempts++
+      if e.ID == "rejected" {
+        return rejected
+      }
+      return nil
+    }, func(e workflowEvent) error {
+      recorded = append(recorded, e.ID)
+      return nil
+    }, func() error {
+      commits++
+      return commitErr
+    })
+    if attempts != 2 || commits != 1 || len(recorded) != 1 || recorded[0] != "first" {
+      t.Fatalf("attempts=%d commits=%d recorded=%v", attempts, commits, recorded)
+    }
+    if !errors.Is(err, rejected) || errors.Is(err, failed) != (commitErr != nil) {
+      t.Fatalf("lost publisher or database error: %v", err)
+    }
+  }
+}
 
 func TestPortalNotification(t *testing.T) {
   calls := 0
