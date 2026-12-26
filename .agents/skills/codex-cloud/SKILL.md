@@ -5,11 +5,11 @@ description: Codex Cloud에서 IT 스타트업 인프라 스타터킷을 단일 
 
 # Codex Cloud에서 스타터킷 실행하기
 
-저장소 루트에서 [실행기](../../../poc)를 사용한다. 노드 하나에 앱과 정책을 함께 배포한다. 기본 설정으로 실행하면 [이미지 잠금 파일](../../../k8s/images.lock.json)의 GHCR 다이제스트로 이미지를 받으므로 호스트나 노드에서 앱을 빌드하지 않는다. 호스트의 rootless Docker는 노드 컨테이너와 루프백 포트를 관리한다.
+저장소 루트에서 [실행기](../../../poc)를 사용한다. 앱과 정책은 노드 하나에 함께 배포한다. 기본 설정에서는 [이미지 잠금 파일](../../../k8s/images.lock.json)에 기록된 다이제스트로 GHCR에서 이미지를 받는다. 호스트나 노드에서 앱을 빌드할 필요가 없다. 호스트의 rootless Docker는 노드 컨테이너와 루프백 포트를 관리한다.
 
 ## 시작 전 확인
 
-루트의 기본 실행 환경은 로컬 PC용 kind다. Codex Cloud에서는 아래 환경 변수를 먼저 지정한다. 도구 호출마다 새 셸을 쓰면 명령 앞에 `POC_PROVIDER=codex-cloud`를 매번 붙인다.
+기본 실행 환경은 로컬 PC용 kind다. Codex Cloud에서는 먼저 아래 환경 변수를 설정한다. 도구를 호출할 때마다 새 셸을 쓰면 각 명령 앞에 `POC_PROVIDER=codex-cloud`를 붙인다.
 
 ```bash
 export POC_PROVIDER=codex-cloud
@@ -19,7 +19,7 @@ bash .agents/skills/codex-cloud/scripts/probe.sh
 
 Linux x86-64, UID 1000, rootless Docker와 `/dev/fuse`가 필요하다. 호스트에 kubeconfig나 kubectl을 설치할 필요는 없다. 배포 전에 [Kubernetes 매니페스트와 Helm values](../../../k8s/README.md)를 확인한다. 처음 실행할 때 지정된 버전의 Helm과 공식 차트를 내려받는다.
 
-**Codex 도구에서 Cloud 기동 명령을 실행할 때**는 먼저 `test -c /dev/fuse`로 현재 셸의 장치를 확인한다. bwrap이 장치를 가렸거나 실행기가 `/dev/fuse` 요구사항을 출력하면, `exec_command`의 `sandbox_permissions: "require_escalated"`로 같은 읽기 전용 검사를 바로 재시도한다. [도구 호출 예시](references/infra-troubleshooting.md#fuse)를 참고한다. 호스트에 장치가 있으면 원래의 `POC_PROVIDER=codex-cloud ./poc up …` 또는 `./start.sh …` 명령에도 같은 실행 옵션을 적용한다. kind의 cgroup 위임 오류는 Cloud용 k3s 기동과 별개다.
+**Cloud 노드를 시작하기 전에** `test -c /dev/fuse`로 현재 셸에서 장치가 보이는지 확인한다. 샌드박스에서 장치가 보이지 않을 때는 [FUSE 점검 절차](references/infra-troubleshooting.md#fuse)에 따라 호스트와 셸을 구분해 확인한다. kind에서만 발생한 cgroup 위임 오류는 k3s의 실행 조건과 별개다.
 
 노드 이름과 데이터 볼륨은 체크아웃의 절대 경로에 따라 정해진다. 다른 세션이 포트를 사용 중인지 확인한다. 같은 경로에서 다시 실행하면 이름이 `-k3s-data-v5`로 끝나는 볼륨을 재사용한다. 로컬 프로비저너가 이 볼륨 안에 PVC 데이터를 보관한다. 이전 형식의 볼륨은 자동으로 옮기지 않으며 새 CA가 필요하다. 암호와 토큰, 관리자 설정, 전체 빌드 로그는 채팅이나 Git에 올리지 않는다.
 
