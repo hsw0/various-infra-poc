@@ -98,7 +98,8 @@ def manifests(objects):
         if obj["kind"].endswith("List"):
             documents.append(manifests(obj["items"]))
         elif obj["kind"] == "Secret" and not (
-            obj.keys() <= {"apiVersion", "kind", "metadata", "data", "stringData"}
+            obj.keys() <= {"apiVersion", "kind", "metadata", "data", "stringData", "immutable"}
+            and isinstance(obj.get("immutable", False), bool)
             and obj["metadata"].keys() <= {"name", "namespace", "labels"}
             and obj.get("stringData", {}).keys() <= {"username", "uri", "port", "caSecretName"}
             and all(re.fullmatch(r"\${[A-Z][A-Z0-9_]*}", v) for v in obj.get("data", {}).values())

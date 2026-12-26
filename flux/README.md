@@ -33,7 +33,7 @@ Grouper 웹을 처음 설치하거나 노드를 다시 시작할 때는 `grouper
 
 Flux의 `keycloak` Kustomization은 서버와 [초기화 Job](../keycloak/config/init-realm.yaml)을 함께 배포합니다. Job은 서버가 응답하면 `world`를 설정하고 공개 OIDC 발급자를 확인합니다. 두 리소스가 모두 준비되면 `keycloak`이 Ready가 됩니다. 그 뒤에 SCIM 관리 UI 등 [로그인 연동 앱](../scripts/k8s/flux.py)이 배포됩니다. 발급자 확인에 필요한 Gateway와 AD 식별자를 준비하는 Grouper는 먼저 시작할 수 있습니다.
 
-[기동 스크립트](../start.sh)는 공개 CA 게시와 API 서버 인증 설정, AD 권한 위임과 키탭 전달, Keycloak의 LDAP·앱 연동, Grouper 검증과 카탈로그 승인을 순서대로 조율합니다. 첫 로그인에 필요한 앱 권한은 Grouper가 AD 그룹에 반영할 때까지 기다립니다. 공개 ConfigMap과 라우트는 검증 후 Git을 거쳐 배포합니다. OpenBao의 봉인 키는 기존 볼륨과 쌍을 이루므로 [별도로 생성하고 보존합니다](../vault/README.md).
+[기동 스크립트](../start.sh)는 공개 CA 게시와 API 서버 인증 설정, AD 권한 위임과 키탭 전달, Keycloak의 LDAP·앱 연동, Grouper 검증과 카탈로그 승인을 순서대로 조율합니다. 첫 로그인에 필요한 앱 권한은 Grouper가 AD 그룹에 반영할 때까지 기다립니다. 공개 ConfigMap과 라우트는 검증 후 Git을 거쳐 배포합니다. OpenBao의 [봉인 키](../vault/README.md)는 전용 ESO 생성기로 발급하며 Flux가 기존 키를 덮어쓰지 않습니다.
 
 ## 상태와 정리
 

@@ -438,11 +438,22 @@ class NodeRuntime(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "CRD"):
             flux.group("tests", json.dumps(plaintext).encode())
 
-    def test_openbao_does_not_replace_a_lost_seal_on_a_populated_volume(self):
-        with (patch.object(engine, "output", side_effect=["", "persistentvolumeclaim/data-vault-0"]),
-              patch.object(engine, "run") as create, self.assertRaisesRegex(SystemExit, "Restore.*vault-seal")):
-            engine.prepare_openbao()
-        create.assert_not_called()
+    def test_openbao_seal_is_generated_in_cluster_and_kept_out_of_git(self):
+        generator, binding = manifests.documents("vault/config/external-secrets.yaml")
+        self.assertEqual(generator["spec"]["length"], 32)
+        self.assertEqual(generator["spec"]["encoding"], "base64")
+        source = binding["spec"]
+        self.assertEqual(source["refreshPolicy"], "CreatedOnce")
+        self.assertEqual(source["target"]["creationPolicy"], "Orphan")
+        self.assertTrue(source["target"]["immutable"])
+        files = flux.application_secrets()
+        policy = json.loads(files["sync/application-secrets.yaml"])["spec"]
+        self.assertIn({"kind": "Secret", "name": "vault-seal"}, policy["postBuild"]["substituteFrom"])
+        secrets = yaml.safe_load_all(files[flux.directory("application-secrets") + "/resources.yaml"])
+        seal, = [obj for obj in secrets if obj["metadata"]["namespace"] == "vault"]
+        self.assertEqual(seal["data"], {"key": "${VAULT_SEAL}"})
+        self.assertEqual(seal["metadata"]["labels"]["kustomize.toolkit.fluxcd.io/ssa"], "IfNotPresent")
+        self.assertTrue(seal["immutable"])
 
     def test_rabbitmq_gets_only_the_public_root_from_flux(self):
         cert = "-----BEGIN CERTIFICATE-----\nYWJj\n-----END CERTIFICATE-----\n"

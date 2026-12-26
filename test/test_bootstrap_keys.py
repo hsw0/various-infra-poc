@@ -69,6 +69,8 @@ class SharedKeys(unittest.TestCase):
         source.update(binding["spec"]["target"]["template"]["data"])
         users, _ = manifests.documents("rabbitmq/config/external-secrets.yaml")
         source.update(users["spec"]["secretKeys"])
+        seal, _ = manifests.documents("vault/config/external-secrets.yaml")
+        source.update(seal["spec"]["secretKeys"])
         refs = set()
         paths = list(flux.ROOT.glob("*/config/credentials.yaml")) + ["keycloak/config/vault.yaml"]
         for obj in manifests.documents(*paths):

@@ -19,7 +19,13 @@
 
 공식 이미지에 들어 있는 플러그인 파일의 권한은 `0644`입니다. Kubernetes 이미지 볼륨은 읽기 전용이므로 초기화 컨테이너가 이 파일들을 `emptyDir`로 복사해 `0555`로 바꿉니다. 서버는 이 디렉터리를 읽기 전용으로 마운트합니다.
 
-자동 언실 키는 `vault` 네임스페이스의 `vault-seal` Secret에 있고 Raft 데이터는 `data-vault-0` PVC에 있습니다. 복구 시 둘을 함께 복원해야 합니다. 기존 PVC가 있고 키가 사라졌으면 기동이 중지됩니다. 이전 `openbao` 네임스페이스에서 전환하면 `vault`에 새 금고가 만들어집니다. 선언적 초기화는 최초 한 번 실행되고 초기 root 토큰을 폐기합니다. OpenBao의 OIDC 클라이언트 비밀은 `RENEW_POC_KEYS` 일괄 갱신에서 제외합니다. 이 비밀을 바꿀 때는 관리자 세션에서 Keycloak과 OpenBao의 OIDC 설정을 함께 갱신합니다.
+## 봉인 키와 Raft 데이터
+
+[ESO](config/external-secrets.yaml)가 `external-secrets/vault-seal`에 32바이트 봉인 키를 생성합니다. [Flux](../flux/sync/application-secrets.yaml)가 이 키를 [`vault/vault-seal`](config/credentials.yaml)에 전달합니다. 두 Secret은 모두 변경할 수 없습니다. Flux는 기존 키를 덮어쓰지 않습니다. 전달용 Secret만 지워지면 원본에서 다시 만듭니다. 키는 Git에 넣지 않습니다.
+
+Raft 데이터는 `data-vault-0` PVC에 있습니다. 복구하려면 볼륨과 원래 봉인 키가 모두 필요합니다. ESO 원본을 삭제하면 새 값이 생성될 수 있습니다. 이때는 `vault/vault-seal`을 보존하고 같은 키로 원본을 복원하세요. 두 사본과 백업을 모두 잃으면 새 키로 이전 데이터를 열 수 없습니다. 시작할 때 PVC가 있는지는 따로 확인하지 않습니다.
+
+OpenBao는 선언적 초기화를 한 번만 실행하고 초기 root 토큰을 폐기합니다. OpenBao의 OIDC 클라이언트 비밀은 `RENEW_POC_KEYS` 일괄 갱신에서 제외합니다. 이 비밀을 바꿀 때는 관리자 세션에서 Keycloak과 OpenBao의 OIDC 설정을 함께 갱신합니다.
 
 ```sh
 ./poc kubectl -n vault exec vault-0 -- bao status

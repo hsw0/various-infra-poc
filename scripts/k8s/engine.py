@@ -130,9 +130,6 @@ def prepare(target):
         "aliases": manifests.host_aliases(ips),
         "revisions": revisions,
     }
-    if "vault" in workloads:
-        # Generate the immutable seal before the StatefulSet can claim a new volume.
-        prepare_openbao()
     if "grouper-worker" in workloads:
         ready = output([*KUBECTL, "-n", "grouper", "get", "deploy/grouper-worker", "deploy/grouper-web",
                         "--ignore-not-found", "-o", "jsonpath={.items[*].status.readyReplicas}"])
@@ -187,16 +184,6 @@ def helm(*args, **kwargs):
     binary = upstream.helm(f"linux-{node_arch()}")
     env = [f"KUBECONFIG={KUBECONFIG}", "HELM_PLUGINS=/opt/poc/helm-plugins"]
     run([*EXEC, "env", *env, "/opt/poc/" + binary.name, *args], **kwargs)
-
-
-def prepare_openbao():
-    kube = workload_kube("vault")
-    if not output([*kube, "get", "secret/vault-seal", "--ignore-not-found", "-o", "name"]):
-        if output([*kube, "get", "pvc/data-vault-0", "--ignore-not-found", "-o", "name"]):
-            sys.exit("Restore the original vault-seal Secret for the existing OpenBao volume.")
-        secret = manifests.resource("Secret", "vault-seal", namespace="vault", immutable=True,
-                                    data={"key": base64.b64encode(secrets.token_bytes(32)).decode()})
-        run([*kube, "create", "-f", "-"], input=json.dumps(secret).encode())
 
 
 def public_ca(issuer, bundle):
