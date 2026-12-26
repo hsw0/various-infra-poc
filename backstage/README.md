@@ -1,21 +1,20 @@
 # Backstage 직원 포털 설치와 개발
 
-직원이 도구를 신청하는 화면과 담당자가 승인하는 화면은 [직원 포털 사용법](../docs/portal.md)에서 확인할 수 있습니다.
-여기서는 포털을 처음 실행하는 절차와 화면·플러그인·이미지를 수정할 때 확인할 파일을 소개합니다.
-로그인과 권한은 [Backstage 설정과 운영](../docs/backstage-configuration.md), 서비스별 신청 규칙은 [권한 신청과 승인](../docs/workflows.md)에서 확인합니다.
+포털을 처음 실행하거나 화면·플러그인·이미지를 수정할 때 이 문서에서 필요한 절차와 파일을 찾을 수 있습니다.
+직원의 도구 신청 화면과 담당자의 승인 화면은 [직원 포털 사용법](../docs/portal.md)을 참고하세요.
+로그인과 권한은 [Backstage 설정과 운영](../docs/backstage-configuration.md)에서, 서비스별 신청 규칙은 [권한 신청과 승인](../docs/workflows.md)에서 설명합니다.
 
 ## 포털을 시작합니다
 
-저장소 루트에서 아래 명령을 실행합니다. 처음 실행하면 [시작 스크립트](../start.sh)가 AD, Keycloak, PostgreSQL, Grouper와 실습용 SCIM을 함께 준비합니다.
+먼저 [실행 조건](../docs/setup.md#첫-실행)을 확인하고 저장소 루트에서 아래 명령을 실행합니다. 처음 실행하면 [시작 스크립트](../start.sh)가 AD, Keycloak, PostgreSQL, Grouper와 실습용 SCIM을 함께 준비합니다.
 누구나 실습 계정으로 로그인할 수 있으므로 개인용 환경에서만 실행하세요.
 
 ```sh
 ./start.sh backstage
 ```
 
-실행 조건과 인증서 설치는 [첫 실행](../docs/setup.md#첫-실행)을 참고합니다.
-`Ready: backstage`가 표시되고 명령이 끝나면 [로컬 계정과 TLS](../docs/setup.md#로컬-계정과-tls)를 확인하고 [업무 도구](https://backstage.poc.localhost:8443/grouper)를 엽니다.
-시작 도중 멈추면 어느 단계에서 오류가 났는지 확인합니다. 이미지 준비가 끝났는데도 포털이 열리지 않으면 [Backstage 로그와 서버 응답](../docs/setup.md#backstage가-열리지-않을-때)을 확인하세요.
+마지막 줄이 `Ready:`로 시작하고 `(backstage)`로 끝나면 [실습용 CA를 등록](../docs/setup.md#로컬-계정과-tls)한 뒤 [업무 도구](https://backstage.poc.localhost:8443/grouper)를 엽니다.
+시작 도중 멈추면 마지막으로 표시된 단계에서 오류를 찾으세요. 이미지 준비가 끝났는데도 포털이 열리지 않으면 [Backstage 로그와 서버 응답](../docs/setup.md#backstage가-열리지-않을-때)을 확인하세요.
 
 ## 수정할 곳을 찾습니다
 
@@ -26,7 +25,7 @@
 | 도구 카드, 권한 선택, 신청서 | [서비스 목록](image/src/plugins/grouper/src/catalog.jsx)과 [신청·승인 대화 상자](image/src/plugins/grouper/src/requests.jsx) |
 | 내 신청, 승인함, 좌석 배정 | [업무 화면](image/src/plugins/grouper/src/activity.jsx)과 [사용 중·반영 중 등 상태 판정](image/src/plugins/grouper/src/services.mjs) |
 | 개인 설정의 내 프로필과 서비스 목록의 동료 프로필 | [앱 확장](image/src/packages/app/src/modules/profiles.tsx), [공통 프로필 카드](image/src/plugins/grouper/src/profile.jsx), [동료 조회 API](image/src/plugins/grouper-backend/src/profile.ts)와 [화면별 조회 범위](../docs/backstage-configuration.md#본인과-동료의-프로필-조회) |
-| 첫 화면, 메뉴, 검색·알림 번역 | [앱 등록](image/src/packages/app/src/App.tsx)과 [화면 구성](../docs/backstage-configuration.md#화면과-메뉴를-바꾸려면) |
+| 첫 화면, 메뉴, 표 안의 검색과 알림 번역 | [앱 등록](image/src/packages/app/src/App.tsx), [사이드바](image/src/packages/app/src/modules/nav/Sidebar.tsx), [번역](image/src/packages/app/src/modules/portalMessages.ts), [화면 구성](../docs/backstage-configuration.md#화면과-메뉴를-바꾸려면) |
 | 사용자 인증과 신청 API | [로그인 모듈](image/src/plugins/app-module-keycloak/src/index.tsx), [그룹 백엔드](image/src/plugins/grouper-backend/src/index.ts), [OpenAPI 명세](image/src/examples/api/grouper.yaml) |
 | 카탈로그의 API 명세와 시험 요청 | [API 목록](mounts/examples/catalog.yaml)과 [Scalar 연동](../docs/backstage-configuration.md#api-문서와-요청-시험) |
 
@@ -35,7 +34,7 @@
 
 ## 이미지 빌드와 캐시
 
-`./poc build backstage`로 포털과 포털 실행에 필요한 서비스의 이미지를 빌드합니다. 노드에서 직접 빌드한 이미지를 적용하려면 `POC_PREBUILT=1 ./start.sh backstage`를 실행합니다.
+`./poc build backstage`로 포털과 실행에 필요한 서비스의 이미지를 함께 빌드합니다. 이 이미지를 다시 빌드하지 않고 바로 쓰려면 `POC_PREBUILT=1 ./start.sh backstage`를 실행합니다.
 [Dockerfile](image/Dockerfile)에서는 빌드를 여러 단계로 나눴습니다. 의존성은 그대로 두고 화면만 수정하면 전체 패키지를 다시 설치하지 않습니다.
 
 | 단계 | 작업과 캐시가 바뀌는 조건 |
@@ -59,5 +58,5 @@
 
 1. [앱 타입과 설정 검사](../docs/backstage-configuration.md#변경-후-다시-확인하기)를 실행합니다. 앱의 TypeScript 6.0.3과 브라우저 테스트의 TypeScript 7.1.2는 서로 다른 설정을 사용합니다.
 2. [테스트 패키지를 준비](../docs/testing.md#서비스-기동-없이-실행하는-회귀-테스트)하고 `test` 디렉터리에서 `pnpm test`로 테스트 코드의 타입과 포털 상태·알림 처리를 확인합니다.
-3. 저장소 루트로 돌아와 포털을 시작하고 [브라우저를 준비](../docs/testing.md#브라우저)한 뒤 `node test/backstage-smoke.ts alice`로 로그인, 내 프로필, 서비스 목록과 API 조회를 확인합니다. [API 문서](../docs/backstage-configuration.md#api-문서와-요청-시험)에서 본인과 동료의 프로필을 비교하고 관리자 권한을 바꿨다면 Keycloak 조회 결과도 대조합니다.
+3. 저장소 루트로 돌아와 포털을 시작하고 [브라우저를 준비](../docs/testing.md#브라우저)합니다. `node test/backstage-smoke.ts alice`로 로그인한 뒤 내 프로필, 서비스 목록과 API를 조회할 수 있는지 확인합니다. [API 문서](../docs/backstage-configuration.md#api-문서와-요청-시험)에서 본인과 동료의 프로필을 비교합니다. 관리자 권한을 바꿨다면 Keycloak 조회 결과도 대조합니다.
 4. 신청이나 배정까지 변경했다면 [별도 실습 환경에서 승인과 반납](../docs/testing.md#브라우저에서-신청과-운영자-화면-확인하기)을 확인합니다. 이 검사를 실행하면 실습 이력이 실제로 남습니다.
