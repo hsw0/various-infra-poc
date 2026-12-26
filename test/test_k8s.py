@@ -982,7 +982,7 @@ class KubernetesLab(unittest.TestCase):
             if svc["metadata"]["name"] in {"rls", "envoy-gateway-admin"}:
                 self.assertEqual(svc["metadata"]["namespace"], ns)
 
-    def test_password_generator_is_scoped_and_uses_separate_crds(self):
+    def test_external_secrets_watches_all_namespaces_and_uses_separate_crds(self):
         crds = list(yaml.safe_load_all(upstream.generator_crds()))
         self.assertCountEqual([o["metadata"]["name"] for o in crds], [
             "externalsecrets.external-secrets.io", "passwords.generators.external-secrets.io",
@@ -990,14 +990,16 @@ class KubernetesLab(unittest.TestCase):
         ])
         name = "external-secrets"
         chart = self.charts[name]
-        for (kind, _), obj in chart.items():
-            self.assertNotIn(kind, {"ClusterRole", "ClusterRoleBinding", "CustomResourceDefinition"})
-            self.assertEqual(obj["metadata"]["namespace"], name)
-        rules = chart["Role", "external-secrets-controller"]["rules"]
-        self.assertFalse(any("serviceaccounts/token" in r["resources"] for r in rules))
+        self.assertNotIn("CustomResourceDefinition", {kind for kind, _ in chart})
         pod = self.pod_spec(name)
+        binding = chart["ClusterRoleBinding", "external-secrets-controller"]
+        self.assertEqual(binding["subjects"], [
+            {"kind": "ServiceAccount", "name": pod["serviceAccountName"], "namespace": name},
+        ])
+        rules = chart["ClusterRole", binding["roleRef"]["name"]]["rules"]
+        self.assertFalse(any("serviceaccounts/token" in r["resources"] for r in rules))
         container, = pod["containers"]
-        self.assertIn("--namespace=external-secrets", container["args"])
+        self.assertFalse(any(arg.startswith("--namespace") for arg in container["args"]))
         self.assertIn("--enable-secret-store-reconciler=false", container["args"])
         self.assertRegex(container["image"], r"@sha256:[a-f0-9]{64}$")
         resources = {

@@ -80,7 +80,9 @@ Valkey는 공식 차트의 단일 노드 기본값을 따릅니다.
 
 ## 공유 키와 인증 정보
 
-[External Secrets Operator](../external-secrets/config/values.yaml)는 `external-secrets` 네임스페이스에서만 실행합니다. 공식 차트에서 `ExternalSecret`, `Password`, `GeneratorState` CRD를 먼저 설치한 후 컨트롤러를 설치합니다. AWS 계정이나 SecretStore가 필요하지 않습니다. 컨트롤러에는 이 네임스페이스의 Role만 부여합니다.
+[External Secrets Operator](../external-secrets/config/values.yaml)는 `external-secrets`에 설치합니다. 컨트롤러는 모든 네임스페이스의 `ExternalSecret`을 감시합니다. `kube-system`을 포함한 모든 네임스페이스에서 Secret을 조회·생성·변경·삭제할 수 있습니다. ESO 3.0.0은 감시 범위에서 특정 네임스페이스만 제외하는 선택자를 지원하지 않습니다.
+
+공유 키와 앱별 자격 증명의 생성기는 `external-secrets`에 둡니다. 공식 차트에서 `ExternalSecret`, `Password`, `GeneratorState` CRD를 먼저 설치한 후 컨트롤러를 설치합니다. AWS 계정이나 SecretStore가 필요하지 않습니다.
 
 - [Password 생성기](../external-secrets/config/generators.yaml)가 `runtime-keys`에 서로 다른 비밀값 9개를 발급합니다. Backstage와 Grouper의 OIDC 클라이언트, Backstage 세션, SCIM 커서와 Valkey 계정 다섯 개에 하나씩 씁니다. `CreatedOnce` 정책으로 다시 기동해도 같은 Secret을 사용합니다.
 - [Toolbox](../bootstrap/kube.py)는 Gateway의 로컬 앱과 카탈로그에 등록한 앱마다 `OnChange` 정책의 ExternalSecret을 만듭니다. OIDC 클라이언트 비밀값은 [명시적으로 갱신](../docs/poc-infra.md#인증서와-키-갱신)할 수 있습니다. 아직 심사 중인 앱은 승인 후에만 Keycloak에 게시합니다.
@@ -155,7 +157,7 @@ Samba는 POSIX ACL을 지원하는 스토리지가 필요합니다. PostgreSQL�
 - [고정한 원본](upstream.yaml)에서 Gateway API v1.7.1의 실험 채널 CRD 14개와 검증 정책 2개를 적용합니다. Envoy Gateway v1.10.1에서는 CRD 8개를 적용합니다. 각 명령은 해당 묶음의 CRD가 모두 `Established` 상태가 될 때까지 기다립니다.
 - [gateway-helm](../gateway/config/controller/values.yml)은 `crds.enabled: false`와 `--skip-crds`로 컨트롤러를 설치합니다. 실습을 시작하면 오류 확장을 연결합니다. 부하 시험이 포함된 묶음에는 [RLS 설정](../gateway/config/controller/values-limits.yml)도 적용합니다.
 - `./poc install cert-manager-crds`는 공식 릴리스 v1.22.0의 CRD 6개를 설치합니다. `./poc install cert-manager`는 [공식 Helm 차트](../cert-manager/config/values.yaml)를 설치하고 웹훅이 준비되면 [실습용 CA](../cert-manager/config/ca.yaml)를 만듭니다. EG만 단독으로 설치할 때는 두 단계를 생략할 수 있습니다.
-- `./poc install external-secrets-crds`는 공식 차트 3.0.0에서 Password 생성기에 필요한 CRD 3개를 추출해 설치합니다. `./poc install external-secrets`는 [네임스페이스 범위로 제한한 컨트롤러](../external-secrets/config/values.yaml)를 설치합니다.
+- `./poc install external-secrets-crds`는 공식 차트 3.0.0에서 Password 생성기에 필요한 CRD 3개를 추출해 설치합니다. `./poc install external-secrets`는 [컨트롤러](../external-secrets/config/values.yaml)를 설치합니다.
 - `./poc up dashboards`는 [Headlamp 공식 차트](https://headlamp.dev/docs/latest/installation/in-cluster/#using-helm) 0.46.0을 설치합니다. Keycloak 주소를 클러스터 안에서 찾을 수 있도록 [차트 설정](../headlamp/config/values.yaml)에 Gateway의 IP를 추가합니다. 같은 릴리스에 포함된 [HTTPRoute](../gateway/config/observability/headlamp.yml)는 Service의 80번 포트를 거쳐 Pod의 4466번 포트로 연결됩니다. 차트 설정이나 이 경로를 수정했다면 `./poc install headlamp`로 다시 적용합니다.
 - `./poc up limits`는 사용자별 암호를 준비한 뒤 [Valkey 차트 1.1.1](../valkey/config/values.yaml)을 설치합니다. [접근 권한](../docs/poc-infra.md#valkey-영속화)은 차트의 `auth.aclUsers`에서 설정합니다. 설정을 다시 적용할 때는 `./poc install valkey`를 사용합니다. 데이터는 `poc-gateway`의 `valkey-data` PVC에 남습니다.
 - `./poc helm list`는 모든 네임스페이스의 릴리스를 표시합니다. 개별 릴리스는 목록의 이름과 네임스페이스로 조회하세요. 예를 들어 `./poc helm status envoy-gateway -n envoygateway-system`을 실행합니다.

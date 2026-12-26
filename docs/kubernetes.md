@@ -12,7 +12,7 @@
 
 - `ClusterTrustBundle` API를 지원하고 공개 인증서를 Pod의 볼륨에 투영할 수 있는지 확인합니다. [인증 설정](../k8s/config/authentication.yaml)에 지정한 Keycloak 발급자 주소와 CA를 API 서버에 등록하고 Keycloak에서 ServiceAccount 토큰 발급자의 JWKS에 접근할 수 있도록 설정해야 합니다.
 - [공개 파일 목록](../scripts/export-config.sh)을 기준으로 Pod 템플릿의 `configMap.items`에 맞춰 설정을 준비합니다. 앱 이미지의 `localhost/` 참조에는 [GHCR 다이제스트](../k8s/images.lock.json)를 적용합니다. 서비스에 필요한 계정과 Secret도 준비합니다.
-- 실습과 같은 키 발급 과정을 쓰려면 [External Secrets Operator의 CRD 세 개와 컨트롤러](../k8s/README.md#공유-키와-인증-정보)를 먼저 설치합니다. 기존 비밀 관리 시스템이 있다면 각 앱이 참조하는 Secret을 해당 앱의 네임스페이스에 만듭니다.
+- 실습과 같은 키 발급 과정을 쓰려면 [External Secrets Operator의 CRD 세 개와 컨트롤러](../k8s/README.md#공유-키와-인증-정보)를 먼저 설치합니다. 실습용 ESO는 `kube-system`을 포함한 모든 네임스페이스의 Secret을 읽고 쓸 수 있습니다. 공유 클러스터에서는 감시 대상과 권한을 제한하세요. 기존 비밀 관리 시스템이 있다면 각 앱이 참조하는 Secret을 해당 앱의 네임스페이스에 만듭니다.
 - `kubectl get storageclass`로 기본 StorageClass를 확인합니다. [앱별 PVC 목록](../k8s/README.md#영속-데이터)을 보고 용량과 보존 정책을 정합니다. Samba용 볼륨은 POSIX ACL을 지원해야 합니다.
 - [노드 경로](../k8s/README.md#노드에-남은-경로)는 확장 소켓과 메트릭 실험의 실시간 공유 파일에만 씁니다. 노드가 여러 대라면 그 경로를 공유하는 Pod를 한 노드에 배치하세요.
 - [진입점 Service](../gateway/config/infrastructure/services.yml)의 HTTPS NodePort는 TCP와 UDP를 함께 사용합니다. kind의 `extraPortMappings`를 쓴다면 TCP와 UDP 모두 노드의 30443번 포트와 호스트의 `127.0.0.1:8443`을 연결합니다.
