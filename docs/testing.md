@@ -79,6 +79,7 @@ PC에서 실행할 테스트 명령 앞에 `./poc run`을 붙이세요. 실행�
 uv run --frozen --package bootstrap python -m unittest discover -s test -p 'test_*.py'
 bash test/start-progress.sh
 bash test/config-export.sh
+bash test/portal-state.sh
 go test slack-relay/image/src/main.go slack-relay/image/src/main_test.go
 (cd loadshed/image && go test ./...)
 ```
@@ -90,6 +91,7 @@ go test slack-relay/image/src/main.go slack-relay/image/src/main_test.go
 | [Backstage 동료 프로필](../test/portal-profile.test.ts) | 사내 아이디 하나만 허용하고 [동료에게 표시할 항목](backstage-configuration.md#본인과-동료의-프로필-조회)만 반환합니다. 서비스 계정이 하나도 없는 경우와 조회 실패를 구분합니다. |
 | Backstage 알림 | 알림을 보내거나 발송 기록을 저장하지 못해도 다른 수신자에게는 알림을 전달합니다. 실패한 작업은 다음 실행 때 다시 시도합니다. |
 | 시작과 내보내기 | 모의 엔진에서 시작 순서와 오류가 난 단계를 확인합니다. 설정 내보내기 검사에서는 워크로드별 마운트를 점검하고 사본에서 비공개 파일이 제외되는지 확인합니다. |
+| [포털 복구 전후 비교](../test/portal-state.sh) | 승인자나 SCIM 연결, 직원과 그룹의 식별자, 좌석 내역이 바뀌면 차이를 감지합니다. 같은 내용으로 리소스를 다시 만들어 UID만 달라지면 같은 상태로 봅니다. |
 | Go | 모의 Slack API로 알림 중계기의 중복 처리와 전송 오류를 검사합니다. RLS의 검사 대상은 [부하 차단 정책](load-shedding.md)입니다. |
 
 셸 파일이나 편집 규칙을 바꿨다면 각 도구를 설치한 환경에서 다음 검사도 실행합니다. `shfmt -d`는 변경이 필요한 부분을 출력합니다.

@@ -16,9 +16,10 @@ digest() {
 }
 
 if [[ $1 == file ]]; then
-  read_service toolbox sha256sum /run/configmaps/portal/{components,permissions}.yaml | digest file
+  read_service toolbox sha256sum /run/configmaps/portal/{components,permissions,scim-connections}.yaml | digest file
 else
-  read_service toolbox kubectl -n portal get components.portal.syscall.io,accesspolicies.portal.syscall.io -o json |
+  read_service toolbox kubectl -n portal get \
+    components.portal.syscall.io,accesspolicies.portal.syscall.io,scimconnections.portal.syscall.io -o json |
     jq -ceS '.items | select(any(.kind == "Component") and any(.kind == "AccessPolicy"))
       | map({kind, name: .metadata.name, spec}) | sort_by(.kind, .name)' |
     digest cluster

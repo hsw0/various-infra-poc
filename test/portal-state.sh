@@ -6,12 +6,17 @@ fixture_engine() {
   [[ $1 == exec && $2 == -T ]] || return 1
   shift 2
   case "$*" in
-    'toolbox sha256sum '*) echo fixture-file ;;
+    'toolbox sha256sum '*)
+      [[ $* == *'/run/configmaps/portal/scim-connections.yaml'* ]] || return 1
+      echo "fixture-file ${endpoint:-sample-url}"
+      ;;
     'toolbox kubectl -n portal get '*)
+      [[ $* == *scimconnections.portal.syscall.io* ]] || return 1
       if [[ ${empty:-} == yes ]]; then echo '{"items":[]}'; return; fi
       printf '{"items":[{"kind":"Component","metadata":{"name":"vpn","uid":"%s"},"spec":{}},
-        {"kind":"AccessPolicy","metadata":{"name":"vpn"},"spec":{"approvers":["%s"]}}]}' \
-        "${uid:-first}" "${reviewer:-sample-reviewer}"
+        {"kind":"AccessPolicy","metadata":{"name":"vpn"},"spec":{"approvers":["%s"]}},
+        {"kind":"ScimConnection","metadata":{"name":"vpn"},"spec":{"baseUrl":"%s"}}]}' \
+        "${uid:-first}" "${reviewer:-sample-reviewer}" "${endpoint:-sample-url}"
       ;;
     'ad ldbsearch '*)
       [[ $* == *" sAMAccountName objectSid objectGUID mS-DS-ConsistencyGuid" ]] || return 1
@@ -42,7 +47,9 @@ changed=$(seat=changed state cluster)
 [[ $changed != "$baseline" ]]
 [[ $(person=other state cluster) != "$baseline" ]]
 [[ $(group=other state cluster) != "$baseline" ]]
-[[ $(state file) == file* ]]
+[[ $(endpoint=other state cluster) != "$baseline" ]]
+files=$(state file)
+[[ $files == file* && $files != *sample-* && $(endpoint=other state file) != "$files" ]]
 if empty=yes state cluster >/dev/null; then exit 1; fi
 if failed=yes state file >/dev/null; then exit 1; fi
 if state missing >/dev/null 2>&1; then exit 1; fi
