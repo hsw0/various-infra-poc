@@ -18,6 +18,8 @@ spec:
         app.kubernetes.io/part-of: infra-poc
     spec:
       securityContext:
+        seccompProfile:
+          type: RuntimeDefault
         runAsNonRoot: true
         runAsUser: 65532
         runAsGroup: 65532

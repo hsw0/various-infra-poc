@@ -44,6 +44,9 @@ spec:
             - name: run
               mountPath: /run
           securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
             runAsNonRoot: true
             readOnlyRootFilesystem: true
           env:
@@ -92,5 +95,7 @@ spec:
       enableServiceLinks: false
       terminationGracePeriodSeconds: 30
       securityContext:
+        seccompProfile:
+          type: RuntimeDefault
         supplementalGroups:
           - 10001

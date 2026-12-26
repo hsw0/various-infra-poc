@@ -621,6 +621,8 @@ class KubernetesLab(unittest.TestCase):
             self.assertCountEqual(expected, [builds[name] for name in CONTEXTS if name in builds])
 
     def test_workload_scopes(self):
+        restricted = {"aspire-dashboard", "backstage", "grouper-web", "grouper-worker", "keycloak",
+                      "mock-idp", "relay", "scim-server-impl-go", "scim-server-ui-spring", "vaultwarden"}
         for name in GROUPS["all"]:
             with self.subTest(name=name):
                 pod = self.pod_spec(name)
@@ -637,6 +639,12 @@ class KubernetesLab(unittest.TestCase):
                 mounted = set()
                 for c in pod.get("initContainers", []) + pod["containers"]:
                     self.assertTrue(c["securityContext"]["readOnlyRootFilesystem"])
+                    if name in restricted:
+                        security = {**pod.get("securityContext", {}), **c["securityContext"]}
+                        self.assertTrue(security["runAsNonRoot"])
+                        self.assertFalse(security["allowPrivilegeEscalation"])
+                        self.assertIn("ALL", security["capabilities"]["drop"])
+                        self.assertEqual(security["seccompProfile"]["type"], "RuntimeDefault")
                     expected = "IfNotPresent" if "@sha256:" in c["image"] else "Never"
                     self.assertEqual(c["imagePullPolicy"], expected)
                     for m in c["volumeMounts"]:

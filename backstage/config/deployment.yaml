@@ -17,6 +17,9 @@ spec:
         app.kubernetes.io/name: backstage
         app.kubernetes.io/part-of: infra-poc
     spec:
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: backstage
           image: localhost/envoygateway-poc-backstage:0.1.0

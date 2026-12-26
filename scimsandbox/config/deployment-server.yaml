@@ -17,6 +17,9 @@ spec:
         app.kubernetes.io/name: scim-server-impl-go
         app.kubernetes.io/part-of: infra-poc
     spec:
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: scim-server-impl-go
           image: docker.io/edipal/scim-server-impl-go:0.2.4@sha256:c9f718f29006ecd24c0d4970b8059b767c0beeb595e75093ed2232d0270235b5
@@ -45,6 +48,9 @@ spec:
             periodSeconds: 5
             timeoutSeconds: 3
           securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
             runAsNonRoot: true
             runAsUser: 65532
             runAsGroup: 65532

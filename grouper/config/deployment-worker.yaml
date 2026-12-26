@@ -23,6 +23,9 @@ spec:
         app.kubernetes.io/component: daemon
         app.kubernetes.io/part-of: infra-poc
     spec:
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: grouper-worker
           image: localhost/envoygateway-poc-grouper:7.10.1
@@ -76,6 +79,9 @@ spec:
             periodSeconds: 10
             timeoutSeconds: 5
           securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
             runAsNonRoot: true
             readOnlyRootFilesystem: true
           resources:
