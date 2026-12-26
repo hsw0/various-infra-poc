@@ -1,6 +1,6 @@
 # Toolbox에서 계정과 서비스 점검하기
 
-Toolbox는 관리 도구를 모아 둔 AlmaLinux 10.3 컨테이너입니다. 호스트에 `kubectl`이나 PostgreSQL 클라이언트를 설치하지 않고도 서비스를 점검할 수 있습니다. 포털을 시작하면 Toolbox도 함께 실행됩니다. **AD 계정으로 SSH에 접속할 때만 Toolbox를 도메인에 가입시킵니다.**
+Toolbox는 관리 도구를 모아 둔 AlmaLinux 10.3 컨테이너입니다. **실습 클러스터의 [관리자 권한](#서비스-점검)이 있으므로 셸 접근을 제한하세요.** 호스트에 `kubectl`이나 PostgreSQL 클라이언트를 설치하지 않고도 서비스를 점검할 수 있습니다. 포털을 시작하면 Toolbox도 함께 실행됩니다. **AD 계정으로 SSH에 접속할 때만 Toolbox를 도메인에 가입시킵니다.**
 
 | 하려는 일 | 필요한 시작 명령 | 접속 방식 |
 | --- | --- | --- |
@@ -10,7 +10,7 @@ Toolbox는 관리 도구를 모아 둔 AlmaLinux 10.3 컨테이너입니다. 호
 | 요청 한도 확인 | `./start.sh limits` | [Valkey 점검](poc-infra.md#valkey-영속화) |
 | 업무 도구와 로그인 확인 | `./start.sh backstage` | [Backstage와 Keycloak 점검](#서비스-점검) |
 
-저장소 루트에서 실행합니다. SSH와 KDC 포트는 호스트에 공개하지 않습니다.
+명령은 저장소 루트에서 실행합니다. SSH와 KDC 포트는 호스트에 공개하지 않습니다.
 
 ## 일반 계정으로 셸 열기
 
@@ -19,7 +19,7 @@ Toolbox는 관리 도구를 모아 둔 AlmaLinux 10.3 컨테이너입니다. 호
 ./poc exec toolbox su - tester
 ```
 
-`id`와 `pwd`를 차례로 실행해 사용자 이름이 `tester`인지, 현재 디렉터리가 `/home/tester`인지 확인한 뒤 `exit`로 호스트 셸에 돌아옵니다. 위에서 셸을 열 때는 Kubernetes의 `exec`를 사용합니다. `toolbox`만 실행하면 SSH 서버는 준비되지만 AD와 포털은 시작되지 않습니다.
+위 명령은 Kubernetes의 `exec`로 Toolbox 안에 셸을 엽니다. `id`로 사용자 이름이 `tester`인지, `pwd`로 현재 디렉터리가 `/home/tester`인지 확인하세요. `exit`를 입력하면 호스트 셸로 돌아옵니다. `toolbox`만 실행하면 SSH 서버는 준비되지만 AD와 포털은 시작되지 않습니다.
 
 ## Alice로 SSH 접속하기
 
@@ -33,7 +33,7 @@ awk '$1 == "admin@example.org" {print $2}' .local/demo-accounts | ./poc exec too
 
 [Toolbox Pod](../toolbox/config/deployment.yaml)의 `hostnameOverride`는 `toolbox.directory.poc.test`입니다. [가입 스크립트](../toolbox/image/join-domain)는 `hostname -f`로 이 이름을 읽고 AD에 등록합니다. SSH 클라이언트도 같은 호스트 이름으로 Kerberos 서비스 티켓을 요청합니다.
 
-`adcli testjoin`이 성공하면 기존 가입 정보를 그대로 씁니다. 가입이 필요할 때만 표준 입력으로 받은 관리자 암호를 사용합니다. 가입 스크립트가 SSSD를 재시작하므로 첫 조회에 실패하면 잠시 뒤 호스트에서 `./poc exec toolbox id alice`를 다시 실행합니다. Alice의 UID와 그룹이 보이면 로그인합니다.
+`adcli testjoin`이 성공하면 기존 가입 정보를 그대로 씁니다. 표준 입력으로 받은 관리자 암호는 가입할 때만 사용합니다. 가입 스크립트가 SSSD를 재시작하므로 첫 조회에 실패하면 잠시 뒤 호스트에서 `./poc exec toolbox id alice`를 다시 실행합니다. Alice의 UID와 그룹이 보이면 로그인합니다.
 
 ```sh
 ./poc exec --user nobody toolbox toolbox-ssh alice
@@ -41,7 +41,7 @@ awk '$1 == "admin@example.org" {print $2}' .local/demo-accounts | ./poc exec too
 
 [로그인 스크립트](../toolbox/image/login)가 `kinit` 프롬프트를 열면 `.local/demo-accounts`에서 `alice@example.org`의 암호를 확인해 입력합니다. [SSH 서버](../toolbox/image/sshd.conf)는 Kerberos 티켓으로만 인증합니다. 셸에서 `id -un`을 실행하면 `alice`가, `pwd`를 실행하면 `/home/alice`가 나와야 합니다. `exit`로 셸을 종료하면 임시 티켓도 사라집니다.
 
-실습 노드에서 결과를 자동으로 검사하려면 도메인 가입 후 아래 명령을 실행합니다. [검사 스크립트](../test/toolbox-ssh.sh)는 티켓 없이 접속하면 거절되는지 확인합니다. 로그인 후에는 사용자 이름과 홈 디렉터리를 확인합니다.
+도메인에 가입한 뒤 아래 명령으로 실습 노드의 접속을 자동으로 검사할 수 있습니다. [검사 스크립트](../test/toolbox-ssh.sh)는 티켓 없이 접속하면 거절되는지 확인합니다. 로그인 후에는 사용자 이름과 홈 디렉터리를 확인합니다.
 
 ```sh
 awk '$1 == "alice@example.org" {print $2}' .local/demo-accounts | bash test/toolbox-ssh.sh
@@ -79,17 +79,17 @@ SSH 호스트 키와 머신 keytab은 [`toolbox-state` PVC](../toolbox/config/st
 
 ## 서비스 점검
 
-**Toolbox는 실습 클러스터의 관리자입니다.** [서비스 계정](../toolbox/config/access.yaml)에 `cluster-admin`을 부여했습니다. Toolbox 안에서 `kubectl`의 기본 네임스페이스는 `poc-gateway`입니다. 다른 네임스페이스를 조회하려면 `-n`으로 이름을 지정합니다. 셸과 명령 출력에 토큰이나 개인 키를 노출하지 마세요. 공용 클러스터에는 이 바인딩을 설치하지 않습니다.
+`./start.sh core`로 게이트웨이를 준비하세요. Toolbox [서비스 계정](../toolbox/config/access.yaml)에 `cluster-admin`을 부여했습니다. Toolbox 안에서 `kubectl`의 기본 네임스페이스는 `poc-gateway`입니다. 다른 네임스페이스를 조회하려면 `-n`으로 이름을 지정합니다. 셸과 명령 출력에 토큰이나 개인 키를 노출하지 마세요. 공용 클러스터에는 이 바인딩을 설치하지 않습니다.
 
 ```sh
-./poc exec toolbox kubectl -n portal get components.portal.syscall.io,accesspolicies.portal.syscall.io -o name
+./poc exec toolbox kubectl -n portal get components.portal.syscall.io,accesspolicies.portal.syscall.io,scimconnections.portal.syscall.io -o name
 ./poc kubectl -n poc-gateway get gateway,httproute,service,endpointslice
 ./poc exec toolbox kubectl get httproute -n poc-gateway
 ./poc exec toolbox sh -c 'kubectl get gateway example -o yaml | yq ".spec.listeners[].port"'
 ./poc exec toolbox poc-runtime gateway-cert | openssl x509 -noout -dates
 ```
 
-`backstage`를 시작한 뒤 아래 명령을 차례로 실행합니다. 첫 번째 명령은 Keycloak의 두 realm(`master`, `world`)에서 발급자 주소를 확인하고 두 번째는 Grouper가 로그인 화면으로 리다이렉트하는지 확인합니다.
+`backstage`를 시작한 뒤 아래 명령을 차례로 실행합니다. 첫 번째 명령은 Keycloak의 두 realm(`master`, `world`)에서 발급자 주소를 확인합니다. 두 번째 명령은 Grouper가 로그인 화면으로 리다이렉트하는지 검사합니다.
 
 ```sh
 ./poc exec toolbox poc-runtime verify-issuers
@@ -97,6 +97,6 @@ SSH 호스트 키와 머신 keytab은 [`toolbox-state` PVC](../toolbox/config/st
 ./poc exec toolbox poc-runtime wait-backstage
 ```
 
-마지막 명령은 Backstage가 준비 상태 확인 요청에 HTTP 200을, 로그인하지 않은 사용자의 `/api/groups` 요청에 HTTP 401을 반환할 때까지 기다립니다. 두 응답 모두 정상입니다. 로그인한 직원의 신청 내역은 브라우저에서 [업무 도구](https://backstage.poc.localhost:8443/grouper)를 열어 확인합니다.
+마지막 명령은 Backstage가 준비 상태 확인 요청에 HTTP 200을, 로그인하지 않은 사용자의 `/api/groups` 요청에 HTTP 401을 반환할 때까지 기다립니다. 두 응답 모두 정상입니다. 로그인한 직원의 신청 이력은 [내 신청](https://backstage.poc.localhost:8443/my-requests)에서 확인합니다.
 
 [Toolbox 이미지](../toolbox/image/Dockerfile)에는 PostgreSQL 17 클라이언트, `egctl`, `kubectl`, `jq`, `yq`, `valkey-cli` 등이 들어 있습니다. [점검 스크립트](../bootstrap/bin/poc-runtime)는 실행 시 읽기 전용으로 마운트합니다. PostgreSQL 서버는 별도 서비스인 `postgres`에서 실행합니다.
