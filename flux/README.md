@@ -63,4 +63,4 @@ git --git-dir=.local/kind/assets/infra.git log -5 --oneline
 
 자식 Kustomization의 `Ready`는 기본적으로 매니페스트를 적용했다는 뜻입니다. 기동 명령은 후처리가 끝난 뒤 선택한 워크로드의 롤아웃과 Helm 릴리스 상태까지 확인합니다. 수동 변경은 다음 동기화에서 되돌아갈 수 있습니다.
 
-`./stop.sh dashboards`처럼 일부 서비스만 중지하면 Git에 복제본 수 0을 기록하거나 HelmRelease를 일시 중단하고 해당 워크로드를 축소합니다. 다시 시작하면 선언한 설정을 복원합니다. `./stop.sh`는 앱 Kustomization을 정리한 뒤 노드를 멈춥니다. 삭제 정책은 Flux 기본값인 `MirrorPrune`입니다. 앱은 `prune: true`로 정리하며 네임스페이스, PVC와 CRD를 담은 묶음은 `prune: false`로 보호합니다.
+`./stop.sh dashboards`처럼 일부 서비스만 중지하면 해당 Kustomization에 [중지 패치](config/stop.yaml)를 기록합니다. 직접 배포한 워크로드의 복제본 수는 0으로 설정합니다. Helm 차트는 HelmRelease를 일시 중단한 뒤 워크로드를 축소합니다. 다시 시작하면 패치를 제거합니다. `./stop.sh`는 앱 Kustomization을 정리한 뒤 노드를 멈춥니다. 삭제 정책은 Flux 기본값인 `MirrorPrune`입니다. 앱은 `prune: true`로 정리하며 네임스페이스, PVC와 CRD를 담은 묶음은 `prune: false`로 보호합니다.

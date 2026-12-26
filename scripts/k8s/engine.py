@@ -450,7 +450,7 @@ def scale(action, names):
         sys.exit("Specify one or more lab workloads")
     managed = []
     if (flux.REPO / "HEAD").is_file():
-        managed = flux.replicas(names, 0 if action == "stop" else 1)
+        managed = flux.scale(names, stop=action == "stop")
     if action == "stop":
         # A running controller can immediately restore the proxy's replica count.
         names = sorted(names, key=lambda name: name != "envoy-gateway")

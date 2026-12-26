@@ -224,32 +224,30 @@ def remove(names):
     return {path: None for path in git("ls-tree", "-r", "--name-only", "HEAD", "--", *paths).splitlines()}
 
 
-def replicas(names, count):
+def scale(names, *, stop):
     """Keep an explicit stop effective across the controllers' periodic drift checks."""
     files = {}
     groups = []
-    tracked = set(git("ls-tree", "-r", "--name-only", "HEAD", "--", "resources").splitlines())
+    shutdown, = inputs.documents(CONFIG / "stop.yaml")
+    tracked = set(git("ls-tree", "--name-only", "HEAD:sync").splitlines())
     for name in names:
-        helm = name in upstream.APP_CHARTS
-        path = f"{directory(name)}/{name if helm else 'resources'}.yaml"
-        if path not in tracked:
+        if f"{name}.yaml" not in tracked:
             continue
-        objects = list(yaml.safe_load_all(git("show", "HEAD:" + path)))
-        if helm:
-            release = objects[-1]
-            if count:
-                release["spec"].pop("suspend", None)
-            else:
-                release["spec"]["suspend"] = True
-        else:
-            objects[-1]["spec"]["replicas"] = count
+        path = f"sync/{name}.yaml"
+        policy = json.loads(git("show", "HEAD:" + path))
+        spec = policy["spec"]
+        patches = [p for p in spec.pop("patches", []) if p not in shutdown]
+        if stop:
+            patches.extend(shutdown)
+        if patches:
+            spec["patches"] = patches
         groups.append(name)
-        files[path] = manifests(objects)
-    if not count and "mock-metrics" in names:
+        files[path] = manifests([policy])
+    if stop and "mock-metrics" in names:
         files.update(remove(["metrics-api", *ORIGINS]))
-    if not count and "relay" in names:
+    if stop and "relay" in names:
         files.update(remove(["slack-notifications", "portal-notifications"]))
-    elif not count and "backstage" in names:
+    elif stop and "backstage" in names:
         files.update(remove(["portal-notifications"]))
     if files:
         publish(files, wait_for=groups)

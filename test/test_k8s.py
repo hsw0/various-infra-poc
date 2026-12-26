@@ -348,6 +348,26 @@ class NodeRuntime(unittest.TestCase):
         flux.commit(flux.remove(["keycloak"]))
         self.assertEqual(flux.git("rev-parse", "HEAD^{tree}"), flux.git("rev-parse", first + "^{tree}"))
 
+    def test_stop_and_resume_leave_jobs_and_chart_values_untouched(self):
+        subprocess.run(["git", "init", "-q", "--bare", "--initial-branch=cluster", flux.REPO], check=True)
+        lab = {"target": "all", "run_id": "start1", "images": image_refs("all"), "aliases": []}
+        files = plan.workload("keycloak", lab, {})
+        files.update(flux.release("envoy-gateway", lab))
+        first, _ = flux.commit(files, reset=True)
+        names = ["keycloak", "envoy-gateway", "rls"]
+        with patch.object(flux, "publish", side_effect=lambda files, **_: flux.commit(files)):
+            self.assertEqual(flux.scale(names, stop=True), names[:2])
+            stopped = flux.git("rev-parse", "HEAD")
+            self.assertEqual(flux.git("rev-parse", "HEAD:resources"), flux.git("rev-parse", first + ":resources"))
+            for name in names[:2]:
+                patches = json.loads(flux.git("show", f"HEAD:sync/{name}.yaml"))["spec"]["patches"]
+                self.assertEqual({yaml.safe_load(p["patch"])[0]["path"] for p in patches},
+                                 {"/spec/replicas", "/spec/suspend"})
+            flux.scale(names, stop=True)
+            self.assertEqual(flux.git("rev-parse", "HEAD"), stopped)
+            flux.scale(names, stop=False)
+            self.assertEqual(flux.git("rev-parse", "HEAD^{tree}"), flux.git("rev-parse", first + "^{tree}"))
+
     def test_smaller_start_keeps_notifications_until_backstage_stops(self):
         subprocess.run(["git", "init", "-q", "--bare", "--initial-branch=cluster", flux.REPO], check=True)
 
@@ -373,7 +393,7 @@ class NodeRuntime(unittest.TestCase):
         self.assertFalse(queue["prune"])
         self.assertEqual(queue["postBuild"]["substitute"]["QUEUE"], "grouper-portal")
         with patch.object(flux, "publish", side_effect=lambda files, **_: flux.commit(files)):
-            flux.replicas(["backstage"], 0)
+            flux.scale(["backstage"], stop=True)
         tracked = flux.git("ls-tree", "-r", "--name-only", "HEAD")
         self.assertNotIn("portal-notifications", tracked)
         self.assertIn("sync/slack-notifications.yaml", tracked)
@@ -707,7 +727,7 @@ class NodeRuntime(unittest.TestCase):
             with (
                 patch.object(engine, "output", return_value=json.dumps({"spec": {"replicas": replicas}})),
                 patch.object(engine, "run") as run,
-                patch.object(flux, "replicas", return_value=[]),
+                patch.object(flux, "scale", return_value=[]),
             ):
                 engine.scale("start", ["rls"])
             if replicas:
