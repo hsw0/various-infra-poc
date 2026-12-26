@@ -165,22 +165,11 @@ def bundle(policy, data, file="resources"):
 def release(name, lab=None):
     """Use the same verified chart bytes, release name and Helm storage on first install and adoption."""
     archive = upstream.chart(name)
-    namespace = upstream.CHARTS[name]
-    values = inputs.gateway_values(lab) if name == "envoy-gateway" else inputs.values_file(name)
-    strategy = {"name": "RetryOnFailure", "retryInterval": "30s"}
-    action = {"crds": "Skip", "strategy": strategy, "disableTakeOwnership": True}
-    spec = {
-        "releaseName": name, "targetNamespace": namespace, "storageNamespace": namespace,
-        "interval": "5m", "timeout": "4m", "maxHistory": 2,
-        "chart": {"spec": {
-            "chart": "./charts/" + archive.name,
-            "sourceRef": {"kind": "GitRepository", "name": "workspace", "namespace": "gitops"},
-            "reconcileStrategy": "ChartVersion",
-        }},
-        "install": action, "upgrade": action, "waitStrategy": {"name": "legacy"},
-        "driftDetection": {"mode": "enabled"}, "values": values,
-        "postRenderers": inputs.read(CONFIG / "post-renderers.yaml"),
-    }
+    spec = inputs.read(CONFIG / "helm-release.yaml")
+    spec["chart"]["spec"]["chart"] = "./charts/" + archive.name
+    values = spec["values"] = inputs.read(upstream.PINS[name].get("values", f"{name}/config/values.yaml"))
+    if name == "envoy-gateway":
+        inputs.configure_gateway(values, lab)
     if renderer := upstream.PINS[name].get("postRenderers"):
         spec["postRenderers"].extend(inputs.read(ROOT / renderer))
     if name == "otel-collector":

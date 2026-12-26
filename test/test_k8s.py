@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def release_values(name, lab):
     files = flux.release(name, lab)
-    path = next(path for path in files if path.startswith("resources/"))
+    path = next(p for p in files if p.startswith("resources/") and p.endswith(f"/{name}.yaml"))
     return json.loads(files[path])["spec"]["values"]
 
 
@@ -608,9 +608,10 @@ class NodeRuntime(unittest.TestCase):
 
     def test_flux_keeps_chart_bytes_and_helm_release_identity(self):
         files = flux.release("cert-manager")
-        spec = json.loads(files["resources/gitops/controllers/cert-manager.yaml"])["spec"]
-        self.assertEqual(spec["releaseName"], "cert-manager")
-        self.assertEqual(spec["targetNamespace"], spec["storageNamespace"])
+        release = json.loads(files["resources/gitops/controllers/cert-manager.yaml"])
+        spec = release["spec"]
+        self.assertEqual(release["metadata"], {"name": "cert-manager", "namespace": "cert-manager"})
+        self.assertFalse({"releaseName", "targetNamespace", "storageNamespace"} & spec.keys())
         chart = spec["chart"]["spec"]
         self.assertEqual(chart["sourceRef"], {"kind": "GitRepository", "name": "workspace", "namespace": "gitops"})
         self.assertEqual(files[chart["chart"].removeprefix("./")], upstream.chart("cert-manager").read_bytes())
@@ -835,11 +836,11 @@ class KubernetesLab(unittest.TestCase):
         self.assertEqual({name for name, spec in specs.items() if "strategy" in spec}, exclusive)
         for name in exclusive:
             self.assertEqual(specs[name]["strategy"], {"type": "Recreate"})
-        eg = manifests.values_file("envoy-gateway")
+        eg = release_values("envoy-gateway", None)
         k8s = eg["config"]["envoyGateway"]["provider"]["kubernetes"]
         self.assertTrue(k8s["leaderElection"]["disable"])
         self.assertEqual(eg["deployment"]["envoyGateway"]["strategy"], {"type": "Recreate"})
-        limits = manifests.values_file("rls")["config"]["envoyGateway"]["provider"]["kubernetes"]
+        limits = manifests.read(manifests.RLS)["config"]["envoyGateway"]["provider"]["kubernetes"]
         self.assertEqual(limits["rateLimitDeployment"]["strategy"], {"type": "Recreate"})
         svc = {manifests.workload_name(s["metadata"]["name"]): s["spec"] for s in services()}
         for name in specs.keys() - exclusive - {"ad", "postgres"}:
@@ -870,7 +871,7 @@ class KubernetesLab(unittest.TestCase):
         if name in upstream.CHARTS:
             return self.charts[name][manifests.workload_kind(name), name]["spec"]["template"]["spec"]
         if name == "rls":
-            values = manifests.gateway_values(self.lab)
+            values = release_values("envoy-gateway", self.lab)
             rls = values["config"]["envoyGateway"]["provider"]["kubernetes"]["rateLimitDeployment"]
             return rls["patch"]["value"]["spec"]["template"]["spec"]
         return workload(name, self.lab)["spec"]["template"]["spec"]
@@ -911,7 +912,7 @@ class KubernetesLab(unittest.TestCase):
     def test_controller_uses_registry_image_for_rls(self):
         refs = images.resolve(manifests.image_refs("limits"))
         lab = {"images": refs, "target": "limits", "aliases": []}
-        values = manifests.gateway_values(lab)
+        values = release_values("envoy-gateway", lab)
         config = next(o for o in helm_resources("envoy-gateway", values) if o["kind"] == "ConfigMap")
         provider = yaml.safe_load(config["data"]["envoy-gateway.yaml"])["provider"]["kubernetes"]
         rls = provider["rateLimitDeployment"]
@@ -1245,7 +1246,7 @@ class KubernetesLab(unittest.TestCase):
             self.assertNotIn("gateway.envoyproxy.io/owning-gateway-name", resource["metadata"]["labels"])
         for target in ("core", "limits", "all"):
             lab = dict(self.lab, target=target, images=image_refs(target))
-            values = manifests.gateway_values(lab)
+            values = release_values("envoy-gateway", lab)
             config = next(o for o in helm_resources("envoy-gateway", values) if o["kind"] == "ConfigMap")
             settings = yaml.safe_load(config["data"]["envoy-gateway.yaml"])
             self.assertEqual(settings["provider"]["type"], "Kubernetes")
@@ -1362,7 +1363,7 @@ class KubernetesLab(unittest.TestCase):
 
     def test_valkey_chart_prepares_its_acl_from_the_existing_secret(self):
         common = next(yaml.safe_load_all((ROOT / "external-secrets/config/generators.yaml").read_bytes()))
-        auth = manifests.values_file("valkey")["auth"]
+        auth = release_values("valkey", None)["auth"]
         self.assertTrue(auth["enabled"])
         self.assertEqual(auth["usersExistingSecret"], "valkey-users")
         self.assertEqual(
@@ -1447,9 +1448,9 @@ class KubernetesLab(unittest.TestCase):
         rls = settings["provider"]["kubernetes"]["rateLimitDeployment"]
         annotations = rls["patch"]["value"]["spec"]["template"]["metadata"]["annotations"]
         self.assertIsNone(annotations["prometheus.io/scrape"])
-        self.assertFalse(manifests.values_file("envoy-gateway")["crds"]["enabled"])
-        self.assertNotIn("deploymentStrategy", manifests.values_file("valkey"))
-        self.assertNotIn("extensionManager", manifests.gateway_values(None)["config"]["envoyGateway"])
+        self.assertFalse(release_values("envoy-gateway", None)["crds"]["enabled"])
+        self.assertNotIn("deploymentStrategy", release_values("valkey", None))
+        self.assertNotIn("extensionManager", release_values("envoy-gateway", None)["config"]["envoyGateway"])
 
     def test_target_allocator_assigns_declared_pod_monitors(self):
         allocator = self.charts["otel-target-allocator"]

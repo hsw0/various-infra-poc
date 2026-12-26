@@ -10,20 +10,14 @@ from pathlib import Path
 
 import yaml
 
-from .runtime import ASSETS, ROOT, architecture
+from .runtime import ASSETS, GROUPS, ROOT, architecture
 
 PINS = yaml.safe_load((ROOT / "k8s/upstream.yaml").read_bytes())
 CRDS = ("gateway-api-crds", "envoy-gateway-crds", "cert-manager-crds", "external-secrets-crds")
-EG_NAMESPACE = "envoygateway-system"
+CHARTS = {name: pin["namespace"] for name, pin in PINS.items() if "namespace" in pin}
+APP_CHARTS = {name: ns for name, ns in CHARTS.items() if name in GROUPS["all"] or name == "otel-target-allocator"}
+EG_NAMESPACE = CHARTS["envoy-gateway"]
 GATEWAY_NAMESPACE = "poc-gateway"
-APP_CHARTS = {
-    "envoy-gateway": EG_NAMESPACE, "headlamp": "headlamp", "valkey": GATEWAY_NAMESPACE,
-    "otel-collector": "observability", "otel-target-allocator": "observability", "vault": "vault",
-}
-CHARTS = {
-    **APP_CHARTS, "cert-manager": "cert-manager", "external-secrets": "external-secrets",
-    "knative-operator": "knative-operator",
-}
 
 
 def matches(path, digest):

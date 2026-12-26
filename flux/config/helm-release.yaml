@@ -1,0 +1,32 @@
+# Shared HelmRelease spec. The release, target and storage use metadata.name and namespace.
+interval: 5m
+timeout: 4m
+maxHistory: 2
+chart:
+  spec:
+    sourceRef:
+      kind: GitRepository
+      name: workspace
+      namespace: gitops
+    reconcileStrategy: ChartVersion
+install: &action
+  crds: Skip
+  disableTakeOwnership: true
+  strategy:
+    name: RetryOnFailure
+    retryInterval: 30s
+upgrade: *action
+waitStrategy:
+  name: legacy
+driftDetection:
+  mode: enabled
+postRenderers:
+  - kustomize:
+      patches:
+        - target:
+            group: apps
+            kind: Deployment|StatefulSet|DaemonSet
+          patch: |
+            - op: add
+              path: /spec/revisionHistoryLimit
+              value: 2

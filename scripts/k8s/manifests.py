@@ -53,12 +53,7 @@ NAMESPACES = {
     **upstream.CHARTS, "envoy": upstream.GATEWAY_NAMESPACE, "rls": upstream.EG_NAMESPACE,
     **{name: obj["metadata"]["namespace"] for name, obj in TEMPLATES.items()},
 }
-VALUES = {
-    "envoy-gateway": GATEWAY / "controller/values.yml",
-    "rls": GATEWAY / "controller/values-limits.yml",
-    "knative-operator": ROOT / "knative/config/values.yaml",
-    "otel-target-allocator": ROOT / "otel-collector/config/target-allocator-values.yaml",
-}
+RLS = GATEWAY / "controller/values-limits.yml"
 
 
 def workload_kind(name):
@@ -85,17 +80,13 @@ def claims(target):
     return documents(*(p for p in paths if p.is_file()))
 
 
-def values_file(name):
-    return read(VALUES.get(name, ROOT / name / "config/values.yaml"))
-
-
 def image_refs(target):
     """Resolve our own Pod templates. Helm owns its chart images."""
     names = GROUPS[target]
     refs = {name: TEMPLATES[name]["spec"]["template"]["spec"]["containers"][0]["image"]
             for name in names if name in TEMPLATES}
     if "rls" in names:
-        refs["rls"] = values_file("rls")["global"]["images"]["ratelimit"]["image"]
+        refs["rls"] = read(RLS)["global"]["images"]["ratelimit"]["image"]
     return refs
 
 
@@ -118,14 +109,13 @@ def bind_images(template, lab):
             template["metadata"].setdefault("annotations", {})[f"poc.localhost/{name}-image"] = revision
 
 
-def gateway_values(lab):
-    values = values_file("envoy-gateway")
+def configure_gateway(values, lab):
     settings = values["config"]["envoyGateway"]
     if lab is None:
         # Install the controller on its own before eg-extension is deployed.
         settings.pop("extensionManager")
     elif "rls" in lab["images"]:
-        overlay = values_file("rls")["config"]["envoyGateway"]
+        overlay = read(RLS)["config"]["envoyGateway"]
         rls = overlay["provider"]["kubernetes"]["rateLimitDeployment"]
         bind_images(rls["patch"]["value"]["spec"]["template"], lab)
         values["global"]["images"]["ratelimit"]["image"] = lab["images"]["rls"]
@@ -134,7 +124,6 @@ def gateway_values(lab):
     # The chart mounts its ConfigMap but does not restart the controller on changes.
     checksum = hashlib.sha256(json.dumps(values, sort_keys=True).encode()).hexdigest()
     values["deployment"]["pod"]["annotations"]["poc.localhost/controller-config"] = checksum
-    return values
 
 
 def host_aliases(ips):

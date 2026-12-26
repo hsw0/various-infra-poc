@@ -13,6 +13,8 @@
 
 ## 컴포넌트별 동기화
 
+차트의 네임스페이스와 버전은 [배포본 목록](../k8s/upstream.yaml)에 둡니다. `values` 경로를 생략하면 `<릴리스 이름>/config/values.yaml`을 읽습니다. [Headlamp](releases/headlamp.yaml)처럼 부가 리소스가 있으면 같은 Kustomization의 `resources`에 HelmRelease와 매니페스트를 나란히 등록합니다. Flux가 두 리소스를 함께 동기화하고 Helm은 차트에서 나온 리소스만 관리합니다.
+
 ### 배포용 Git 커밋이 앱에 반영되는 순서
 
 1. 초기 설치 후 `flux-system`의 `Kustomization/flux-system`이 Flux 컨트롤러와 CRD를 같은 배포본으로 계속 관리합니다. Git 서버와 동기화 원본은 실행기가 준비합니다. `gitops`의 `GitRepository/workspace`가 노드 안의 Git 서버에서 배포 커밋을 읽습니다. 시작할 때 바로 동기화를 요청하고 이후에는 1분마다 확인합니다.
@@ -35,7 +37,7 @@ Flux의 `keycloak` Kustomization은 서버와 [초기화 Job](../keycloak/config
 
 ## 상태와 정리
 
-직접 배포하는 워크로드는 이전 버전을 2개까지 유지합니다. Helm 릴리스는 `maxHistory: 2`를 사용하고 차트가 렌더링하는 워크로드에는 [공통 패치](config/post-renderers.yaml)를 적용합니다. Knative Serving은 트래픽을 받는 버전과 별도로 비활성 Revision을 2개까지 보관합니다. Operator가 내부적으로 생성하는 RabbitMQ StatefulSet과 Knative 컨트롤러는 각 Operator의 기본값을 따릅니다.
+직접 배포하는 워크로드는 이전 버전을 2개까지 유지합니다. Helm 릴리스는 `maxHistory: 2`를 사용하고 차트가 렌더링하는 워크로드에는 [공통 HelmRelease 설정](config/helm-release.yaml)의 패치를 적용합니다. Knative Serving은 트래픽을 받는 버전과 별도로 비활성 Revision을 2개까지 보관합니다. Operator가 내부적으로 생성하는 RabbitMQ StatefulSet과 Knative 컨트롤러는 각 Operator의 기본값을 따릅니다.
 
 Git 서버의 CPU 요청량은 5m, Flux 컨트롤러 네 개는 각각 10m로 총 45m입니다. 기존 4 vCPU 노드에 처음 설치할 때는 [RabbitMQ 운영자](../rabbitmq/README.md)를 한 개씩 교체할 수 있도록 50m의 여유가 더 필요합니다. `Insufficient cpu`로 배치가 멈추면 `./stop.sh dashboards`로 관측 서비스를 잠시 중지한 후 필요한 묶음으로 `./start.sh`를 다시 실행하세요.
 
