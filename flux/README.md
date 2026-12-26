@@ -35,6 +35,8 @@ Flux의 `keycloak` Kustomization은 서버와 [초기화 Job](../keycloak/config
 
 ## 상태와 정리
 
+직접 배포하는 워크로드는 이전 버전을 2개까지 유지합니다. Helm 릴리스는 `maxHistory: 2`를 사용하고 차트가 렌더링하는 워크로드에는 [공통 패치](config/post-renderers.yaml)를 적용합니다. Knative Serving은 트래픽을 받는 버전과 별도로 비활성 Revision을 2개까지 보관합니다. Operator가 내부적으로 생성하는 RabbitMQ StatefulSet과 Knative 컨트롤러는 각 Operator의 기본값을 따릅니다.
+
 Git 서버의 CPU 요청량은 5m, Flux 컨트롤러 네 개는 각각 10m로 총 45m입니다. 기존 4 vCPU 노드에 처음 설치할 때는 [RabbitMQ 운영자](../rabbitmq/README.md)를 한 개씩 교체할 수 있도록 50m의 여유가 더 필요합니다. `Insufficient cpu`로 배치가 멈추면 `./stop.sh dashboards`로 관측 서비스를 잠시 중지한 후 필요한 묶음으로 `./start.sh`를 다시 실행하세요.
 
 예를 들어 `./start.sh sso` 뒤에 Keycloak 설정이 적용되지 않는다면 아래 순서로 확인하세요. `GitRepository`의 리비전은 배포 커밋이고 `ExternalArtifact`의 리비전은 컴포넌트 디렉터리의 내용에 따라 달라집니다. 두 값은 서로 다를 수 있습니다.

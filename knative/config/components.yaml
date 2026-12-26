@@ -59,6 +59,9 @@ spec:
     gateway-api:
       enabled: true
   config:
+    gc:
+      min-non-active-revisions: "2"
+      max-non-active-revisions: "2"
     features:
       secure-pod-defaults: enabled
     domain:

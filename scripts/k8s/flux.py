@@ -78,6 +78,7 @@ def controllers():
             # The upstream namespace-wide allow rules must not select the Git server.
             obj["spec"]["podSelector"] = {"matchLabels": {"app.kubernetes.io/part-of": "flux"}}
         if obj["kind"] == "Deployment":
+            obj["spec"]["revisionHistoryLimit"] = 2
             template = obj["spec"]["template"]
             template["metadata"].pop("annotations", None)
             manager, = template["spec"]["containers"]
@@ -183,9 +184,10 @@ def release(name, values):
         }},
         "install": action, "upgrade": action, "waitStrategy": {"name": "legacy"},
         "driftDetection": {"mode": "enabled"}, "values": values,
+        "postRenderers": lab.read(CONFIG / "post-renderers.yaml"),
     }
     if renderer := upstream.PINS[name].get("postRenderers"):
-        spec["postRenderers"] = lab.read(ROOT / renderer)
+        spec["postRenderers"].extend(lab.read(ROOT / renderer))
     if name == "otel-collector":
         spec["dependsOn"] = [{"name": "otel-target-allocator"}]
     controller = name in {"cert-manager", "external-secrets"}

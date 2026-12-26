@@ -8,6 +8,7 @@ metadata:
     app.kubernetes.io/part-of: infra-poc
 spec:
   replicas: 1
+  revisionHistoryLimit: 2
   # Flux submits Spring before the first AD sync and Keycloak realm setup.
   # Leave room for the kubelet's next retry after OIDC discovery becomes available.
   progressDeadlineSeconds: 1200

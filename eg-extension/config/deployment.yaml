@@ -8,6 +8,7 @@ metadata:
     app.kubernetes.io/part-of: infra-poc
 spec:
   replicas: 1
+  revisionHistoryLimit: 2
   # A second process would unlink the active /eg-extension/server.sock.
   strategy:
     type: Recreate

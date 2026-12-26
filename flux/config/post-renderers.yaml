@@ -1,0 +1,10 @@
+# Apply one limit to the workloads Helm renders, including charts without a values key.
+- kustomize:
+    patches:
+      - target:
+          group: apps
+          kind: Deployment|StatefulSet|DaemonSet
+        patch: |
+          - op: add
+            path: /spec/revisionHistoryLimit
+            value: 2

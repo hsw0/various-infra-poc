@@ -150,6 +150,8 @@ class NativeResources(unittest.TestCase):
                     continue
                 for obj in doc["items"] if doc["kind"] == "List" else [doc]:
                     self.assertNotEqual(obj["kind"], "EndpointSlice", path)
+                    if obj["kind"] in {"Deployment", "StatefulSet", "DaemonSet"}:
+                        self.assertLessEqual(obj["spec"]["revisionHistoryLimit"], 2, path)
                     if obj["kind"] == "Secret":
                         for value in obj.get("data", {}).values():
                             self.assertRegex(value, r"^\${[A-Z][A-Z0-9_]*}$", path)
@@ -590,8 +592,10 @@ class NodeRuntime(unittest.TestCase):
         operators = [obj for obj in objects if obj["kind"] == "Deployment"]
         self.assertCountEqual(list(map(cpu, operators)), [200, 300])
         patch, = json.loads(files["sync/rabbitmq-operators.yaml"])["spec"]["patches"]
-        request, = yaml.safe_load(patch["patch"])
+        request, history = yaml.safe_load(patch["patch"])
+        self.assertEqual(history, {"op": "add", "path": "/spec/revisionHistoryLimit", "value": 2})
         self.assertEqual(len(controllers), 4)
+        self.assertTrue(all(controller["spec"]["revisionHistoryLimit"] == 2 for controller in controllers))
         # The existing 4-vCPU deployment can have just 100m left before Flux starts.
         self.assertLessEqual(cpu(server) + sum(map(cpu, controllers)) + int(request["value"].removesuffix("m")), 100)
 
@@ -1444,7 +1448,7 @@ class KubernetesLab(unittest.TestCase):
         deployment = allocator["Deployment", name]
         release = flux.release("otel-target-allocator", manifests.chart_values("otel-target-allocator", self.lab))
         spec = json.loads(release[flux.directory("otel-target-allocator") + "/otel-target-allocator.yaml"])["spec"]
-        patch, = spec["postRenderers"][0]["kustomize"]["patches"]
+        patch, = spec["postRenderers"][-1]["kustomize"]["patches"]
         self.assertEqual(patch["target"]["name"], name)
         container, = yaml.safe_load(patch["patch"])["spec"]["template"]["spec"]["containers"]
         self.assertEqual(container["name"], deployment["spec"]["template"]["spec"]["containers"][0]["name"])

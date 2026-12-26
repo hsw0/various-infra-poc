@@ -158,6 +158,9 @@ jobs:
           ./poc kubectl get pvc -A -l "$STATEFUL_CLAIMS" --no-headers \
             -o custom-columns=CLAIM:.metadata.name,PV:.spec.volumeName | sort | cmp "$RUNNER_TEMP/volumes" -
           ./poc kubectl get nodes
+          ./poc kubectl get deployments,statefulsets,daemonsets -A -o json |
+            jq -e '[.items[] | select(.metadata.annotations["meta.helm.sh/release-name"])] |
+              length > 0 and all(.spec.revisionHistoryLimit <= 2)'
           ./poc kubectl -n portal rollout status deployment/backstage --timeout=90s
           test ! -e "$KUBECONFIG"
       - name: Check read-only filesystems and mounted data
