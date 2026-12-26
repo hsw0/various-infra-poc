@@ -1,12 +1,12 @@
 # 고객별 요청 한도와 과부하 차단
 
-두 고객이 같은 수집 서버를 씁니다. `steady`는 평소에도 요청을 많이 보내고 `flash`는 배치 작업을 시작하자 전송량이 급증했습니다. 서버가 바쁠 때 **`flash`의 수집 요청만 잠시 멈추고 `steady`의 수집 요청과 두 고객의 계정 조회는 계속 처리할 수 있을까요?**
+두 고객이 같은 수집 서버를 씁니다. `steady`는 평소에도 요청을 많이 보냅니다. `flash`는 배치 작업을 시작하자 전송량이 급증했습니다. 서버가 바쁠 때 **`flash`의 수집 요청만 잠시 멈추고 `steady`의 수집 요청과 두 고객의 계정 조회는 계속 처리할 수 있을까요?**
 
-이 실험에서는 게이트웨이 운영자가 테스트 앱에서 어떤 요청이 거절되고 언제 다시 허용되는지 확인합니다. 직원 포털과 [사내 앱의 로그인 정책](poc-infra.md#사내-앱의-라우트와-로그인-정책)에는 아래 한도를 적용하지 않습니다.
+게이트웨이 운영자는 테스트 앱에서 어떤 요청이 거절되는지, 언제부터 다시 요청을 보낼 수 있는지 확인합니다. 직원 포털과 [사내 앱의 로그인 정책](poc-infra.md#사내-앱의-라우트와-로그인-정책)에는 아래 한도를 적용하지 않습니다.
 
 ## 고정 한도와 CPU 기반 차단
 
-같은 `/ingest` 경로라도 접속하는 호스트에 따라 적용되는 정책이 다릅니다. 두 실험 모두 JWT의 `tenant_id`로 고객을 구분합니다.
+`/ingest`로 요청을 보내도 호스트에 따라 정책이 달라집니다. 두 실험 모두 JWT의 `tenant_id`로 고객을 구분합니다.
 
 | 실험 | 대상 | 언제 429가 나오나요? | 다시 요청할 때 |
 | --- | --- | --- | --- |
@@ -18,7 +18,7 @@
 
 ## 검증 항목
 
-[게이트웨이 빠른 실행](gateway.md#빠른-실행)을 마친 뒤 [전체 검사](gateway.md#자동-검증과-종료)를 실행하거나 아래 명령으로 [백엔드 CPU 실험](../tests/verify.py)만 실행합니다. 각 테스트는 `/metrics/rls.sock`을 통해 CPU 사용량을 어디서 읽을지 정하고 종료할 때 정책을 끕니다. 한 번에 한 실험만 실행하세요.
+[게이트웨이 빠른 실행](gateway.md#빠른-실행)을 마친 뒤 [전체 검사](gateway.md#자동-검증과-종료)를 실행하거나 아래 명령으로 [백엔드 CPU 실험](../tests/verify.py)만 실행합니다. 각 테스트는 `/metrics/rls.sock`을 통해 CPU 사용량을 읽을 곳을 지정합니다. 테스트가 끝나면 정책을 끕니다. 한 번에 한 실험만 실행하세요.
 
 ```sh
 ./poc kubectl -n tests exec deployment/tests -- python -m tests.verify
@@ -38,11 +38,11 @@
 | 백엔드가 CPU 보고를 생략 | 수신 바이트만 기록. 클라이언트가 보낸 같은 이름의 헤더는 무시 |
 | 적응형 정책을 끈 뒤 부하 실험 호스트에 요청 | 토큰이 유효하면 503, 토큰이 없으면 401. 브라우저의 일반 앱 정책은 계속 동작 |
 
-마지막 `Adaptive policy inactive`의 503은 테스트가 정책을 끈 결과입니다. 실험 도중 503이 나왔다면 [응답 플래그](gateway-errors.md#어떤-응답을-바꾸나)로 RLS 호출 실패(`RLSE`)와 백엔드 동시 요청 한도 초과(`UO`)를 구분합니다.
+마지막에 `Adaptive policy inactive`와 함께 503이 나오는 이유는 테스트가 정책을 껐기 때문입니다. 실험 도중 503이 나왔다면 [응답 플래그](gateway-errors.md#어떤-응답을-바꾸나)로 RLS 호출 실패(`RLSE`)와 백엔드 동시 요청 한도 초과(`UO`)를 구분합니다.
 
 ## 요청을 구분하는 기준
 
-Envoy는 백엔드로 요청을 보내기 전에 외부 요청 제한 서비스(Rate Limit Service, RLS)에 허용 여부를 묻습니다. RLS가 `OK`로 응답하면 요청을 전달하고 `OVER_LIMIT`이면 429를 반환합니다. [게이트웨이 설정](../gateway/config/controller/values-limits.yml)에서 RLS 호출의 제한 시간은 100ms입니다. 호출에 실패하면 요청을 거절하고 [오류 응답](gateway-errors.md)으로 503을 반환합니다.
+Envoy는 백엔드로 요청을 보내기 전에 외부 요청 제한 서비스(Rate Limit Service, RLS)에 허용 여부를 묻습니다. Envoy는 RLS가 `OK`로 응답하면 요청을 전달하고 `OVER_LIMIT`이면 429를 반환합니다. [게이트웨이 설정](../gateway/config/controller/values-limits.yml)에서 RLS 호출의 제한 시간은 100ms입니다. 호출에 실패하면 요청을 거절하고 [오류 응답](gateway-errors.md)으로 503을 반환합니다.
 
 요청을 차단하는 단위는 **라우트와 테넌트의 조합**입니다. `/ingest`와 `/profile`은 같은 서버를 쓰므로 CPU 부하가 커지면 두 라우트의 트래픽을 함께 비교해 차단할 조합을 고릅니다. 브라우저 앱에서 고정 한도를 적용하는 요청은 계산에서 제외합니다.
 
@@ -54,7 +54,7 @@ Envoy는 백엔드로 요청을 보내기 전에 외부 요청 제한 서비스(
 endpoint-load-metrics: JSON {"cpu_utilization":0.92,"rps_fractional":12.0}
 ```
 
-1. [부하 분산 정책](../gateway/config/limits/orca.yml)이 [BackendUtilization](https://github.com/envoyproxy/gateway/blob/v1.10.1/site/content/en/v1.10/tasks/traffic/backend-utilization.md)으로 엔드포인트 가중치를 정합니다. `keepResponseHeaders: true`로 응답 필터까지 보고서를 유지합니다. Lua가 이를 동적 메타데이터에 복사하고 클라이언트 응답에서는 제거합니다.
+1. [부하 분산 정책](../gateway/config/limits/orca.yml)이 [BackendUtilization](https://github.com/envoyproxy/gateway/blob/v1.10.1/site/content/en/v1.10/tasks/traffic/backend-utilization.md)으로 엔드포인트 가중치를 정합니다. `keepResponseHeaders: true`로 응답 필터까지 보고서를 유지합니다. Lua가 보고서를 동적 메타데이터에 복사하고 클라이언트 응답에서는 제거합니다.
 2. 스트림이 끝나면 Envoy가 수신 바이트 수를 `hits_addend`에, 보고서를 `orca` 항목에 담아 RLS에 보냅니다. 요청 본문은 업로드를 마친 뒤에야 차단 순위에 반영됩니다. [완료 통지](https://github.com/envoyproxy/envoy/blob/v1.40.2/api/envoy/config/route/v3/route_components.proto)는 비동기로 보내므로 RLS에 장애가 나면 누락될 수 있습니다.
 3. [RLS](../loadshed/image/main.go)는 **이전 응답에서 관측한 부하**를 보고 다음 요청을 허용할지 결정합니다. JSON 형식이 올바르고 `cpu_utilization` 값이 0~1 사이일 때만 그 값을 사용합니다. 첫 유효 표본을 받기 전에는 요청을 허용합니다.
 
@@ -64,7 +64,7 @@ endpoint-load-metrics: JSON {"cpu_utilization":0.92,"rps_fractional":12.0}
 
 1. 아직 차단하지 않은 조합별로 최근 구간과 직전 구간의 요청 건수와 수신 바이트 수를 비교합니다. 감소분은 0으로 봅니다. [실험 설정](../loadshed/image/dispatch.go)에서 한 구간의 길이는 ORCA가 10초, 모의 Pod CPU가 60초입니다.
 2. 요청 건수와 수신량에 대해 각각 전체 증가분 중 해당 조합이 차지하는 비율을 구합니다. 전체 증가분이 0인 지표의 비중은 0입니다.
-3. 두 비중 중 큰 값을 점수로 삼고 점수가 높은 조합부터 차단합니다. 두 구간을 비교할 이력이 부족하면 최근 구간의 요청 수와 수신량으로 순위를 정합니다. 트래픽이 늘어난 조합을 모두 차단한 뒤에도 과부하가 계속되면 남은 조합도 최근 구간의 요청 수와 수신량으로 비교합니다.
+3. 둘 중 큰 비율이 그 조합의 점수입니다. 점수가 높은 조합부터 차단합니다. 두 구간을 비교할 이력이 부족하면 최근 구간의 요청 수와 수신량으로 순위를 정합니다. 트래픽이 늘어난 조합을 모두 차단한 뒤에도 과부하가 계속되면 남은 조합도 최근 구간의 요청 수와 수신량으로 비교합니다.
 
 | 조합 | 요청 증가분 | 수신량 증가분 | 차단 점수 |
 | --- | ---: | ---: | ---: |
@@ -168,7 +168,7 @@ Honeybadger는 [수집 서버마다](https://www.honeybadger.io/blog/load-sheddi
 
 ## 다음 실험 — 서버별 판정과 자동 증설
 
-요청을 즉시 거절하면 처리하지 못한 요청이 늘어도 응답 시간은 짧고 서버 오류율은 낮게 나타날 수 있습니다. Honeybadger의 [자동 증설 방식](https://www.honeybadger.io/blog/load-shedding/#bringing-it-all-together)을 적용하려면 다음을 추가로 검증해야 합니다.
+서버가 요청을 즉시 거절하면 응답 시간은 짧고 서버 오류율은 낮게 나타날 수 있습니다. 그동안 처리하지 못한 요청은 계속 늘어날 수 있습니다. Honeybadger의 [자동 증설 방식](https://www.honeybadger.io/blog/load-shedding/#bringing-it-all-together)을 적용하려면 다음을 추가로 검증해야 합니다.
 
 1. 한 서버가 과부하일 때 같은 키의 요청을 여유 있는 다른 서버가 받나요?
 2. 고정 한도 초과를 제외한 과부하 차단 건수가 늘면 서버를 자동으로 추가하나요?
