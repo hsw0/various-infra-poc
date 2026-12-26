@@ -173,9 +173,16 @@ jobs:
           df -h /var/lib/docker
           for log in "$RUNNER_TEMP"/{portal,all,test}.log; do
             if [[ -f $log ]]; then
+              # A bare AssertionError has no message. Show test locations without source lines or request data.
+              grep -E '^  File "([^"]*/tests/[a-z_]+\.py|<stdin>)", line [0-9]+, in [[:alnum:]_<>]+$|^AssertionError$' "$log" | tail -6 || true
+              grep -Eo 'load\.poc\.localhost/(profile|ingest) "HTTP/[^ ]+ [45][0-9]{2}' "$log" | tail -3 || true
               grep -E '^(Error[ :]|error:|ERROR:|Failed to|The .+ is invalid:|command terminated with exit code|[[:alnum:]_.]+Error: |Exception: |[[:alnum:]_.-]+/[[:alnum:].-]+ (condition met|successfully rolled out)|Waiting for deployment|Waiting for statefulset)' "$log" | tail -24 | cut -c1-250 || true
             fi
           done
+          ./poc kubectl -n tests exec deployment/tests -- python -c '
+          import httpx2
+          url = "http://gateway.poc-gateway.svc.cluster.local:19001/stats"
+          print(httpx2.get(url, params={"filter": "ratelimit_cluster.upstream_rq_timeout|ratelimit.error"}, trust_env=False).text)' || true
           ./poc kubectl get pods -A
           for service in keycloak grouper-web; do
             echo "Memory events for $service"
