@@ -16,7 +16,7 @@
 | GatewayClass, EnvoyProxy와 진입점 | [기반 리소스](../gateway/config/infrastructure/system.yml) · [Service](../gateway/config/infrastructure/services.yml) · [Gateway](../gateway/config/routes/example-gateway.yml) |
 | 라우팅과 정책 | [라우트](../gateway/config/routes/) · [로그인](../gateway/config/identity/) · [요청 제한](../gateway/config/limits/) · [관측](../gateway/config/observability/) |
 | 오류 응답 | [GatewayErrorPolicy CRD](../gateway/config/crds/) · [정책](../gateway/config/errors/) · [Lua 필터](../gateway/mounts/errors.lua) |
-| Headlamp | [Helm values](../headlamp/config/values.yaml) · [사용자별 조회 권한](../headlamp/config/access.yaml) |
+| Headlamp | [Helm values](../headlamp/config/values.yaml) · [사용자별 권한](../headlamp/config/access.yaml) |
 | 관측 | [OpenTelemetry Collector](../otel-collector/config/values.yaml) · [Target Allocator](../otel-collector/config/target-allocator-values.yaml) · [Aspire](../aspire/config/service.yaml) |
 | 인증서 | [cert-manager values](../cert-manager/config/values.yaml) · [실습용 CA](../cert-manager/config/ca.yaml) · [외부 HTTPS](../gateway/config/infrastructure/certificate.yml) · [모의 메트릭](../mock-metrics/config/certificate.yaml) · [Mailpit SMTP](../mailpit/config/certificate.yaml) · [AD CA](../ad/config/issuer.yaml)와 [LDAPS](../ad/config/certificate.yaml) |
 | 공유 키와 OIDC 클라이언트 비밀값 | [External Secrets Operator values](../external-secrets/config/values.yaml) · [Password와 ExternalSecret](../external-secrets/config/generators.yaml) |
@@ -27,7 +27,10 @@
 
 ## 접근 권한
 
-**[Toolbox의 `poc-toolbox` 바인딩](../toolbox/config/access.yaml)은 개인 실습 클러스터 전용입니다.** `toolbox` 네임스페이스의 `toolbox` 서비스 계정에 `cluster-admin`을 부여합니다. 공유 클러스터에서는 이 바인딩을 제외하고 초기화 Job과 운영자의 권한을 따로 정하세요.
+**다음 두 `cluster-admin` 바인딩은 개인 실습용입니다.** 공유 클러스터에서는 두 바인딩을 제외하고 초기화 Job과 운영자의 권한을 따로 정하세요.
+
+- [`poc-toolbox`](../toolbox/config/access.yaml)는 `toolbox` 네임스페이스의 `toolbox` 서비스 계정에 적용됩니다.
+- [`poc-headlamp-admin`](../headlamp/config/access.yaml)은 `admin@example.org`로 로그인한 사용자(`idp:admin`)에게 적용됩니다. Headlamp의 서비스 계정에는 관리자 권한이 없습니다.
 
 [공식 차트](#crd와-helm-릴리스)를 설치하면 Envoy Gateway에 기본 권한이 부여됩니다. [Gateway 추가 권한](../gateway/config/infrastructure/access.yml)은 오류 정책 CRD에만 사용합니다. 나머지 권한은 [오류 확장 서버](../eg-extension/config/access.yaml), [Toolbox](../toolbox/config/access.yaml), [Headlamp 사용자](../headlamp/config/access.yaml), [CPU 수집기](../mock-metrics/config/access.yaml)별로 확인할 수 있습니다.
 

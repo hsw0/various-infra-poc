@@ -92,11 +92,19 @@ def authorization_code(result, redirect, state):
     return query["code"][0]
 
 
+def admin_credentials():
+    user, password = Path("/var/lib/poc/credentials/samba-admin").read_text().split()
+    return user + "@example.org", password
+
+
 def login(user, client, redirect):
     params, verifier = authorization_params(client, redirect, "openid profile")
     with gateway_browser("sso.poc.localhost") as browser:
         page = browser.get(OIDC + "/auth", params=params)
-        result = password_login(browser, page, user, "/var/lib/poc/credentials/demo-accounts", follow_redirects=False)
+        if user == "admin":
+            result = submit_password(browser, page, *admin_credentials())
+        else:
+            result = password_login(browser, page, user, "/var/lib/poc/credentials/demo-accounts", follow_redirects=False)
         form = {
             "grant_type": "authorization_code", "code": authorization_code(result, redirect, params["state"]),
             "code_verifier": verifier,
@@ -113,8 +121,7 @@ def login(user, client, redirect):
 
 
 def verify_native_apps():
-    admin, password = Path("/var/lib/poc/credentials/samba-admin").read_text().split()
-    email = admin + "@example.org"
+    email, password = admin_credentials()
     vault = "https://vaultwarden.poc.localhost:8443"
     rabbit = "https://rabbitmq.poc.localhost:8443"
     with gateway_browser("sso.poc.localhost", "vaultwarden.poc.localhost", "rabbitmq.poc.localhost") as browser:
@@ -214,6 +221,9 @@ def main():
         assert not allowed(token, "create", "pods/exec")
         assert not allowed(token, "get", "nodes/proxy")
         print(user, "can inspect node metrics without access to Secrets, writes or Pod exec")
+    admin = login("admin", "kubernetes", "http://localhost:8000")
+    assert allowed(admin, "*", "*", "*")
+    print("Kubernetes grants admin cluster-wide access")
     check(login("bob", "shedding-client", "https://app.poc.localhost:8443" + CALLBACK), routes, 401)
 
 

@@ -860,9 +860,13 @@ class KubernetesLab(unittest.TestCase):
         self.assertEqual(refs["httpbun"]["ports"][0]["name"], "http")
         self.assertEqual(refs["httpbun"]["selector"], {"app.kubernetes.io/name": "httpbun"})
         access = [obj for path in ROOT.glob("*/config/**/access.y*ml") for obj in yaml.safe_load_all(path.read_bytes())]
-        (admin,) = [obj for obj in access if obj.get("roleRef", {}).get("name") == "cluster-admin"]
-        self.assertEqual(admin["kind"], "ClusterRoleBinding")
-        self.assertEqual(admin["subjects"], [{"kind": "ServiceAccount", "name": "toolbox", "namespace": "toolbox"}])
+        self.assertCountEqual(
+            [(obj["kind"], obj["subjects"]) for obj in access if obj.get("roleRef", {}).get("name") == "cluster-admin"],
+            [
+                ("ClusterRoleBinding", [{"kind": "ServiceAccount", "name": "toolbox", "namespace": "toolbox"}]),
+                ("ClusterRoleBinding", [{"kind": "User", "name": "idp:admin", "apiGroup": "rbac.authorization.k8s.io"}]),
+            ],
+        )
         errors = {o["kind"]: o for o in access if o["metadata"]["name"] == "gateway-errors"}
         ns = manifests.namespace_for("custom-extension")
         account = self.pod_spec("custom-extension")["serviceAccountName"]

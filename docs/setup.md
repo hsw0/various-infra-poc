@@ -46,7 +46,7 @@ kind version
 | 로그인 이름 | 사용자 | 용도 |
 | --- | --- | --- |
 | 직원·외주 이메일 | Alice, Bob, 직원과 외주 인력 | 윤서진의 외주 계정으로 [개인 계정](https://sso.poc.localhost:8443/)에 로그인할 수 있지만 Grouper에 접속하면 403을 받습니다. |
-| `admin@example.org` | AD 관리자 | Grouper, [SCIM 관리 화면](https://scim.poc.localhost:8443/), [world 관리 콘솔](https://sso-admin.poc.localhost:8443/admin/world/console/)에 로그인합니다. |
+| `admin@example.org` | AD·Kubernetes 관리자 | [Headlamp와 kubelogin](oidc.md#headlamp에서-라우트-보기)에서 `cluster-admin` 권한을 사용합니다. Grouper, [SCIM 관리 화면](https://scim.poc.localhost:8443/), [world 관리 콘솔](https://sso-admin.poc.localhost:8443/admin/world/console/)에도 로그인할 수 있습니다. |
 | `poc-admin` | Keycloak 관리자 | [master 관리 콘솔](https://sso-admin.poc.localhost:8443/)에서 realm을 관리합니다. |
 
 `admin@example.org`에는 실습 서비스의 기본 접근 권한과 라이선스 운영 권한이 있습니다. 사용자별 유료 좌석은 서비스의 좌석 배정 절차에 따라 관리합니다.
