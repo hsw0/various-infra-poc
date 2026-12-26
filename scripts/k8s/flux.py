@@ -229,7 +229,7 @@ def remove(names):
     return {path: None for path in git("ls-tree", "-r", "--name-only", "HEAD", "--", *paths).splitlines()}
 
 
-def scale(names, *, stop):
+def scale(action, names):
     """Keep an explicit stop effective across the controllers' periodic drift checks."""
     files = {}
     groups = []
@@ -242,18 +242,20 @@ def scale(names, *, stop):
         policy = json.loads(git("show", "HEAD:" + path))
         spec = policy["spec"]
         patches = [p for p in spec.pop("patches", []) if p not in shutdown]
-        if stop:
+        if action != "start":
             patches.extend(shutdown)
         if patches:
             spec["patches"] = patches
         groups.append(name)
         files[path] = manifests([policy])
-    if stop and "mock-metrics" in names:
-        files.update(remove(["metrics-api", *ORIGINS]))
-    if stop and "relay" in names:
-        files.update(remove(SUBSCRIPTIONS))
-    elif stop and "backstage" in names:
-        files.update(remove(["portal-notifications"]))
+    # A recovery pause must be reversible without a new deployment plan.
+    if action == "stop":
+        if "mock-metrics" in names:
+            files.update(remove(["metrics-api", *ORIGINS]))
+        if "relay" in names:
+            files.update(remove(SUBSCRIPTIONS))
+        elif "backstage" in names:
+            files.update(remove(["portal-notifications"]))
     if files:
         publish(files, wait_for=groups)
     return groups

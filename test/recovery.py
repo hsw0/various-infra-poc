@@ -235,9 +235,14 @@ def main():
             check_running(ids)
             print("Stopping and starting application workloads", flush=True)
             try:
-                subprocess.run([engine, "stop", *services], check=True)
+                subprocess.run([engine, "pause", *services], check=True)
             finally:
                 resume(services, ids)
+            for namespace, sources in (
+                ("rabbitmq", ["rabbitmqsource/grouper-slack", "rabbitmqsource/grouper-portal", "rabbitmqsource/grouper-memberships"]),
+                ("portal", ["pingsource/portal-notifications"]),
+            ):
+                subprocess.run([*kube, "-n", namespace, "wait", *sources, "--for=condition=Ready", "--timeout=240s"], check=True)
         for name in order:
             check_running(ids)
             start = time.monotonic()

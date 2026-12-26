@@ -438,8 +438,8 @@ def scale(action, names):
         sys.exit("Specify one or more lab workloads")
     managed = []
     if (flux.REPO / "HEAD").is_file():
-        managed = flux.scale(names, stop=action == "stop")
-    if action == "stop":
+        managed = flux.scale(action, names)
+    if action != "start":
         # A running controller can immediately restore the proxy's replica count.
         names = sorted(names, key=lambda name: name != "envoy-gateway")
     for name in names:
@@ -452,7 +452,7 @@ def scale(action, names):
                 continue
             if name not in managed or name in upstream.APP_CHARTS:
                 run([*kube, "scale", ref, "--replicas=" + ("1" if action == "start" else "0")])
-            if action == "stop":
+            if action != "start":
                 labels = spec["selector"]["matchLabels"]
                 selector = ",".join(f"{key}={value}" for key, value in labels.items())
                 run([*kube, "wait", "--for=delete", "pod", "-l", selector, "--timeout=120s"])
@@ -481,7 +481,7 @@ def main(action, *args):
         if output([*workload_kube(name), "get", manifests.workload_ref(name),
                    "--ignore-not-found", "-o", "jsonpath={.status.readyReplicas}"]) == "1":
             print(args[0])
-    elif action in ("start", "stop"):
+    elif action in ("start", "stop", "pause"):
         scale(action, list(map(manifests.workload_name, args)))
     else:
         sys.exit(f"Unknown Kubernetes operation: {action}")

@@ -60,6 +60,7 @@ PC에서 실행할 테스트 명령 앞에 `./poc run`을 붙이세요. 실행�
 - **멤버십 이벤트**는 GSH로 임시 그룹에 Alice를 추가한 뒤 Knative의 `grouper-event-display` 로그에서 같은 그룹 이름을 찾습니다. 이 단계에서는 RabbitMQ를 거쳐 이벤트가 도착했는지 확인합니다. 포털 화면의 알림은 [신청과 결재](#신청과-결재)에서 따로 검사합니다.
 - **Knative 상태 검사**는 Operator가 실제로 배포한 컨테이너를 기준으로 합니다. liveness 제한 시간이 5초 이상인지, 초기화가 느린 네 컨테이너가 30초 뒤에 첫 검사를 받는지 확인합니다. 브로커 필터와 Operator 웹훅의 readiness 제한 시간은 1초입니다.
 - **Pod 교체**는 AMD64에서 `origin-a` Pod를 삭제한 뒤 새 Pod의 메트릭이 조회되는지 확인합니다.
+- **전체 복구**는 Actions에서 워크플로를 수동으로 실행할 때 Docker 환경에서만 검사합니다. [재시작 후 복구](#재시작-후-복구)의 `--stack`을 사용합니다.
 
 로컬에서 `./poc test`를 실행하려면 `curl -V`의 Features에 `HTTP2`와 `HTTP3`가 모두 있어야 합니다.
 
@@ -324,7 +325,7 @@ gsh=/opt/grouper/grouperWebapp/WEB-INF/bin/gsh.sh
 | --- | --- |
 | `python3 test/recovery.py --only postgres` | DB만 재시작합니다. Aspire가 Keycloak에 로그인 요청을 등록하고 리다이렉트하는지 2초 간격으로 세 번 연속 검사합니다. |
 | `python3 test/recovery.py --late-keycloak` | Keycloak을 멈춘 상태에서 Backstage를 다시 시작합니다. 준비 상태 조회에 200이 반환돼도 로그인은 실패하는지 확인합니다. Keycloak이 다시 시작되면 Backstage를 재시작하지 않아도 로그인이 복구되는지 검사합니다. |
-| `python3 test/recovery.py --stack` | Envoy Gateway 컨트롤러를 시작으로 각 앱의 복제본 수를 0으로 줄입니다. 그런 다음 다시 1로 늘립니다. 초기화 없이 새 Pod의 응답과 재시작 횟수를 확인합니다. |
+| `python3 test/recovery.py --stack` | 메트릭 API와 실험용 Deployment, 알림 구독을 보존한 채 앱의 복제본 수를 0으로 줄였다가 1로 복원합니다. 초기화 없이 새 Pod의 응답과 재시작 횟수, 메트릭 조회와 Knative 소스의 준비 상태를 확인합니다. |
 | `python3 test/recovery.py` | `kubectl rollout restart`로 Deployment와 StatefulSet을 무작위 순서로 하나씩 재시작합니다. 각 Pod의 종료 유예 시간을 따릅니다. 같은 순서로 재현하려면 출력된 숫자를 `--seed` 뒤에 붙이세요. |
 
 초기화 스크립트를 다시 호출하지 않고 전체 검사를 통과하면 `All services recovered without running bootstrap`이 표시됩니다. 처음 만든 DB에 스키마가 없거나 애플리케이션의 최초 마이그레이션이 실패했다면 [시작 로그](setup.md#시작-로그로-원인-찾기)부터 확인하세요.

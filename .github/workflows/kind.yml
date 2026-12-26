@@ -217,6 +217,9 @@ jobs:
       - name: Test Gateway, metrics and login
         run: |
           ./poc test 2>&1 | tee "$RUNNER_TEMP/test.log" | grep --line-buffered -E '^HTTP/[23] 200$|^GatewayErrorPolicy:|^Ready:'
+      - name: Recover all application workloads without another bootstrap
+        if: github.event_name == 'workflow_dispatch' && matrix.runtime == 'docker'
+        run: ./poc run python3 test/recovery.py --stack
       - name: Identify restarts requested by Knative liveness probes
         if: always()
         run: |

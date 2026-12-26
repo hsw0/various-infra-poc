@@ -401,16 +401,16 @@ class NodeRuntime(unittest.TestCase):
         first, _ = flux.commit(files, reset=True)
         names = ["keycloak", "envoy-gateway", "rls"]
         with patch.object(flux, "publish", side_effect=lambda files, **_: flux.commit(files)):
-            self.assertEqual(flux.scale(names, stop=True), names[:2])
+            self.assertEqual(flux.scale("stop", names), names[:2])
             stopped = flux.git("rev-parse", "HEAD")
             self.assertEqual(flux.git("rev-parse", "HEAD:resources"), flux.git("rev-parse", first + ":resources"))
             for name in names[:2]:
                 patches = json.loads(flux.git("show", f"HEAD:sync/{name}.yaml"))["spec"]["patches"]
                 self.assertEqual({yaml.safe_load(p["patch"])[0]["path"] for p in patches},
                                  {"/spec/replicas", "/spec/suspend"})
-            flux.scale(names, stop=True)
+            flux.scale("stop", names)
             self.assertEqual(flux.git("rev-parse", "HEAD"), stopped)
-            flux.scale(names, stop=False)
+            flux.scale("start", names)
             self.assertEqual(flux.git("rev-parse", "HEAD^{tree}"), flux.git("rev-parse", first + "^{tree}"))
 
     def test_runtime_refresh_only_repairs_newly_bound_workloads(self):
@@ -435,6 +435,27 @@ class NodeRuntime(unittest.TestCase):
             self.assertFalse(sync.call_args.kwargs["refresh"])
             source.assert_called_once()
             self.assertCountEqual(lab["groups"], names)
+
+    def test_stack_pause_preserves_metrics_and_subscriptions(self):
+        subprocess.run(["git", "init", "-q", "--bare", "--initial-branch=cluster", flux.REPO], check=True)
+        lab = {"target": "all", "images": image_refs("all"), "aliases": ALIASES,
+               "subscriptions": manifests.subscriptions("all"), "run_id": "first"}
+        with tempfile.TemporaryDirectory() as tmp:
+            files = plan.applications(lab, snapshot(Path(tmp) / "config"), {})
+        files.update(plan.messaging(lab))
+        first, _ = flux.commit(files, reset=True)
+        names = sorted(engine.WORKLOADS)
+        with patch.object(flux, "publish", side_effect=lambda files, **_: flux.commit(files)):
+            flux.scale("pause", names)
+            self.assertNotEqual(flux.git("rev-parse", "HEAD"), first)
+            self.assertEqual(flux.git("rev-parse", "HEAD:resources"), flux.git("rev-parse", first + ":resources"))
+            flux.scale("start", names)
+            self.assertEqual(flux.git("rev-parse", "HEAD^{tree}"), flux.git("rev-parse", first + "^{tree}"))
+            flux.scale("stop", names)
+        tracked = flux.git("ls-tree", "--name-only", "HEAD:sync").splitlines()
+        for name in (*flux.ORIGINS, "metrics-api", *flux.SUBSCRIPTIONS):
+            self.assertIn(f"sync/{name}.yaml", files)
+            self.assertNotIn(name + ".yaml", tracked)
 
     def test_smaller_start_preserves_publishers_until_their_subscriptions_stop(self):
         subprocess.run(["git", "init", "-q", "--bare", "--initial-branch=cluster", flux.REPO], check=True)
@@ -473,7 +494,7 @@ class NodeRuntime(unittest.TestCase):
         self.assertFalse(queue["prune"])
         self.assertEqual(queue["postBuild"]["substitute"]["QUEUE"], "grouper-portal")
         with patch.object(flux, "publish", side_effect=lambda files, **_: flux.commit(files)):
-            flux.scale(["backstage"], stop=True)
+            flux.scale("stop", ["backstage"])
         tracked = flux.git("ls-tree", "-r", "--name-only", "HEAD")
         self.assertNotIn("portal-notifications", tracked)
         self.assertIn("sync/slack-notifications.yaml", tracked)
@@ -487,7 +508,7 @@ class NodeRuntime(unittest.TestCase):
         self.assertEqual(worker(start("rabbitmq")), both)
         self.assertEqual(worker(start("sso")), both)
         with patch.object(flux, "publish", side_effect=lambda files, **_: flux.commit(files)):
-            flux.scale(["relay", "grouper-worker"], stop=True)
+            flux.scale("stop", ["relay", "grouper-worker"])
         self.assertEqual(engine.active_subscriptions("sso"), [])
         self.assertNotIn("notification-publisher", json.dumps(worker(start("sso"))))
         self.assertIn("rabbitmq-memberships.yaml", flux.git("ls-tree", "--name-only", "HEAD:sync"))
