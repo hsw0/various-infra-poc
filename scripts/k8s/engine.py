@@ -66,10 +66,10 @@ def prepare_images(target):
     return refs, revisions
 
 
-def portal_notifications(images):
-    # A smaller start keeps the portal sources until Backstage is explicitly stopped.
-    return "backstage" in images or ("relay" in images and bool(
-        flux.git("ls-tree", "--name-only", "HEAD", "--", "sync/portal-notifications.yaml")))
+def active_subscriptions(target):
+    # A smaller start leaves existing consumers in Git until an explicit stop.
+    paths = flux.git("ls-tree", "--name-only", "HEAD", "--", *(f"sync/{n}.yaml" for n in flux.SUBSCRIPTIONS))
+    return manifests.subscriptions(target, {Path(path).stem for path in paths.splitlines()})
 
 
 def prepare(target):
@@ -107,16 +107,17 @@ def prepare(target):
     }
     lab = {
         "images": refs,
-        "portal": portal_notifications(refs),
         "run_id": secrets.token_hex(5),
         "target": target,
         "aliases": manifests.host_aliases(ips),
         "revisions": revisions,
     }
     if "grouper-worker" in workloads:
+        lab["subscriptions"] = active_subscriptions(target)
         ready = output([*KUBECTL, "-n", "grouper", "get", "deploy/grouper-worker", "deploy/grouper-web",
                         "--ignore-not-found", "-o", "jsonpath={.items[*].status.readyReplicas}"])
-        lab["directory"] = ready != "1 1"
+        # sso never runs the later enable-provisioning step.
+        lab["directory"] = ready != "1 1" and ("grouper-web" in workloads or not lab["subscriptions"])
     # Publish first-time consumers with their actual input versions in wire_runtime.
     files = plan.applications(lab, config, runtime_versions(), defer=True)
     # Each published workload replaces its whole directory, including deleted overlays.
@@ -216,7 +217,7 @@ def remove_workloads():
     # Keep the issuer, CRDs, generated credentials and persistent storage across node restarts.
     if (flux.REPO / "HEAD").is_file():
         groups = [*manifests.TEMPLATES, *upstream.APP_CHARTS, *flux.ORIGINS, "metrics-api", "init-grouper",
-                  "slack-notifications", "portal-notifications", *("init-" + stage for stage in JOBS)]
+                  *flux.SUBSCRIPTIONS, *("init-" + stage for stage in JOBS)]
         files = flux.remove(groups)
         if files:
             flux.publish(files, wait_for=[])

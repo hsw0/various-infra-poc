@@ -115,14 +115,16 @@ class NativeResources(unittest.TestCase):
         self.assertIn("grouper.messaging.system.rabbitmq.virtualhost = world", grouper.read_text().splitlines())
 
     def test_each_consumer_can_only_read_its_own_queue(self):
-        files = plan.messaging({"target": "all", "aliases": ALIASES, "portal": True})
+        files = plan.messaging({"target": "all", "aliases": ALIASES, "subscriptions": manifests.subscriptions("all")})
         for stream in ("slack", "portal", "memberships"):
             group = f"rabbitmq-{stream}"
             spec = json.loads(files[f"sync/{group}.yaml"])["spec"]
             self.assertFalse(spec["prune"])
             queue = f"grouper-{stream}"
-            raw = files[flux.directory(group) + "/resources.yaml"].decode()
-            rendered = Template(raw).safe_substitute(spec["postBuild"]["substitute"])
+            folder = flux.directory(group)
+            paths = yaml.safe_load(files[folder + "/kustomization.yaml"])["resources"]
+            raw = b"\n---\n".join(files[f"{folder}/{p}"] for p in paths)
+            rendered = Template(raw.decode()).safe_substitute(spec["postBuild"]["substitute"])
             resources = {(o["kind"], o["metadata"]["name"]): o["spec"] for o in yaml.safe_load_all(rendered)}
             consumer = queue + "-consumer"
             self.assertEqual(resources["User", consumer]["importCredentialsSecret"]["name"], consumer)
@@ -154,7 +156,8 @@ class NativeResources(unittest.TestCase):
         self.assertNotIn("changeLog.consumer.slack.", (jobs / "grouper-portal-jobs.properties").read_text())
         for target in ("scim", "grouper", "backstage", "knative", "all"):
             with self.subTest(target=target):
-                lab = {"target": target, "images": image_refs(target), "aliases": ALIASES}
+                lab = {"target": target, "images": image_refs(target), "aliases": ALIASES,
+                       "subscriptions": manifests.subscriptions(target)}
                 worker = workload("grouper-worker", lab)["spec"]["template"]["spec"]["containers"][0]
                 loader = next(m for m in worker["volumeMounts"] if m["mountPath"].endswith("/grouper-loader.properties"))
                 directory = "events" if loader["name"] == "grouper-events" else "connections"
@@ -433,26 +436,38 @@ class NodeRuntime(unittest.TestCase):
             source.assert_called_once()
             self.assertCountEqual(lab["groups"], names)
 
-    def test_smaller_start_keeps_notifications_until_backstage_stops(self):
+    def test_smaller_start_preserves_publishers_until_their_subscriptions_stop(self):
         subprocess.run(["git", "init", "-q", "--bare", "--initial-branch=cluster", flux.REPO], check=True)
+        flux.commit({}, reset=True)
 
-        def start(target, *, reset=False):
+        def start(target):
             images = image_refs(target)
-            lab = {"target": target, "images": images, "aliases": ALIASES, "portal": engine.portal_notifications(images)}
-            files = plan.messaging(lab)
-            for name in ("backstage", "relay"):
+            lab = {"target": target, "images": images, "aliases": ALIASES,
+                   "subscriptions": engine.active_subscriptions(target)}
+            files = plan.messaging(lab) if "relay" in images else {}
+            for name in ("backstage", "relay", "grouper-worker"):
                 if name in images:
                     files.update(plan.workload(name, lab, {}))
-            flux.commit(files, reset=reset)
-            return files[flux.directory("relay") + "/resources.yaml"]
+            flux.commit(files)
+            return files
 
-        start("backstage", reset=True)
-        relay = start("rabbitmq")
+        def worker(files):
+            obj, = applied(files, group="grouper-worker")
+            return obj["spec"]["template"]["spec"]["containers"][0]
+
+        slack = worker(start("rabbitmq"))
+        self.assertIn("slack-loader.properties", json.dumps(slack))
+        self.assertIn("notification-publisher", json.dumps(slack))
+        self.assertEqual(worker(start("sso")), slack)
+        start("backstage")
+        relay = start("rabbitmq")[flux.directory("relay") + "/resources.yaml"]
         self.assertIn(b"--portal", relay)
         self.assertIn(b"serviceAccountToken", relay)
         self.assertIn(b"portal-notifications-user-credentials", relay)
-        sources = flux.git("show", "HEAD:resources/portal/portal-notifications/resources.yaml")
-        self.assertCountEqual([obj["kind"] for obj in yaml.safe_load_all(sources)], ["RabbitmqSource", "PingSource"])
+        root = "HEAD:resources/portal/portal-notifications/"
+        sources = yaml.safe_load(flux.git("show", root + "kustomization.yaml"))["resources"]
+        self.assertCountEqual([yaml.safe_load(flux.git("show", root + p))["kind"] for p in sources],
+                              ["RabbitmqSource", "PingSource"])
         self.assertTrue(json.loads(flux.git("show", "HEAD:sync/portal-notifications.yaml"))["spec"]["prune"])
         queue = json.loads(flux.git("show", "HEAD:sync/rabbitmq-portal.yaml"))["spec"]
         self.assertFalse(queue["prune"])
@@ -463,9 +478,19 @@ class NodeRuntime(unittest.TestCase):
         self.assertNotIn("portal-notifications", tracked)
         self.assertIn("sync/slack-notifications.yaml", tracked)
         self.assertIn("sync/rabbitmq-portal.yaml", tracked)
-        relay = start("rabbitmq")
+        relay = start("rabbitmq")[flux.directory("relay") + "/resources.yaml"]
         self.assertNotIn(b"--portal", relay)
         self.assertNotIn(b"serviceAccountToken", relay)
+
+        both = worker(start("knative"))
+        self.assertNotEqual(both["volumeMounts"], slack["volumeMounts"])
+        self.assertEqual(worker(start("rabbitmq")), both)
+        self.assertEqual(worker(start("sso")), both)
+        with patch.object(flux, "publish", side_effect=lambda files, **_: flux.commit(files)):
+            flux.scale(["relay", "grouper-worker"], stop=True)
+        self.assertEqual(engine.active_subscriptions("sso"), [])
+        self.assertNotIn("notification-publisher", json.dumps(worker(start("sso"))))
+        self.assertIn("rabbitmq-memberships.yaml", flux.git("ls-tree", "--name-only", "HEAD:sync"))
 
     def test_wait_rejects_previous_git_origins_and_stale_ready_conditions(self):
         origin = "cluster@sha1:abc"
@@ -702,14 +727,21 @@ class NodeRuntime(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             config = Path(subprocess.check_output(["python3", "scripts/export_config.py", tmp],
                                                   text=True, cwd=ROOT).strip())
-            for target in ("toolbox", "core", "sso", "scim", "all"):
+            for target in ("toolbox", "core", "sso", "scim", "rabbitmq", "knative", "all"):
                 lab = {"images": image_refs(target), "aliases": ALIASES, "target": target, "run_id": "start1",
-                       "portal": target == "all"}
+                       "subscriptions": manifests.subscriptions(target)}
                 files = plan.foundation(target)
                 self.assertEqual("sync/application-secrets.yaml" in files, target != "toolbox")
                 files.update(plan.applications(lab, config, {}))
                 if "relay" in GROUPS[target]:
                     files.update(plan.messaging(lab))
+                    components = applied(files, group="knative")
+                    kinds = {o["kind"] for o in components}
+                    self.assertIn("KnativeEventing", kinds)
+                    self.assertEqual("KnativeServing" in kinds, target in {"knative", "all"})
+                    for obj in components:
+                        self.assertEqual("observability" in obj["spec"].get("config", {}),
+                                         "otel-collector" in GROUPS[target])
                 sync = {}
                 for path, data in files.items():
                     if path.startswith("sync/"):
@@ -762,8 +794,8 @@ class NodeRuntime(unittest.TestCase):
                         self.assertIn(dep["name"], sync.keys() | shared)
                         self.assertEqual(dep.get("namespace", flux.namespace(name)), flux.namespace(dep["name"]))
                 self.assertEqual("vault" in sync, target == "all")
-                self.assertEqual("keycloak" in sync, target in {"all", "sso", "scim"})
-                self.assertEqual("rabbitmq" in sync, target == "all")
+                self.assertEqual("keycloak" in sync, "keycloak" in GROUPS[target])
+                self.assertEqual("rabbitmq" in sync, "relay" in GROUPS[target])
                 if "gateway" in sync:
                     self.assertEqual(sync["gateway"]["postBuild"]["substitute"]["OTEL_HOST"],
                                      "otel-collector.observability.svc.cluster.local")
@@ -775,7 +807,8 @@ class NodeRuntime(unittest.TestCase):
 
         controllers = [obj for obj in flux.controllers() if obj["kind"] == "Deployment"]
         server, = [obj for obj in manifests.documents("flux/config/git.yaml") if obj["kind"] == "Deployment"]
-        files = plan.messaging({"target": "all", "images": image_refs("all"), "aliases": ALIASES, "portal": True})
+        files = plan.messaging({"target": "all", "images": image_refs("all"), "aliases": ALIASES,
+                                "subscriptions": manifests.subscriptions("all")})
         objects = list(yaml.safe_load_all(files[flux.directory("rabbitmq-operators") + "/resources.yaml"]))
         self.assertNotIn("Namespace", {obj["kind"] for obj in objects})
         operators = [obj for obj in objects if obj["kind"] == "Deployment"]
@@ -1056,7 +1089,8 @@ class KubernetesLab(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.lab = {"target": "all", "images": image_refs("all"), "aliases": ALIASES, "portal": True, "run_id": "first"}
+        cls.lab = {"target": "all", "images": image_refs("all"), "aliases": ALIASES, "run_id": "first",
+                   "subscriptions": manifests.subscriptions("all")}
         cls.charts = {}
         for name in upstream.CHARTS:
             rendered = helm_resources(name, cls.lab)
@@ -1102,7 +1136,8 @@ class KubernetesLab(unittest.TestCase):
         self.assertNotIn("serviceAccountToken", json.dumps(loader))
         self.assertNotIn("serviceAccountToken", json.dumps(self.pod_spec(name)))
         self.assertNotIn("serviceAccountToken", json.dumps(self.pod_spec("grouper-web")))
-        lab = {"target": "grouper", "images": image_refs("grouper"), "aliases": ALIASES, "portal": False}
+        lab = {"target": "grouper", "images": image_refs("grouper"), "aliases": ALIASES,
+               "subscriptions": manifests.subscriptions("grouper")}
         self.assertIn("serviceAccountToken", json.dumps(self.pod_spec("relay")))
         self.assertNotIn("serviceAccountToken", json.dumps(workload("relay", lab)))
 

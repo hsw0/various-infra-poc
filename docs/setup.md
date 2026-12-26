@@ -91,7 +91,9 @@ kind version
 
 - `./stop.sh`는 Flux에서 앱과 해당 Helm 릴리스를 정리한 뒤 kind 노드를 중지합니다. 노드 컨테이너와 CA, PVC를 유지하므로 `./start.sh backstage`로 기존 데이터를 다시 사용할 수 있습니다.
 - `./start.sh backstage` 다음에 `./start.sh rabbitmq`를 실행해도 포털 알림은 계속 전달됩니다. `./stop.sh backstage`는 포털과 포털 알림용 Knative 소스를 중지하고 Slack 알림과 RabbitMQ 큐는 유지합니다.
-- `./stop.sh dashboards`는 대시보드만 중지합니다. `./stop.sh limits`는 요청 제한 서비스를 중지하고 메트릭 API와 실험용 Pod를 정리합니다. `./stop.sh vaultwarden`과 `./stop.sh openbao`는 각 금고 서버를 중지합니다. `./stop.sh extras`는 기본 서비스만 남깁니다.
+- `./start.sh rabbitmq` 뒤에 `./start.sh sso`를 실행해도 Grouper 워커는 기존 Slack 구독에 이벤트를 계속 발행합니다. `knative`나 `all`에서 시작한 멤버십 구독도 유지됩니다. `./stop.sh grouper`는 워커와 릴레이, 세 구독을 함께 중지합니다.
+- `./stop.sh dashboards`는 Headlamp, Aspire, OpenTelemetry Collector와 Target Allocator를 중지합니다. `./stop.sh limits`는 요청 제한 서비스를 중지하고 메트릭 API와 실험용 Pod를 정리합니다. `./stop.sh vaultwarden`과 `./stop.sh openbao`는 각 금고 서버를 중지합니다.
+- `./stop.sh extras`는 기본 서비스 외의 앱과 알림 구독을 중지합니다. 이미 설치한 RabbitMQ 브로커와 큐, RabbitMQ·Knative 운영자와 컨트롤러는 그대로 남아 CPU와 메모리를 계속 사용합니다. 노드 자원까지 회수하려면 `./stop.sh`를 실행하세요.
 - **`kind delete cluster`로 클러스터를 삭제하거나 중지된 노드 컨테이너를 정리하면 데이터가 사라집니다.** `docker system prune`을 실행할 때도 주의하세요.
 
 ### 업데이트 전 백업

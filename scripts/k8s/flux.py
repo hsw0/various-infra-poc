@@ -27,6 +27,7 @@ REPO = ASSETS / "infra.git"
 CONTROLLERS = upstream.PINS["flux"]["controllers"]
 REQUEST = "reconcile.fluxcd.io/requestedAt"
 ORIGINS = ("origin-a", "origin-b")
+SUBSCRIPTIONS = inputs.subscriptions("all")
 # Do not time out a JVM that is still making progress. Include the initialization Jobs.
 HEALTH_MINUTES = {name: math.ceil(obj["spec"].get("progressDeadlineSeconds", 480) / 60)
                   for name, obj in inputs.TEMPLATES.items()}
@@ -41,9 +42,8 @@ NAMESPACES = {
     "flux-system": "flux-system", "knative": "knative-operator", "init-grouper": "grouper",
     "trust": "cert-manager",
     "gateway": upstream.GATEWAY_NAMESPACE, "tool-routes": upstream.GATEWAY_NAMESPACE,
-    **dict.fromkeys(("catalog", "slack-notifications", "portal-notifications", "runtime"), "portal"),
+    "catalog": "portal", "runtime": "portal",
     **dict.fromkeys(("generators", "catalog-generators", "catalog-secrets"), "external-secrets"),
-    **dict.fromkeys(("rabbitmq-topology", "rabbitmq-portal", "rabbitmq-slack", "rabbitmq-memberships", "event-display"), "rabbitmq"),
     **{name: obj["metadata"]["namespace"] for name, obj in SYNC.items()},
 }
 
@@ -251,7 +251,7 @@ def scale(names, *, stop):
     if stop and "mock-metrics" in names:
         files.update(remove(["metrics-api", *ORIGINS]))
     if stop and "relay" in names:
-        files.update(remove(["slack-notifications", "portal-notifications"]))
+        files.update(remove(SUBSCRIPTIONS))
     elif stop and "backstage" in names:
         files.update(remove(["portal-notifications"]))
     if files:

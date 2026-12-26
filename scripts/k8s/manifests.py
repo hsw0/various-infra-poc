@@ -126,6 +126,17 @@ def grouper_settings():
     return settings
 
 
+def subscriptions(target, existing=()):
+    active = set(existing)
+    if "relay" in GROUPS[target]:
+        active.add("slack-notifications")
+    if "backstage" in GROUPS[target]:
+        active.add("portal-notifications")
+    if target in {"knative", "all"}:
+        active.add("event-display")
+    return sorted(active)
+
+
 def workload(name, lab, *, directory=False):
     """Set node-specific host aliases and keep only inputs used by the selected services."""
     obj = deepcopy(TEMPLATES[name])
@@ -139,16 +150,16 @@ def workload(name, lab, *, directory=False):
         container["env"].append({"name": "QUARKUS_OTEL_SDK_DISABLED", "value": "true"})
     if name == "grouper-worker":
         loader = next(m for m in container["volumeMounts"] if m.get("subPath") == "grouper-loader.properties")
-        if directory or "relay" not in workloads:
+        if directory or "slack-notifications" not in lab["subscriptions"]:
             omit = {"grouper-events"}
             credentials = "grouper-env"
             if directory:
                 loader["subPath"] = "directory-loader.properties"
-        elif lab["target"] in {"knative", "all"}:
+        elif "event-display" in lab["subscriptions"]:
             loader["name"] = "grouper-events"
         else:
             loader["subPath"] = "slack-loader.properties"
-    if name == "relay" and not lab["portal"]:
+    if name == "relay" and "portal-notifications" not in lab["subscriptions"]:
         omit = {"keycloak-assertion", "ca-trust"}
         credentials = "notification-consumer"
         container.pop("args")

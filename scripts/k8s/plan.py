@@ -227,41 +227,19 @@ def messaging(lab):
     operators = manifests.documents(upstream.fetch("rabbitmq-cluster-operator"), upstream.fetch("rabbitmq-topology-operator"))
     files = flux.bundle("rabbitmq-operators", (o for o in operators if o["kind"] != "Namespace"))
     files.update(flux.bundle("rabbitmq", manifests.documents("rabbitmq/config/cluster.yaml"), lab=lab))
-    access = manifests.documents("rabbitmq/config/route.yaml", "rabbitmq/config/vhost.yaml")
-    files.update(flux.bundle("rabbitmq-access", access))
-    topology = manifests.documents("rabbitmq/config/failed-queues-policy.yaml", "knative/config/grouper-publisher.yaml")
-    files.update(flux.group("rabbitmq-topology", topology, depends=("rabbitmq-access", "application-secrets"),
-                            prune=False, wait=True))
-    serving = lab["target"] in {"knative", "all"}
-    streams = {"slack": ("membership.changed", "grouper")}
-    if lab["portal"]:
-        streams["portal"] = ("workflow.changed", "workflow")
+    serving = "event-display" in lab["subscriptions"]
+    groups = ["rabbitmq-access", "rabbitmq-topology", "rabbitmq-slack", "slack-notifications"]
+    if "portal-notifications" in lab["subscriptions"]:
+        groups.extend(["rabbitmq-portal", "portal-notifications"])
     if serving:
-        streams["memberships"] = ("membership.changed", None)
-    for stream, (key, sink) in streams.items():
-        # A stopped subscription must leave queued messages and the consumer's permissions intact.
-        queue = "grouper-" + stream
-        group = "rabbitmq-" + stream
-        paths = ["rabbitmq/config/notification-queue.yaml" if sink else "rabbitmq/config/grouper-memberships.yaml",
-                 "rabbitmq/config/consumer.yaml"]
-        if stream == "portal":
-            paths.append("rabbitmq/config/portal-publisher.yaml")
-        files.update(flux.group(group, manifests.documents(*paths), depends=("rabbitmq-topology",), prune=False,
-                                wait=True, postBuild={"substitute": {"QUEUE": queue, "ROUTING_KEY": key}}))
-        if sink:
-            sources = ["knative/config/notification-source.yaml"]
-            if stream == "portal":
-                sources.append("knative/config/portal-ping.yaml")
-            files.update(flux.group(f"{stream}-notifications", manifests.documents(*sources),
-                                    depends=("knative", group, "relay"), wait=True,
-                                    postBuild={"substitute": {"QUEUE": queue, "SINK_PATH": sink}}))
+        groups.extend(["rabbitmq-memberships", "event-display"])
+    for name in groups:
+        files.update(flux.bundle(name))
     files.update(flux.release("knative-operator"))
     components = [obj for obj in manifests.documents("knative/config/components.yaml")
                   if serving or obj["kind"] == "KnativeEventing"]
     if "otel-collector" not in workloads:
-        components[0]["spec"].pop("config", None)
+        for component in components:
+            component["spec"].get("config", {}).pop("observability", None)
     files.update(flux.group("knative", components, depends=("knative-operator",), prune=False, wait=True))
-    if serving:
-        files.update(flux.group("event-display", manifests.documents("knative/config/grouper-events.yaml"),
-                                depends=("knative", "rabbitmq-memberships"), wait=True))
     return files
