@@ -26,6 +26,9 @@ spec:
         app.kubernetes.io/part-of: infra-poc
     spec:
       securityContext:
+        sysctls:
+          - name: net.ipv4.ip_unprivileged_port_start
+            value: "80"
         seccompProfile:
           type: RuntimeDefault
       containers:
@@ -65,7 +68,7 @@ spec:
           startupProbe:
             httpGet:
               path: /grouper/status?diagnosticType=db
-              port: 8080
+              port: 80
             initialDelaySeconds: 12
             periodSeconds: 1
             timeoutSeconds: 5
@@ -73,7 +76,7 @@ spec:
           livenessProbe:
             httpGet: &grouper-status
               path: /grouper/status?diagnosticType=trivial
-              port: 8080
+              port: 80
             periodSeconds: 10
             timeoutSeconds: 5
           readinessProbe:
