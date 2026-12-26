@@ -7,6 +7,7 @@ import os
 import subprocess
 import tempfile
 import unittest
+from copy import deepcopy
 from pathlib import Path
 from string import Template
 from unittest.mock import patch
@@ -51,7 +52,7 @@ class NativeResources(unittest.TestCase):
         target = "openbao"
         namespace = "vault"
         self.assertIn("vault", GROUPS[target])
-        self.assertEqual(manifests.namespace_for("vault"), namespace)
+        self.assertEqual(manifests.NAMESPACES["vault"], namespace)
         chart = helm_resources("vault", release_values("vault", {"aliases": []}))
         server = next(obj for obj in chart if obj["kind"] == "StatefulSet")
         service = next(obj for obj in chart if obj["kind"] == "Service" and obj["metadata"]["name"] == "vault")
@@ -106,8 +107,8 @@ class NativeResources(unittest.TestCase):
         self.assertIn("grouper.messaging.system.rabbitmq.virtualhost = world", grouper.read_text().splitlines())
 
     def test_service_containers_have_three_probes_and_one_second_startup(self):
-        for name in manifests.WORKLOAD_FILES.keys() - {"tests"}:
-            for container in manifests.template(name)["spec"]["template"]["spec"]["containers"]:
+        for name in manifests.TEMPLATES.keys() - {"tests"}:
+            for container in manifests.TEMPLATES[name]["spec"]["template"]["spec"]["containers"]:
                 with self.subTest(workload=name, container=container["name"]):
                     for key in ("startupProbe", "livenessProbe", "readinessProbe"):
                         self.assertIn(key, container)
@@ -140,7 +141,7 @@ class NativeResources(unittest.TestCase):
     def test_grouper_http_probes_check_only_required_dependencies(self):
         for name, readiness_type in (("grouper-web", "db"), ("grouper-worker", "trivial")):
             with self.subTest(workload=name):
-                spec = manifests.template(name)["spec"]
+                spec = manifests.TEMPLATES[name]["spec"]
                 self.assertGreater(spec["progressDeadlineSeconds"], 600)
                 container, = spec["template"]["spec"]["containers"]
                 self.assertEqual(container["startupProbe"]["httpGet"]["path"], "/grouper/status?diagnosticType=db")
@@ -179,10 +180,10 @@ class NativeResources(unittest.TestCase):
         self.assertIn(("APIService", None, "v1beta1.metrics.k8s.io"), keys)
 
     def test_service_namespaces_and_backend_grants(self):
-        namespaces = {o["metadata"]["name"] for o in manifests.namespaces()}
+        namespaces = {o["metadata"]["name"] for o in manifests.documents(*ROOT.glob("*/config/000-namespace.yaml"))}
         self.assertFalse(namespaces & {"poc", "scim", "scim-ui", "aspire", "mail"})
         for name in [*GROUPS["all"], "envoy"]:
-            namespace = manifests.namespace_for(name)
+            namespace = manifests.NAMESPACES[name]
             self.assertIn(namespace, namespaces)
             expected = {
                 "envoy": "poc-gateway",
@@ -271,13 +272,13 @@ class NativeResources(unittest.TestCase):
         self.assertEqual(grants, needed)
 
         policy = yaml.safe_load((ROOT / "httpbun/config/traffic-policy.yaml").read_bytes())
-        self.assertEqual(policy["metadata"]["namespace"], manifests.namespace_for("httpbun"))
+        self.assertEqual(policy["metadata"]["namespace"], manifests.NAMESPACES["httpbun"])
         self.assertEqual(policy["spec"]["targetRefs"], [{"group": "", "kind": "Service", "name": "httpbun"}])
         self.assertEqual(policy["spec"]["circuitBreaker"]["maxParallelRequests"], 64)
 
     def test_api_authentication_uses_the_gateway_service_and_public_ca(self):
         ips = {"gateway": "192.0.2.1", "ad": "192.0.2.2", "toolbox": "192.0.2.3"}
-        scoped = {(manifests.namespace_for(k) if k != "gateway" else "poc-gateway", k): v for k, v in ips.items()}
+        scoped = {(manifests.NAMESPACES[k] if k != "gateway" else "poc-gateway", k): v for k, v in ips.items()}
         scoped["unrelated", "gateway"] = "192.0.2.99"
         lab = {"images": {}, "aliases": manifests.host_aliases(scoped)}
         aliases = {a["ip"]: a["hostnames"] for a in lab["aliases"]}
@@ -314,8 +315,8 @@ class NodeRuntime(unittest.TestCase):
     def test_local_git_updates_only_the_selected_groups(self):
         subprocess.run(["git", "init", "-q", "--bare", "--initial-branch=cluster", flux.REPO], check=True)
         (flux.STATE_DIR / "demo-accounts").write_text("private")
-        core = flux.group("httpbun", [manifests.template("httpbun")])
-        sso = flux.group("keycloak", [manifests.template("keycloak")])
+        core = flux.group("httpbun", [manifests.TEMPLATES["httpbun"]])
+        sso = flux.group("keycloak", [manifests.TEMPLATES["keycloak"]])
         first, changed = flux.commit(core, reset=True)
         self.assertTrue(changed)
         self.assertEqual(flux.commit(core), (first, False))
@@ -443,7 +444,7 @@ class NodeRuntime(unittest.TestCase):
         with patch.object(flux.subprocess, "check_output", return_value="postgres/config/credentials.yaml\n"):
             updated = flux.application_secrets()
         self.assertEqual(updated.keys(), files.keys())
-        self.assertEqual(list(yaml.safe_load_all(updated[path])), list(flux.read("postgres/config/credentials.yaml")))
+        self.assertEqual(list(yaml.safe_load_all(updated[path])), list(manifests.documents("postgres/config/credentials.yaml")))
 
     def test_initialization_jobs_wait_for_their_own_service(self):
         for stage in engine.JOBS:
@@ -460,7 +461,7 @@ class NodeRuntime(unittest.TestCase):
                     self.assertEqual(spec["dependsOn"], [{"name": "catalog-secrets", "namespace": "external-secrets"}])
                 else:
                     name = "ad" if stage == "directory" else "postgres"
-                    self.assertEqual(spec["dependsOn"], [{"name": name, "namespace": manifests.namespace_for(name)}])
+                    self.assertEqual(spec["dependsOn"], [{"name": name, "namespace": manifests.NAMESPACES[name]}])
 
     def test_database_and_directory_jobs_share_one_revision(self):
         with patch.object(flux, "publish") as publish:
@@ -473,7 +474,7 @@ class NodeRuntime(unittest.TestCase):
             self.assertTrue(spec["wait"])
 
     def test_database_job_selects_only_schemas_for_the_requested_apps(self):
-        job, = flux.read(engine.JOBS["database"])
+        job, = manifests.documents(engine.JOBS["database"])
         db, = job["spec"]["template"]["spec"]["containers"]
         script, = db["args"]
         # Run the real selection logic without writing to a live database.
@@ -537,7 +538,7 @@ class NodeRuntime(unittest.TestCase):
                         self.assertNotEqual(obj["metadata"]["namespace"], "flux-system")
                         self.assertTrue(any(key.startswith(flux.directory(name) + "/") for key in files))
                         sync[name] = obj["spec"]
-                for name in lab["images"].keys() & manifests.WORKLOAD_FILES.keys():
+                for name in lab["images"].keys() & manifests.TEMPLATES.keys():
                     self.assertNotIn("suspend", sync[name])
                     if name == "grouper-worker":
                         self.assertEqual(sync[name]["dependsOn"], [{"name": "init-database", "namespace": "toolbox"}])
@@ -591,7 +592,7 @@ class NodeRuntime(unittest.TestCase):
             return int(container["resources"]["requests"]["cpu"].removesuffix("m"))
 
         controllers = [obj for obj in flux.controllers() if obj["kind"] == "Deployment"]
-        server, = [obj for obj in flux.read("flux/config/git.yaml") if obj["kind"] == "Deployment"]
+        server, = [obj for obj in manifests.documents("flux/config/git.yaml") if obj["kind"] == "Deployment"]
         files = plan.messaging({"target": "all", "images": image_refs("all"), "aliases": [], "portal": True})
         objects = list(yaml.safe_load_all(files[flux.directory("rabbitmq-operators") + "/resources.yaml"]))
         self.assertNotIn("Namespace", {obj["kind"] for obj in objects})
@@ -692,7 +693,7 @@ class NodeRuntime(unittest.TestCase):
         self.assertNotIn("-", stamps.split(","))
 
     def test_bootstrap_volume_changes_trigger_a_rollout_before_exec(self):
-        deployment = manifests.template("grouper-web")
+        deployment = deepcopy(manifests.TEMPLATES["grouper-web"])
         plan.bind_runtime_volumes(deployment, {
             ("grouper", "ConfigMap", "grouper-catalog"): "84",
             ("grouper", "ConfigMap", "grouper-connections"): "90",
@@ -816,7 +817,7 @@ class KubernetesLab(unittest.TestCase):
     def test_stateful_services_keep_a_single_writer_and_a_stable_identity(self):
         by_name = {s["metadata"]["name"]: s for s in services()}
         for name in ("ad", "postgres"):
-            obj = manifests.template(name)
+            obj = manifests.TEMPLATES[name]
             self.assertEqual(obj["kind"], "StatefulSet")
             self.assertEqual(obj["spec"]["replicas"], 1)
             container, = obj["spec"]["template"]["spec"]["containers"]
@@ -830,7 +831,7 @@ class KubernetesLab(unittest.TestCase):
 
     def test_recreate_is_limited_to_deployments_that_cannot_overlap(self):
         exclusive = {"custom-extension", "keycloak", "grouper-worker", "vaultwarden"}
-        specs = {name: manifests.template(name)["spec"] for name in manifests.WORKLOAD_FILES}
+        specs = {name: manifests.TEMPLATES[name]["spec"] for name in manifests.TEMPLATES}
         self.assertEqual({name for name, spec in specs.items() if "strategy" in spec}, exclusive)
         for name in exclusive:
             self.assertEqual(specs[name]["strategy"], {"type": "Recreate"})
@@ -883,7 +884,7 @@ class KubernetesLab(unittest.TestCase):
             controller = self.charts[name][manifests.workload_kind(name), ref]
             pod = controller["spec"]["template"]["spec"]
             items.append({
-                "metadata": {"namespace": manifests.namespace_for(name), "uid": name},
+                "metadata": {"namespace": manifests.NAMESPACES[name], "uid": name},
                 "spec": pod,
                 "status": {"phase": "Running", "containerStatuses": [{"ready": True, "restartCount": 0}]},
             })
@@ -920,10 +921,11 @@ class KubernetesLab(unittest.TestCase):
         self.assertEqual(pod["containers"][0]["imagePullPolicy"], "IfNotPresent")
 
     def test_build_covers_every_local_image_once(self):
-        self.assertSetEqual(set(GROUPS["all"]) - upstream.APP_CHARTS.keys() - {"rls"}, set(manifests.WORKLOAD_FILES))
+        self.assertSetEqual(set(GROUPS["all"]) - upstream.APP_CHARTS.keys() - {"rls"}, set(manifests.TEMPLATES))
         self.assertCountEqual(
-            manifests.WORKLOAD_FILES.values(),
-            [*ROOT.glob("*/config/deployment*.yaml"), *ROOT.glob("*/config/statefulset*.yaml")],
+            manifests.TEMPLATES,
+            [manifests.read(path)["metadata"]["name"]
+             for pattern in ("deployment", "statefulset") for path in ROOT.glob(f"*/config/{pattern}*.yaml")],
         )
         for group in GROUPS:
             refs = image_refs(group)
@@ -971,7 +973,7 @@ class KubernetesLab(unittest.TestCase):
                         if "hostPath" in v:
                             path = v["hostPath"]["path"]
                             self.assertTrue(path.startswith("/var/lib/poc/"))
-                        if "configMap" in v and name in manifests.WORKLOAD_FILES:
+                        if "configMap" in v and name in manifests.TEMPLATES:
                             self.assertTrue(m["readOnly"])
                 self.assertEqual(mounted, set(volumes))
 
@@ -995,7 +997,7 @@ class KubernetesLab(unittest.TestCase):
                     actual.add((obj["metadata"]["namespace"], obj["metadata"]["name"]))
                 self.assertEqual(len(actual), len(claims))
                 used = {
-                    (manifests.namespace_for(name), volume["persistentVolumeClaim"]["claimName"])
+                    (manifests.NAMESPACES[name], volume["persistentVolumeClaim"]["claimName"])
                     for name in workloads
                     for volume in self.pod_spec(name)["volumes"]
                     if "persistentVolumeClaim" in volume
@@ -1061,7 +1063,7 @@ class KubernetesLab(unittest.TestCase):
 
     def test_secrets_are_required_and_trigger_container_replacement(self):
         name = "postgres"
-        secret, = flux.read("postgres/config/credentials.yaml")
+        secret, = manifests.documents("postgres/config/credentials.yaml")
         dep = workload(name, self.lab)
         init, = yaml.safe_load((ROOT / "postgres/kustomization.yaml").read_bytes())["configMapGenerator"]
         self.assertEqual(init["files"], ["mounts/init-toolbox.sql"])
@@ -1091,13 +1093,13 @@ class KubernetesLab(unittest.TestCase):
                 source = ROOT / ("scimsandbox" if name == "scim-sql" else expected[name]) / "mounts/postgres"
                 self.assertEqual(set(maps[name]["files"]),
                                  {str(path.relative_to(source.parents[1])) for path in source.rglob("*.sql")})
-        for name in sorted(manifests.WORKLOAD_FILES.keys() - {"toolbox"}):
-            for volume in manifests.template(name)["spec"]["template"]["spec"]["volumes"]:
+        for name in sorted(manifests.TEMPLATES.keys() - {"toolbox"}):
+            for volume in manifests.TEMPLATES[name]["spec"]["template"]["spec"]["volumes"]:
                 self.assertNotIn(volume.get("configMap", {}).get("name"), maps)
 
     def test_backstage_config_is_projected_and_rolled_out_without_host_mounts(self):
         name = "backstage"
-        secret, _ = flux.read("backstage/config/credentials.yaml")
+        secret, _ = manifests.documents("backstage/config/credentials.yaml")
         config = next(m for m in yaml.safe_load((ROOT / "backstage/kustomization.yaml").read_bytes())["configMapGenerator"]
                       if m["name"] == "backstage-config")
         self.assertEqual(config["namespace"], "portal")
@@ -1118,8 +1120,8 @@ class KubernetesLab(unittest.TestCase):
 
     def test_services_select_their_workload(self):
         pods = {}
-        for name in manifests.WORKLOAD_FILES:
-            obj = manifests.template(name)
+        for name in manifests.TEMPLATES:
+            obj = manifests.TEMPLATES[name]
             labels = obj["spec"]["template"]["metadata"]["labels"]
             self.assertEqual(labels["app.kubernetes.io/part-of"], "infra-poc")
             self.assertNotIn("app", labels)
@@ -1137,7 +1139,7 @@ class KubernetesLab(unittest.TestCase):
                 self.assertEqual(spec["selector"]["app.kubernetes.io/name"], "envoy-ratelimit")
             expected = "aspire-dashboard" if name == "aspire-otlp" else manifests.workload_name(name)
             if expected in pods:
-                self.assertEqual(svc["metadata"]["namespace"], manifests.namespace_for(expected))
+                self.assertEqual(svc["metadata"]["namespace"], manifests.NAMESPACES[expected])
                 targets = [key for key, labels in pods.items() if spec["selector"].items() <= labels.items()]
                 self.assertEqual(targets, [expected], name)
 
@@ -1194,7 +1196,7 @@ class KubernetesLab(unittest.TestCase):
             ],
         )
         errors = {o["kind"]: o for o in access if o["metadata"]["name"] == "gateway-errors"}
-        ns = manifests.namespace_for("custom-extension")
+        ns = manifests.NAMESPACES["custom-extension"]
         account = self.pod_spec("custom-extension")["serviceAccountName"]
         self.assertEqual(errors["ServiceAccount"]["metadata"]["namespace"], ns)
         self.assertEqual(errors["RoleBinding"]["metadata"]["namespace"], "poc-gateway")
@@ -1233,7 +1235,7 @@ class KubernetesLab(unittest.TestCase):
 
     def test_native_gateway_owns_proxy_and_optional_rate_limit_deployments(self):
         images = self.lab["images"]
-        system = flux.read("gateway/config/infrastructure/system.yml")
+        system = manifests.documents("gateway/config/infrastructure/system.yml")
         proxy = next(obj for obj in system if obj and obj["kind"] == "EnvoyProxy")
         envoy = proxy["spec"]["provider"]["kubernetes"]["envoyDeployment"]["container"]["image"]
         gateway = self.pod_spec("envoy-gateway")["containers"][0]["image"]

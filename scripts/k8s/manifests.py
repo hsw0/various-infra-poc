@@ -3,6 +3,8 @@
 import hashlib
 import json
 import os
+from copy import deepcopy
+from functools import cache
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -32,14 +34,24 @@ DATA = Path("/var/lib/poc")
 GATEWAY = ROOT / "gateway/config"
 
 
+def documents(*paths):
+    for path in paths:
+        docs = yaml.load_all((ROOT / path).read_bytes(), Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader))
+        yield from (obj for obj in docs if obj is not None)
+
+
 def read(path):
-    return yaml.load(path.read_bytes(), Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader))
+    obj, = documents(path)
+    return obj
 
 
-WORKLOAD_FILES = {
-    read(path)["metadata"]["name"]: path
-    for pattern in ("*/config/deployment*.yaml", "*/config/statefulset*.yaml")
-    for path in ROOT.glob(pattern)
+TEMPLATES = {
+    obj["metadata"]["name"]: obj
+    for obj in documents(*ROOT.glob("*/config/deployment*.yaml"), *ROOT.glob("*/config/statefulset*.yaml"))
+}
+NAMESPACES = {
+    **upstream.CHARTS, "envoy": upstream.GATEWAY_NAMESPACE, "rls": upstream.EG_NAMESPACE,
+    **{name: obj["metadata"]["namespace"] for name, obj in TEMPLATES.items()},
 }
 VALUES = {
     "envoy-gateway": GATEWAY / "controller/values.yml",
@@ -49,20 +61,10 @@ VALUES = {
 }
 
 
-def namespace_for(name):
-    if name == "envoy":
-        return upstream.GATEWAY_NAMESPACE
-    if name == "rls":
-        return upstream.EG_NAMESPACE
-    if name in upstream.CHARTS:
-        return upstream.CHARTS[name]
-    return template(name)["metadata"]["namespace"]
-
-
 def workload_kind(name):
-    if name == "vault":
-        return "StatefulSet"
-    return template(name)["kind"] if name in WORKLOAD_FILES else "Deployment"
+    if name in TEMPLATES:
+        return TEMPLATES[name]["kind"]
+    return "StatefulSet" if name == "vault" else "Deployment"
 
 
 def workload_ref(name):
@@ -74,26 +76,13 @@ def workload_ref(name):
 def by_namespace(names):
     groups = {}
     for name in names:
-        groups.setdefault(namespace_for(name), []).append(name)
+        groups.setdefault(NAMESPACES[name], []).append(name)
     return groups
 
 
-def namespaces():
-    for path in sorted(ROOT.glob("*/config/000-namespace.yaml")):
-        yield from yaml.safe_load_all(path.read_bytes())
-
-
 def claims(target):
-    for service in GROUPS[target]:
-        path = ROOT / service / "config/storage.yaml"
-        if path.is_file():
-            yield from yaml.safe_load_all(path.read_bytes())
-
-
-def template(name):
-    if name not in WORKLOAD_FILES:
-        raise ValueError(f"Unknown workload: {name}")
-    return read(WORKLOAD_FILES[name])
+    paths = (ROOT / name / "config/storage.yaml" for name in GROUPS[target])
+    return documents(*(p for p in paths if p.is_file()))
 
 
 def values_file(name):
@@ -103,8 +92,8 @@ def values_file(name):
 def image_refs(target):
     """Resolve our own Pod templates. Helm owns its chart images."""
     names = GROUPS[target]
-    refs = {name: template(name)["spec"]["template"]["spec"]["containers"][0]["image"]
-            for name in names if name in WORKLOAD_FILES}
+    refs = {name: TEMPLATES[name]["spec"]["template"]["spec"]["containers"][0]["image"]
+            for name in names if name in TEMPLATES}
     if "rls" in names:
         refs["rls"] = values_file("rls")["global"]["images"]["ratelimit"]["image"]
     return refs
@@ -163,10 +152,9 @@ def resource(kind, name, *, namespace, **fields):
     return dict(apiVersion="v1", kind=kind, metadata=meta, **fields)
 
 
+@cache
 def services():
-    for path in sorted(ROOT.glob("*/config/service*.yaml")) + [GATEWAY / "infrastructure/services.yml"]:
-        if path.name != "service-account.yaml":
-            yield from yaml.safe_load_all(path.read_bytes())
+    return tuple(documents(*sorted(ROOT.glob("*/config/service.yaml")), GATEWAY / "infrastructure/services.yml"))
 
 
 def check_host_path(path):
@@ -175,7 +163,7 @@ def check_host_path(path):
 
 
 def grouper_settings():
-    settings = yaml.safe_load((ROOT / "grouper/config/settings.yaml").read_bytes())
+    settings = read("grouper/config/settings.yaml")
     for name in ("LDAP_URL", "LDAP_BIND_USER"):
         if value := os.getenv("POC_GROUPER_" + name):
             if name == "LDAP_URL" and urlsplit(value).username is not None:
@@ -186,7 +174,7 @@ def grouper_settings():
 
 def workload(name, lab, *, directory=False):
     """Bind a workload to the node's immutable config and prepared image revisions."""
-    obj = template(name)
+    obj = deepcopy(TEMPLATES[name])
     tpl = obj["spec"]["template"]
     pod = tpl["spec"]
     workloads = GROUPS[lab["target"]]

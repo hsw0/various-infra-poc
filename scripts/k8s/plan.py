@@ -11,13 +11,13 @@ def foundation(target):
     paths = ["gateway/config/infrastructure/access.yml", "toolbox/config/catalog-access.yaml"]
     for filename in ("access.yaml", "service-account.yaml", "network-policy.yaml"):
         paths.extend(sorted(ROOT.glob(f"*/config/{filename}")))
-    files = flux.group("foundation", [*manifests.services(), *flux.read(*paths), manifests.grouper_settings()], prune=False)
+    files = flux.group("foundation", [*manifests.services(), *manifests.documents(*paths), manifests.grouper_settings()], prune=False)
     # WaitForFirstConsumer claims need a Pod. Keep earlier profiles' claims on disk.
     for claim in manifests.claims(target):
         files[f"{flux.directory('foundation')}/{claim['metadata']['name']}.yaml"] = flux.manifests([claim])
     if target != "toolbox":
         files.update(certificates())
-        generators = flux.read("external-secrets/config/generators.yaml", *sorted(ROOT.glob("*/config/external-secrets.yaml")))
+        generators = manifests.documents("external-secrets/config/generators.yaml", *sorted(ROOT.glob("*/config/external-secrets.yaml")))
         files.update(flux.group("generators", generators, depends=("controllers",), wait=True, prune=False))
         files.update(flux.application_secrets())
     return files
@@ -47,7 +47,7 @@ def configuration(config):
 def certificates():
     paths = ["cert-manager/config/ca.yaml", "ad/config/issuer.yaml",
              "gateway/config/infrastructure/certificate.yml", *sorted(ROOT.glob("*/config/certificate.yaml"))]
-    return flux.group("certificates", flux.read(*paths), depends=("controllers",), wait=True)
+    return flux.group("certificates", manifests.documents(*paths), depends=("controllers",), wait=True)
 
 
 def gateway(workloads, config):
@@ -56,10 +56,10 @@ def gateway(workloads, config):
                   "gateway/config/infrastructure/system.yml"])
     # Only the public files selected by export_config.py belong to the static route inventory.
     paths.extend(sorted((config / "gateway/config").glob("*/*.yml")))
-    files = flux.group("gateway", flux.read(*paths))
+    files = flux.group("gateway", manifests.documents(*paths))
     for name in ("vaultwarden", "vault"):
         if name in workloads:
-            files[f"{flux.directory('gateway')}/{name}.yaml"] = flux.manifests(flux.read(f"{name}/config/route.yaml"))
+            files[f"{flux.directory('gateway')}/{name}.yaml"] = flux.manifests(manifests.documents(f"{name}/config/route.yaml"))
     return files
 
 
@@ -101,7 +101,7 @@ def workload(name, lab, versions, *, unbound=None):
         return {}
     if name == "keycloak":
         # One readiness boundary for the server and the public world issuer.
-        job, = flux.read("keycloak/config/init-realm.yaml")
+        job, = manifests.documents("keycloak/config/init-realm.yaml")
         return flux.group(name, [job, obj], wait=True, postBuild={"substitute": {
             "KEYCLOAK_IMAGE": lab["images"][name], "RUN_ID": lab["run_id"],
         }})
@@ -144,7 +144,7 @@ def applications(lab, config, versions, *, unbound=None):
     for name in workloads:
         if name in upstream.APP_CHARTS:
             files.update(flux.release(name, lab))
-        elif name in manifests.WORKLOAD_FILES:
+        elif name in manifests.TEMPLATES:
             files.update(workload(name, lab, versions, unbound=unbound))
     if lab["target"] == "toolbox":
         return files
@@ -157,7 +157,7 @@ def applications(lab, config, versions, *, unbound=None):
 
 
 def metrics():
-    files = flux.group("metrics-api", flux.read("mock-metrics/config/api.yaml"),
+    files = flux.group("metrics-api", manifests.documents("mock-metrics/config/api.yaml"),
                        depends=("mock-metrics", *flux.ORIGIN_BUDGETS))
     origin = manifests.read(ROOT / "mock-metrics/config/origins.yaml")
     for name, budget in flux.ORIGIN_BUDGETS.items():
@@ -180,7 +180,7 @@ def oidc_clients(catalog):
 def catalog_secrets(catalog):
     """Only approved clients and directories can acquire credentials."""
     generators = []
-    vault, = flux.read("keycloak/config/vault.yaml")
+    vault, = manifests.documents("keycloak/config/vault.yaml")
     destinations = [vault]
     inputs = ["runtime-keys"]
 
@@ -215,7 +215,7 @@ def catalog_secrets(catalog):
         vault["data"][f"world_{client}-oidc"] = reference
         if client in {"openbao", "vaultwarden"}:
             component = "vault" if client == "openbao" else client
-            destinations.extend(flux.read(f"{component}/config/oidc-secret.yaml"))
+            destinations.extend(manifests.documents(f"{component}/config/oidc-secret.yaml"))
         else:
             destinations.append(manifests.resource("Secret", name, namespace="poc-gateway",
                                                    data={"client-secret": reference}))
@@ -249,11 +249,11 @@ def notification_consumer(queue):
 def messaging(lab):
     workloads = manifests.GROUPS[lab["target"]]
     # Both releases include the Namespace already owned by 000-namespace.yaml.
-    operators = flux.read(upstream.fetch("rabbitmq-cluster-operator"), upstream.fetch("rabbitmq-topology-operator"))
+    operators = manifests.documents(upstream.fetch("rabbitmq-cluster-operator"), upstream.fetch("rabbitmq-topology-operator"))
     files = flux.group("rabbitmq-operators", (o for o in operators if o["kind"] != "Namespace"),
                        depends=("controllers",), prune=False, wait=True,
                        patches=manifests.read(ROOT / "rabbitmq/config/operator-patches.yaml"))
-    cluster, = flux.read("rabbitmq/config/cluster.yaml")
+    cluster, = manifests.documents("rabbitmq/config/cluster.yaml")
     pod = cluster["spec"]["override"]["statefulSet"]["spec"]["template"]["spec"]
     pod["hostAliases"] = [alias for alias in lab["aliases"] if "sso.poc.localhost" in alias["hostnames"]]
     healthy = {
@@ -263,35 +263,35 @@ def messaging(lab):
     }
     files.update(flux.group("rabbitmq", [cluster], depends=("rabbitmq-operators",), prune=False,
                             wait=True, healthCheckExprs=[healthy]))
-    files.update(flux.group("rabbitmq-access", flux.read("rabbitmq/config/route.yaml", "rabbitmq/config/vhost.yaml"),
+    files.update(flux.group("rabbitmq-access", manifests.documents("rabbitmq/config/route.yaml", "rabbitmq/config/vhost.yaml"),
                             depends=("rabbitmq",), healthChecks=[{
                                 "apiVersion": "rabbitmq.com/v1beta1", "kind": "Vhost",
                                 "name": "world", "namespace": "rabbitmq",
                             }]))
-    topology = list(flux.read("rabbitmq/config/failed-queues-policy.yaml", "knative/config/grouper-publisher.yaml"))
+    topology = list(manifests.documents("rabbitmq/config/failed-queues-policy.yaml", "knative/config/grouper-publisher.yaml"))
     serving = lab["target"] in {"knative", "all"}
     if serving:
-        topology.extend(flux.read("rabbitmq/config/grouper-memberships.yaml"))
+        topology.extend(manifests.documents("rabbitmq/config/grouper-memberships.yaml"))
         topology.extend(notification_consumer("grouper-memberships"))
     streams = {"slack": ["knative/config/slack-source.yaml"]}
     if lab["portal"]:
-        topology.extend(flux.read("rabbitmq/config/portal-publisher.yaml"))
+        topology.extend(manifests.documents("rabbitmq/config/portal-publisher.yaml"))
         streams["portal"] = ["knative/config/portal-source.yaml", "knative/config/portal-ping.yaml"]
     for stream, paths in streams.items():
         queue = "grouper-" + stream
-        topology.extend(flux.read(f"rabbitmq/config/{queue}.yaml"))
+        topology.extend(manifests.documents(f"rabbitmq/config/{queue}.yaml"))
         topology.extend(notification_consumer(queue))
-        files.update(flux.group(f"{stream}-notifications", flux.read(*paths),
+        files.update(flux.group(f"{stream}-notifications", manifests.documents(*paths),
                                 depends=("knative", "rabbitmq-topology", "relay"), wait=True))
     files.update(flux.group("rabbitmq-topology", topology, depends=("rabbitmq-access", "application-secrets"),
                             prune=False, wait=True))
     files.update(flux.release("knative-operator"))
-    components = [obj for obj in flux.read("knative/config/components.yaml")
+    components = [obj for obj in manifests.documents("knative/config/components.yaml")
                   if serving or obj["kind"] == "KnativeEventing"]
     if "otel-collector" not in workloads:
         components[0]["spec"].pop("config", None)
     files.update(flux.group("knative", components, depends=("knative-operator",), prune=False, wait=True))
     if serving:
-        files.update(flux.group("event-display", flux.read("knative/config/grouper-events.yaml"),
+        files.update(flux.group("event-display", manifests.documents("knative/config/grouper-events.yaml"),
                                 depends=("knative", "rabbitmq-topology"), wait=True))
     return files

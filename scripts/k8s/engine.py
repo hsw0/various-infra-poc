@@ -37,7 +37,7 @@ JOBS = {
 
 
 def workload_kube(name):
-    return [*KUBECTL, "-n", manifests.namespace_for(name)]
+    return [*KUBECTL, "-n", manifests.NAMESPACES[name]]
 
 
 def wait_for_workloads(names):
@@ -45,8 +45,8 @@ def wait_for_workloads(names):
         # A slow JVM can still be making progress after the default eight-minute wait.
         timeout = 480
         for name in group:
-            if name in manifests.WORKLOAD_FILES:
-                timeout = max(timeout, manifests.template(name)["spec"].get("progressDeadlineSeconds", 0))
+            if name in manifests.TEMPLATES:
+                timeout = max(timeout, manifests.TEMPLATES[name]["spec"].get("progressDeadlineSeconds", 0))
         run([*KUBECTL, "-n", namespace, "rollout", "status",
              *map(manifests.workload_ref, group), f"--timeout={timeout}s"])
 
@@ -108,7 +108,7 @@ def prepare(target):
         if "otel-collector" in workloads:
             files.update(crds("podmonitor-crds"))
         paths = sorted((ROOT / "portal/config/crds").glob("*.yaml")) + [ROOT / "gateway/config/crds/gatewayerrorpolicy.yml"]
-        files.update(flux.group("crds", flux.read(*paths), prune=False, file="portal-and-gateway"))
+        files.update(flux.group("crds", manifests.documents(*paths), prune=False, file="portal-and-gateway"))
         for name in ("cert-manager", "external-secrets"):
             files.update(flux.release(name))
     # Resolve the first Secret versions before stamping Pod templates. Otherwise a
@@ -149,7 +149,7 @@ def prepare(target):
         if source == "file":
             # Reject duplicate keys before the YAML-to-JSON conversion.
             permissions.load(config / "portal/config/permissions.yaml")
-            catalog = flux.read(*(config / f"portal/config/{name}.yaml"
+            catalog = manifests.documents(*(config / f"portal/config/{name}.yaml"
                                   for name in ("components", "permissions", "scim-connections")))
             files.update(flux.group("catalog", catalog, prune=False))
             wait_for.append("catalog")
@@ -242,7 +242,7 @@ def install(name):
 def remove_workloads():
     # Keep the issuer, CRDs, generated credentials and persistent storage across node restarts.
     if (flux.REPO / "HEAD").is_file():
-        groups = [*manifests.WORKLOAD_FILES, *upstream.APP_CHARTS, *flux.ORIGIN_BUDGETS, "metrics-api", "init-grouper",
+        groups = [*manifests.TEMPLATES, *upstream.APP_CHARTS, *flux.ORIGIN_BUDGETS, "metrics-api", "init-grouper",
                   "slack-notifications", "portal-notifications", *("init-" + stage for stage in JOBS)]
         files = flux.remove(groups)
         if files:
@@ -330,7 +330,7 @@ def provision(*stages):
         else:
             dependency = "ad" if stage == "directory" else "postgres"
         # A new name reruns the Job only on explicit startup.
-        files.update(flux.group("init-" + stage, flux.read(JOBS[stage]), wait=True,
+        files.update(flux.group("init-" + stage, manifests.documents(JOBS[stage]), wait=True,
                                 depends=(dependency,),
                                 postBuild={
                                     "substituteFrom": [{"kind": "ConfigMap", "name": "bootstrap-settings"}],
@@ -343,7 +343,7 @@ def provision(*stages):
 
 def wire_runtime(*, initialize_grouper=False):
     lab = json.loads(STATE.read_text())
-    names = [name for name in manifests.GROUPS[lab["target"]] if name in manifests.WORKLOAD_FILES]
+    names = [name for name in manifests.GROUPS[lab["target"]] if name in manifests.TEMPLATES]
     # Only read the named public outputs. The same volume also contains private keys.
     path = "/var/lib/poc/kube/"
     maps = {"keycloak-catalog": "keycloak", "grouper-catalog": "grouper",
@@ -402,7 +402,7 @@ def verify():
     ready = {(ns, name): image.split("@")[-1] for ns, name, count, image in
              (line.split() for line in rows.splitlines()) if count == "1"}
     for name in required:
-        actual = ready.get((manifests.namespace_for(name), name))
+        actual = ready.get((manifests.NAMESPACES[name], name))
         if not actual:
             sys.exit(f"Expected one ready replica of {name}")
         if name in lab["images"] and actual != lab["images"][name].split("@")[-1]:

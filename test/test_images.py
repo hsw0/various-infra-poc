@@ -132,7 +132,7 @@ class PublishedImages(unittest.TestCase):
         lab = {"target": "all", "images": refs, "aliases": [], "portal": True}
         for name, ref in refs.items():
             self.assertRegex(ref, r"@sha256:[0-9a-f]{64}$")
-            if name in manifests.WORKLOAD_FILES:
+            if name in manifests.TEMPLATES:
                 pod = manifests.workload(name, lab)["spec"]["template"]["spec"]
                 self.assertEqual(pod["containers"][0]["imagePullPolicy"], "IfNotPresent")
 

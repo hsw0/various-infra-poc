@@ -10,7 +10,7 @@ from unittest.mock import patch
 import yaml
 
 from bootstrap import kube, scim
-from scripts.k8s import engine, flux, plan
+from scripts.k8s import engine, flux, manifests, plan
 
 
 class SharedKeys(unittest.TestCase):
@@ -58,20 +58,20 @@ class SharedKeys(unittest.TestCase):
                 scim.prepare(state, files)
 
     def test_valkey_chart_gets_only_its_users_and_rls_only_its_two_passwords(self):
-        acl, rls = flux.read("valkey/config/credentials.yaml", "gateway/config/credentials.yaml")
+        acl, rls = manifests.documents("valkey/config/credentials.yaml", "gateway/config/credentials.yaml")
         self.assertEqual(acl["data"], {name: "${VALKEY_" + name.upper() + "}"
                                        for name in ("default", "rls", "quota", "admin", "fault")})
         self.assertEqual(rls["data"], {"redis-auth": "${RLS_AUTH}", "quota": "${VALKEY_QUOTA}"})
 
     def test_runtime_credentials_have_a_matching_eso_source(self):
-        passwords, keys, binding, *_ = flux.read("external-secrets/config/generators.yaml")
+        passwords, keys, binding, *_ = manifests.documents("external-secrets/config/generators.yaml")
         source = set(passwords["spec"]["secretKeys"]) | set(keys["spec"]["secretKeys"])
         source.update(binding["spec"]["target"]["template"]["data"])
-        users, _ = flux.read("rabbitmq/config/external-secrets.yaml")
+        users, _ = manifests.documents("rabbitmq/config/external-secrets.yaml")
         source.update(users["spec"]["secretKeys"])
         refs = set()
         paths = list(flux.ROOT.glob("*/config/credentials.yaml")) + ["keycloak/config/vault.yaml"]
-        for obj in flux.read(*paths):
+        for obj in manifests.documents(*paths):
             for ref in obj.get("data", {}).values():
                 self.assertRegex(ref, r"^\${[A-Z][A-Z0-9_]*}$")
                 refs.add(ref[2:-1])
@@ -79,8 +79,8 @@ class SharedKeys(unittest.TestCase):
 
     def test_catalog_job_only_patches_preallocated_secrets(self):
         targets = {(obj["metadata"]["namespace"], obj["metadata"]["name"])
-                   for obj in flux.read(*flux.ROOT.glob("*/config/credentials.yaml")) if not obj.get("data")}
-        roles = [obj for obj in flux.read("toolbox/config/catalog-access.yaml") if obj["kind"] == "Role"]
+                   for obj in manifests.documents(*flux.ROOT.glob("*/config/credentials.yaml")) if not obj.get("data")}
+        roles = [obj for obj in manifests.documents("toolbox/config/catalog-access.yaml") if obj["kind"] == "Role"]
         for role in roles:
             rule, = role["rules"]
             self.assertEqual(set(rule["verbs"]), {"get", "patch"})

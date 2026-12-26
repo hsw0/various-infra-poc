@@ -33,8 +33,8 @@ WORLD_CLIENTS = {"aspire-dashboard", "backstage", "grouper-web", "headlamp", "ra
 def namespace(name):
     if name == "flux-system":
         return name
-    if name in inputs.WORKLOAD_FILES or name in upstream.CHARTS:
-        return inputs.namespace_for(name)
+    if name in inputs.NAMESPACES:
+        return inputs.NAMESPACES[name]
     if name in {"generators", "application-secrets", "catalog-generators", "catalog-secrets"}:
         return "external-secrets"
     if name in {"trust", "certificates"}:
@@ -64,7 +64,7 @@ def directory(name):
 
 def controllers():
     """Keep just the controllers used here from the pinned upstream distribution."""
-    for obj in read(upstream.fetch("flux")):
+    for obj in inputs.documents(upstream.fetch("flux")):
         meta = obj["metadata"]
         component = meta["labels"].get("app.kubernetes.io/component")
         if component and component not in CONTROLLERS:
@@ -123,19 +123,13 @@ def manifests(objects):
     return b"\n---\n".join(documents)
 
 
-def read(*paths):
-    for path in paths:
-        docs = yaml.load_all((ROOT / path).read_bytes(), Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader))
-        yield from filter(None, docs)
-
-
 def application_secrets():
     """Replace the entire set when a component changes or removes a credential template."""
     sync = "sync/application-secrets.yaml"
     paths = subprocess.check_output(["git", "-C", ROOT, "ls-files", "--", ":(glob)*/config/credentials.yaml"],
                                     text=True).splitlines()
     policy = yaml.safe_load((ROOT / "flux" / sync).read_bytes())
-    return bundle(policy, manifests(read(*paths)))
+    return bundle(policy, manifests(inputs.documents(*paths)))
 
 
 def group(name, objects, *, depends=(), prune=True, wait=False, file="resources", **options):
@@ -210,7 +204,7 @@ def release(name, lab=None):
             source = ROOT / path
             if not source.is_relative_to(ROOT) or source.resolve() != source or "config" not in source.parts:
                 raise ValueError(f"Invalid release manifest: {path}")
-            files[f"{folder}/{path}"] = manifests(read(source))
+            files[f"{folder}/{path}"] = manifests(inputs.documents(source))
     files["charts/" + archive.name] = archive.read_bytes()
     return files
 
@@ -387,7 +381,7 @@ def bootstrap():
     reset = not (REPO / "HEAD").exists() or not marker.exists() or marker.read_bytes() != cluster
     # The first apply starts Flux. Its own Kustomization then manages the same distribution.
     files = group("flux-system", controllers(), prune=False, wait=True)
-    files.update(group("namespaces", inputs.namespaces(), prune=False))
+    files.update(group("namespaces", inputs.documents(*sorted(ROOT.glob("*/config/000-namespace.yaml"))), prune=False))
     if reset:
         old = os.umask(0o022)
         try:

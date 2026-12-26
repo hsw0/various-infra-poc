@@ -46,8 +46,8 @@ class GatewayTLS(unittest.TestCase):
         self.assertIn("dc.directory.poc.test", cert["spec"]["dnsNames"])
         self.assertEqual(cert["spec"]["issuerRef"], {"name": issuer["metadata"]["name"], "kind": "ClusterIssuer"})
         consumers = {}
-        for name in manifests.WORKLOAD_FILES:
-            for vol in manifests.template(name)["spec"]["template"]["spec"]["volumes"]:
+        for name in manifests.TEMPLATES:
+            for vol in manifests.TEMPLATES[name]["spec"]["template"]["spec"]["volumes"]:
                 if vol.get("secret", {}).get("secretName") == cert["spec"]["secretName"]:
                     consumers[name] = vol["secret"]
         self.assertEqual(set(consumers), {"ad"})
@@ -80,7 +80,7 @@ class GatewayTLS(unittest.TestCase):
     def test_projected_trust_has_only_the_certificates_each_app_needs(self):
         directory_apps = {"keycloak", "grouper-web", "grouper-worker"}
         for name in {"backstage", "aspire-dashboard", "tests", "toolbox", "scim-server-ui-spring", "ad", "vaultwarden"} | directory_apps:
-            spec = manifests.template(name)["spec"]["template"]["spec"]
+            spec = manifests.TEMPLATES[name]["spec"]["template"]["spec"]
             volumes = {v["name"]: v for v in spec["volumes"]}
             sources = volumes["ca-trust"]["projected"]["sources"]
             expected = {"ad-dc"} if name == "ad" else {"gateway"}

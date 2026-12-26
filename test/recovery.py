@@ -16,11 +16,10 @@ root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(root))
 engine = os.environ.get("CONTAINER_ENGINE", str(root / "scripts/k8s/engine.py"))
 from scripts.k8s.engine import WORKLOADS
-from scripts.k8s.manifests import by_namespace, namespace_for, workload_name, workload_ref
+from scripts.k8s.manifests import NAMESPACES, by_namespace, workload_name, workload_ref
 
 kube = [engine, "kubectl"]
 toolbox = [engine, "exec", "toolbox"]
-NAMESPACES = {name: namespace_for(name) for name in WORKLOADS}
 
 
 def read(*cmd):
@@ -79,7 +78,7 @@ def pods():
 
 def stack_pods():
     ids = pods()
-    missing = sorted(NAMESPACES.keys() - ids.keys())
+    missing = sorted(WORKLOADS - ids.keys())
     if missing:
         raise SystemExit("Start the complete stack first. Missing " + ", ".join(missing))
     return ids

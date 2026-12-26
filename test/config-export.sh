@@ -44,11 +44,11 @@ for path in config.glob("*/kustomization.yaml"):
             files[key or Path(filename).name] = path.parent / filename
         assert len(files) == len(generator["files"]) and all(p.is_file() for p in files.values())
         maps[generator["namespace"], generator["name"]] = files
-for name in manifests.WORKLOAD_FILES:
-    spec = manifests.template(name)["spec"]["template"]["spec"]
+for name in manifests.TEMPLATES:
+    spec = manifests.TEMPLATES[name]["spec"]["template"]["spec"]
     for volume in spec["volumes"]:
         ref = volume.get("configMap", {})
-        files = maps.get((manifests.namespace_for(name), ref.get("name")))
+        files = maps.get((manifests.NAMESPACES[name], ref.get("name")))
         if files and "items" in ref:
             assert files.keys() == {item["key"] for item in ref["items"]}, name
         if ref.get("name") == "scim-sql":
