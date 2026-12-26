@@ -54,6 +54,10 @@ spec:
       spec:
         template:
           spec:
+            hostAliases:
+              - ip: ${GATEWAY_IP}
+                hostnames:
+                  - ${OIDC_HOST}
             securityContext:
               seccompProfile:
                 type: RuntimeDefault

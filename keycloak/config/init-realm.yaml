@@ -20,7 +20,7 @@ spec:
       containers:
         - name: realm
           image: ${KEYCLOAK_IMAGE}
-          imagePullPolicy: IfNotPresent
+          imagePullPolicy: ${KEYCLOAK_PULL_POLICY}
           command: ["/bin/bash", "/run/configmaps/keycloak/reconcile.sh", "--realm-only"]
           env:
             # First boot waits for the server to initialize its schema.

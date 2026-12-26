@@ -130,7 +130,7 @@ class PublishedImages(unittest.TestCase):
         self.assertEqual(len(pulls), len(set(refs.values())) - 1)
         self.assertTrue(all(":" not in ref.split("@")[0] for ref in pulls))
         self.assertFalse(revisions)
-        lab = {"target": "all", "images": refs, "aliases": [], "portal": True}
+        lab = {"target": "all", "images": refs, "aliases": {}, "run_id": "prefetch", "portal": True}
         for name, ref in refs.items():
             self.assertRegex(ref, r"@sha256:[0-9a-f]{64}$")
             if name in manifests.TEMPLATES:

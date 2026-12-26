@@ -19,12 +19,17 @@ from scripts.k3s.build import build
 from scripts.k8s.manifests import GROUPS, image_refs, services, workload
 
 ROOT = Path(__file__).resolve().parents[1]
+ALIASES = manifests.host_aliases({
+    ("poc-gateway", "gateway"): "192.0.2.1", ("ad", "ad"): "192.0.2.2", ("toolbox", "toolbox"): "192.0.2.3",
+})
 
 
-def applied(files, filename="resources"):
-    policy, = (json.loads(files[p]) for p in files if p.startswith("sync/"))
-    variables = policy["spec"].get("postBuild", {}).get("substitute", {})
-    raw = files[f"{flux.directory(policy['metadata']['name'])}/{filename}.yaml"]
+def applied(files, filename="resources", *, group=None):
+    if group is None:
+        group, = (Path(p).stem for p in files if p.startswith("sync/"))
+    spec = json.loads(files[f"sync/{group}.yaml"])["spec"]
+    variables = spec.get("postBuild", {}).get("substitute", {})
+    raw = files[f"{flux.directory(group)}/{filename}.yaml"]
     return list(yaml.safe_load_all(Template(raw.decode()).safe_substitute(variables)))
 
 
@@ -56,7 +61,7 @@ class NativeResources(unittest.TestCase):
         namespace = "vault"
         self.assertIn("vault", GROUPS[target])
         self.assertEqual(manifests.NAMESPACES["vault"], namespace)
-        chart = helm_resources("vault", {"aliases": []})
+        chart = helm_resources("vault", {"aliases": ALIASES})
         server = next(obj for obj in chart if obj["kind"] == "StatefulSet")
         service = next(obj for obj in chart if obj["kind"] == "Service" and obj["metadata"]["name"] == "vault")
         self.assertEqual(server["metadata"]["name"], "vault")
@@ -110,7 +115,7 @@ class NativeResources(unittest.TestCase):
         self.assertIn("grouper.messaging.system.rabbitmq.virtualhost = world", grouper.read_text().splitlines())
 
     def test_each_consumer_can_only_read_its_own_queue(self):
-        files = plan.messaging({"target": "all", "aliases": [], "portal": True})
+        files = plan.messaging({"target": "all", "aliases": ALIASES, "portal": True})
         for stream in ("slack", "portal", "memberships"):
             group = f"rabbitmq-{stream}"
             spec = json.loads(files[f"sync/{group}.yaml"])["spec"]
@@ -149,7 +154,7 @@ class NativeResources(unittest.TestCase):
         self.assertNotIn("changeLog.consumer.slack.", (jobs / "grouper-portal-jobs.properties").read_text())
         for target in ("scim", "grouper", "backstage", "knative", "all"):
             with self.subTest(target=target):
-                lab = {"target": target, "images": image_refs(target), "aliases": []}
+                lab = {"target": target, "images": image_refs(target), "aliases": ALIASES}
                 worker = workload("grouper-worker", lab)["spec"]["template"]["spec"]["containers"][0]
                 loader = next(m for m in worker["volumeMounts"] if m["mountPath"].endswith("/grouper-loader.properties"))
                 directory = "events" if loader["name"] == "grouper-events" else "connections"
@@ -242,7 +247,7 @@ class NativeResources(unittest.TestCase):
         self.assertIn({"name": management_port, "containerPort": 80}, broker_container["ports"])
         self.assertEqual(broker_container["startupProbe"]["periodSeconds"], 1)
         for chart in ("headlamp", "vault"):
-            for obj in helm_resources(chart, {"aliases": []}):
+            for obj in helm_resources(chart, {"aliases": ALIASES}):
                 if obj["kind"] == "Service":
                     ports[upstream.CHARTS[chart], obj["metadata"]["name"]] = {p["port"] for p in obj["spec"]["ports"]}
         grants = set()
@@ -298,17 +303,32 @@ class NativeResources(unittest.TestCase):
         self.assertEqual(policy["spec"]["targetRefs"], [{"group": "", "kind": "Service", "name": "httpbun"}])
         self.assertEqual(policy["spec"]["circuitBreaker"]["maxParallelRequests"], 64)
 
+    def test_gateway_and_catalog_use_the_configured_issuer(self):
+        issuer = "https://login.example.org/realms/test"
+        lab = {"target": "core", "images": image_refs("core"), "aliases": ALIASES}
+        with patch.dict(flux.ENDPOINTS, OIDC_ISSUER=issuer), tempfile.TemporaryDirectory() as tmp:
+            routes = applied(plan.gateway(GROUPS["core"], snapshot(Path(tmp))))
+            toolbox, = applied(plan.workload("toolbox", lab, {}))
+        container, = toolbox["spec"]["template"]["spec"]["containers"]
+        self.assertIn({"name": "OIDC_ISSUER", "value": issuer}, container["env"])
+        policies = {o["metadata"]["name"]: o["spec"] for o in routes if o["kind"] == "SecurityPolicy"}
+        self.assertEqual(policies["app-identity"]["oidc"]["provider"]["issuer"], issuer)
+        for name in ("app-identity", "workload-api"):
+            provider, = policies[name]["jwt"]["providers"]
+            self.assertEqual(provider["issuer"], issuer)
+            self.assertEqual(provider["remoteJWKS"]["uri"], issuer + "/protocol/openid-connect/certs")
+
     def test_api_authentication_uses_the_gateway_service_and_public_ca(self):
         ips = {"gateway": "192.0.2.1", "ad": "192.0.2.2", "toolbox": "192.0.2.3"}
         scoped = {(manifests.NAMESPACES[k] if k != "gateway" else "poc-gateway", k): v for k, v in ips.items()}
         scoped["unrelated", "gateway"] = "192.0.2.99"
         lab = {"images": {}, "aliases": manifests.host_aliases(scoped)}
-        aliases = {a["ip"]: a["hostnames"] for a in lab["aliases"]}
+        aliases = {a["ip"]: a["hostnames"] for a in lab["aliases"].values()}
         self.assertEqual(aliases[ips["ad"]], ["dc.directory.poc.test"])
         self.assertEqual(aliases[ips["toolbox"]], ["toolbox.directory.poc.test"])
         self.assertIn("sso.poc.localhost", aliases[ips["gateway"]])
         with patch.object(engine, "run") as run:
-            engine.configure_api(lab["aliases"], "public-ca\n")
+            engine.configure_api(lab["aliases"]["gateway"]["ip"], "public-ca\n")
         self.assertEqual(run.call_args.args[0][-2:], [ips["gateway"], "sso.poc.localhost"])
         (rule,) = json.loads(run.call_args.kwargs["input"])["jwt"]
         self.assertEqual(rule["issuer"]["certificateAuthority"], "public-ca\n")
@@ -323,6 +343,7 @@ class NodeRuntime(unittest.TestCase):
         tmp = self.enterContext(tempfile.TemporaryDirectory())
         self.enterContext(patch.object(flux, "REPO", Path(tmp) / "infra.git"))
         self.enterContext(patch.object(flux, "STATE_DIR", Path(tmp)))
+        self.enterContext(patch.object(engine, "STATE", Path(tmp) / "lab.json"))
 
     def test_rollout_wait_respects_the_deployment_deadline(self):
         with patch.object(engine, "run") as run:
@@ -350,7 +371,7 @@ class NodeRuntime(unittest.TestCase):
 
     def test_stop_and_resume_leave_jobs_and_chart_values_untouched(self):
         subprocess.run(["git", "init", "-q", "--bare", "--initial-branch=cluster", flux.REPO], check=True)
-        lab = {"target": "all", "run_id": "start1", "images": image_refs("all"), "aliases": []}
+        lab = {"target": "all", "run_id": "start1", "images": image_refs("all"), "aliases": ALIASES}
         files = plan.workload("keycloak", lab, {})
         files.update(flux.release("envoy-gateway", lab))
         first, _ = flux.commit(files, reset=True)
@@ -373,7 +394,7 @@ class NodeRuntime(unittest.TestCase):
 
         def start(target, *, reset=False):
             images = image_refs(target)
-            lab = {"target": target, "images": images, "aliases": [], "portal": engine.portal_notifications(images)}
+            lab = {"target": target, "images": images, "aliases": ALIASES, "portal": engine.portal_notifications(images)}
             files = plan.messaging(lab)
             for name in ("backstage", "relay"):
                 if name in images:
@@ -442,6 +463,29 @@ class NodeRuntime(unittest.TestCase):
             self.assertEqual(probe.call_args.kwargs["stdin"], subprocess.DEVNULL)
             self.assertEqual(run.call_args.args[0][-5:], ["/opt/poc/helm-linux-arm64", "template", "chart", "-f", "-"])
 
+    def test_failed_job_diagnostic_uses_the_attempted_artifact(self):
+        name = "init-catalog"
+        origin = "cluster@sha1:abc"
+        failure = {"type": "Healthy", "reason": "HealthCheckFailed", "observedGeneration": 1}
+        state = {"items": [
+            {"kind": "Kustomization", "metadata": {"name": "workspace", "namespace": "gitops"},
+             "status": {"conditions": [{"type": "Ready", "status": "True"}], "lastAppliedRevision": origin}},
+            {"kind": "Kustomization", "metadata": {"name": name, "namespace": "toolbox", "generation": 1},
+             "status": {"conditions": [failure], "lastAttemptedRevision": "old"}},
+            {"kind": "ExternalArtifact", "metadata": {"name": name, "namespace": "toolbox"},
+             "status": {"artifact": {"revision": "new", "metadata": {"org.opencontainers.image.revision": origin}}}},
+        ]}
+        stale = json.dumps(state)
+        state["items"][1]["status"]["lastAttemptedRevision"] = "new"
+        with (
+            patch.object(subprocess, "check_output", side_effect=[stale, json.dumps(state)]) as read,
+            patch.object(flux.time, "sleep"),
+            patch.object(flux, "git", return_value="kind: Job\nmetadata: {name: init-catalog-new}"),
+            self.assertRaisesRegex(SystemExit, "kubectl -n toolbox logs job/init-catalog-new"),
+        ):
+            flux.reconcile([name], "abc")
+        self.assertEqual(read.call_count, 2)
+
     def test_prepare_blocks_a_second_writer_before_applying_manifests(self):
         with (
             patch.object(engine, "output", side_effect=["", "deployment.apps/postgres"]) as get,
@@ -503,6 +547,7 @@ class NodeRuntime(unittest.TestCase):
         self.assertEqual(list(yaml.safe_load_all(updated[path])), list(manifests.documents("postgres/config/credentials.yaml")))
 
     def test_initialization_jobs_wait_for_their_own_service(self):
+        engine.save({"target": "all", "images": image_refs("all"), "aliases": ALIASES, "run_id": "first"})
         for stage in engine.JOBS:
             with (
                 self.subTest(stage=stage),
@@ -513,6 +558,10 @@ class NodeRuntime(unittest.TestCase):
                 engine.provision(stage)
                 files, = publish.call_args.args
                 spec = yaml.safe_load(files[f"sync/init-{stage}.yaml"])["spec"]
+                self.assertNotIn("postBuild", spec)
+                job, = applied(files, group="init-" + stage)
+                self.assertEqual(job["metadata"]["name"], f"init-{stage}-first")
+                self.assertNotIn("${", json.dumps(job))
                 if stage in {"catalog", "promote"}:
                     self.assertEqual(spec["dependsOn"], [{"name": "catalog-secrets", "namespace": "external-secrets"}])
                 else:
@@ -520,21 +569,40 @@ class NodeRuntime(unittest.TestCase):
                     self.assertEqual(spec["dependsOn"], [{"name": name, "namespace": manifests.NAMESPACES[name]}])
 
     def test_database_and_directory_jobs_share_one_revision(self):
+        lab = {"target": "sso", "images": image_refs("sso"), "aliases": ALIASES, "run_id": "first"}
+        engine.save(lab)
         with patch.object(flux, "publish") as publish:
             engine.provision("database", "directory")
         publish.assert_called_once()
         files, = publish.call_args.args
         for stage in ("database", "directory"):
             spec = yaml.safe_load(files[f"sync/init-{stage}.yaml"])["spec"]
-            self.assertEqual(spec["postBuild"]["substitute"]["STAGE"], stage)
             self.assertTrue(spec["wait"])
+            job, = applied(files, group="init-" + stage)
+            self.assertEqual(job["metadata"]["name"], f"init-{stage}-first")
+            pod = job["spec"]["template"]["spec"]
+            self.assertEqual(pod["containers"][0]["imagePullPolicy"], "Never")
+            if stage == "directory":
+                self.assertEqual(pod["hostAliases"][0]["ip"], ALIASES["ad"]["ip"])
+
+        # The new command and name must arrive in one artifact even if the
+        # child Kustomization and artifact are reconciled in opposite orders.
+        template, = manifests.documents(engine.JOBS["database"])
+        template["spec"]["template"]["spec"]["containers"][0]["args"] = ["echo second"]
+        lab["images"]["toolbox"] = "example.org/toolbox:v2"
+        engine.save(dict(lab, run_id="second"))
+        with patch.object(manifests, "documents", return_value=[template]), patch.object(flux, "publish") as publish:
+            engine.provision("database")
+        second, = publish.call_args.args
+        self.assertEqual(second["sync/init-database.yaml"], files["sync/init-database.yaml"])
+        job, = applied(second)
+        self.assertEqual(job["metadata"]["name"], "init-database-second")
+        container, = job["spec"]["template"]["spec"]["containers"]
+        self.assertEqual(container["args"], ["echo second"])
+        self.assertEqual(container["image"], "example.org/toolbox:v2")
+        self.assertEqual(container["imagePullPolicy"], "IfNotPresent")
 
     def test_database_job_selects_only_schemas_for_the_requested_apps(self):
-        job, = manifests.documents(engine.JOBS["database"])
-        db, = job["spec"]["template"]["spec"]["containers"]
-        script, = db["args"]
-        # Run the real selection logic without writing to a live database.
-        script = 'psql() { echo "${!#}"; }\n' + script.replace("/run/scim-directories.json", "/dev/null")
         common = {"grouper/init.sql", "keycloak/init.sql"}
         portal = common | {"grouper/relay.sql", "scim/init.sql"}
         for target, expected in (
@@ -543,15 +611,21 @@ class NodeRuntime(unittest.TestCase):
             ("vaultwarden", portal | {"vaultwarden/init.sql"}),
             ("all", portal | {"backstage/init.sql", "vaultwarden/init.sql"}),
         ):
-            lab = {"target": target, "images": image_refs(target), "aliases": []}
-            files = plan.workload("toolbox", lab, {})
-            settings, _ = yaml.safe_load_all(files[flux.directory("toolbox") + "/resources.yaml"])
+            engine.save({"target": target, "images": image_refs(target), "aliases": ALIASES, "run_id": "start1"})
+            with patch.object(flux, "publish") as publish:
+                engine.provision("database")
+            job, = applied(*publish.call_args.args)
+            db, = job["spec"]["template"]["spec"]["containers"]
+            env = {e["name"]: e["value"] for e in db["env"] if "value" in e}
+            script, = db["args"]
+            # Run the rendered selection logic without writing to a live database.
+            script = 'psql() { echo "${!#}"; }\n' + script.replace("/run/scim-directories.json", "/dev/null")
             result = subprocess.check_output(["bash", "-euc", script], text=True,
-                                             env={**os.environ, **settings["data"], "STAGE": "database"})
+                                             env={**os.environ, **env})
             self.assertCountEqual(result.splitlines(), expected, target)
 
     def test_initial_grouper_seed_runs_without_tomcat_or_a_competing_scheduler(self):
-        lab = {"images": image_refs("grouper"), "aliases": [], "target": "grouper", "run_id": "start1", "directory": True}
+        lab = {"images": image_refs("grouper"), "aliases": ALIASES, "target": "grouper", "run_id": "start1", "directory": True}
         with patch.object(engine, "runtime_versions", return_value={}), patch.object(flux, "publish") as publish:
             engine.refresh(lab, ["grouper-worker", "grouper-web", "keycloak"], initialize_grouper=True)
         files, = publish.call_args.args
@@ -561,9 +635,11 @@ class NodeRuntime(unittest.TestCase):
         self.assertNotIn("sync/grouper-web.yaml", files)
         spec = yaml.safe_load(files["sync/init-grouper.yaml"])["spec"]
         self.assertTrue(spec["wait"])
-        self.assertEqual(spec["postBuild"]["substitute"]["RUN_ID"], "start1")
+        self.assertNotIn("postBuild", spec)
         self.assertCountEqual([dep["name"] for dep in spec["dependsOn"]], ["init-database", "init-directory", "runtime"])
         job = yaml.safe_load(files["resources/grouper/init-grouper/resources.yaml"])
+        self.assertEqual(job["metadata"]["name"], "init-grouper-start1")
+        self.assertNotIn("${", json.dumps(job))
         self.assertEqual(job["spec"]["backoffLimit"], 0)
         pod = job["spec"]["template"]["spec"]
         self.assertEqual(pod["restartPolicy"], "Never")
@@ -578,7 +654,7 @@ class NodeRuntime(unittest.TestCase):
             config = Path(subprocess.check_output(["python3", "scripts/export_config.py", tmp],
                                                   text=True, cwd=ROOT).strip())
             for target in ("toolbox", "core", "sso", "scim", "all"):
-                lab = {"images": image_refs(target), "aliases": [], "target": target, "run_id": "start1",
+                lab = {"images": image_refs(target), "aliases": ALIASES, "target": target, "run_id": "start1",
                        "portal": target == "all"}
                 files = plan.foundation(target)
                 self.assertEqual("sync/application-secrets.yaml" in files, target != "toolbox")
@@ -611,16 +687,18 @@ class NodeRuntime(unittest.TestCase):
                 if "keycloak" in sync:
                     self.assertEqual(sync["keycloak"]["timeout"], "30m")
                     settings = sync["keycloak"]["postBuild"]["substitute"]
-                    self.assertEqual(settings["RUN_ID"], "start1")
+                    self.assertNotIn("RUN_ID", settings)
                     self.assertEqual(settings["KEYCLOAK_IMAGE"], lab["images"]["keycloak"])
-                    self.assertEqual(settings["OIDC_ISSUER"], flux.ENDPOINTS["OIDC_ISSUER"])
                     job, server = yaml.safe_load_all(files[flux.directory("keycloak") + "/resources.yaml"])
+                    self.assertEqual(job["metadata"]["name"], "init-keycloak-start1")
+                    self.assertNotIn("${", json.dumps(job))
                     self.assertEqual(job["metadata"]["namespace"], "keycloak")
                     self.assertEqual(server["kind"], "Deployment")
                     realm, = job["spec"]["template"]["spec"]["containers"]
                     self.assertIn("--realm-only", realm["command"])
                     self.assertNotIn("envFrom", realm)
                     env = {item["name"]: item.get("value") for item in realm["env"]}
+                    self.assertEqual(env["OIDC_ISSUER"], flux.ENDPOINTS["OIDC_ISSUER"])
                     self.assertEqual(env["KEYCLOAK_AVAILABILITYCHECK_ENABLED"], "true")
                 if target == "all":
                     for app in ("scim-server-ui-spring", "grouper-web", "backstage", "vaultwarden",
@@ -649,7 +727,7 @@ class NodeRuntime(unittest.TestCase):
 
         controllers = [obj for obj in flux.controllers() if obj["kind"] == "Deployment"]
         server, = [obj for obj in manifests.documents("flux/config/git.yaml") if obj["kind"] == "Deployment"]
-        files = plan.messaging({"target": "all", "images": image_refs("all"), "aliases": [], "portal": True})
+        files = plan.messaging({"target": "all", "images": image_refs("all"), "aliases": ALIASES, "portal": True})
         objects = list(yaml.safe_load_all(files[flux.directory("rabbitmq-operators") + "/resources.yaml"]))
         self.assertNotIn("Namespace", {obj["kind"] for obj in objects})
         operators = [obj for obj in objects if obj["kind"] == "Deployment"]
@@ -701,7 +779,7 @@ class NodeRuntime(unittest.TestCase):
             publish.assert_called_once()
 
     def test_standalone_headlamp_update_keeps_the_world_dependency(self):
-        files = flux.release("headlamp", {"aliases": []})
+        files = flux.release("headlamp", {"aliases": ALIASES})
         spec = yaml.safe_load(files["sync/headlamp.yaml"])["spec"]
         self.assertEqual(spec["dependsOn"], [{"name": "keycloak", "namespace": "keycloak"}])
 
@@ -738,7 +816,7 @@ class NodeRuntime(unittest.TestCase):
                 ])
 
     def test_first_rollout_waits_for_the_real_keytab_version(self):
-        lab = {"target": "sso", "images": image_refs("sso"), "aliases": [], "run_id": "first"}
+        lab = {"target": "sso", "images": image_refs("sso"), "aliases": ALIASES, "run_id": "first"}
         versions = {("keycloak", "ConfigMap", f"keycloak-{key}"): "1" for key in ("clients", "config", "catalog")}
         versions.update({("keycloak", "Secret", f"keycloak-{key}"): "2" for key in ("env", "vault")})
         unbound = []
@@ -796,8 +874,8 @@ class NodeRuntime(unittest.TestCase):
         with patch.dict(os.environ, {"POC_IMAGES": "local"}), patch.object(engine, "output", return_value=json.dumps(cache)):
             refs, revisions = engine.prepare_images("toolbox")
             self.assertEqual(revisions, {ref: "new-image"})
-            lab = {"target": "toolbox", "images": refs, "aliases": [], "revisions": revisions}
-            _, deployment = applied(plan.workload("toolbox", lab, {}))
+            lab = {"target": "toolbox", "images": refs, "aliases": ALIASES, "revisions": revisions}
+            deployment, = applied(plan.workload("toolbox", lab, {}))
             tpl = deployment["spec"]["template"]
             self.assertEqual(tpl["metadata"]["annotations"]["poc.localhost/image-id"], "new-image")
             self.assertEqual(tpl["spec"]["containers"][0]["image"], ref)
@@ -924,7 +1002,7 @@ class KubernetesLab(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.lab = {"target": "all", "images": image_refs("all"), "aliases": [], "portal": True}
+        cls.lab = {"target": "all", "images": image_refs("all"), "aliases": ALIASES, "portal": True, "run_id": "first"}
         cls.charts = {}
         for name in upstream.CHARTS:
             rendered = helm_resources(name, cls.lab)
@@ -968,13 +1046,21 @@ class KubernetesLab(unittest.TestCase):
         self.assertNotIn("serviceAccountToken", json.dumps(loader))
         self.assertNotIn("serviceAccountToken", json.dumps(self.pod_spec(name)))
         self.assertNotIn("serviceAccountToken", json.dumps(self.pod_spec("grouper-web")))
-        lab = {"target": "grouper", "images": image_refs("grouper"), "aliases": [], "portal": False}
+        lab = {"target": "grouper", "images": image_refs("grouper"), "aliases": ALIASES, "portal": False}
         self.assertIn("serviceAccountToken", json.dumps(self.pod_spec("relay")))
         self.assertNotIn("serviceAccountToken", json.dumps(workload("relay", lab)))
 
+    def test_oidc_clients_use_the_gateway_service_only_for_the_issuer(self):
+        cluster, = applied(plan.messaging(self.lab), group="rabbitmq")
+        pod = cluster["spec"]["override"]["statefulSet"]["spec"]["template"]["spec"]
+        expected = [{"ip": ALIASES["gateway"]["ip"], "hostnames": ["sso.poc.localhost"]}]
+        self.assertEqual(pod["hostAliases"], expected)
+        for chart in ("headlamp", "vault"):
+            self.assertEqual(self.pod_spec(chart)["hostAliases"], expected, chart)
+
     def test_controller_uses_registry_image_for_rls(self):
         refs = images.resolve(manifests.image_refs("limits"))
-        lab = {"images": refs, "target": "limits", "aliases": []}
+        lab = {"images": refs, "target": "limits", "aliases": ALIASES}
         config = next(o for o in helm_resources("envoy-gateway", lab) if o["kind"] == "ConfigMap")
         provider = yaml.safe_load(config["data"]["envoy-gateway.yaml"])["provider"]["kubernetes"]
         rls = provider["rateLimitDeployment"]

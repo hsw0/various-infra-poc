@@ -5,6 +5,10 @@ image:
 clusterRoleBinding:
   create: false
 automountServiceAccountToken: false
+hostAliases:
+  - ip: ${GATEWAY_IP}
+    hostnames:
+      - ${OIDC_HOST}
 config:
   oidc:
     secret:

@@ -13,8 +13,10 @@ def route_ref(route):
     return {"group": "gateway.networking.k8s.io", "kind": "HTTPRoute", "name": route["metadata"]["name"]}
 
 
-def render(applications: dict, directories: dict, root: Path) -> list[dict]:
-    templates = yaml.safe_load((root / "tool-routes.yaml").read_bytes())
+def render(applications: dict, directories: dict, root: Path, issuer: str) -> list[dict]:
+    # The API server validates these URLs before Flux receives the approved routes.
+    source = Template((root / "tool-routes.yaml").read_text())
+    templates = yaml.safe_load(source.safe_substitute(OIDC_ISSUER=issuer))
     scim = templates["scim"]
     api, deny = scim["spec"]["rules"]
     workspaces = sorted(directory["workspace"] for directory in directories.values() if directory.get("usesSandbox", True))

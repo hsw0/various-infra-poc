@@ -1,5 +1,7 @@
 """Render the desired Flux dependency graph before running any provisioning commands."""
 
+import re
+
 from bootstrap.permissions import COMPONENT_NAME
 from scripts.export_config import config_files
 from . import flux, manifests, upstream
@@ -57,6 +59,23 @@ def gateway(workloads, config):
     return files
 
 
+def bind_job(job, lab, **values):
+    # Flux can receive the policy and the artifact in either order. Freeze the
+    # name and immutable Pod template together, leaving shell $variables alone.
+    values.update(flux.substitutions(lab), RUN_ID=lab["run_id"])
+
+    def bind(value):
+        if isinstance(value, dict):
+            return {k: bind(v) for k, v in value.items()}
+        if isinstance(value, list):
+            return [bind(v) for v in value]
+        if isinstance(value, str):
+            return re.sub(r"\${([A-Z][A-Z0-9_]*)}", lambda m: values[m[1]], value)
+        return value
+
+    return bind(job)
+
+
 def grouper_init(lab):
     # Use exactly the same database, catalog and AD access as an interactive web GSH.
     pod = manifests.workload("grouper-web", lab)["spec"]["template"]["spec"]
@@ -70,21 +89,11 @@ def grouper_init(lab):
         "metadata": {"name": "init-grouper-${RUN_ID}", "namespace": "grouper"},
         "spec": {"backoffLimit": 0, "activeDeadlineSeconds": 1200, "template": {"spec": pod}},
     }
-    return flux.group("init-grouper", [job], lab=lab, wait=True, depends=("init-database", "init-directory", "runtime"))
+    return flux.group("init-grouper", [bind_job(job, lab)], wait=True, depends=("init-database", "init-directory", "runtime"))
 
 
 def workload(name, lab, versions, *, unbound=None):
     obj = manifests.workload(name, lab, directory=lab.get("directory", False))
-    configmaps = []
-    if name == "toolbox":
-        settings = {
-            "TOOLBOX_IMAGE": lab["images"]["toolbox"],
-            "WORKLOADS": " ".join(manifests.GROUPS[lab["target"]]),
-        }
-        for alias in lab["aliases"]:
-            if "dc.directory.poc.test" in alias["hostnames"]:
-                settings["AD_IP"] = alias["ip"]
-        configmaps.append(manifests.resource("ConfigMap", "bootstrap-settings", namespace="toolbox", data=settings))
     # A retained keytab and catalog still describe the previous run. Starting Keycloak with
     # them can restart it during OpenBao's one-time discovery. Wait for wire_runtime.
     initializing = name == "keycloak" or (name in ("grouper-worker", "grouper-web") and lab.get("directory", False))
@@ -95,12 +104,12 @@ def workload(name, lab, versions, *, unbound=None):
     if name == "keycloak":
         # One readiness boundary for the server and the public world issuer.
         job, = manifests.documents("keycloak/config/init-realm.yaml")
-        return flux.group(name, [job, obj], lab=lab, wait=True)
+        return flux.group(name, [bind_job(job, lab), obj], lab=lab, wait=True)
     # Let the worker initialize Grouper's schema once before the web JVM opens it.
     if name == "grouper-worker":
         return flux.group(name, [obj], lab=lab, depends=("init-database",), wait=True)
     depends = ("grouper-worker",) if name == "grouper-web" else ()
-    return flux.group(name, [*configmaps, obj], lab=lab, depends=depends,
+    return flux.group(name, [obj], lab=lab, depends=depends,
                       wait=name in {"toolbox", "postgres", "ad", "mock-metrics"})
 
 
@@ -218,10 +227,7 @@ def messaging(lab):
     # Both releases include the Namespace already owned by 000-namespace.yaml.
     operators = manifests.documents(upstream.fetch("rabbitmq-cluster-operator"), upstream.fetch("rabbitmq-topology-operator"))
     files = flux.bundle("rabbitmq-operators", (o for o in operators if o["kind"] != "Namespace"))
-    cluster, = manifests.documents("rabbitmq/config/cluster.yaml")
-    pod = cluster["spec"]["override"]["statefulSet"]["spec"]["template"]["spec"]
-    pod["hostAliases"] = [alias for alias in lab["aliases"] if "sso.poc.localhost" in alias["hostnames"]]
-    files.update(flux.bundle("rabbitmq", [cluster]))
+    files.update(flux.bundle("rabbitmq", manifests.documents("rabbitmq/config/cluster.yaml"), lab=lab))
     access = manifests.documents("rabbitmq/config/route.yaml", "rabbitmq/config/vhost.yaml")
     files.update(flux.bundle("rabbitmq-access", access))
     topology = manifests.documents("rabbitmq/config/failed-queues-policy.yaml", "knative/config/grouper-publisher.yaml")

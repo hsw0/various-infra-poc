@@ -10,6 +10,7 @@ import tempfile
 import time
 from copy import deepcopy
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import yaml
 
@@ -20,6 +21,7 @@ from .runtime import ASSETS, KUBECTL, ROOT, STATE_DIR
 
 CONFIG = ROOT / "flux/config"
 ENDPOINTS = yaml.safe_load((ROOT / "k8s/config/endpoints.yaml").read_bytes())
+ENDPOINTS["OIDC_HOST"] = urlsplit(ENDPOINTS["OIDC_ISSUER"]).hostname
 REPO = ASSETS / "infra.git"
 CONTROLLERS = upstream.PINS["flux"]["controllers"]
 REQUEST = "reconcile.fluxcd.io/requestedAt"
@@ -153,21 +155,25 @@ def bundle(name, objects=None, *, file="resources", spec=None, lab=None):
                 raise ValueError(f"Invalid public manifest: {path}")
             files[f"{folder}/{path}"] = manifests(inputs.documents(source))
     # Only publish variables this component consumes. Keep unrelated generations stable.
+    refs = {k: v for k, v in substitutions(lab).items()
+            if any(("${" + k + "}").encode() in data for data in files.values())}
+    if refs:
+        policy["spec"].setdefault("postBuild", {}).setdefault("substitute", {}).update(refs)
+    files[f"sync/{name}.yaml"] = manifests([policy])
+    return files
+
+
+def substitutions(lab):
     variables = ENDPOINTS.copy()
     if lab:
-        if "run_id" in lab:
-            variables["RUN_ID"] = lab["run_id"]
+        variables.update({service.upper() + "_IP": entry["ip"] for service, entry in lab.get("aliases", {}).items()})
         for app, image in lab.get("images", {}).items():
             if key := BUILD_FOR.get(app):
                 prefix = key.upper().replace("-", "_")
                 variables[prefix + "_IMAGE"] = image
                 variables[prefix + "_IMAGE_ID"] = lab.get("revisions", {}).get(image, image.split("@")[-1])
                 variables[prefix + "_PULL_POLICY"] = "Never" if image.startswith("localhost/") else "IfNotPresent"
-    refs = {k: v for k, v in variables.items() if any(("${" + k + "}").encode() in data for data in files.values())}
-    if refs:
-        policy["spec"].setdefault("postBuild", {}).setdefault("substitute", {}).update(refs)
-    files[f"sync/{name}.yaml"] = manifests([policy])
-    return files
+    return variables
 
 
 def release(name, lab=None):
@@ -199,12 +205,8 @@ def release(name, lab=None):
             digest + "-${RLS_IMAGE_ID}" if objects else digest)
     elif name == "otel-collector":
         spec["dependsOn"] = [{"name": "otel-target-allocator"}]
-    elif name == "headlamp":
-        values["hostAliases"] = lab["aliases"]
     elif name == "vault":
-        server = values["server"]
-        server["hostAliases"] = [a for a in lab["aliases"] if "sso.poc.localhost" in a["hostnames"]]
-        server["standalone"]["config"] = (ROOT / "vault/config/server.hcl").read_text()
+        values["server"]["standalone"]["config"] = (ROOT / "vault/config/server.hcl").read_text()
     controller = name in {"cert-manager", "external-secrets"}
     objects.append(resource("HelmRelease", name, spec))
     files = group("controllers" if controller else name, objects, lab=lab, file=name,
@@ -312,7 +314,8 @@ def ready(obj):
 def reconcile(names, revision=None):
     # The source-watcher records both the Git origin and the content revision of each directory.
     # Read both before treating an existing Ready condition as a successful rollout.
-    origin = "cluster@sha1:" + (revision or git("rev-parse", "HEAD"))
+    revision = revision or git("rev-parse", "HEAD")
+    origin = "cluster@sha1:" + revision
     minutes = max((HEALTH_MINUTES.get(name, 8) for name in names), default=8)
     deadline = time.monotonic() + (minutes + 2) * 60
     previous = None
@@ -328,14 +331,16 @@ def reconcile(names, revision=None):
                 art = index.get(("ExternalArtifact", name), {}).get("status", {}).get("artifact", {})
                 if art.get("metadata", {}).get("org.opencontainers.image.revision") != origin:
                     pending.append(name)
-                elif (name.startswith("init-") or name == "keycloak") and any(
-                    condition["type"] == "Healthy" and condition["reason"] == "HealthCheckFailed"
-                    and condition.get("observedGeneration") == obj["metadata"]["generation"]
-                    for condition in obj.get("status", {}).get("conditions", [])
+                elif (name.startswith("init-") or name == "keycloak") and (
+                    obj.get("status", {}).get("lastAttemptedRevision") == art["revision"] and any(
+                        condition["type"] == "Healthy" and condition["reason"] == "HealthCheckFailed"
+                        and condition.get("observedGeneration") == obj["metadata"]["generation"]
+                        for condition in obj["status"].get("conditions", [])
+                    )
                 ):
-                    job = obj["spec"]["postBuild"]["substitute"]["RUN_ID"]
-                    prefix = "init-keycloak" if name == "keycloak" else name
-                    raise SystemExit(f"{name} failed. Check kubectl -n {namespace(name)} logs job/{prefix}-{job}")
+                    docs = yaml.safe_load_all(git("show", f"{revision}:{directory(name)}/resources.yaml"))
+                    job = next(doc["metadata"]["name"] for doc in docs if doc["kind"] == "Job")
+                    raise SystemExit(f"{name} failed. Check kubectl -n {namespace(name)} logs job/{job}")
                 elif not ready(obj) or obj["status"].get("lastAppliedRevision") != art["revision"]:
                     pending.append(name)
             if not pending:

@@ -105,11 +105,11 @@ def membership_filter(groups):
     return " or ".join(f"event.groupName eq '{group}'" for group in groups) or "false"
 
 
-def render(data: dict) -> dict[str, str]:
+def render(data: dict, issuer: str) -> dict[str, str]:
     apps = data["applications"]
     clients = tool_clients.render(apps, KEYCLOAK)
     gateway_apps = {name: app for name, app in apps.items() if app["client"] not in tool_clients.NATIVE_CLIENTS}
-    tools = tool_routes.render(gateway_apps, data["directories"], CONFIG)
+    tools = tool_routes.render(gateway_apps, data["directories"], CONFIG, issuer)
     scim = provisioning(data["directories"], GROUPER)
     groups = data["slackGroups"]
     applications = sorted(name for name, request in data["requests"].items() if "client" in request)
@@ -169,7 +169,7 @@ def sync():
     for directory in data["directories"].values():
         if "secretRef" in directory:
             scim.bearer_token(directory)
-    files = render(data)
+    files = render(data, os.environ["OIDC_ISSUER"])
     # Reject invalid routes before they can become the active catalog on disk.
     if active is None or (STATE / "tools.yaml").read_text(encoding="utf-8") != files["tools.yaml"]:
         subprocess.run(["kubectl", "apply", "--server-side", "--force-conflicts", "--dry-run=server", "--validate=strict", "-f", "-"],

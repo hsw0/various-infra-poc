@@ -27,8 +27,9 @@ class ToolConfig(unittest.TestCase):
     catalog = permissions.load(CONFIG / "permissions.yaml")
     cls.apps = catalog["applications"]
     cls.requests = permissions.render(catalog)["requests"]
+    cls.issuer = "https://login.example.org/realms/test"
     with patch.multiple(sync_access, CONFIG=CONFIG, KEYCLOAK=KEYCLOAK, GROUPER=ROOT / "grouper/templates"):
-      rendered = sync_access.render(catalog)
+      rendered = sync_access.render(catalog, cls.issuer)
     cls.keycloak = yaml.safe_load(rendered["applications.yaml"])
     cls.provisioning = rendered["provisioning.properties"]
     resources = {"HTTPRoute": {}, "SecurityPolicy": {}, "EnvoyExtensionPolicy": {}}
@@ -43,8 +44,6 @@ class ToolConfig(unittest.TestCase):
     cls.policies = resources["SecurityPolicy"]
     (cls.pages,) = resources["EnvoyExtensionPolicy"].values()
     cls.lua = cls.pages["lua"][0]["inline"]
-    realm = yaml.safe_load((WORLD / "profile.yaml").read_bytes())
-    cls.issuer = realm["attributes"]["frontendUrl"] + "/realms/" + realm["realm"]
 
   def assert_local_route(self, name, *paths):
     route = self.routes[name]
@@ -133,7 +132,7 @@ class ToolConfig(unittest.TestCase):
     for count, batches in [(0, []), (1, [1]), (64, [64]), (65, [64, 1]), (127, [64, 63])]:
       with self.subTest(workspaces=count):
         registered = directories(count)
-        (route,) = tool_routes.render({}, registered, CONFIG)
+        (route,) = tool_routes.render({}, registered, CONFIG, self.issuer)
         *rules, deny = route["spec"]["rules"]
         self.assertEqual(deny, self.scim["rules"][-1])
         self.assertEqual([len(rule["matches"]) for rule in rules], batches)
@@ -141,7 +140,7 @@ class ToolConfig(unittest.TestCase):
                               [{"type": "PathPrefix", "value": f"/ws/{d['workspace']}/scim/v2"}
                                for d in registered.values()])
     with self.assertRaisesRegex(ValueError, "127"):
-      tool_routes.render({}, directories(128), CONFIG)
+      tool_routes.render({}, directories(128), CONFIG, self.issuer)
 
   def test_id_token_and_local_session(self):
     # Envoy supplies S256 automatically. test/tool-access.ts checks the actual authorization redirect.
@@ -184,7 +183,7 @@ class ToolConfig(unittest.TestCase):
 
   def test_more_than_sixteen_apps_have_distinct_logout_routes(self):
     apps = {f"app{i}": {"client": f"app{i}", "title": str(i)} for i in range(17)}
-    *resources, pages, _ = tool_routes.render(apps, {}, CONFIG)
+    *resources, pages, _ = tool_routes.render(apps, {}, CONFIG, self.issuer)
     routes = {r["metadata"]["name"]: r["spec"] for r in resources if r["kind"] == "HTTPRoute"}
     self.assertCountEqual(pages["spec"]["targetRefs"], [route_ref(name) for name in routes])
     for app in apps:
@@ -192,7 +191,7 @@ class ToolConfig(unittest.TestCase):
 
   def test_application_replacement_and_escaped_title(self):
     app = {"client": "support-desk", "title": '고객 "지원" & <상담>\\처리\n$tools'}
-    route, landing, policy, pages, scim = tool_routes.render({"Support": app}, {}, CONFIG)
+    route, landing, policy, pages, scim = tool_routes.render({"Support": app}, {}, CONFIG, self.issuer)
     self.assertEqual(route["spec"]["hostnames"], ["support-desk.poc.localhost"])
     self.assertEqual(landing["spec"]["hostnames"], route["spec"]["hostnames"])
     self.assertEqual(policy["spec"]["targetRefs"], [route_ref("tool-support-desk")])

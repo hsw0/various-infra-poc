@@ -31,7 +31,9 @@
 
 [ESO 생성기](../external-secrets/config/generators.yaml)가 `external-secrets`에 암호와 키를 만듭니다. [application-secrets](sync/application-secrets.yaml)는 `postBuild.substituteFrom`으로 이를 읽고 각 서비스의 `config/credentials.yaml`에 있는 참조를 치환합니다. Git에는 참조만 들어갑니다. [카탈로그](../scripts/k8s/plan.py)에 승인된 앱의 OIDC 비밀값은 앱과 Keycloak에 함께 전달합니다.
 
-Flux는 `toolbox` 네임스페이스에 [카탈로그](../toolbox/config/init-catalog.yaml), [DB](../postgres/config/init-database.yaml), [AD](../ad/config/init-directory.yaml) 초기화 Job을 배포합니다. 카탈로그가 이번 실행의 계정과 SCIM 설정을 기록하면 DB와 AD 초기화 Job을 같은 커밋에 넣습니다. `dependsOn`으로 DB Job은 PostgreSQL만, AD Job은 도메인 컨트롤러만 기다립니다. 각 Job은 같은 네임스페이스의 `bootstrap-settings`에서 실행 이미지와 필요한 설정을 받습니다. 명시적으로 다시 시작하면 새 Job이 이전 Job을 대체합니다. 주기적인 동기화는 완료된 Job을 그대로 둡니다.
+Flux는 `toolbox` 네임스페이스에 [카탈로그](../toolbox/config/init-catalog.yaml), [DB](../postgres/config/init-database.yaml), [AD](../ad/config/init-directory.yaml) 초기화 Job을 배포합니다. 카탈로그가 이번 실행의 계정과 SCIM 설정을 기록하면 DB와 AD 초기화 Job을 같은 커밋에 넣습니다. `dependsOn`으로 DB Job은 PostgreSQL만, AD Job은 도메인 컨트롤러만 기다립니다.
+
+실행기는 Keycloak과 Grouper를 포함한 각 초기화 Job의 이름과 이미지, 명령, 실행별 공개 설정을 같은 리소스 파일에 기록합니다. Flux가 동기화 정책과 리소스를 다른 순서로 받아도 새 이름으로 이전 명령이 실행되지 않습니다. 비밀번호는 Secret 참조로 남깁니다. 다음에 시작할 때는 이전 Job을 새 Job으로 교체합니다. 주기적으로 동기화할 때는 완료된 Job을 그대로 둡니다.
 
 Grouper 웹을 처음 설치하거나 노드를 다시 시작할 때는 `grouper` 네임스페이스의 [초기화 Job](../grouper/mounts/scripts/initialize.gsh)이 스키마와 AD 식별자, 그룹, 신청서를 준비합니다. 승인용 뷰까지 준비하면 Flux에서 초기화 Job을 제거하고 워커를 시작합니다. SSO만 실행할 때는 DB Job이 끝나면 디렉터리 전용 워커가 스키마를 만듭니다. 웹은 워커가 기동한 뒤 배포합니다. 실행 중인 웹은 워커가 재시작돼도 유지됩니다.
 

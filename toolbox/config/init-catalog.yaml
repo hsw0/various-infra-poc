@@ -20,7 +20,7 @@ spec:
       containers:
         - name: catalog
           image: '${TOOLBOX_IMAGE}'
-          imagePullPolicy: IfNotPresent
+          imagePullPolicy: ${TOOLBOX_PULL_POLICY}
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true

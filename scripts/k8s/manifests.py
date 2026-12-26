@@ -92,12 +92,12 @@ def image_refs(target):
 
 
 def host_aliases(ips):
-    aliases = []
+    aliases = {}
     for service in services():
         meta = service["metadata"]
         names = meta.get("annotations", {}).get("poc.localhost/host-aliases")
         if names:
-            aliases.append({"ip": ips[meta["namespace"], meta["name"]], "hostnames": names.split()})
+            aliases[meta["name"]] = {"ip": ips[meta["namespace"], meta["name"]], "hostnames": names.split()}
     return aliases
 
 
@@ -152,7 +152,7 @@ def workload(name, lab, *, directory=False):
             pod["volumes"] = [v for v in pod["volumes"] if v["name"] != "grouper-events"]
             worker["volumeMounts"] = [m for m in worker["volumeMounts"] if m["name"] != "grouper-events"]
     # The kubelet already maps this Pod's own FQDN to its Pod IP.
-    pod["hostAliases"] = [alias for alias in lab["aliases"] if pod.get("hostnameOverride") not in alias["hostnames"]]
+    pod["hostAliases"] = [a for a in lab["aliases"].values() if pod.get("hostnameOverride") not in a["hostnames"]]
     if name == "relay" and not lab["portal"]:
         portal_volumes = {"keycloak-assertion", "ca-trust"}
         pod["volumes"] = [volume for volume in pod["volumes"] if volume["name"] not in portal_volumes]

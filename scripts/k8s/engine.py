@@ -12,7 +12,6 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from pathlib import Path
-from urllib.parse import urlsplit
 
 import yaml
 
@@ -132,6 +131,9 @@ def prepare(target):
     # Publish first-time consumers with their actual input versions in wire_runtime.
     unbound = []
     files = plan.applications(lab, config, runtime_versions(), unbound=unbound)
+    # Each published workload replaces its whole directory, including deleted overlays.
+    bound = (name for name in workloads if name in manifests.TEMPLATES and name not in unbound)
+    files = {**flux.remove(bound), **files}
     wait_for = ["toolbox"]
     if target != "toolbox":
         bundles, ca = trust()
@@ -156,7 +158,7 @@ def prepare(target):
     flux.publish(files, wait_for=wait_for)
     if target != "toolbox":
         (STATE_DIR / "ca.pem").write_text(ca)
-        configure_api(lab["aliases"], ca)
+        configure_api(lab["aliases"]["gateway"]["ip"], ca)
     save(lab)
 
 
@@ -247,13 +249,11 @@ def trust():
     return files, pem
 
 
-def configure_api(aliases, ca):
+def configure_api(ip, ca):
     auth = yaml.safe_load((ROOT / "k8s/config/authentication.yaml").read_bytes())
     issuer = auth["jwt"][0]["issuer"]
     issuer.update(url=flux.ENDPOINTS["OIDC_ISSUER"], certificateAuthority=ca)
-    host = urlsplit(issuer["url"]).hostname
-    ip = next(alias["ip"] for alias in aliases if host in alias["hostnames"])
-    run([*EXEC, "sh", "/opt/poc/issuer.sh", ip, host], input=json.dumps(auth).encode())
+    run([*EXEC, "sh", "/opt/poc/issuer.sh", ip, flux.ENDPOINTS["OIDC_HOST"]], input=json.dumps(auth).encode())
 
 
 def runtime_versions():
@@ -301,6 +301,7 @@ def renew_clients(catalog):
 
 
 def provision(*stages):
+    lab = json.loads(STATE.read_text())
     files = {}
     for stage in stages:
         if stage in {"catalog", "promote"}:
@@ -309,13 +310,9 @@ def provision(*stages):
             dependency = "catalog-secrets"
         else:
             dependency = "ad" if stage == "directory" else "postgres"
-        # A new name reruns the Job only on explicit startup.
-        files.update(flux.group("init-" + stage, manifests.documents(JOBS[stage]), wait=True,
-                                depends=(dependency,),
-                                postBuild={
-                                    "substituteFrom": [{"kind": "ConfigMap", "name": "bootstrap-settings"}],
-                                    "substitute": {"STAGE": stage, "RUN_ID": secrets.token_hex(5)},
-                                }))
+        template, = manifests.documents(JOBS[stage])
+        job = plan.bind_job(template, lab, STAGE=stage, WORKLOADS=" ".join(manifests.GROUPS[lab["target"]]))
+        files.update(flux.group("init-" + stage, [job], wait=True, depends=(dependency,)))
     flux.publish(files)
     if "catalog" in stages and os.getenv("RENEW_POC_KEYS") == "1":
         renew_clients(catalog)

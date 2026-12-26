@@ -70,7 +70,7 @@ class GatewayTLS(unittest.TestCase):
 
     def test_toolbox_waits_for_the_ca_bundles_in_the_selected_target(self):
         for target, required in [("toolbox", set()), ("core", {"gateway", "ad-dc"}), ("ad", {"gateway", "ad-dc"})]:
-            lab = {"target": target, "images": manifests.image_refs(target), "aliases": []}
+            lab = {"target": target, "images": manifests.image_refs(target), "aliases": {}}
             deployment = manifests.workload("toolbox", lab)
             volumes = deployment["spec"]["template"]["spec"]["volumes"]
             trust = next(v for v in volumes if v["name"] == "ca-trust")

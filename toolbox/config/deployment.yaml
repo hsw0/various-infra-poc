@@ -101,6 +101,8 @@ spec:
           env:
             - name: PGHOST
               value: ${PGHOST}
+            - name: OIDC_ISSUER
+              value: ${OIDC_ISSUER}
             - name: HOME
               value: /tmp
             - name: KUBECONFIG
