@@ -103,6 +103,12 @@ spec:
                 name: grouper-settings
             - secretRef:
                 name: grouper-env
+            # Only the publishing worker needs the AMQP account and signing key.
+            - prefix: GROUPER_RABBITMQ_
+              secretRef:
+                name: grouper-events-user-credentials
+            - secretRef:
+                name: notification-publisher
       volumes:
         - name: run-secrets
           projected:

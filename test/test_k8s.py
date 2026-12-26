@@ -164,6 +164,11 @@ class NativeResources(unittest.TestCase):
                 self.assertIn("classpath:grouper-portal-jobs.properties", config)
                 self.assertEqual("changeLog.consumer.slack.class" in config, "relay" in GROUPS[target])
                 self.assertEqual("changeLog.consumer.rabbitmq.class" in config, target in {"knative", "all"})
+                secrets = {s["secretRef"]["name"] for s in worker["envFrom"] if "secretRef" in s}
+                expected = {"grouper-env"}
+                if "relay" in GROUPS[target]:
+                    expected.update({"grouper-events-user-credentials", "notification-publisher"})
+                self.assertEqual(secrets, expected)
 
     def test_grouper_http_probes_check_only_required_dependencies(self):
         for name, readiness_type in (("grouper-web", "db"), ("grouper-worker", "trivial")):
@@ -1091,6 +1096,8 @@ class KubernetesLab(unittest.TestCase):
             return next(m["subPath"] for m in pod["containers"][0]["volumeMounts"] if "subPath" in m)
 
         self.assertEqual(mounted_loader(loader["spec"]["template"]["spec"]), "directory-loader.properties")
+        self.assertNotIn("notification-publisher", json.dumps(loader))
+        self.assertNotIn("grouper-events", json.dumps(loader))
         self.assertEqual(mounted_loader(self.pod_spec(name)), "grouper-loader.properties")
         self.assertNotIn("serviceAccountToken", json.dumps(loader))
         self.assertNotIn("serviceAccountToken", json.dumps(self.pod_spec(name)))

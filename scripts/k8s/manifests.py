@@ -127,39 +127,37 @@ def grouper_settings():
 
 
 def workload(name, lab, *, directory=False):
-    """Bind a workload to the node's immutable config and prepared image revisions."""
+    """Set node-specific host aliases and keep only inputs used by the selected services."""
     obj = deepcopy(TEMPLATES[name])
-    tpl = obj["spec"]["template"]
-    pod = tpl["spec"]
-    workloads = GROUPS[lab["target"]]
-    if name == "keycloak" and "otel-collector" not in workloads:
-        pod["containers"][0]["env"].append({"name": "QUARKUS_OTEL_SDK_DISABLED", "value": "true"})
-    if name == "grouper-worker":
-        worker = pod["containers"][0]
-        loader = next(m for m in worker["volumeMounts"] if m.get("subPath") == "grouper-loader.properties")
-        if not directory and "relay" in workloads:
-            worker["envFrom"].extend([
-                {"prefix": "GROUPER_RABBITMQ_", "secretRef": {"name": "grouper-events-user-credentials"}},
-                {"secretRef": {"name": "notification-publisher"}},
-            ])
-            if lab["target"] in {"knative", "all"}:
-                loader["name"] = "grouper-events"
-            else:
-                loader["subPath"] = "slack-loader.properties"
-        else:
-            if directory:
-                loader["subPath"] = "directory-loader.properties"
-            pod["volumes"] = [v for v in pod["volumes"] if v["name"] != "grouper-events"]
-            worker["volumeMounts"] = [m for m in worker["volumeMounts"] if m["name"] != "grouper-events"]
+    pod = obj["spec"]["template"]["spec"]
     # The kubelet already maps this Pod's own FQDN to its Pod IP.
     pod["hostAliases"] = [a for a in lab["aliases"].values() if pod.get("hostnameOverride") not in a["hostnames"]]
+    workloads = GROUPS[lab["target"]]
+    container = pod["containers"][0]
+    omit = set()
+    if name == "keycloak" and "otel-collector" not in workloads:
+        container["env"].append({"name": "QUARKUS_OTEL_SDK_DISABLED", "value": "true"})
+    if name == "grouper-worker":
+        loader = next(m for m in container["volumeMounts"] if m.get("subPath") == "grouper-loader.properties")
+        if directory or "relay" not in workloads:
+            omit = {"grouper-events"}
+            credentials = "grouper-env"
+            if directory:
+                loader["subPath"] = "directory-loader.properties"
+        elif lab["target"] in {"knative", "all"}:
+            loader["name"] = "grouper-events"
+        else:
+            loader["subPath"] = "slack-loader.properties"
     if name == "relay" and not lab["portal"]:
-        portal_volumes = {"keycloak-assertion", "ca-trust"}
-        pod["volumes"] = [volume for volume in pod["volumes"] if volume["name"] not in portal_volumes]
-        container = pod["containers"][0]
-        container["volumeMounts"] = [mount for mount in container["volumeMounts"] if mount["name"] not in portal_volumes]
+        omit = {"keycloak-assertion", "ca-trust"}
+        credentials = "notification-consumer"
         container.pop("args")
-        container["envFrom"] = [ref for ref in container["envFrom"] if ref["secretRef"]["name"] == "notification-consumer"]
+    if omit:
+        # A directory-only worker and a Slack-only relay need no publisher credentials.
+        pod["volumes"] = [v for v in pod["volumes"] if v["name"] not in omit]
+        container["volumeMounts"] = [m for m in container["volumeMounts"] if m["name"] not in omit]
+        container["envFrom"] = [s for s in container["envFrom"]
+                                if "configMapRef" in s or s["secretRef"]["name"] == credentials]
     for volume in pod["volumes"]:
         if "hostPath" in volume:
             check_host_path(volume["hostPath"]["path"])
