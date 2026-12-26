@@ -619,7 +619,12 @@ class NodeRuntime(unittest.TestCase):
         self.assertNotIn("Namespace", {obj["kind"] for obj in objects})
         operators = [obj for obj in objects if obj["kind"] == "Deployment"]
         self.assertCountEqual(list(map(cpu, operators)), [200, 300])
-        patch, = json.loads(files["sync/rabbitmq-operators.yaml"])["spec"]["patches"]
+        spec = json.loads(files["sync/rabbitmq-operators.yaml"])["spec"]
+        upstream_images = [o["spec"]["template"]["spec"]["containers"][0]["image"] for o in operators]
+        self.assertCountEqual([f"{image['name']}:{image['newTag']}" for image in spec["images"]], upstream_images)
+        for image in spec["images"]:
+            self.assertRegex(image["digest"], r"^sha256:[0-9a-f]{64}$")
+        patch, = spec["patches"]
         request, history = yaml.safe_load(patch["patch"])
         self.assertEqual(history, {"op": "add", "path": "/spec/revisionHistoryLimit", "value": 2})
         self.assertEqual(len(controllers), 4)
