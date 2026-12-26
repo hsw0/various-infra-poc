@@ -3,11 +3,17 @@
 import csv
 import json
 import os
+import sys
+from pathlib import Path
+from urllib.error import HTTPError
 from urllib.parse import quote
 from uuid import UUID
 
 from keycloak_admin import admin_token, root, world_request
 from poc_runtime import runtime
+
+sys.path.insert(0, str(root))
+from bootstrap import tool_clients
 
 token = admin_token()
 directory_groups = json.loads(os.environ.get("AD_GROUP_IDS", "{}"))
@@ -17,9 +23,11 @@ for line in os.getenv("AD_IDENTIFIERS", "").splitlines():
   login, _, _, _, consistency_guid = line.split()
   identifiers[login] = consistency_guid
 requests = json.loads(runtime("permissions"))["requests"]
-tools = {item["directoryGroup"]: item["client"] for item in requests.values()
-         if "directoryGroup" in item and "client" in item}
-tool_paths = {"/ldap/" + name for name in tools}
+applications = {item["name"]: item for item in requests.values() if "directoryGroup" in item and "client" in item}
+tool_paths = {"/ldap/" + item["directoryGroup"] for item in applications.values()}
+config = Path(os.environ.get("POC_CONFIG_ROOT", root))
+catalog = tool_clients.render(applications, config / "keycloak/mounts")
+tools = {client["clientId"]: client for client in catalog["clients"]}
 homes = {
   "backstage": ("업무 도구", "https://backstage.poc.localhost:8443/grouper"),
   "grouper": ("Grouper", "https://grouper.poc.localhost:8443/grouper/"),
@@ -27,13 +35,22 @@ homes = {
   "kubernetes": ("Kubernetes", "https://headlamp.poc.localhost:8443/"),
   "aspire-dashboard": ("Aspire", "https://aspire.poc.localhost:8443/"),
   "scim-ui": ("SCIM 관리 UI", "https://scim.poc.localhost:8443/"),
-  **{app: (group.removeprefix("Portal-"), f"https://{app}.poc.localhost:8443/") for group, app in tools.items()},
+  **{item["client"]: (name, item["url"]) for name, item in applications.items()},
 }
 
 
 def get(path):
-  with world_request(token, "/" + path) as response:
-    return json.load(response)
+  global token
+  # Walking every AD user and group can outlast the master realm's access token.
+  for retry in (False, True):
+    try:
+      with world_request(token, "/" + path) as response:
+        return json.load(response)
+    except HTTPError as error:
+      if error.code != 401 or retry:
+        raise
+      error.close()
+      token = admin_token()
 
 
 def user(login):
@@ -108,17 +125,20 @@ for app, (name, home) in homes.items():
   assert not any(m["protocolMapper"].endswith("-pairwise-sub-mapper") for m in mappers), app
   for field in ("directAccessGrantsEnabled", "implicitFlowEnabled", "serviceAccountsEnabled", "fullScopeAllowed"):
     assert client[field] is False, (app, field)
-  assert client["attributes"]["pkce.code.challenge.method"] == "S256", app
-for group_name, app in tools.items():
+  if app not in tools:
+    assert client["attributes"]["pkce.code.challenge.method"] == "S256", app
+    continue
+  # Native OIDC clients have their own callbacks, PKCE settings and token lifetimes.
+  expected = tools[app]
+  assert client["publicClient"] == expected["publicClient"], app
+  assert set(client["redirectUris"]) == set(expected["redirectUris"]), app
+  for key in ("pkce.code.challenge.method", "access.token.lifespan", "post.logout.redirect.uris"):
+    assert client["attributes"].get(key) == expected.get("attributes", {}).get(key), (app, key)
+  group_name = applications[name]["directoryGroup"]
   assert app_roles(group_name) == {app: {"signin"}}, group_name
-  client = clients[app]
-  assert not client["publicClient"], app
-  assert client["attributes"]["access.token.lifespan"] == "60", app
-  assert client["redirectUris"] == [client["baseUrl"] + ".proxy/oauth2/callback"], app
-  assert client["attributes"]["post.logout.redirect.uris"] == client["baseUrl"] + "signed-out", app
 gateway_roles = get("clients/" + clients["shedding-client"]["id"] + "/roles")
 assert "signin" not in {role["name"] for role in gateway_roles}
-employee_apps = homes.keys() - {"scim-ui", "shedding-client"} - set(tools.values())
+employee_apps = homes.keys() - {"scim-ui", "shedding-client"} - tools.keys()
 assert app_roles("Employee") == {app: {"signin"} for app in employee_apps}
 assert app_roles("KC Realm Admin") == {"scim-ui": {"signin"}}
 if directory_groups:
