@@ -22,6 +22,10 @@ spec:
         - name: postgres
           image: docker.io/library/postgres:17.12-bookworm@sha256:b05ed042e6779f57c6a9b67eb475035c254a7ac8b6dfb1280491aa5bd83da3b8
           imagePullPolicy: IfNotPresent
+          resources:
+            requests:
+              cpu: 50m
+              memory: 192Mi
           volumeMounts:
             - name: var-lib-postgresql-data
               mountPath: /var/lib/postgresql/data

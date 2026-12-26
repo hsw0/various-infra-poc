@@ -504,6 +504,8 @@ class KubernetesLab(unittest.TestCase):
             obj = manifests.template(name)
             self.assertEqual(obj["kind"], "StatefulSet")
             self.assertEqual(obj["spec"]["replicas"], 1)
+            container, = obj["spec"]["template"]["spec"]["containers"]
+            self.assertLessEqual({"cpu", "memory"}, container["resources"]["requests"].keys())
             headless = by_name[obj["spec"]["serviceName"]]
             self.assertEqual(headless["metadata"]["namespace"], obj["metadata"]["namespace"])
             self.assertEqual(headless["spec"]["clusterIP"], "None")

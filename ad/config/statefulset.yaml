@@ -22,6 +22,10 @@ spec:
         - name: ad
           image: docker.io/smblds/smblds:latest@sha256:f3e9b39e14de4cda1341aba44f28c61bd9da53b37be3ea130ceac6cd2504029a
           imagePullPolicy: IfNotPresent
+          resources:
+            requests:
+              cpu: 30m
+              memory: 192Mi
           volumeMounts:
             - name: ca-trust
               mountPath: /run/configmaps/trust
