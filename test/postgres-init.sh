@@ -72,7 +72,7 @@ tar -cf - {backstage,grouper,keycloak,scimsandbox}/mounts/postgres/*.sql scimsan
   cd "$(mktemp -d)"
   tar -xf -
   sql=$PWD/grouper/mounts/postgres
-  export KC_DB_PASSWORD=kc-test SCIM_DB_PASSWORD=scim-test SCIM_UI_DB_PASSWORD=ui-test BACKSTAGE_DB=portal-test
+  export KC_DB_PASSWORD=kc-test SCIM_DB_PASSWORD=scim-test SCIM_UI_DB_PASSWORD=ui-test BACKSTAGE_DB=portal-test RELAY_DB_PASSWORD=relay-test
   # The image starts a temporary socket-only server before accepting TCP connections.
   for attempt in $(seq 1 60); do
     pg_isready -qh 127.0.0.1 && break
@@ -86,6 +86,7 @@ tar -cf - {backstage,grouper,keycloak,scimsandbox}/mounts/postgres/*.sql scimsan
   for service in grouper keycloak scimsandbox; do
     psql -Xq -v ON_ERROR_STOP=1 -f "$service/mounts/postgres/init.sql"
   done
+  psql -Xq -v ON_ERROR_STOP=1 -f "$sql/relay.sql"
   psql -Xq -v ON_ERROR_STOP=1 -v license_sql="$sql/licenses.sql" \
     -v seats_sql="$sql/seat-requests.sql" -v notifications_sql="$sql/workflow-notifications.sql" \
     -v backstage_sql="$PWD/backstage/mounts/postgres/init.sql" -f test/licenses.sql \

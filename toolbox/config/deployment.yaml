@@ -156,6 +156,8 @@ spec:
                 path: realms/world/application-vaultwarden.yaml
               - key: application-rabbitmq.yaml
                 path: realms/world/application-rabbitmq.yaml
+              - key: application-openbao.yaml
+                path: realms/world/application-openbao.yaml
         - name: vaultwarden-sql
           configMap:
             name: vaultwarden-sql
@@ -178,6 +180,8 @@ spec:
                 path: employment.sql
               - key: licenses.sql
                 path: licenses.sql
+              - key: relay.sql
+                path: relay.sql
               - key: seat-requests.sql
                 path: seat-requests.sql
               - key: workflow-notifications.sql

@@ -1,0 +1,59 @@
+apiVersion: rabbitmq.com/v1beta1
+kind: Exchange
+metadata:
+  name: grouper-portal
+  namespace: rabbitmq
+spec:
+  name: grouper-portal
+  vhost: world
+  type: direct
+  durable: true
+  rabbitmqClusterReference:
+    name: rabbitmq
+---
+apiVersion: rabbitmq.com/v1beta1
+kind: Queue
+metadata:
+  name: grouper-portal
+  namespace: rabbitmq
+spec:
+  name: grouper-portal
+  vhost: world
+  durable: true
+  deletionPolicy: retain
+  type: quorum
+  arguments:
+    x-dead-letter-exchange: ""
+    x-dead-letter-routing-key: grouper-portal-failed
+    x-dead-letter-strategy: at-least-once
+    x-overflow: reject-publish
+  rabbitmqClusterReference:
+    name: rabbitmq
+---
+apiVersion: rabbitmq.com/v1beta1
+kind: Queue
+metadata:
+  name: grouper-portal-failed
+  namespace: rabbitmq
+spec:
+  name: grouper-portal-failed
+  vhost: world
+  durable: true
+  deletionPolicy: retain
+  type: quorum
+  rabbitmqClusterReference:
+    name: rabbitmq
+---
+apiVersion: rabbitmq.com/v1beta1
+kind: Binding
+metadata:
+  name: grouper-portal
+  namespace: rabbitmq
+spec:
+  vhost: world
+  source: grouper-portal
+  destination: grouper-portal
+  destinationType: queue
+  routingKey: workflow.changed
+  rabbitmqClusterReference:
+    name: rabbitmq

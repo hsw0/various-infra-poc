@@ -1,12 +1,16 @@
 # RabbitMQ를 거치는 Grouper 이벤트
 
-`./start.sh knative`는 Grouper, RabbitMQ, Knative Serving과 Eventing을 실행합니다. 포털에서 신청과 승인까지 실습하려면 `./start.sh all`을 사용합니다.
+알림만 점검한다면 `./start.sh grouper`로 시작하세요. `grouper`, `backstage`, `vaultwarden`, `openbao`, `rabbitmq` 묶음은 Grouper의 Slack 알림에 필요한 RabbitMQ와 Knative Eventing을 실행합니다. 포털에서 신청과 승인까지 해 보려면 `./start.sh backstage`를 실행하세요.
 
-공식 [Knative Operator Helm 차트](https://knative.dev/docs/install/operator/knative-with-operators/)가 Serving과 Eventing 두 리소스의 버전과 준비 상태를 관리합니다. Serving의 Gateway API 연동은 기존 Envoy Gateway를 사용합니다. Eventing은 Operator에 포함된 RabbitMQSource를 설치합니다. RabbitMQ 노드와 큐는 [RabbitMQ의 Operator](../rabbitmq/README.md)가 관리합니다.
+아래 멤버십 수신 예제에는 Knative Serving도 필요합니다. `./start.sh knative`나 `./start.sh all`로 Serving과 Eventing을 함께 띄우세요.
 
-[Serving과 Eventing 설정](config/components.yaml)은 공식 매니페스트의 CPU 요청을 합계 600m 줄여 단일 노드에서 새 Pod를 배치할 여유를 확보합니다. CPU 제한과 메모리 요청은 업스트림 값을 사용합니다.
+[Knative Operator 공식 Helm 차트](https://knative.dev/docs/install/operator/knative-with-operators/)로 운영자를 설치합니다. 운영자가 Serving과 Eventing의 버전과 준비 상태를 관리합니다. Serving의 Gateway API 연동은 기존 Envoy Gateway를 사용합니다. Eventing에서는 `RabbitmqSource`를 사용합니다. RabbitMQ 노드와 큐는 [RabbitMQ Operator](../rabbitmq/README.md)가 관리합니다.
+
+[Serving과 Eventing 설정](config/components.yaml)은 공식 매니페스트의 CPU 요청량을 총 600m 줄여 단일 노드에서 새 Pod를 배치할 여유를 확보합니다. CPU 제한과 메모리 요청은 업스트림 값을 사용합니다.
 
 Knative Serving은 `secure-pod-defaults`를 사용합니다. 이벤트 처리 컨테이너에는 비루트 실행, 권한 상승 금지, 모든 Linux capability 제거와 `RuntimeDefault` seccomp 프로필을 명시합니다.
+
+## 멤버십 이벤트를 받는 서비스
 
 ```mermaid
 flowchart LR
@@ -23,4 +27,15 @@ Grouper는 사내 로그인 앱의 접근 그룹과 `app:` 아래 그룹에서 A
   -c user-container --tail=100
 ```
 
-[보고서 앱 권한을 신청하고 승인](../README.md#경영-지표-열람을-신청하고-승인해-보세요)하거나 [Grouper에서 앱 그룹 멤버를 변경](../docs/grouper.md)한 뒤 로그에서 `MEMBERSHIP_ADD` 또는 `MEMBERSHIP_DELETE`와 그룹 이름을 확인합니다. 처리 서비스는 클러스터 내부 주소를 사용하고, 유휴 상태에서는 Pod가 0개까지 줄어듭니다. 로그는 Pod가 내려가기 전에 조회하세요.
+## Slack 가입·탈퇴 알림
+
+Grouper의 `slack` 변경 로그 소비자는 `grouper-slack` 전용 큐로 서명된 이벤트를 발행합니다. `RabbitmqSource/grouper-slack`이 CloudEvent로 중계기에 전달합니다. 중계기는 앱별 알림 정책과 서명을 확인합니다. 발송에 성공하면 `sequenceNumber`를 PostgreSQL에 기록합니다. 재시도 한도를 소진한 이벤트는 `grouper-slack-failed` 큐에 보관합니다. Slack이 메시지를 수락한 직후 연결이나 DB 기록이 실패하면 재전달로 같은 메시지가 갈 수 있습니다.
+
+```sh
+./poc kubectl -n rabbitmq get rabbitmqsource/grouper-slack queues.rabbitmq.com
+./poc kubectl -n portal logs deploy/relay --tail=50
+```
+
+## 포털 신청·승인·반려 알림
+
+`backstage`와 `all`에서는 Knative `PingSource/portal-notifications`가 15초마다 포털 중계기를 호출합니다. 중계기는 PostgreSQL의 [`relay.portal_pending_notifications`](../slack-relay/image/src/publish.go)를 조회해 한 번에 최대 50건을 `grouper-portal` 큐에 전달합니다. `RabbitmqSource/grouper-portal`에서 CloudEvent를 받은 [중계기](../slack-relay/image/src/portal.go)는 현재 담당자와 발송 기록을 다시 확인한 뒤 Backstage 알림 API를 호출합니다. 포털 알림 기록은 PostgreSQL의 `relay` 스키마에 저장합니다. 재시도 한도에 도달한 메시지는 `grouper-portal-failed`에 보관합니다. 발행 후 15분 동안 발송 기록이 없는 유효한 알림은 PostgreSQL에서 다시 읽어 발행합니다.

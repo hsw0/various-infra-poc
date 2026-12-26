@@ -4,17 +4,25 @@ metadata:
   name: rabbitmq
   namespace: rabbitmq
   annotations:
-    rabbitmq.com/topology-allowed-namespaces: grouper
+    rabbitmq.com/topology-allowed-namespaces: grouper,portal
+    rabbitmq.com/operator-connection-uri: http://rabbitmq.rabbitmq.svc.cluster.local:80
 spec:
   replicas: 1
   image: docker.io/library/rabbitmq:4.3.3-management@sha256:d8b3d416236ae5ba3f6a9f4e4651fdacda01780181a7d83a71b640248d8f0a69
   persistence:
-    storage: 1Gi
+    storage: 4Gi
+  tls:
+    secretName: rabbitmq-tls
+    # RabbitmqSource reads this public CA to verify the broker certificate.
+    caSecretName: rabbitmq-ca
   rabbitmq:
     additionalPlugins: [rabbitmq_auth_backend_oauth2]
     additionalConfig: |
       # Envoy's merge_slashes collapses // after %2F in the management path is decoded.
       default_vhost = world
+      # AMQP clients authenticate with their broker credentials.
+      ssl_options.verify = verify_none
+      management.tcp.port = 80
       auth_backends.1 = internal
       auth_backends.2 = oauth2
       auth_oauth2.resource_server_id = rabbitmq
@@ -35,6 +43,13 @@ spec:
       management.oauth_client_id = rabbitmq
       management.oauth_scopes = openid profile
   override:
+    service:
+      spec:
+        ports:
+          - name: http
+            port: 80
+            targetPort: 80
+            appProtocol: http
     statefulSet:
       spec:
         template:
@@ -42,8 +57,23 @@ spec:
             securityContext:
               seccompProfile:
                 type: RuntimeDefault
+              sysctls:
+                # Allow the non-root broker to bind the management listener.
+                - name: net.ipv4.ip_unprivileged_port_start
+                  value: "80"
             containers:
               - name: rabbitmq
+                ports:
+                  - name: http
+                    containerPort: 80
+                startupProbe:
+                  httpGet:
+                    path: /api/health/checks/reached-target-cluster-size
+                    port: http
+                  initialDelaySeconds: 10
+                  periodSeconds: 1
+                  timeoutSeconds: 5
+                  failureThreshold: 300
                 securityContext:
                   allowPrivilegeEscalation: false
                   capabilities:

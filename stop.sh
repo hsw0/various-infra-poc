@@ -5,9 +5,9 @@ cd "$(dirname "$0")"
 if (($# == 0)) || [[ $* == all ]]; then exec ./poc down; fi
 if [[ -z ${CONTAINER_ENGINE:-} ]]; then exec ./poc stop "$@"; fi
 engine=$CONTAINER_ENGINE
-dashboards=(headlamp otel-collector aspire)
+dashboards=(headlamp otel-collector otel-target-allocator aspire)
 grouper=(backstage grouper-worker grouper-web scim-ui scim relay)
-sso=("${dashboards[@]}" "${grouper[@]}" keycloak mock-idp mailpit)
+sso=("${dashboards[@]}" "${grouper[@]}" vault keycloak mock-idp mailpit)
 limits=(tests rls mock-metrics valkey)
 case "$*" in
   limits) services=("${limits[@]}") ;;
@@ -15,10 +15,11 @@ case "$*" in
   backstage) services=(backstage) ;;
   grouper) services=("${grouper[@]}") ;;
   vaultwarden) services=(vaultwarden) ;;
+  openbao) services=(vault) ;;
   sso) services=("${sso[@]}") ;;
   ad) services=("${sso[@]}" ad) ;;
   extras) services=("${sso[@]}" ad vaultwarden postgres "${limits[@]}") ;;
-  *) echo "Usage: $0 [limits|dashboards|backstage|grouper|sso|ad|vaultwarden|extras|all]" >&2; exit 2 ;;
+  *) echo "Usage: $0 [limits|dashboards|backstage|grouper|sso|ad|vaultwarden|openbao|extras|all]" >&2; exit 2 ;;
 esac
 if [[ $* == sso || $* == ad ]]; then
   replicas=$("$engine" kubectl -n vaultwarden get deployment/vaultwarden --ignore-not-found -o 'jsonpath={.spec.replicas}')

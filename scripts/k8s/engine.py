@@ -6,6 +6,7 @@ import base64
 import json
 import os
 import re
+import secrets
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -24,7 +25,7 @@ from scripts.k8s.runtime import EXEC, KUBECONFIG, NAME, NODE, STATE, node_arch
 KUBECTL = [*NODE, "kubectl", f"--kubeconfig={KUBECONFIG}"]
 GATEWAY = [*KUBECTL, "-n", upstream.GATEWAY_NAMESPACE]
 TOOLBOX = [*KUBECTL, "-n", "toolbox", "exec", "deployment/toolbox", "--"]
-WORKLOADS = {*manifests.GROUPS["all"], "envoy"}
+WORKLOADS = {*manifests.GROUPS["all"], "envoy", "otel-target-allocator"}
 
 
 def workload_kube(name):
@@ -103,6 +104,17 @@ def prepare_images(target, cached):
     return refs
 
 
+def portal_notifications(images):
+    if "backstage" in images:
+        return True
+    if "relay" not in images:
+        return False
+    # A smaller start keeps Backstage, even during a rollout with no ready Pods.
+    replicas = output([*workload_kube("backstage"), "get", "deployment/backstage",
+                       "--ignore-not-found", "-o", "jsonpath={.spec.replicas}"])
+    return replicas not in ("", "0")
+
+
 def prepare(target):
     # Applying a StatefulSet leaves an existing Deployment free to write to the same volume.
     for name in manifests.GROUPS[target]:
@@ -133,6 +145,10 @@ def prepare(target):
         access.extend([ROOT / "otel-collector/config/access.yaml", ROOT / "otel-collector/config/network-policy.yaml"])
     if "vaultwarden" in refs:
         access.append(ROOT / "vaultwarden/config/network-policy.yaml")
+    if "relay" in refs:
+        access.extend([ROOT / "slack-relay/config/service-account.yaml", ROOT / "slack-relay/config/network-policy.yaml"])
+    if "vault" in refs:
+        access.extend([ROOT / "vault/config/service-account.yaml", ROOT / "vault/config/network-policy.yaml"])
     apply_bytes(b"\n---\n".join(path.read_bytes() for path in access))
     selector = "app.kubernetes.io/part-of=infra-poc"
     ips = {
@@ -141,6 +157,7 @@ def prepare(target):
     }
     lab = {
         "images": refs,
+        "portal": portal_notifications(refs),
         "target": target,
         "aliases": manifests.host_aliases(ips),
         "revisions": {ref: cached[ref] for ref in refs.values() if "@sha256:" not in ref},
@@ -201,11 +218,22 @@ def install_chart(name):
         if not STATE.is_file():
             sys.exit("Initialize the lab with ./poc up dashboards first.")
         lab = json.loads(STATE.read_bytes())
+    elif name == "vault":
+        lab = json.loads(STATE.read_bytes())
+        prepare_openbao()
     elif name == "valkey":
         if not output([*GATEWAY, "get", "secret/valkey-users", "--ignore-not-found", "-o", "name"]):
             sys.exit("Missing valkey-users. Initialize the lab with ./poc up limits first.")
         issue_certificate("valkey/config/certificate.yaml")
-    values = manifests.chart_values(name, lab)
+    if name == "otel-target-allocator":
+        crd = upstream.fetch("podmonitor-crds", upstream.ASSETS / "podmonitors.yaml")
+        install_crds("podmonitor-crds", crd.read_bytes())
+    if name == "otel-collector":
+        install_chart("otel-target-allocator")
+        lab = json.loads(STATE.read_bytes()) if STATE.is_file() else None
+        values = manifests.chart_values(name, lab, config=config_root())
+    else:
+        values = manifests.chart_values(name, lab)
     archive = upstream.chart(name)
     print(f"[{name}] Install {archive.name} with Helm", flush=True)
     helm(
@@ -230,6 +258,22 @@ def install_chart(name):
         run([*GATEWAY, "rollout", "status", "deployment/envoy", "--timeout=180s"])
     if name == "cert-manager":
         install_ca("cert-manager/config/ca.yaml", "poc-ca", "gateway")
+    if name == "vault":
+        apply_bytes((ROOT / "vault/config/route.yaml").read_bytes())
+
+
+def prepare_openbao():
+    kube = workload_kube("vault")
+    run([*kube, "get", "secret/vault-oidc", "-o", "name"], stdout=subprocess.DEVNULL)
+    if not output([*kube, "get", "secret/vault-seal", "--ignore-not-found", "-o", "name"]):
+        if output([*kube, "get", "pvc/data-vault-0", "--ignore-not-found", "-o", "name"]):
+            sys.exit("Restore the original vault-seal Secret for the existing OpenBao volume.")
+        secret = manifests.resource("Secret", "vault-seal", namespace="vault", immutable=True,
+                                    data={"key": base64.b64encode(secrets.token_bytes(32)).decode()})
+        apply([secret])
+    ca = output([*KUBECTL, "get", "clustertrustbundle/gateway", "-o", "jsonpath={.spec.trustBundle}"])
+    apply([manifests.resource("ConfigMap", "vault-ca", namespace="vault", data={"ca.crt": ca + "\n"})])
+    issue_certificate("vault/config/certificate.yaml")
 
 
 def install_ca(file, issuer, bundle):
@@ -294,6 +338,10 @@ def install(name, *, standalone=False):
 
 def deploy_rabbitmq():
     apply_bytes((ROOT / "rabbitmq/config/network-policy.yaml").read_bytes())
+    issue_certificate("rabbitmq/config/certificate.yaml")
+    ca = output([*KUBECTL, "get", "clustertrustbundle/gateway", "-o", "jsonpath={.spec.trustBundle}"]) + "\n"
+    apply([manifests.resource("Secret", "rabbitmq-ca", namespace="rabbitmq",
+                              data={"ca.crt": base64.b64encode(ca.encode()).decode()})])
     apply(manifests.rabbitmq_operators())
     operators = [*KUBECTL, "-n", "rabbitmq-system"]
     run([
@@ -302,52 +350,150 @@ def deploy_rabbitmq():
     ])
     run([*operators, "wait", "--for=condition=Ready", "certificate/messaging-topology-serving-cert", "--timeout=90s"])
     run([*KUBECTL, "wait", "--for=condition=Established", "crd/rabbitmqclusters.rabbitmq.com", "--timeout=90s"])
+    for webhook in ("cluster-operator-webhook-service", "messaging-topology-webhook-service"):
+        run([*operators, "wait", "endpointslice", "-l", f"kubernetes.io/service-name={webhook}",
+             "--for=jsonpath={.endpoints[?(@.conditions.ready==true)].addresses}", "--timeout=120s"])
     cluster = yaml.safe_load((ROOT / "rabbitmq/config/cluster.yaml").read_bytes())
+    kube = [*KUBECTL, "-n", "rabbitmq"]
     pod = cluster["spec"]["override"]["statefulSet"]["spec"]["template"]["spec"]
     lab = json.loads(STATE.read_bytes())
     pod["hostAliases"] = [alias for alias in lab["aliases"] if "sso.poc.localhost" in alias["hostnames"]]
     # Restore the declared spec after a manual edit, just like the lab's workloads.
     apply([cluster], force_conflicts=True)
+    generation = output([*kube, "get", "rabbitmqcluster/rabbitmq", "-o", "jsonpath={.metadata.generation}"])
+    run([*kube, "wait", "--timeout=240s", f"--for=jsonpath={{.status.observedGeneration}}={generation}",
+         "rabbitmqcluster/rabbitmq"])
+    run([*kube, "rollout", "status", "statefulset/rabbitmq-server", "--timeout=240s"])
     run([
         *KUBECTL, "-n", "rabbitmq", "wait", "--for=condition=AllReplicasReady",
         "rabbitmqcluster/rabbitmq", "--timeout=240s",
     ])
+    wait = [*kube, "wait", "--timeout=120s", "--for=condition=Ready"]
     apply_bytes((ROOT / "rabbitmq/config/vhost.yaml").read_bytes())
-    run([*KUBECTL, "-n", "rabbitmq", "wait", "--timeout=120s", "--for=condition=Ready",
-         "vhost.rabbitmq.com/world"])
+    run([*wait, "vhost.rabbitmq.com/world"])
+    apply_bytes((ROOT / "rabbitmq/config/failed-queues-policy.yaml").read_bytes())
+    run([*wait, "operatorpolicy.rabbitmq.com/failed-notifications"])
     apply_bytes((ROOT / "rabbitmq/config/route.yaml").read_bytes())
 
 
 def deploy_knative():
+    lab = json.loads(STATE.read_bytes())
+    serving = lab.get("target") in {"knative", "all"}
+    components = list(yaml.safe_load_all((ROOT / "knative/config/components.yaml").read_bytes()))
+    if not serving:
+        components = [obj for obj in components if obj["kind"] == "KnativeEventing"]
+    if "otel-collector" not in lab["images"]:
+        components[0]["spec"].pop("config", None)
     install_chart("knative-operator")
     wait = [*KUBECTL, "wait", "--timeout=120s"]
     run([
         *wait, "--for=condition=Established",
-        "crd/knativeservings.operator.knative.dev", "crd/knativeeventings.operator.knative.dev",
+        *(f"crd/{obj['kind'].lower()}s.operator.knative.dev" for obj in components),
     ])
-    apply_bytes((ROOT / "knative/config/components.yaml").read_bytes())
-    for name in ("serving", "eventing"):
+    apply(components)
+    for obj in components:
+        name = obj["metadata"]["name"]
         run([
-            *KUBECTL, "-n", "knative-" + name, "wait", "--timeout=300s",
-            "--for=condition=Ready", "knative" + name + "/knative-" + name,
+            *KUBECTL, "-n", name, "wait", "--timeout=300s",
+            "--for=condition=Ready", f"{obj['kind'].lower()}/{name}",
         ])
     run([*wait, "--for=condition=Established", "crd/rabbitmqsources.sources.knative.dev"])
     run([
         *wait, "--for=jsonpath={.webhooks[0].clientConfig.caBundle}",
         "validatingwebhookconfiguration/messaging-topology-validating-webhook-configuration",
     ])
-    apply_bytes((ROOT / "knative/config/grouper-events.yaml").read_bytes())
-    run([
-        *KUBECTL, "-n", "rabbitmq", "wait", "--timeout=240s", "--for=condition=Ready",
-        "service.serving.knative.dev/grouper-event-display", "rabbitmqsource/grouper-memberships",
-    ])
+    apply_bytes((ROOT / "knative/config/grouper-publisher.yaml").read_bytes())
     run([
         *KUBECTL, "-n", "grouper", "wait", "--timeout=120s", "--for=condition=Ready",
         "user.rabbitmq.com/grouper-events", "permission.rabbitmq.com/grouper-events",
     ])
+    if lab["portal"]:
+        apply_bytes((ROOT / "rabbitmq/config/portal-publisher.yaml").read_bytes())
+        run([
+            *KUBECTL, "-n", "portal", "wait", "--timeout=120s", "--for=condition=Ready",
+            "user.rabbitmq.com/portal-notifications", "permission.rabbitmq.com/portal-notifications",
+        ])
+    if serving:
+        apply_bytes((ROOT / "knative/config/grouper-events.yaml").read_bytes())
+        run([
+            *KUBECTL, "-n", "rabbitmq", "wait", "--timeout=240s", "--for=condition=Ready",
+            "service.serving.knative.dev/grouper-event-display", "rabbitmqsource/grouper-memberships",
+        ])
+
+
+def prepare_notification_consumer(queue):
+    name = queue + "-consumer"
+    kube = [*KUBECTL, "-n", "rabbitmq"]
+    metadata = {"name": name, "namespace": "rabbitmq"}
+    if not output([*kube, "get", f"secret/{name}", "--ignore-not-found", "-o", "name"]):
+        # Knative builds the AMQP URL from these fields. Keep the password URL-safe.
+        secret = {
+            "apiVersion": "v1", "kind": "Secret",
+            "metadata": {**metadata, "labels": {"rabbitmq.com/topology-operator": "true"}},
+            "stringData": {
+                "username": name,
+                "password": secrets.token_hex(24),
+                # Knative uses the URI scheme to choose AMQPS and the separate port for the actual connection.
+                "uri": "https://rabbitmq.rabbitmq.svc.cluster.local",
+                "port": "5671",
+                "caSecretName": "rabbitmq-ca",
+            },
+        }
+        run([*kube, "create", "-f", "-"], input=json.dumps(secret).encode())
+    ref = {"name": "rabbitmq"}
+    apply([
+        {"apiVersion": "rabbitmq.com/v1beta1", "kind": "User", "metadata": metadata, "spec": {
+            "rabbitmqClusterReference": ref, "importCredentialsSecret": {"name": name},
+        }},
+        {"apiVersion": "rabbitmq.com/v1beta1", "kind": "Permission", "metadata": metadata, "spec": {
+            "rabbitmqClusterReference": ref, "userReference": {"name": name}, "vhost": "world",
+            "permissions": {"configure": "^$", "write": "^$", "read": f"^{queue}$"},
+        }},
+    ])
+    run([*kube, "wait", "--timeout=120s", "--for=condition=Ready", f"user.rabbitmq.com/{name}",
+         f"permission.rabbitmq.com/{name}"])
+
+
+def deploy_notification_sources():
+    lab = json.loads(STATE.read_bytes())
+    wait = [*KUBECTL, "-n", "rabbitmq", "wait", "--timeout=120s", "--for=condition=Ready"]
+    streams = ["slack"]
+    if lab["portal"]:
+        streams.append("portal")
+    for stream in streams:
+        name = "grouper-" + stream
+        apply_bytes((ROOT / f"rabbitmq/config/{name}.yaml").read_bytes())
+        run([*wait, f"exchange/{name}", f"queue/{name}", f"queue/{name}-failed"])
+        run([*wait, f"bindings.rabbitmq.com/{name}"])
+        prepare_notification_consumer(name)
+        apply_bytes((ROOT / f"knative/config/{stream}-source.yaml").read_bytes())
+        # Wait for the new destination to take effect on a warm start as well.
+        run([
+            *KUBECTL, "-n", "rabbitmq", "wait", "--timeout=120s",
+            f"--for=jsonpath={{.status.sinkUri}}=http://relay.portal.svc.cluster.local:8080/{'grouper' if stream == 'slack' else 'workflow'}",
+            f"rabbitmqsource/{name}",
+        ])
+        run([*wait, f"rabbitmqsource/{name}"])
+    if "portal" in streams:
+        apply_bytes((ROOT / "knative/config/portal-ping.yaml").read_bytes())
+        run([*KUBECTL, "-n", "portal", "wait", "--timeout=120s", "--for=condition=Ready", "pingsource/portal-notifications"])
+
+
+def stop_notification_sources(names):
+    if "backstage" not in names and "relay" not in names:
+        return
+    if not output([*KUBECTL, "get", "crd/rabbitmqsources.sources.knative.dev", "--ignore-not-found", "-o", "name"]):
+        return
+    sources = ["portal-ping", "portal-source"]
+    if "relay" in names:
+        sources.append("slack-source")
+    # kubectl runs in the node, outside the checkout.
+    run([*KUBECTL, "delete", "--ignore-not-found", "--timeout=120s", "-f", "-"],
+        input=b"\n---\n".join((ROOT / f"knative/config/{name}.yaml").read_bytes() for name in sources))
 
 
 def uninstall_charts():
+    stop_notification_sources(WORKLOADS)
     # Keep the cluster controllers, CRDs and issuer available across lab restarts.
     for name in upstream.APP_CHARTS:
         if output([*workload_kube(name), "get", "secrets", "-l", f"owner=helm,name={name}", "-o", "name"]):
@@ -590,6 +736,7 @@ def scale(action, names):
     if not names or set(names) - WORKLOADS:
         sys.exit("Specify one or more lab workloads")
     if action == "stop":
+        stop_notification_sources(names)
         # A running controller can immediately restore the proxy's replica count.
         names = sorted(names, key=lambda name: name != "envoy-gateway")
     for name in names:
@@ -624,6 +771,8 @@ def main(action, *args):
         deploy_rabbitmq()
     elif action == "deploy-knative":
         deploy_knative()
+    elif action == "deploy-notification-sources":
+        deploy_notification_sources()
     elif action == "init-api":
         init_api()
     elif action == "configure-api":

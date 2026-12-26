@@ -35,7 +35,7 @@ done | digest directory
 query grouper <<'SQL' | digest requests
 SELECT id, service, applicant, seat, cents, state, reviewer FROM ext.portal_seat_requests ORDER BY id;
 SELECT id, group_name, applicant, state, applying FROM ext.portal_workflow_applications ORDER BY id;
-SELECT id, group_name, recipient FROM ext.portal_workflow_notifications WHERE action = 'request' ORDER BY 1,2,3;
+SELECT id, group_name, recipient FROM relay.portal_workflow_notifications WHERE action = 'request' ORDER BY 1,2,3;
 SQL
 query grouper <<'SQL' | digest grants
 SELECT group_name, subject_id FROM grouper.grouper_memberships_lw_v

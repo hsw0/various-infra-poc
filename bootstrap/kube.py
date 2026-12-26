@@ -63,8 +63,10 @@ def generated_password(name, generator, key, *, policy, renew=False):
 def oidc_secret(client):
     # The set of clients follows the approved and candidate access catalogs.
     name = ("local" if client == "client" else client) + "-oidc-client"
+    # OpenBao persists its client secret during one-time initialization.
+    renew = client != "openbao" and os.environ.get("RENEW_POC_KEYS") == "1"
     value = generated_password(
-        name, "oidc-client", "client-secret", policy="OnChange", renew=os.environ.get("RENEW_POC_KEYS") == "1"
+        name, "oidc-client", "client-secret", policy="OnChange", renew=renew
     )
     secret("poc-gateway", name, {"client-secret": value})
 

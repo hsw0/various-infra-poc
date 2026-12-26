@@ -10,8 +10,18 @@ spec:
   policyTypes: [Ingress]
   ingress:
     - from:
-        - podSelector: {}
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: rabbitmq
+      ports:
+        - port: 4369
+          protocol: TCP
+        - port: 25672
+          protocol: TCP
     - from:
+        - podSelector:
+            matchLabels:
+              eventing.knative.dev/source: rabbitmq-source-controller
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: grouper
@@ -19,8 +29,16 @@ spec:
             matchLabels:
               app.kubernetes.io/name: grouper
               app.kubernetes.io/component: daemon
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: portal
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: relay
       ports:
         - port: 5672
+          protocol: TCP
+        - port: 5671
           protocol: TCP
     - from:
         - namespaceSelector:
@@ -33,5 +51,15 @@ spec:
             matchLabels:
               gateway.networking.k8s.io/gateway-name: example
       ports:
-        - port: 15672
+        - port: 80
+          protocol: TCP
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: observability
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: otel-collector
+      ports:
+        - port: 15692
           protocol: TCP

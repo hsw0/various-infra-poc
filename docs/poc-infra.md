@@ -180,7 +180,8 @@ diff -u .local/before .local/after
 [cert-manager](../cert-manager/config/values.yaml)의 SelfSigned Issuer가 용도별로 10년짜리 CA를 만듭니다. 두 CA의 개인 키는 `cert-manager` 네임스페이스에만 둡니다.
 
 - [`poc-ca`](../cert-manager/config/ca.yaml)는 `*.poc.localhost`, 모의 메트릭 서버, [Mailpit SMTP 서버](../mailpit/config/certificate.yaml)에 90일짜리 인증서를 발급하고 만료 15일 전에 갱신합니다. 메트릭 API의 `caBundle`은 [CA 주입기](../mock-metrics/config/api.yaml)가 채웁니다.
-- [Mailpit](../mailpit/config/deployment.yaml)은 시작할 때 `mailpit-tls` Secret에서 인증서와 개인 키를 읽습니다. 실행 중에 인증서가 갱신되면 `./poc kubectl -n mailpit rollout restart deployment/mailpit`으로 새 인증서를 적용하세요. 받은편지함은 Pod의 `/tmp`에 있어 재시작하면 비워집니다. SMTP 계정은 별도 Secret인 `smtp`에 남습니다.
+- [Valkey](../valkey/config/certificate.yaml), [RabbitMQ](../rabbitmq/config/certificate.yaml), [OpenBao](../vault/config/certificate.yaml)의 서버 인증서도 `poc-ca`가 발급합니다. 이 세 인증서는 cert-manager의 기본 갱신 일정을 따릅니다. 다음 갱신 시각은 각 Certificate의 `status.renewalTime`에서 확인하세요.
+- [Mailpit](../mailpit/config/deployment.yaml)은 시작할 때 `mailpit-tls` Secret에서 인증서와 개인 키를 읽습니다. 실행 중에 인증서가 갱신되면 `./poc kubectl -n mailpit rollout restart deployment/mailpit`으로 새 인증서를 적용하세요. 받은편지함은 Pod의 `/tmp`에 있으므로 재시작하면 비워집니다. SMTP 계정은 별도 Secret인 `smtp`에 남습니다.
 - AD를 기동하면 [`ad-dc`](../ad/config/issuer.yaml)가 [`dc.directory.poc.test`](../ad/config/certificate.yaml)에 1년짜리 인증서를 발급하고 만료 30일 전에 갱신합니다. [Samba](../ad/mounts/dc-policy.conf)는 `ad/ad-dc-tls`에 있는 서버 인증서와 개인 키만 `/run/secrets/ldaps`에서 읽습니다. 서버 인증서가 갱신되면 `./poc kubectl -n ad rollout restart statefulset/ad`로 다시 읽게 하세요. LDAPS 636과 글로벌 카탈로그 3269에서 같은 인증서를 사용합니다.
 
 ```sh
@@ -308,7 +309,7 @@ RLS는 `envoy-gateway.envoygateway-system.svc.cluster.local:18001`에서 mTLS로
 
 [Aspire UI 경로](../gateway/config/observability/aspire.yml)는 `observability` 네임스페이스의 `aspire` Service 8080번 포트로 연결됩니다. Envoy는 [OTLP Backend](../aspire/config/otlp.yaml)를 통해 로그·트레이스·메트릭을 Collector로 보냅니다. Knative Serving과 Eventing은 메트릭과 트레이스를 같은 Collector로 보냅니다.
 
-[`otel-collector` Deployment](../otel-collector/config/deployment.yaml)는 gRPC 4317번과 HTTP 4318번에서 OTLP를 수신합니다. [`k8s_attributes` 프로세서](../otel-collector/mounts/collector.yaml)는 연결의 출발지 IP를 Kubernetes API의 Pod IP와 대조하여 Pod 이름·UID, 네임스페이스, 노드와 워크로드 정보를 붙입니다. Collector는 세 신호를 배치로 묶어 `aspire-otlp.observability.svc.cluster.local:4317`로 내보냅니다.
+[`otel-collector` Helm 릴리스](../otel-collector/config/values.yaml)는 Deployment 모드에서 gRPC 4317번과 HTTP 4318번으로 OTLP를 수신합니다. [`k8s_attributes` 프로세서](../otel-collector/mounts/collector.yaml)는 연결의 출발지 IP를 Kubernetes API의 Pod IP와 대조하여 Pod 이름·UID, 네임스페이스, 노드와 워크로드 정보를 붙입니다. Collector는 세 신호를 배치로 묶어 `aspire-otlp.observability.svc.cluster.local:4317`로 내보냅니다.
 
 [관측용 NetworkPolicy](../otel-collector/config/network-policy.yaml)는 송신 워크로드에서 Collector로, Collector에서 Aspire로 가는 접속을 허용합니다. 네트워크 정책을 적용하는 CNI가 이 제한을 강제합니다.
 

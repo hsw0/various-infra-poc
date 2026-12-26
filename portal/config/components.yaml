@@ -168,3 +168,18 @@ spec:
   icon: chart
   url: https://rabbitmq.poc.localhost:8443/
   keywords: [메시지, 큐, 이벤트]
+---
+apiVersion: portal.syscall.io/v1alpha1
+kind: Component
+metadata:
+  namespace: portal
+  name: openbao
+spec:
+  type: website
+  lifecycle: experimental
+  title: OpenBao
+  owner: employees
+  description: 개인 비밀을 보관하고 버전을 관리합니다.
+  icon: database
+  url: https://openbao.poc.localhost:8443/ui/
+  keywords: [비밀, 금고, KV]

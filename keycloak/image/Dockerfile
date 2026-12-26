@@ -103,6 +103,9 @@ RUN --network=none <<'RUNEOF'
 set -eu
 /opt/keycloak/bin/kc.sh build \
   --db=postgres \
+  --tracing-enabled=true \
+  --tracing-sampler-type=parentbased_traceidratio \
+  --telemetry-logs-enabled=true \
   --vault=file \
   --feature-fips=disabled \
   --feature-stateless=enabled \

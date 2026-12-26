@@ -1,0 +1,20 @@
+apiVersion: sources.knative.dev/v1alpha1
+kind: RabbitmqSource
+metadata:
+  name: grouper-slack
+  namespace: rabbitmq
+spec:
+  rabbitmqClusterReference:
+    connectionSecret:
+      name: grouper-slack-consumer
+  rabbitmqResourcesConfig:
+    vhost: world
+    queueName: grouper-slack
+    predeclared: true
+    parallelism: 1
+  delivery:
+    retry: 8
+    backoffPolicy: exponential
+    backoffDelay: PT2S
+  sink:
+    uri: http://relay.portal.svc.cluster.local:8080/grouper

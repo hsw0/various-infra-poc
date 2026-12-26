@@ -1,0 +1,15 @@
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: rabbitmq
+  namespace: rabbitmq
+spec:
+  secretName: rabbitmq-tls
+  dnsNames:
+    - rabbitmq.rabbitmq.svc.cluster.local
+    - rabbitmq.rabbitmq.svc
+  privateKey:
+    rotationPolicy: Always
+  issuerRef:
+    name: poc-ca
+    kind: ClusterIssuer

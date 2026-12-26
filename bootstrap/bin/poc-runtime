@@ -54,6 +54,10 @@ case "$1" in
         GROUPER_DATABASE_PASSWORD=$(db_password grouper GROUPER_DATABASE_PASSWORD)
         LICENSE_DATABASE_PASSWORD=$(db_password license LICENSE_DATABASE_PASSWORD)
         ;;
+      '-f grouper/relay.sql')
+        export RELAY_DB_PASSWORD
+        RELAY_DB_PASSWORD=$(grep -m1 '^PGPASSWORD=' "$root/relay-keys" | cut -d= -f2-)
+        ;;
       '-f keycloak/init.sql')
         export KC_DB_PASSWORD
         KC_DB_PASSWORD=$(db_password keycloak KC_DB_PASSWORD)

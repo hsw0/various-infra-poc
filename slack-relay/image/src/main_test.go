@@ -1,6 +1,10 @@
 package main
 
 import (
+  "context"
+  "crypto/hmac"
+  "crypto/sha256"
+  "encoding/hex"
   "encoding/json"
   "io"
   "net/http"
@@ -14,6 +18,22 @@ import (
 type transport func(*http.Request) (*http.Response, error)
 
 func (f transport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func sourceRequest(t *testing.T, stream, path, body string, key []byte) *http.Request {
+  t.Helper()
+  mac := hmac.New(sha256.New, key)
+  mac.Write([]byte(stream + "\x00" + body))
+  envelope, err := json.Marshal(map[string]any{"payload": []byte(body), "signature": hex.EncodeToString(mac.Sum(nil))})
+  if err != nil {
+    t.Fatal(err)
+  }
+  req := httptest.NewRequest("POST", path, strings.NewReader(string(envelope)))
+  req.Header.Set("Ce-Specversion", "1.0")
+  req.Header.Set("Ce-Type", "dev.knative.rabbitmq.event")
+  req.Header.Set("Ce-Id", "adapter-delivery-id")
+  req.Header.Set("Ce-Source", "/apis/v1/namespaces/rabbitmq/rabbitmqsources/" + stream + "#" + stream)
+  return req
+}
 
 func TestSlackDelivery(t *testing.T) {
   const attrs = `,"subjectAttributes":[["sAMAccountName","minji.kim"],["displayName","김민지"]]`
@@ -33,7 +53,19 @@ func TestSlackDelivery(t *testing.T) {
     }
   }
   status, response := 200, `{"ok":false,"error":"not_in_channel"}`
-  slack := &relay{token: "test-token", channel: "C123", groupsFile: groupsFile, client: &http.Client{Transport: transport(
+  key := []byte("test-signing-key")
+  delivered := map[int64]bool{}
+  slack := &relay{token: "test-token", channel: "C123", groupsFile: groupsFile, signingKey: key,
+    deliverOnce: func(_ context.Context, seq int64, send func() error) error {
+      if delivered[seq] {
+        return nil
+      }
+      if err := send(); err != nil {
+        return err
+      }
+      delivered[seq] = true
+      return nil
+    }, client: &http.Client{Transport: transport(
     func(r *http.Request) (*http.Response, error) {
       calls++
       if r.URL.String() != "https://slack.com/api/chat.postMessage" || r.Method != "POST" ||
@@ -51,10 +83,15 @@ func TestSlackDelivery(t *testing.T) {
   send := func(body string, wantStatus, wantCalls int) {
     t.Helper()
     w := httptest.NewRecorder()
-    slack.ServeHTTP(w, httptest.NewRequest("POST", "/grouper", strings.NewReader(body)))
+    slack.ServeHTTP(w, sourceRequest(t, "grouper-slack", "/grouper", body, key))
     if w.Code != wantStatus || calls != wantCalls {
       t.Fatalf("got HTTP %d and %d Slack requests, want %d and %d", w.Code, calls, wantStatus, wantCalls)
     }
+  }
+  w := httptest.NewRecorder()
+  slack.ServeHTTP(w, sourceRequest(t, "grouper-slack", "/grouper", payload, []byte("forged")))
+  if w.Code != http.StatusUnauthorized || calls != 0 {
+    t.Fatal("request without the publisher key was accepted")
   }
   send(`{"Subject":"Keycloak email"}`, 400, 0)
   send(strings.ReplaceAll(payload, "access:VPN", "access:org:department-Data"), 200, 0)
@@ -93,6 +130,10 @@ func TestSlackDelivery(t *testing.T) {
   wantText = "access:DataResearch 그룹에 A &amp; B &lt;!channel&gt; &lt;@U123&gt; *문자* (minji.kim) 추가"
   send(strings.NewReplacer("access:VPN", "access:DataResearch", "42", "45",
     "김민지", `A & B\r\n<!channel> <@U123> *문자*`).Replace(payload), 200, 5)
+  wantText = "access:DataResearch 그룹에 김민지 (minji.kim) 추가"
+  earlier := strings.NewReplacer("access:VPN", "access:DataResearch", "42", "41").Replace(payload)
+  send(earlier, 200, 6)
+  send(earlier, 200, 6)
 }
 
 func TestPartialSubjectAttributes(t *testing.T) {

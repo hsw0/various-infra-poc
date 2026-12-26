@@ -17,6 +17,7 @@
 | 라우팅과 정책 | [라우트](../gateway/config/routes/) · [로그인](../gateway/config/identity/) · [요청 제한](../gateway/config/limits/) · [관측](../gateway/config/observability/) |
 | 오류 응답 | [GatewayErrorPolicy CRD](../gateway/config/crds/) · [정책](../gateway/config/errors/) · [Lua 필터](../gateway/mounts/errors.lua) |
 | Headlamp | [Helm values](../headlamp/config/values.yaml) · [사용자별 조회 권한](../headlamp/config/access.yaml) |
+| 관측 | [OpenTelemetry Collector](../otel-collector/config/values.yaml) · [Target Allocator](../otel-collector/config/target-allocator-values.yaml) · [Aspire](../aspire/config/service.yaml) |
 | 인증서 | [cert-manager values](../cert-manager/config/values.yaml) · [실습용 CA](../cert-manager/config/ca.yaml) · [외부 HTTPS](../gateway/config/infrastructure/certificate.yml) · [모의 메트릭](../mock-metrics/config/certificate.yaml) · [Mailpit SMTP](../mailpit/config/certificate.yaml) · [AD CA](../ad/config/issuer.yaml)와 [LDAPS](../ad/config/certificate.yaml) |
 | 공유 키와 OIDC 클라이언트 비밀값 | [External Secrets Operator values](../external-secrets/config/values.yaml) · [Password와 ExternalSecret](../external-secrets/config/generators.yaml) |
 | 앱별 저장소 | [PVC 목록](#영속-데이터) · [AD](../ad/config/storage.yaml) · [PostgreSQL](../postgres/config/storage.yaml) · [Valkey](../valkey/config/storage.yaml) · [Toolbox](../toolbox/config/storage.yaml) |
@@ -62,7 +63,7 @@ Valkey는 공식 차트의 단일 노드 기본값을 따릅니다.
 - 워크로드를 배포하기 전에 각 컴포넌트의 `config/000-namespace.yaml`로 네임스페이스를 준비합니다. Backstage는 `portal`, PostgreSQL은 `poc-datastore`에 두고 Valkey는 Gateway와 함께 `poc-gateway`에 둡니다. 오류 확장 서버의 빌드 이름은 `eg-extension`이고 배포 이름은 `envoygateway-system`의 `custom-extension`입니다.
 - Pod가 신뢰할 CA 인증서는 `ca-trust` 볼륨에서 읽습니다. Gateway에 접속하는 앱에는 실습용 Gateway CA를, AD에 LDAPS로 직접 접속하는 앱에는 AD CA도 제공합니다.
 - `scimsandbox`의 `scim` Service는 `scim-server-impl-go`로, `scim-ui` Service는 `scim-server-ui-spring`으로 연결됩니다. [ReferenceGrant](../scimsandbox/config/reference-grant.yaml) 하나로 `poc-gateway`의 HTTPRoute가 두 Service를 참조할 수 있도록 허용합니다.
-- `observability`의 [Collector](../otel-collector/config/deployment.yaml)가 OTLP를 받아 Pod 메타데이터를 붙이고 [`aspire-otlp`](../aspire/config/service.yaml)로 전송합니다. 브라우저는 `aspire` Service를 사용합니다.
+- `observability`의 [Collector](../otel-collector/config/values.yaml)는 공식 Helm 차트의 Deployment 모드로 실행됩니다. OTLP에 Pod 메타데이터를 붙이고 [`aspire-otlp`](../aspire/config/service.yaml)로 전송합니다. [Target Allocator](../otel-collector/config/target-allocator-values.yaml)가 `PodMonitor`에서 Prometheus 수집 대상을 할당합니다. Keycloak은 관측 프로필에서 트레이스와 `INFO` 이상 로그를 OTLP로 전송합니다. Envoy의 정적 리소스 `GET`·`HEAD` 성공 로그(`200`, `304`)는 Collector에서 제외합니다.
 - Envoy Gateway가 Gateway와 EnvoyProxy를 읽어 프록시를 배포합니다. 요청 제한을 켜면 RLS도 배포합니다. cert-manager와 Envoy Gateway가 발급한 인증서와 개인 키는 클러스터의 Secret에 저장됩니다. Pod에는 [ClusterTrustBundle](../docs/poc-infra.md#인증서와-키-갱신)로 필요한 공개 CA를 배포합니다. 호스트에는 HTTPS 검증에 필요한 공개 CA 인증서만 복사합니다.
 - 고정 HTTPRoute는 [Gateway 설정](../gateway/config/)에 있습니다. [포털 동기화](../bootstrap/sync_access.py)는 Gateway가 로그인을 처리하는 앱마다 로그인 경로와 로그아웃 후 안내 페이지를 등록합니다. [라우트 생성 코드](../bootstrap/tool_routes.py)는 SCIM 워크스페이스 경로를 하나의 HTTPRoute로 묶습니다. 생성한 라우트와 정책은 배포 전에 Kubernetes API로 검증합니다.
 
@@ -108,7 +109,7 @@ Toolbox가 만든 설정과 비밀값은 각각 ConfigMap과 Secret으로 배포
 
 ## 영속 데이터
 
-각 서비스의 `config/storage.yaml`에 PersistentVolumeClaim(PVC)을 선언합니다. 선택한 서비스에 필요한 PVC만 생성합니다. 모두 `ReadWriteOnce`이며 클러스터의 기본 StorageClass를 사용합니다. 새 클러스터에서는 먼저 기본 StorageClass와 동적 프로비저닝 지원 여부를 확인하세요.
+새 클러스터에서 `./poc kubectl get storageclass`로 기본 StorageClass와 동적 프로비저닝 지원 여부를 확인하세요. 아래 앱은 `ReadWriteOnce` PVC를 씁니다. 실행기는 선택한 앱의 `config/storage.yaml`에서 필요한 PVC를 읽습니다. OpenBao의 PVC는 공식 차트가, RabbitMQ의 PVC는 Cluster Operator가 구성한 StatefulSet을 통해 만듭니다.
 
 | 네임스페이스 | PVC | 요청 크기 | 컨테이너 경로 |
 | --- | --- | ---: | --- |
@@ -119,6 +120,8 @@ Toolbox가 만든 설정과 비밀값은 각각 ConfigMap과 Secret으로 배포
 | `toolbox` | `toolbox-home` | 1 GiB | `/home` |
 | `toolbox` | `toolbox-state` | 128 MiB | `/var/lib/poc` |
 | `vaultwarden` | `vaultwarden-data` | 1 GiB | `/data` |
+| `vault` | [`data-vault-0`](../vault/config/values.yaml) | 1 GiB | `/openbao/data` |
+| `rabbitmq` | [`persistence-rabbitmq-server-0`](../rabbitmq/config/cluster.yaml) | 4 GiB | `/var/lib/rabbitmq/mnesia` |
 
 Samba는 POSIX ACL을 지원하는 스토리지가 필요합니다. PostgreSQL은 파일시스템 루트에 `lost+found`가 있어도 초기화할 수 있도록 `pgdata/`를 사용합니다. [Valkey](../valkey/config/values.yaml)는 `existingClaim`으로 이미 만든 PVC를 마운트합니다. Helm 릴리스를 제거해도 이 PVC는 유지됩니다.
 

@@ -47,13 +47,13 @@ Codex Cloud에서 kube-proxy가 `iptables-nft`로 전체 규칙을 동기화할 
 | `envoygateway-system` | Envoy Gateway, 오류 확장 서버(`custom-extension`), `EnvoyProxy/envoy-defaults`, EG 내부 Secret, 선택 기능인 RLS와 CPU 조회용 ServiceAccount |
 | `poc-gateway` | Gateway와 Envoy, HTTPRoute와 라우트별 트래픽·인증 정책, 외부 HTTPS 인증서, RLS 전용 Valkey |
 | `poc-datastore` | PostgreSQL |
-| `portal` | Backstage, `Component`, `AccessPolicy`, `ScimConnection` |
+| `portal` | Backstage, 알림 중계기, `Component`, `AccessPolicy`, `ScimConnection` |
 | `grouper` | Grouper 웹과 워커 |
 | `httpbun` | HTTPbun과 [Service에 연결하는 공통 요청 한도](../httpbun/config/traffic-policy.yaml) |
-| `observability` | [Aspire UI·OTLP Service](../aspire/config/service.yaml)와 [OTLP 수집용 Collector](../otel-collector/config/deployment.yaml) |
+| `observability` | [Aspire UI·OTLP Service](../aspire/config/service.yaml), [OpenTelemetry Collector](../otel-collector/config/values.yaml), Target Allocator |
 | `mock-metrics` | 모의 메트릭 API와 인증서, 부하 실험용 Pod |
 | `scimsandbox` | SCIM API 서버(`scim-server-impl-go`)와 관리 화면(`scim-server-ui-spring`) |
-| 서비스 이름 | `ad`, `headlamp`, `keycloak`, `mailpit`, `mock-idp`, `relay`, `tests`, `toolbox` |
+| 서비스 이름 | `ad`, `headlamp`, `keycloak`, `mailpit`, `mock-idp`, `tests`, `toolbox` |
 | `cert-manager` | 인증서 컨트롤러, 웹훅, CA 주입기와 실습용 서명 키 |
 | `external-secrets` | [공유 키와 앱별 OIDC 비밀값](../k8s/README.md#공유-키와-인증-정보)을 발급하는 컨트롤러와 생성기 |
 

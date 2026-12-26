@@ -1,0 +1,26 @@
+apiVersion: rabbitmq.com/v1beta1
+kind: User
+metadata:
+  name: portal-notifications
+  namespace: portal
+spec:
+  rabbitmqClusterReference:
+    name: rabbitmq
+    namespace: rabbitmq
+---
+apiVersion: rabbitmq.com/v1beta1
+kind: Permission
+metadata:
+  name: portal-notifications
+  namespace: portal
+spec:
+  vhost: world
+  userReference:
+    name: portal-notifications
+  permissions:
+    configure: "^$"
+    write: "^grouper-portal$"
+    read: "^$"
+  rabbitmqClusterReference:
+    name: rabbitmq
+    namespace: rabbitmq

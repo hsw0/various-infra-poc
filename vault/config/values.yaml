@@ -1,0 +1,152 @@
+nameOverride: vault
+global:
+  tlsDisable: false
+injector:
+  enabled: false
+server:
+  configAnnotation: true
+  image:
+    registry: quay.io
+    repository: openbao/openbao
+    tag: 2.7.4@sha256:6e7c059d654591ae0bc342e9d86d7f8e8c63ecc3353d1b7ea9087da302969908
+  logLevel: info
+  logFormat: json
+  updateStrategyType: RollingUpdate
+  resources:
+    requests:
+      cpu: 75m
+      memory: 128Mi
+    limits:
+      memory: 384Mi
+  dataStorage:
+    enabled: true
+    size: 1Gi
+  standalone:
+    enabled: true
+  ha:
+    apiAddr: https://openbao.poc.localhost:8443
+  service:
+    publishNotReadyAddresses: false
+  serviceAccount:
+    create: false
+    name: vault
+  authDelegator:
+    enabled: false
+  readinessProbe:
+    path: /v1/sys/health
+  livenessProbe:
+    enabled: true
+    path: /v1/sys/health?sealedcode=204&uninitcode=204
+  extraEnvironmentVars:
+    BAO_CACERT: /openbao/ca/ca.crt
+  statefulSet:
+    securityContext:
+      pod:
+        runAsNonRoot: true
+        runAsUser: 100
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      container:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop:
+            - ALL
+  # The pinned images contain 0644 binaries on read-only volumes. Only the init
+  # container can copy them and set the executable bit before the server starts.
+  extraInitContainers:
+    - name: install-plugins
+      image: '{{ .Values.server.image.registry }}/{{ .Values.server.image.repository }}:{{ .Values.server.image.tag }}'
+      imagePullPolicy: IfNotPresent
+      command: ["/bin/sh", "-ec"]
+      args:
+        - |
+          cp /sources/*/openbao-plugin-* /plugins/
+          chmod 0555 /plugins/openbao-plugin-*
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: [ALL]
+      volumeMounts:
+        - name: plugins
+          mountPath: /plugins
+        - name: plugin-secrets-consul
+          mountPath: /sources/plugin-secrets-consul
+          readOnly: true
+        - name: plugin-secrets-aws
+          mountPath: /sources/plugin-secrets-aws
+          readOnly: true
+        - name: plugin-auth-aws
+          mountPath: /sources/plugin-auth-aws
+          readOnly: true
+        - name: plugin-secrets-gcp
+          mountPath: /sources/plugin-secrets-gcp
+          readOnly: true
+        - name: plugin-auth-gcp
+          mountPath: /sources/plugin-auth-gcp
+          readOnly: true
+  volumes:
+    - name: plugins
+      emptyDir:
+        sizeLimit: 256Mi
+    - name: plugin-secrets-consul
+      image:
+        reference: ghcr.io/openbao/openbao-plugin-secrets-consul:v0.1.2@sha256:558945fd2740814a45a3014abe211bc32b309044fd32d58388b588db46933b31
+        pullPolicy: IfNotPresent
+    - name: plugin-secrets-aws
+      image:
+        reference: ghcr.io/openbao/openbao-plugin-secrets-aws:v0.3.3@sha256:d930da29a004415c489c4d242a1985d211ca8b507887e35aa097719d95f6e574
+        pullPolicy: IfNotPresent
+    - name: plugin-auth-aws
+      image:
+        reference: ghcr.io/openbao/openbao-plugin-auth-aws:v0.1.2@sha256:bd17aee90584851f427cbed1d4effa91ea53ce713c9b9d8568620328d843d919
+        pullPolicy: IfNotPresent
+    - name: plugin-secrets-gcp
+      image:
+        reference: ghcr.io/openbao/openbao-plugin-secrets-gcp:v0.23.2@sha256:df3bf223cddd11abd71e8f6da1504b907672871a748d35ead794b0dfd31674e1
+        pullPolicy: IfNotPresent
+    - name: plugin-auth-gcp
+      image:
+        reference: ghcr.io/openbao/openbao-plugin-auth-gcp:v0.22.1@sha256:098e03a560fe91d25617825a480144e9ba6d2ebd6e85e4b4a262b8121d3ed141
+        pullPolicy: IfNotPresent
+    - name: tls
+      secret:
+        secretName: vault-tls
+        defaultMode: 288
+    - name: issuer-ca
+      configMap:
+        name: vault-ca
+    - name: seal
+      secret:
+        secretName: vault-seal
+        defaultMode: 288
+    - name: oidc
+      secret:
+        secretName: vault-oidc
+        defaultMode: 288
+    - name: tmp
+      emptyDir:
+        medium: Memory
+  volumeMounts:
+    - name: plugins
+      mountPath: /openbao/plugins
+      readOnly: true
+    - name: tls
+      mountPath: /openbao/tls
+      readOnly: true
+    - name: issuer-ca
+      mountPath: /openbao/ca
+      readOnly: true
+    - name: seal
+      mountPath: /openbao/seal
+      readOnly: true
+    - name: oidc
+      mountPath: /openbao/oidc
+      readOnly: true
+    - name: tmp
+      mountPath: /tmp
+ui:
+  enabled: false

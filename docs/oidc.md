@@ -177,7 +177,7 @@ KUBECONFIG="$login:$PWD/.local/kind/kubeconfig" kubectl --user=employee auth who
 3. Pod가 토큰을 `client_assertion`으로 보내면 Keycloak은 서명, 발급자, 대상과 [클라이언트에 등록한 주체](../keycloak/mounts/realms/world/workloads.yaml)를 검증합니다. `client_credentials` 흐름에서 `workload-probe`는 공유 비밀값 없이 인증됩니다.
 4. Keycloak이 발급한 액세스 토큰의 대상은 `workload-api`이고 유효 시간은 120초입니다. [내부 전용 경로](../gateway/config/identity/workload.yml)에서 Envoy가 서명, `iss`, `aud`와 요청 클라이언트 `azp=workload-probe`를 확인합니다. `GET /workload` 요청에 토큰이 없으면 응답 코드는 401, 유효한 토큰이 있으면 204입니다.
 
-[Backstage 알림](backstage-configuration.md#저장-위치와-반영-시점)도 같은 방식으로 보냅니다. `grouper-notifications`는 `system:serviceaccount:grouper:grouper-worker`만 인증하며, 발급한 토큰의 대상은 `backstage-notifications`입니다. 워커에는 Backstage를 함께 띄울 때만 토큰을 마운트합니다.
+[Backstage 알림](backstage-configuration.md#저장-위치와-반영-시점)도 같은 방식으로 보냅니다. `grouper-notifications`의 인증 주체는 `system:serviceaccount:portal:relay`입니다. Keycloak이 발급한 토큰의 대상은 `backstage-notifications`입니다. Backstage를 함께 띄울 때만 중계기에 서비스 계정 토큰을 마운트합니다.
 
 다른 Pod를 추가하면 전용 ServiceAccount를 만들고 `jwt.credential.sub`에 `system:serviceaccount:<namespace>:<name>`을 지정하세요. 토큰의 대상도 이 Pod가 호출할 API로 한정합니다. 해당 계정으로 Pod를 만들 수 있는 사용자도 같은 자격으로 인증할 수 있으므로 Pod 생성 권한을 제한하세요.
 

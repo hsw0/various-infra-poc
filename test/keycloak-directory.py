@@ -143,6 +143,8 @@ assert app_roles("Employee") == {app: {"signin"} for app in employee_apps}
 assert app_roles("KC Realm Admin") == {"scim-ui": {"signin"}}
 if "rabbitmq" in clients:
   assert app_roles("RabbitMQ Administrators") == {"rabbitmq": {"signin", "administrator"}}
+if "openbao" in clients:
+  assert app_roles("OpenBao Administrators") == {"openbao": {"signin", "administrator"}}
 if directory_groups:
   assert len(set(directory_groups.values())) == len(directory_groups)
   assert set(directory_groups.values()).isdisjoint(identifiers.values())
@@ -170,7 +172,8 @@ with (root / "ad/mounts/staff.psv").open(encoding="utf-8") as roster:
       "/ldap/" + level + "-" + row[level] for level in ("division", "department", "team")
     } | {"/ldap/Employee"}
     if row["login"] == "admin":
-      expected.update({"/ldap/KC Realm Admin", "/ldap/Grouper Admin", "/ldap/RabbitMQ Administrators"})
+      expected.update({"/ldap/KC Realm Admin", "/ldap/Grouper Admin", "/ldap/RabbitMQ Administrators",
+                       "/ldap/OpenBao Administrators"})
     # App memberships can change independently when requests are approved or revoked.
     assert groups(record) - tool_paths == (expected if active else set()), row["login"]
 

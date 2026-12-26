@@ -146,19 +146,27 @@ DB 암호와 세션 키는 Backstage를 시작할 때 환경 변수로 전달합
 
 [업무 화면](../backstage/image/src/plugins/grouper/src/groups.jsx)은 브라우저 탭이 보일 때 데이터를 자동으로 조회합니다. 검토 중이거나 반영 중인 신청이 있으면 20초마다, 그 외에는 2분마다 조회합니다. 신청 창이 열려 있거나 신청을 전송하는 동안에는 자동 조회를 멈춥니다. 바로 확인하려면 신청 창을 닫고 화면 위쪽의 **새로 고침**을 누르세요.
 
-Backstage는 `backstage` DB 안에서 플러그인마다 스키마를 나눠 씁니다. 신청 결과는 Grouper 워커가 [Backstage 알림 API](https://github.com/backstage/backstage/blob/v1.58.0/plugins/notifications-backend/src/service/router.ts)에 `POST /api/notifications`로 보냅니다. Backstage는 Grouper DB에 접속할 수 없습니다.
+Backstage는 `backstage` DB 안에서 플러그인마다 스키마를 나눠 씁니다. [Knative 알림 경로](../knative/README.md#포털-신청승인반려-알림)의 중계기가 신청 결과를 [Backstage 알림 API](https://github.com/backstage/backstage/blob/v1.58.0/plugins/notifications-backend/src/service/router.ts)에 보냅니다. Backstage는 Grouper DB에 접속할 수 없습니다.
 
-워커는 [전용 서비스 계정](../grouper/config/service-account.yaml)의 토큰으로 [Keycloak](../keycloak/mounts/realms/world/workloads.yaml)에서 유효 기간이 2분인 액세스 토큰을 받습니다. [Backstage](../backstage/mounts/app-config.backend.yaml)는 서명과 발급자 외에 `aud=backstage-notifications`, `azp=grouper-notifications`를 확인합니다. 이 토큰은 알림 플러그인에서만 쓸 수 있습니다.
+중계기는 [`portal:relay` 서비스 계정](../slack-relay/config/service-account.yaml)의 토큰으로 [Keycloak](../keycloak/mounts/realms/world/workloads.yaml)에서 유효 기간이 2분인 액세스 토큰을 받습니다. [Backstage](../backstage/mounts/app-config.backend.yaml)는 서명과 발급자 외에 `aud=backstage-notifications`, `azp=grouper-notifications`를 확인합니다. 중계기가 받은 액세스 토큰은 알림 플러그인에서만 쓸 수 있습니다.
 
-1. [알림 작업](../grouper/mounts/scripts/notifications.gsh)이 15초마다 [조회용 뷰](../grouper/mounts/postgres/workflow-notifications.sql) `ext.portal_pending_notifications`에서 미발송 건을 최대 50개씩 처리합니다. 승인 대기 중에는 결재할 수 있는 담당자에게 알림을 보냅니다. 단독 승인자라면 본인 신청 알림도 받습니다. 승인·반려 후에는 신청자에게만 보냅니다.
-2. 발송 직전에 신청 번호·동작·수신자 GUID로 다시 조회합니다. 재직자 명단에서 수신자의 GUID와 사내 아이디가 일대일로 대응할 때만 알림을 보냅니다. 이때 `recipient_login`을 사용해 Backstage의 `user:default/<사내 아이디>`로 전달합니다. 소속이나 담당자가 바뀌었다면 [인계 후 확인 순서](workflows.md#알림)를 따릅니다.
-3. API가 요청을 받으면 `ext.portal_notification_receipts`에 신청 번호·동작·수신자 GUID와 발송 시각을 기록합니다. 직원이 사내 아이디를 바꿔도 이미 보낸 건은 건너뜁니다. 전송에 실패한 건은 1분 뒤부터 재시도합니다. 전송 직후 기록을 남기지 못하면 같은 `scope`로 재전송하므로 이미 읽은 알림이 다시 표시될 수 있습니다.
+1. [Knative PingSource](../knative/config/portal-ping.yaml)가 15초마다 중계기를 호출합니다. 중계기는 [조회용 뷰](../grouper/mounts/postgres/workflow-notifications.sql) `relay.portal_pending_notifications`에서 알림을 한 번에 최대 50개 읽어 RabbitMQ의 `grouper-portal` 큐에 발행합니다. 승인 대기 중에는 결재 담당자에게, 승인·반려 후에는 신청자에게 알립니다.
+2. `RabbitmqSource`가 중계기에 이벤트를 전달하면 중계기는 발송 직전에 신청 번호·동작·수신자 GUID로 알림을 다시 조회합니다. 재직자 명단에서 수신자의 GUID와 사내 아이디가 일대일로 대응할 때만 알림을 보냅니다. 이때 `recipient_login`을 사용해 Backstage의 `user:default/<사내 아이디>`로 전달합니다. 소속이나 담당자가 바뀌었다면 [인계 후 확인 순서](workflows.md#알림)를 따릅니다.
+3. [중계기](../slack-relay/image/src/portal.go)는 API가 알림 목록을 반환하면 `relay.portal_notification_receipts`에 신청 번호·동작·수신자 GUID와 발송 시각을 기록합니다. 전송에 실패하면 RabbitmqSource가 재시도합니다. 발행 후 15분이 지나도 발송 기록이 없으면 중계기는 여전히 유효한 알림만 다시 발행합니다. API가 요청을 받은 직후 중계기가 기록을 남기지 못하면 같은 `scope`로 재전송하므로 이미 읽은 알림이 다시 표시될 수 있습니다.
 
 | 현상 | 현재 동작과 조치 |
 | --- | --- |
-| 신청 내역은 보이는데 알림이 안 옵니다 | Grouper의 **All daemon jobs**에서 `OTHER_JOB_portalNotifications`의 실행 결과를 봅니다. `ext.portal_pending_notifications`에 대상이 없다면 발송 기록과 `ext.portal_employees`에서 사내 아이디의 누락·중복 여부를 확인하세요. 개인 알림 설정에서 해당 주제를 껐는지도 확인합니다. |
+| 신청 내역은 보이는데 알림이 안 옵니다 | 아래 명령으로 이벤트 소스와 중계기를 확인합니다. [RabbitMQ 관리 화면](../rabbitmq/README.md)에서 `world`의 `grouper-portal-failed` 큐도 살펴보세요. 수신자가 조회되지 않으면 `ext.portal_employees`에서 사내 아이디가 누락되거나 중복됐는지 살펴보세요. |
 | 서버를 늘린 뒤 일부 직원만 실시간 알림을 받습니다 | 단일 서버에서는 `events.useEventBus: never`로 같은 프로세스에 이벤트를 전달합니다. [기본값 `auto`](https://github.com/backstage/backstage/blob/v1.58.0/plugins/events-node/src/api/DefaultEventsService.ts#L295-L304)는 이벤트 서버가 없으면 404를 기록하고 로컬 전달로 전환합니다. 서버가 여러 대라면 `@backstage/plugin-events-backend`를 등록하고 인스턴스 간 전달을 검증합니다. |
 | 새 서비스가 카탈로그에 늦게 나타납니다 | `catalog.readonly: true` 상태에서도 등록된 파일을 읽습니다. [카탈로그 재처리](https://github.com/backstage/backstage/blob/v1.58.0/plugins/catalog-backend/src/service/CatalogBuilder.ts#L773-L805)는 기본적으로 100~150초마다 실행합니다. 주기를 바꾸려면 `catalog.processingInterval`을 설정합니다. |
+
+```sh
+./poc kubectl -n portal get pingsource.sources.knative.dev/portal-notifications
+./poc kubectl -n rabbitmq get rabbitmqsource.sources.knative.dev/grouper-portal
+./poc kubectl -n portal logs deploy/relay --since=15m
+```
+
+두 소스가 모두 `Ready`인데 발송 기록만 있고 화면에 알림이 없으면 수신자의 알림 설정을 확인하세요. Backstage가 빈 목록을 반환해도 중계기는 발송을 마친 것으로 기록합니다. 발송 기록만으로 직원이 알림을 읽었는지는 알 수 없습니다.
 
 ## API 문서와 요청 시험
 
@@ -203,7 +211,7 @@ node test/backstage-smoke.ts alice
 ## 추가 기능을 고르는 순서
 
 알림 보관 기간은 현재 설치된 플러그인에서 조정합니다. 나머지 기능을 사용하려면 아래 표에서 필요한 패키지를 골라 설치하고 등록해야 합니다.
-현재 [Slack 중계기](../slack-relay/image/src/main.go)는 `application.notifications`에 지정한 멤버십 변경 이벤트를 Slack 채널에 전달합니다. 담당자에게 포털의 승인 요청을 보내려면 아래 표의 Slack 모듈을 검토합니다.
+[Slack 중계기](../slack-relay/image/src/main.go)는 `spec.application.notifications`에 지정한 앱의 가입·탈퇴를 알립니다. 기본 설정에서는 로그만 남깁니다. [Slack 전송을 켜면](workflows.md#slack-채널로-전달하려면) 해당 채널에 메시지를 보냅니다. 승인 요청을 담당자의 Slack 개인 메시지로 보내려면 아래 알림 모듈을 검토하세요.
 
 | 필요한 기능 | 선택지 | 적용 전 확인할 사항 |
 | --- | --- | --- |

@@ -8,7 +8,7 @@ from uuid import NAMESPACE_URL, uuid5
 
 import yaml
 
-from bootstrap import permissions, sync_access, tool_routes
+from bootstrap import permissions, sync_access, tool_clients, tool_routes
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -60,9 +60,9 @@ class ToolConfig(unittest.TestCase):
     clients = {client["clientId"]: client for client in self.keycloak["clients"]}
     grants = {group: row["directoryGroup"] for group, row in self.requests.items() if "directoryGroup" in row}
     self.assertCountEqual(grants, ["access:" + name for name in self.apps])
-    self.assertCountEqual(roles, [*grants.values(), "RabbitMQ Administrators"])
+    self.assertCountEqual(roles, [*grants.values(), *tool_clients.ADMIN_GROUPS.values()])
     self.assertCountEqual(clients, [app["client"] for app in self.apps.values()])
-    self.assertEqual(len(self.policies), len(self.apps) - 2)
+    self.assertEqual(len(self.policies), len(self.apps) - len(tool_clients.NATIVE_CLIENTS))
     for name, spec in self.apps.items():
       with self.subTest(application=name):
         app = spec["client"]
@@ -70,15 +70,16 @@ class ToolConfig(unittest.TestCase):
         self.assertEqual(directory, "Portal-" + name)
         self.assertEqual(roles[directory], {app: ["signin"]})
         client_roles = [{"name": "signin"}]
-        if app == "rabbitmq":
-            client_roles.append({"name": "administrator"})
+        if app in tool_clients.ADMIN_GROUPS:
+          client_roles.append({"name": "administrator"})
+          self.assertEqual(roles[tool_clients.ADMIN_GROUPS[app]], {app: ["signin", "administrator"]})
         self.assertEqual(self.keycloak["roles"]["client"][app], client_roles)
         client = clients[app]
         self.assertEqual(name, client["name"])
         self.assertEqual(client["baseUrl"], spec["url"])
         home = urlsplit(client["baseUrl"])
         route = "tool-" + app
-        if app in {"rabbitmq", "vaultwarden"}:
+        if app in tool_clients.NATIVE_CLIENTS:
           self.assertNotIn(route, self.policies)
           self.assertNotIn(route, self.routes)
           continue
@@ -172,7 +173,7 @@ class ToolConfig(unittest.TestCase):
 
   def test_signed_out_page_does_not_restart_login(self):
     landings = ["signed-out-" + app["client"] for app in self.apps.values()
-                if app["client"] not in {"rabbitmq", "vaultwarden"}]
+                if app["client"] not in tool_clients.NATIVE_CLIENTS]
     self.assertCountEqual(self.routes, [*self.policies, *landings])
     for name in landings:
       self.assert_local_route(name, "/signed-out")

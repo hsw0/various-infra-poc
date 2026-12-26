@@ -39,9 +39,10 @@ SERVICE_GROUPS = {
     "grouper": CORE + SSO + PORTAL,
     "backstage": CORE + SSO + PORTAL + ["backstage"],
     "vaultwarden": CORE + SSO + PORTAL + ["vaultwarden"],
+    "openbao": CORE + SSO + PORTAL + ["vault"],
     "rabbitmq": CORE + SSO + PORTAL,
     "knative": CORE + SSO + PORTAL + OBSERVABILITY,
-    "all": CORE + SSO + DASHBOARDS + LIMITS + PORTAL + ["backstage", "tests", "vaultwarden"],
+    "all": CORE + SSO + DASHBOARDS + LIMITS + PORTAL + ["backstage", "tests", "vaultwarden", "vault"],
 }
 GROUPS = {
     target: [workload_name(service) for service in services]
@@ -76,6 +77,9 @@ VALUES = {
     "cert-manager": ROOT / "cert-manager/config/values.yaml",
     "external-secrets": ROOT / "external-secrets/config/values.yaml",
     "knative-operator": ROOT / "knative/config/values.yaml",
+    "otel-collector": ROOT / "otel-collector/config/values.yaml",
+    "otel-target-allocator": ROOT / "otel-collector/config/target-allocator-values.yaml",
+    "vault": ROOT / "vault/config/values.yaml",
 }
 # Publish exported files selected by the volume's items or a client directory below.
 # A ConfigMap supplied independently (e.g. backstage-catalog) has no entry here.
@@ -94,7 +98,6 @@ CONFIG_SOURCES = {
     "keycloak-config": "keycloak/mounts",
     "keycloak-sql": "keycloak/mounts/postgres",
     "mock-idp-config": "mock-idp/mounts",
-    "otel-collector": "otel-collector/mounts",
     "portal-config": "portal/config",
     "postgres-init": "postgres/mounts",
     "scim-sql": "scimsandbox/mounts/postgres",
@@ -117,10 +120,14 @@ def namespace_for(name):
 
 
 def workload_kind(name):
+    if name == "vault":
+        return "StatefulSet"
     return template(name)["kind"] if name in WORKLOAD_FILES else "Deployment"
 
 
 def workload_ref(name):
+    if name == "otel-target-allocator":
+        return "deployment/otel-ta"
     return f"{workload_kind(name).lower()}/{name}"
 
 
@@ -190,6 +197,12 @@ def image_refs(target):
         if name in names:
             image = upstream.image_defaults(name) | values_file(name)["image"]
             images[name] = "{registry}/{repository}:{tag}".format(**image)
+    if "otel-collector" in names:
+        image = values_file("otel-collector")["image"]
+        images["otel-collector"] = "{repository}@{digest}".format(**image)
+    if "vault" in names:
+        image = values_file("vault")["server"]["image"]
+        images["vault"] = "{registry}/{repository}:{tag}".format(**image)
     return images
 
 
@@ -202,13 +215,25 @@ def build_refs(target):
     }
 
 
-def chart_values(name, lab):
+def chart_values(name, lab, *, config=ROOT):
     """Helm receives public settings only, never the generated ACL or client passwords."""
     values = values_file(name)
+    if name == "otel-collector":
+        values["alternateConfig"] = yaml.safe_load((config / "otel-collector/mounts/collector.yaml").read_bytes())
+        if lab and "relay" in lab.get("images", {}):
+            monitor = ROOT / "rabbitmq/config/pod-monitor.yaml"
+            values["extraManifests"] = [yaml.safe_load(monitor.read_bytes())]
+    if name == "otel-target-allocator":
+        access = ROOT / "otel-collector/config/target-allocator-access.yaml"
+        values["extraObjects"] = list(yaml.safe_load_all(access.read_bytes()))
     if name == "headlamp":
         values["hostAliases"] = lab["aliases"]
         # Keep the cross-namespace route and its optional Service in the same release.
         values["extraManifests"] = [(GATEWAY / "observability/headlamp.yml").read_text()]
+    if name == "vault":
+        server = values["server"]
+        server["hostAliases"] = [alias for alias in lab["aliases"] if "sso.poc.localhost" in alias["hostnames"]]
+        server["standalone"]["config"] = (ROOT / "vault/config/server.hcl").read_text()
     if name != "envoy-gateway":
         return values
     settings = values["config"]["envoyGateway"]
@@ -258,7 +283,9 @@ def services():
         for name, path in WORKLOAD_FILES.items()
         if name not in {"custom-extension", "grouper-worker"}
     }
-    paths.update({GATEWAY / "infrastructure/services.yml", ROOT / "loadshed/config/service.yaml"})
+    paths.update({
+        GATEWAY / "infrastructure/services.yml", ROOT / "loadshed/config/service.yaml", ROOT / "otel-collector/config/service.yaml",
+    })
     for path in sorted(paths):
         yield from yaml.safe_load_all(path.read_bytes())
 
@@ -300,23 +327,40 @@ def workload(name, lab, config, *, credentials, directory=False):
     obj = template(name)
     tpl = obj["spec"]["template"]
     pod = tpl["spec"]
+    if name == "keycloak":
+        env = pod["containers"][0]["env"]
+        if "otel-collector" in lab["images"]:
+            env.extend([
+                {"name": "KC_TELEMETRY_ENDPOINT", "value": "http://otel-collector.observability.svc.cluster.local:4317"},
+                {"name": "KC_TELEMETRY_LOGS_LEVEL", "value": "INFO"},
+            ])
+        else:
+            env.append({"name": "QUARKUS_OTEL_SDK_DISABLED", "value": "true"})
     if name == "grouper-worker":
         worker = pod["containers"][0]
-        if not directory and lab.get("target") in {"knative", "all"}:
-            loader = next(m for m in worker["volumeMounts"] if m.get("subPath") == "grouper-loader.properties")
-            loader["name"] = "grouper-events"
-            worker["envFrom"] = [{"prefix": "GROUPER_RABBITMQ_", "secretRef": {"name": "grouper-events-user-credentials"}}]
+        if not directory and "relay" in lab["images"]:
+            worker["envFrom"] = [
+                {"prefix": "GROUPER_RABBITMQ_", "secretRef": {"name": "grouper-events-user-credentials"}},
+                {"secretRef": {"name": "notification-publisher"}},
+            ]
+            if lab.get("target") in {"knative", "all"}:
+                loader = next(m for m in worker["volumeMounts"] if m.get("subPath") == "grouper-loader.properties")
+                loader["name"] = "grouper-events"
         else:
             pod["volumes"] = [v for v in pod["volumes"] if v["name"] != "grouper-events"]
             worker["volumeMounts"] = [m for m in worker["volumeMounts"] if m["name"] != "grouper-events"]
     # The kubelet already maps this Pod's own FQDN to its Pod IP.
     pod["hostAliases"] = [alias for alias in lab["aliases"] if pod.get("hostnameOverride") not in alias["hostnames"]]
+    if name == "relay" and not lab["portal"]:
+        portal_volumes = {"keycloak-assertion", "ca-trust"}
+        pod["volumes"] = [volume for volume in pod["volumes"] if volume["name"] not in portal_volumes]
+        container = pod["containers"][0]
+        container["volumeMounts"] = [mount for mount in container["volumeMounts"] if mount["name"] not in portal_volumes]
+        container.pop("args")
+        container["envFrom"] = [ref for ref in container["envFrom"] if ref["secretRef"]["name"] == "notification-consumer"]
     for volume in pod["volumes"]:
         if "hostPath" in volume:
             check_host_path(volume["hostPath"]["path"])
-        if name == "grouper-worker" and volume["name"] == "run-secrets" and (directory or "backstage" not in lab["images"]):
-            sources = volume["projected"]["sources"]
-            sources[:] = [source for source in sources if "serviceAccountToken" not in source]
         if name == "toolbox" and volume["name"] == "ca-trust":
             # A standalone toolbox may already be running when the first CA is published.
             # Recreate it with required projections before running bootstrap.

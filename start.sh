@@ -40,6 +40,8 @@ reconcile_employment() {
   if [[ -n $messaging_pid ]]; then
     wait_for_startup "$messaging_pid"
     messaging_pid=
+    deploy --wait relay
+    lab deploy-notification-sources
   fi
   progress worker 'Start Grouper provisioning and check the SCIM UI'
   paused=$(toolbox psql -f grouper/employment.sql -qAt)
@@ -107,14 +109,16 @@ prepare_directory() {
 }
 start_messaging() {
   lab deploy-rabbitmq
-  if $knative; then
-    progress knative 'Start Knative Serving and Eventing'
-    lab deploy-knative
-  fi
+  progress knative 'Start Knative event delivery'
+  lab deploy-knative
 }
 start_vaultwarden() {
   toolbox psql -f vaultwarden/init.sql
   deploy --wait vaultwarden
+}
+start_observability() {
+  deploy --wait aspire
+  lab install otel-collector
 }
 start_backstage() {
   toolbox psql -f backstage/init.sql
@@ -123,7 +127,7 @@ start_backstage() {
 }
 
 # Start only the dependencies of the selected demo.
-ad=false sso=false limits=false dashboards=false grouper=false backstage=false vaultwarden=false rabbitmq=false knative=false
+ad=false sso=false limits=false dashboards=false grouper=false backstage=false vaultwarden=false openbao=false rabbitmq=false knative=false
 if [[ $# == 1 && $1 == toolbox ]]; then
   exec "$CONTAINER_ENGINE" deploy --wait --timeout 240 toolbox
 fi
@@ -138,14 +142,16 @@ for group in "$@"; do
     grouper) grouper=true ;;
     backstage) backstage=true ;;
     vaultwarden) vaultwarden=true ;;
+    openbao) openbao=true ;;
     rabbitmq) rabbitmq=true ;;
     knative) knative=true ;;
-    all) dashboards=true limits=true backstage=true vaultwarden=true knative=true ;;
-    *) echo "Usage: $0 [toolbox | core ad limits sso dashboards gateway-tests grouper backstage vaultwarden rabbitmq knative all]" >&2; exit 2 ;;
+    all) dashboards=true limits=true backstage=true vaultwarden=true openbao=true knative=true ;;
+    *) echo "Usage: $0 [toolbox | core ad limits sso dashboards gateway-tests grouper backstage vaultwarden openbao rabbitmq knative all]" >&2; exit 2 ;;
   esac
 done
 if $knative; then rabbitmq=true; fi
-if $backstage || $vaultwarden || $rabbitmq; then grouper=true; fi
+if $backstage || $vaultwarden || $openbao || $rabbitmq; then grouper=true; fi
+if $grouper; then rabbitmq=true; fi
 if $grouper || $dashboards; then sso=true; fi
 if $sso; then ad=true; fi
 
@@ -175,7 +181,7 @@ if $ad; then
   directory_pid=$!
 fi
 if $dashboards || $knative; then
-  background_startup telemetry 'Start OpenTelemetry Collector and Aspire' deploy --wait aspire otel-collector &
+  background_startup telemetry 'Start OpenTelemetry Collector and Aspire' start_observability &
   startup_pids+=("$!")
 fi
 if $limits; then lab install valkey; fi
@@ -203,12 +209,13 @@ if $dashboards; then
   startup_pids+=("$!")
 fi
 if $grouper; then
-  progress grouper 'Start Grouper, SCIM and relay'
+  progress grouper 'Start Grouper and SCIM'
+  toolbox psql -f grouper/relay.sql
   toolbox psql -f scim/init.sql
 
   # Provisioning jobs need the groups and license tables created below.
   # Let one local health check initialize pac4j before the Gateway starts polling the login redirect.
-  deploy --wait --timeout 300 scim relay grouper-web scim-ui
+  deploy --wait --timeout 300 scim grouper-web scim-ui
   progress seed 'Load directory groups, permissions and approval workflows'
   gsh=/opt/grouper/grouperWebapp/WEB-INF/bin/gsh.sh
   toolbox wait-grouper
@@ -249,18 +256,22 @@ if $grouper; then
     if [[ $scim_revision != "$promoted_scim_revision" ]]; then
       toolbox psql -f scim/init.sql
     fi
-    deploy --wait --timeout 300 keycloak grouper-web relay
+    deploy --wait --timeout 300 keycloak grouper-web
     lab exec -T keycloak bash /run/configmaps/keycloak/reconcile.sh --catalog-only
+  fi
+  if $backstage; then
+    background_startup backstage 'Start Backstage' start_backstage &
+    startup_pids+=("$!")
   fi
   reconcile_employment
 fi
 if $sso; then toolbox verify-issuers; fi
-if $vaultwarden; then
-  background_startup vaultwarden 'Start Vaultwarden' start_vaultwarden &
+if $openbao; then
+  background_startup openbao 'Start OpenBao with Keycloak and Secret-backed auto-unseal' lab install vault &
   startup_pids+=("$!")
 fi
-if $backstage; then
-  background_startup backstage 'Start Backstage' start_backstage &
+if $vaultwarden; then
+  background_startup vaultwarden 'Start Vaultwarden' start_vaultwarden &
   startup_pids+=("$!")
 fi
 if [[ -n ${startup_pids[0]:-} ]]; then

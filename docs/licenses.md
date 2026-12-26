@@ -250,7 +250,7 @@ ChatGPT Enterprise의 기본 정책은 `Enterprise` 등급만 허용합니다. �
 **승인됐는데 좌석이 보이지 않으면** 신청 번호와 변경표 번호를 구분해 확인합니다. 신청을 승인하면 Grouper 멤버십이 바뀝니다. 예산과 좌석 원장은 변경표를 반영할 때 멤버십에 맞춰 바뀝니다.
 
 1. [신청 처리 스크립트](../grouper/mounts/scripts/portal-licenses.gsh)는 `ext.portal_seat_choices`에서 신청 가능한 좌석과 예산 범위를 조회합니다. Grouper에 마지막으로 게시한 서비스와 좌석 목록(`ext.portal_seat_products`)을 기준으로 삼습니다. 승인할 때는 `ext.portal_pending_seat_checks`에서 신청 당시와 현재의 멤버십 값이 일치하는지, 반납 한도에 걸리지 않는지 다시 확인합니다.
-2. 승인 조건을 충족하면 `ext`의 결정 기록과 `grouper`의 멤버십 변경을 한 트랜잭션에 저장합니다. Grouper 워커가 [Backstage 알림](workflows.md#알림)을 보낸 뒤 `ext.portal_notification_receipts`에 기록합니다.
+2. 승인 조건을 충족하면 스크립트는 `ext`의 결정 기록과 `grouper`의 멤버십 변경을 한 트랜잭션에 저장합니다. 이후 [Knative에서 이벤트를 받은 중계기](backstage-configuration.md#저장-위치와-반영-시점)가 [Backstage 알림](workflows.md#알림)을 보낸 뒤 `relay.portal_notification_receipts`에 발송 내역을 기록합니다.
 3. [SeatLedger](../grouper/image/src/java/io/syscall/identity/grouper/SeatLedger.java)는 [원장 전용 계정](grouper-configuration.md#원장-연결과-쓰기-권한) `svc_license`로 별도 JDBC 트랜잭션을 엽니다. 반영할 때 직원마다 저장점(savepoint)을 둡니다. 한 행에서 SQL 오류가 나면 그 행만 되돌리고 오류 코드(SQLSTATE)를 기록합니다. 쿼리 자체가 취소되면 전체 트랜잭션을 되돌립니다.
 
 | `grouper` 데이터베이스 | 확인할 내용 |

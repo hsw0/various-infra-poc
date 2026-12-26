@@ -52,6 +52,37 @@ def credentials_for(name):
 
 
 class NativeResources(unittest.TestCase):
+    def test_openbao_chart_renders_vault_names(self):
+        target = "openbao"
+        namespace = "vault"
+        self.assertIn("vault", GROUPS[target])
+        self.assertEqual(manifests.namespace_for("vault"), namespace)
+        self.assertIn("quay.io/openbao/openbao:", image_refs(target)["vault"])
+        chart = helm_resources("vault", manifests.chart_values("vault", {"aliases": []}))
+        server = next(obj for obj in chart if obj["kind"] == "StatefulSet")
+        service = next(obj for obj in chart if obj["kind"] == "Service" and obj["metadata"]["name"] == "vault")
+        self.assertEqual(server["metadata"]["name"], "vault")
+        self.assertEqual(server["metadata"]["labels"]["app.kubernetes.io/instance"], "vault")
+        labels = server["spec"]["template"]["metadata"]["labels"]
+        for key, value in service["spec"]["selector"].items():
+            self.assertEqual(labels[key], value)
+        cert = yaml.safe_load((ROOT / "vault/config/certificate.yaml").read_bytes())
+        _, tls = yaml.safe_load_all((ROOT / "vault/config/route.yaml").read_bytes())
+        self.assertIn(tls["spec"]["validation"]["hostname"], cert["spec"]["dnsNames"])
+        pod = server["spec"]["template"]["spec"]
+        installer, = pod["initContainers"]
+        self.assertEqual(installer["image"], pod["containers"][0]["image"])
+        config = next(o for o in chart if o["kind"] == "ConfigMap" and o["metadata"]["name"] == "vault-config")
+        hcl = config["data"]["extraconfig-from-values.hcl"]
+        volumes = {v["name"]: v["image"]["reference"] for v in pod["volumes"] if "image" in v}
+        self.assertEqual(len(volumes), hcl.count('plugin "'))
+        for name, image in volumes.items():
+            self.assertIn({"name": name, "mountPath": "/sources/" + name, "readOnly": True}, installer["volumeMounts"])
+            ref, digest = image.split("@")
+            self.assertRegex(digest, r"^sha256:[0-9a-f]{64}$")
+            binary, version = ref.split("/")[-1].split(":")
+            self.assertIn(f'command = "{binary}"\n  version = "{version}"', hcl)
+
     def test_rabbitmq_event_topology_uses_the_named_vhost(self):
         rabbitmq = ROOT / "rabbitmq/config"
         cluster = yaml.safe_load((rabbitmq / "cluster.yaml").read_bytes())
@@ -139,6 +170,7 @@ class NativeResources(unittest.TestCase):
                 "valkey": "poc-gateway",
                 "postgres": "poc-datastore",
                 "backstage": "portal",
+                "relay": "portal",
                 "grouper-web": "grouper",
                 "grouper-worker": "grouper",
                 "scim-server-impl-go": "scimsandbox",
@@ -155,11 +187,17 @@ class NativeResources(unittest.TestCase):
         self.assertEqual(ports["observability", "aspire"], {8080})
         self.assertEqual(ports["observability", "otel-collector"], {4317, 4318})
         self.assertEqual(ports["observability", "aspire-otlp"], {4317})
-        # RabbitMQ Cluster Operator creates the Service for the RabbitmqCluster.
-        ports["rabbitmq", "rabbitmq"] = {5672, 15672}
-        headlamp = helm_resources("headlamp", manifests.chart_values("headlamp", {"aliases": []}))
-        service = next(obj for obj in headlamp if obj["kind"] == "Service")
-        ports[service["metadata"]["namespace"], service["metadata"]["name"]] = {p["port"] for p in service["spec"]["ports"]}
+        broker = yaml.safe_load((ROOT / "rabbitmq/config/cluster.yaml").read_bytes())
+        ports["rabbitmq", "rabbitmq"] = {p["port"] for p in broker["spec"]["override"]["service"]["spec"]["ports"]}
+        broker_pod = broker["spec"]["override"]["statefulSet"]["spec"]["template"]["spec"]
+        (broker_container,) = broker_pod["containers"]
+        management_port = broker_container["startupProbe"]["httpGet"]["port"]
+        self.assertIn({"name": management_port, "containerPort": 80}, broker_container["ports"])
+        self.assertEqual(broker_container["startupProbe"]["periodSeconds"], 1)
+        for chart in ("headlamp", "vault"):
+            for obj in helm_resources(chart, manifests.chart_values(chart, {"aliases": []})):
+                if obj["kind"] == "Service":
+                    ports[upstream.CHARTS[chart], obj["metadata"]["name"]] = {p["port"] for p in obj["spec"]["ports"]}
         grants = set()
         for path in ROOT.glob("*/config/reference-grant.yaml"):
             for grant in yaml.safe_load_all(path.read_bytes()):
@@ -297,6 +335,19 @@ class NodeRuntime(unittest.TestCase):
                     self.assertEqual({obj["metadata"]["name"] for obj in apply.call_args.args[0]}, expected)
                 else:
                     apply.assert_not_called()
+
+    def test_smaller_start_keeps_notifications_until_backstage_stops(self):
+        with patch.object(engine, "output", side_effect=["1", "0", ""]) as get:
+            self.assertTrue(engine.portal_notifications(image_refs("backstage")))
+            self.assertTrue(engine.portal_notifications(image_refs("rabbitmq")))
+            self.assertFalse(engine.portal_notifications(image_refs("rabbitmq")))
+            self.assertFalse(engine.portal_notifications(image_refs("rabbitmq")))
+            self.assertIn("jsonpath={.spec.replicas}", get.call_args.args[0])
+        with patch.object(engine, "output", return_value="installed"), patch.object(engine, "run") as run:
+            engine.stop_notification_sources(["backstage"])
+            self.assertEqual(run.call_args.args[0][-2:], ["-f", "-"])
+            sources = yaml.safe_load_all(run.call_args.kwargs["input"])
+            self.assertCountEqual([s["metadata"]["name"] for s in sources], ["portal-notifications", "grouper-portal"])
 
     def test_shutdown_stops_gateway_controller_first_and_preserves_other_dependencies(self):
         obj = {"spec": {"selector": {"matchLabels": {"app.kubernetes.io/name": "example"}}}}
@@ -491,7 +542,7 @@ class KubernetesLab(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.lab = {"target": "all", "images": image_refs("all"), "aliases": []}
+        cls.lab = {"target": "all", "images": image_refs("all"), "aliases": [], "portal": True}
         cls.charts = {}
         for name in upstream.CHARTS:
             rendered = helm_resources(name, manifests.chart_values(name, cls.lab))
@@ -499,7 +550,7 @@ class KubernetesLab(unittest.TestCase):
 
     def pod_spec(self, name):
         if name in upstream.CHARTS:
-            return self.charts[name]["Deployment", name]["spec"]["template"]["spec"]
+            return self.charts[name][manifests.workload_kind(name), name]["spec"]["template"]["spec"]
         if name == "rls":
             values = manifests.chart_values("envoy-gateway", self.lab)
             rls = values["config"]["envoyGateway"]["provider"]["kubernetes"]["rateLimitDeployment"]
@@ -516,10 +567,11 @@ class KubernetesLab(unittest.TestCase):
         self.assertEqual(mounted_loader(loader["spec"]["template"]["spec"]), "directory-loader.properties")
         self.assertEqual(mounted_loader(self.pod_spec(name)), "grouper-loader.properties")
         self.assertNotIn("serviceAccountToken", json.dumps(loader))
-        self.assertIn("serviceAccountToken", json.dumps(self.pod_spec(name)))
+        self.assertNotIn("serviceAccountToken", json.dumps(self.pod_spec(name)))
         self.assertNotIn("serviceAccountToken", json.dumps(self.pod_spec("grouper-web")))
-        lab = {**self.lab, "images": {k: v for k, v in self.lab["images"].items() if k != "backstage"}}
-        self.assertNotIn("serviceAccountToken", json.dumps(workload(name, lab, ROOT, credentials=credentials_for(name))))
+        lab = {**self.lab, "images": image_refs("grouper"), "portal": False}
+        self.assertIn("serviceAccountToken", json.dumps(self.pod_spec("relay")))
+        self.assertNotIn("serviceAccountToken", json.dumps(workload("relay", lab, ROOT, credentials={})))
 
     def test_controller_uses_registry_image_for_rls(self):
         refs = images.resolve(manifests.image_refs("limits"))
@@ -555,11 +607,15 @@ class KubernetesLab(unittest.TestCase):
             with self.subTest(name=name):
                 pod = self.pod_spec(name)
                 self.assertEqual(
-                    pod["automountServiceAccountToken"],
+                    pod.get("automountServiceAccountToken", name == "otel-collector"),
                     name in {"envoy-gateway", "custom-extension", "rls", "toolbox", "otel-collector"},
                 )
                 volumes = {v["name"]: v for v in pod["volumes"]}
                 self.assertEqual(len(volumes), len(pod["volumes"]))
+                if name == "vault":
+                    claim, = self.charts[name]["StatefulSet", name]["spec"]["volumeClaimTemplates"]
+                    self.assertEqual(claim["spec"]["accessModes"], ["ReadWriteOnce"])
+                    volumes[claim["metadata"]["name"]] = {"persistentVolumeClaim": claim["spec"]}
                 mounted = set()
                 for c in pod.get("initContainers", []) + pod["containers"]:
                     self.assertTrue(c["securityContext"]["readOnlyRootFilesystem"])
@@ -568,7 +624,7 @@ class KubernetesLab(unittest.TestCase):
                     for m in c["volumeMounts"]:
                         mounted.add(m["name"])
                         v = volumes[m["name"]]
-                        if "emptyDir" in v:
+                        if "emptyDir" in v and not (name == "vault" and v["name"] in {"home", "plugins"}):
                             self.assertEqual(v["emptyDir"]["medium"], "Memory")
                         if "hostPath" in v:
                             path = v["hostPath"]["path"]
@@ -800,7 +856,7 @@ class KubernetesLab(unittest.TestCase):
         deployed = self.charts["envoy-gateway"]["Deployment", "envoy-gateway"]
         labels = deployed["spec"]["template"]["metadata"]["labels"]
         self.assertTrue(refs["envoy-gateway-admin"]["selector"].items() <= labels.items())
-        self.assertFalse(upstream.APP_CHARTS.keys() & set(refs))
+        self.assertEqual(upstream.APP_CHARTS.keys() & set(refs), {"otel-collector"})
         self.assertEqual(refs["httpbun"]["ports"][0]["name"], "http")
         self.assertEqual(refs["httpbun"]["selector"], {"app.kubernetes.io/name": "httpbun"})
         access = [obj for path in ROOT.glob("*/config/**/access.y*ml") for obj in yaml.safe_load_all(path.read_bytes())]
@@ -1008,9 +1064,10 @@ class KubernetesLab(unittest.TestCase):
         self.assertIn({"clusterTrustBundle": {"name": "gateway", "path": "gateway.pem"}}, projections)
 
     def test_official_charts_use_native_selectors_and_manual_metrics(self):
-        for name in upstream.APP_CHARTS:
+        collector_service = next(s for s in services() if s["metadata"]["name"] == "otel-collector")
+        for name in upstream.APP_CHARTS.keys() & self.lab["images"].keys():
             docs = self.charts[name]
-            dep = docs["Deployment", name]
+            dep = docs[manifests.workload_kind(name), name]
             self.assertEqual(dep["metadata"]["labels"][manifests.MANAGED_BY], "Helm")
             image = dep["spec"]["template"]["spec"]["containers"][0]["image"]
             self.assertEqual(image, self.lab["images"][name])
@@ -1019,7 +1076,7 @@ class KubernetesLab(unittest.TestCase):
             metadata = dep["spec"]["template"]["metadata"]
             self.assertFalse({"app", manifests.MANAGED_BY} & metadata["labels"].keys())
             self.assertFalse(any(k.startswith("prometheus.io/") for k in metadata.get("annotations", {})))
-            svc = docs["Service", name]
+            svc = collector_service if name == "otel-collector" else docs["Service", name]
             self.assertTrue(svc["spec"]["selector"].items() <= metadata["labels"].items())
             self.assertFalse(any(kind == "CustomResourceDefinition" for kind, _ in docs))
         gateway = self.charts["envoy-gateway"]
@@ -1032,6 +1089,31 @@ class KubernetesLab(unittest.TestCase):
         self.assertFalse(manifests.values_file("envoy-gateway")["crds"]["enabled"])
         self.assertNotIn("deploymentStrategy", manifests.values_file("valkey"))
         self.assertNotIn("extensionManager", manifests.chart_values("envoy-gateway", None)["config"]["envoyGateway"])
+
+    def test_target_allocator_assigns_declared_pod_monitors(self):
+        allocator = self.charts["otel-target-allocator"]
+        name = manifests.workload_ref("otel-target-allocator").split("/")[1]
+        deployment = allocator["Deployment", name]
+        service = allocator["Service", name]
+        self.assertTrue(service["spec"]["selector"].items() <= deployment["spec"]["template"]["metadata"]["labels"].items())
+        allocation = yaml.safe_load(allocator["ConfigMap", name + "-configmap"]["data"]["targetallocator.yaml"])
+        monitor = self.charts["otel-collector"]["PodMonitor", "rabbitmq"]
+        self.assertEqual(monitor["metadata"]["namespace"], "rabbitmq")
+        self.assertEqual(allocation["prometheus_cr"]["pod_monitor_selector"], {})
+        receiver = manifests.chart_values("otel-collector", self.lab)["alternateConfig"]["receivers"]["prometheus"]
+        self.assertEqual(receiver["target_allocator"]["endpoint"], f"http://{name}.observability.svc.cluster.local")
+        self.assertFalse(manifests.chart_values("otel-collector", {"images": {}}).get("extraManifests"))
+
+    def test_helm_workload_startup_probes_run_every_second(self):
+        for name, resources in self.charts.items():
+            for (kind, workload), resource in resources.items():
+                if kind not in {"Deployment", "StatefulSet", "DaemonSet"}:
+                    continue
+                pod = resource["spec"]["template"]["spec"]
+                for container in pod["containers"] + pod.get("initContainers", []):
+                    if probe := container.get("startupProbe"):
+                        with self.subTest(chart=name, workload=workload, container=container["name"]):
+                            self.assertEqual(probe.get("periodSeconds"), 1)
 
     def test_disallow_paths_outside_config_and_data(self):
         for path in (

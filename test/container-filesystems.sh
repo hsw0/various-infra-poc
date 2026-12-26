@@ -124,7 +124,8 @@ rm "$file"
 KEYCLOAK
 "$engine" exec grouper-worker sh -es <<'WORKER'
 test -r /run/grouper/scripts/ad-consistency-guid.gsh
-test -r /run/grouper/scripts/notifications.gsh
+test ! -e /run/grouper/scripts/notifications.gsh
+test ! -e /run/secrets/keycloak/token
 test -r /run/grouper/scripts/organization.gsh
 test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/grouper/servicesRest/v7_10_001/subjects)" = 404
 WORKER

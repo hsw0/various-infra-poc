@@ -113,6 +113,17 @@ jobs:
             limit=$(podman exec "$node" cat /sys/fs/cgroup/pids.max)
             [[ $limit == max ]] || ((limit >= 8192))
           fi
+          if [[ '${{ matrix.arch }}' == amd64 ]]; then
+            # A smaller start keeps the portal. Only an explicit stop removes its event sources.
+            ./start.sh rabbitmq 2>&1 | tee -a "$RUNNER_TEMP/portal.log" | grep --line-buffered -E '^\[|^Ready:|^Startup stopped'
+            ./poc kubectl -n portal get deployment/relay -o json | jq -e '.spec.template.spec.containers[0].args | index("--portal") != null'
+            ./poc kubectl -n portal wait --for=condition=Ready pingsource/portal-notifications --timeout=90s
+            ./poc kubectl -n rabbitmq wait --for=condition=Ready rabbitmqsource/grouper-portal --timeout=90s
+            ./stop.sh backstage
+            ./poc kubectl -n portal wait --for=delete pingsource/portal-notifications --timeout=90s
+            ./poc kubectl -n rabbitmq wait --for=delete rabbitmqsource/grouper-portal --timeout=90s
+            ./poc kubectl -n rabbitmq get rabbitmqsource/grouper-slack queue.rabbitmq.com/grouper-portal
+          fi
           ./stop.sh
           docker inspect -f 'Stopped node: {{.State.Status}} {{.State.ExitCode}}' "$node"
           test "$(docker inspect -f '{{.State.Status}}' "$node")" = exited

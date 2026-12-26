@@ -41,7 +41,7 @@ clients:
     optionalClientScopes: []
     attributes:
       jwt.credential.issuer: kubernetes
-      jwt.credential.sub: system:serviceaccount:grouper:grouper-worker
+      jwt.credential.sub: system:serviceaccount:portal:relay
       access.token.lifespan: '120'
     protocolMappers:
       - name: backstage-notifications

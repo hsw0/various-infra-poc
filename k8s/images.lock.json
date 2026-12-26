@@ -13,16 +13,16 @@
       "source": "ff554230e222089c580725d919cc1a2a8ef6ddd6c44f6604381475d7908d795c"
     },
     "grouper-worker": {
-      "digest": "sha256:87d6cf74fba427af17c60e7bd218f5114777b0a1f252229bd4f23463a09c9477",
+      "digest": "sha256:24eb22ae81683a5e17b15b651cbe1ec71812c641318e6f3e52e6ebe3ee0128b1",
       "package": "ghcr.io/hsw0/various-infra-poc/grouper",
-      "revision": "418b91413324569d0d73ea80abc6128defe0b84a",
-      "source": "24e99f50fb82abae3d4f8de98c32bdb66412b6bd9c7e47270d211f5df3187da3"
+      "revision": "e4c03a363c0e2ef10331d32e0b74840b02b8ed00",
+      "source": "2477880563af540107d05d8272d7ede4403407c17664927321a60c6d6462e311"
     },
     "keycloak": {
-      "digest": "sha256:8a35acf8c0fc46be57ddfd4702b32ad77624b8b1858bde29af6f912838288f17",
+      "digest": "sha256:17777d8a51e045a54a912ddef40dcd593af9f2f5c85121eb6360ab1b8bfa3ff0",
       "package": "ghcr.io/hsw0/various-infra-poc/keycloak",
-      "revision": "df83b88489d7b077d5ec20a3da490f06d5d4376e",
-      "source": "9416995458889349749ca13bbbbe7484b2563ba0d8f89b127658e113ad5c71a1"
+      "revision": "1dbfeb39de475b0d1fa83af43ccd035ec7094e6a",
+      "source": "83c1e0c2a4edb9510d1f3d42bb9d0642f1e6f057597bfe64901f774619dceb11"
     },
     "mock-metrics": {
       "digest": "sha256:9150ab86e3f03417795bfdea613b6f51733451427edc52c213777b8c706e1fe7",
@@ -31,10 +31,10 @@
       "source": "b2403b3e2d8e9e625bf268f956d20e7f439a71d06720ff4232c52671fd5f2a7f"
     },
     "relay": {
-      "digest": "sha256:50d2728105b6a01196cdd9b287582618c64be9005b7f9f3b334cac899fb08f7b",
+      "digest": "sha256:d23511561b0ee3afb574ea12264c0a0f9610c061ad3d34d78cf82c832fef4fa8",
       "package": "ghcr.io/hsw0/various-infra-poc/relay",
-      "revision": "019dc19d494f7d55661ac64d66231b2f7acd20f9",
-      "source": "aa7ed8ef82e3ed0d38545c4b8f37bc76f2d98e7bc7960c9b898e55794a455737"
+      "revision": "5470dc08b23dba76bd92935b87fed87bd07c1778",
+      "source": "a9dca069b112391e824ae4301b1380495677e3265024638670acf736576fd4c2"
     },
     "rls": {
       "digest": "sha256:c170b291b53e7fb9130c9c833c792be858f434c220f6993e3bcc71b96c424c1e",

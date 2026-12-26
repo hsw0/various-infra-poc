@@ -90,7 +90,7 @@ class KeycloakConfig(unittest.TestCase):
     self.assertEqual(access["options"]["claims"]["azp"], notifications["clientId"])
     self.assertEqual(access["accessRestrictions"], [{"plugin": "notifications"}])
     for client, service, manifest in [(probe, "tests", "deployment.yaml"),
-                                      (notifications, "grouper", "deployment-worker.yaml")]:
+                                      (notifications, "slack-relay", "deployment.yaml")]:
       self.assertTrue(client["serviceAccountsEnabled"])
       self.assertFalse(client["standardFlowEnabled"] or client["directAccessGrantsEnabled"] or client["fullScopeAllowed"])
       self.assertNotIn("secret", client)
@@ -122,8 +122,8 @@ class KeycloakConfig(unittest.TestCase):
       self.assertEqual(config["realm"], "world")
       restricted = {c["clientId"] for c in config["clients"]} - {"shedding-client"}
       roles = {name: [{"name": "signin"}] for name in restricted}
-      if "rabbitmq" in roles:
-        roles["rabbitmq"].append({"name": "administrator"})
+      for client in roles.keys() & {"rabbitmq", "openbao"}:
+        roles[client].append({"name": "administrator"})
       self.assertEqual(config.get("roles", {}).get("client", {}), roles)
       for client in config["clients"]:
         name = client["clientId"]
@@ -145,10 +145,13 @@ class KeycloakConfig(unittest.TestCase):
         self.assertIs(client.get("directAccessGrantsEnabled", "protocol" in client), False)
         for field in ("implicitFlowEnabled", "serviceAccountsEnabled"):
           self.assertIs(client.get(field, False), False, field)
-        self.assertEqual(client["attributes"]["pkce.code.challenge.method"], "S256")
+        if name != "openbao":
+          self.assertEqual(client["attributes"]["pkce.code.challenge.method"], "S256")
         for uri in client["redirectUris"]:
           if uri == "http://localhost":
             self.assertEqual(name, "kubernetes")
+          elif uri == "http://localhost:8250/oidc/callback":
+            self.assertEqual(name, "openbao")
           else:
             self.assertTrue(uri.startswith("https://"), uri)
           self.assertNotIn("*", uri)
@@ -173,6 +176,7 @@ class KeycloakConfig(unittest.TestCase):
     self.assertEqual(group_roles(self.generated), {
       **{"Portal-" + name: {app: ["signin"]} for app, name in self.tools.items()},
       "RabbitMQ Administrators": {"rabbitmq": ["signin", "administrator"]},
+      "OpenBao Administrators": {"openbao": ["signin", "administrator"]},
     })
 
   def test_signin_policy(self):
@@ -199,10 +203,11 @@ class KeycloakConfig(unittest.TestCase):
         client = clients[app]
         self.assertEqual((client["clientId"], client["name"]), (app, name))
         origin = f"https://{app}.poc.localhost:8443"
-        landing = self.applications[name]["url"] if app == "vaultwarden" else origin + "/"
+        landing = self.applications[name]["url"]
         self.assertEqual(client["baseUrl"], landing)
         self.assertIs(client["standardFlowEnabled"], True)
-        self.assertEqual(client["attributes"]["pkce.code.challenge.method"], "S256")
+        if app != "openbao":
+          self.assertEqual(client["attributes"]["pkce.code.challenge.method"], "S256")
         if app == "rabbitmq":
           self.assertEqual(client["attributes"]["access.token.lifespan"], "300")
           self.assertEqual(client["redirectUris"], [origin + "/js/oidc-oauth/login-callback.html"])
@@ -216,6 +221,11 @@ class KeycloakConfig(unittest.TestCase):
           if app == "vaultwarden":
             self.assertEqual(client["redirectUris"], [origin + "/identity/connect/oidc-signin"])
             self.assertEqual(client["attributes"]["access.token.lifespan"], "600")
+          elif app == "openbao":
+            self.assertEqual(client["redirectUris"], [origin + "/ui/vault/auth/oidc/oidc/callback",
+                                                      "http://localhost:8250/oidc/callback"])
+            self.assertFalse(client["directAccessGrantsEnabled"])
+            self.assertEqual(client["protocolMappers"][0]["config"]["claim.name"], "openbao_roles")
           else:
             self.assertEqual(client["redirectUris"], [origin + "/.proxy/oauth2/callback"])
             self.assertEqual(client["attributes"]["access.token.lifespan"], "60")

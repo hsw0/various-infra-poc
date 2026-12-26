@@ -25,11 +25,14 @@
 | 데이터 연구 자료 열람 | `access:DataResearch` | 데이터 부서 | `jisoo.han` |
 | Vaultwarden 웹 금고 | `access:Vaultwarden` | 전 직원 | `admin` |
 | RabbitMQ 관리 화면 | `access:RabbitMQ` | 전 직원 | `admin` |
+| OpenBao | `access:OpenBao` | 전 직원 | `admin` |
 | AWS · 개발 환경 관리 | `access:aws:Development` | 전 직원 | `jae.park` |
 | AWS · 운영 환경 조회 | `access:aws:Operations` | 전 직원 | `sofia.chen` |
 | AWS · 비용 분석 | `access:aws:Billing` | 전 직원 | `owen.song` |
 | Figma · 제품 디자인 | `access:figma:ProductDesign` | 전 직원 | `ella.shin` |
 | Figma · 브랜드 디자인 | `access:figma:Brand` | 전 직원 | `ian.yoo` |
+
+Vaultwarden, RabbitMQ, OpenBao는 `admin`이 신청을 승인합니다. 포털에서 받는 권한은 [앱 로그인 권한](../keycloak/README.md#앱-로그인-권한-변경)입니다. RabbitMQ와 OpenBao의 관리자 권한은 별도 AD 그룹에서 부여합니다.
 
 [좌석 신청](licenses.md)을 검토할 때는 등급과 월 예산을 함께 확인합니다. 승인 전에는 신청자가 직접 취소할 수 있습니다. 이미 사용 중인 좌석을 반납하려면 다시 승인을 받아야 합니다.
 
@@ -176,25 +179,25 @@ Component, AccessPolicy, ScimConnection은 `portal` 네임스페이스에 있습
 | --- | --- |
 | [Backstage 알림][notifications] | 승인자가 **승인 요청**을 누르면 승인함이 열립니다. 신청자가 **신청 승인** 또는 **신청 반려**를 누르면 내 신청이 열립니다. 좌석 신청도 포함합니다. |
 | [Mailpit 공유 메일함](https://mail.poc.localhost:8443/) | Grouper 기본 신청서의 결재 요청과 결과 메일을 받습니다. 직원의 이메일 주소로 필터링해 확인합니다. |
-| `./poc kubectl -n relay logs --tail=50 deploy/relay` | 알림을 켠 사내 앱에서 실제 가입·탈퇴가 발생하면 그룹명과 `subjectId`를 기록합니다. 이름과 사내 아이디는 조회할 수 있는 항목만 표시합니다. 반려만으로는 기록이 생기지 않습니다. |
+| `./poc kubectl -n portal logs --tail=50 deploy/relay` | 알림을 켠 사내 앱에서 실제 가입·탈퇴가 발생하면 그룹명과 `subjectId`를 기록합니다. 이름과 사내 아이디는 조회할 수 있는 항목만 표시합니다. |
 
-[Grouper 워커](../grouper/mounts/scripts/notifications.gsh)는 15초마다 [전송 대상](../grouper/mounts/postgres/workflow-notifications.sql)을 조회해 한 번에 최대 50건을 처리합니다. 승인 요청과 처리 결과 모두 **보내기 직전**에 신청 상태와 수신자를 다시 확인합니다.
+[Knative PingSource](../knative/config/portal-ping.yaml)는 15초마다 중계기를 호출합니다. 중계기는 [전송 대상](../grouper/mounts/postgres/workflow-notifications.sql)을 한 번에 최대 50건 읽어 RabbitMQ에 발행합니다. 승인 요청과 처리 결과 모두 **보내기 직전**에 신청 상태와 수신자를 다시 확인합니다.
 
 - **승인 대기 중**이면 현재 결재할 수 있는 담당자에게 보냅니다. 신청자가 단독 승인자라면 본인에게 보냅니다. VPN 담당자를 Bob에서 Maya로 바꿨다면 미결 신청은 Maya에게 안내합니다.
 - **다음 조회 전에 승인하거나 반려**하면 신청자에게 결과만 보냅니다. 직원이 좌석 신청을 취소하면 승인 요청도 전송 대상에서 빠집니다.
 - **이미 보냈거나 전송 중인 알림**은 담당자가 바뀌거나 신청이 끝나도 남을 수 있습니다. 알림을 눌렀는데 신청이 안 보이면 [승인함][inbox]을 새로 고쳐 지금 처리할 건을 확인합니다.
 
-**알림이 오지 않으면 먼저 승인함과 내 신청을 확인하세요.** 현재 직원의 Consistency GUID와 사내 아이디가 일대일로 연결되지 않으면 발송을 보류합니다. 운영자는 [알림 저장 위치와 재시도](backstage-configuration.md#저장-위치와-반영-시점)를 확인하세요. Grouper가 전송 직후 이력을 저장하지 못하면 이미 읽은 알림이 다시 표시될 수 있습니다.
+**알림이 오지 않으면 먼저 승인함과 내 신청을 확인하세요.** 현재 직원의 Consistency GUID와 사내 아이디가 일대일로 연결되지 않으면 발송을 보류합니다. 운영자는 [알림 저장 위치와 재시도](backstage-configuration.md#저장-위치와-반영-시점)를 확인하세요. 중계기가 알림을 보낸 직후 전송 이력을 저장하지 못하면 이미 읽은 알림이 다시 표시될 수 있습니다.
 
 ### Slack 채널로 전달하려면
 
 **Slack 계정 자동 등록**은 `slack-roster`의 `spec.accountProvisioningGroup`을 따릅니다. 기본값은 `access:org:Employee`입니다. [SCIM 동기화](scim.md)로 직원 프로필을 반영합니다.
 
-**사내 앱 가입·탈퇴 알림**은 `spec.application.notifications`에 `{event: MembershipChanged, provider: Slack}`을 추가해 켭니다. 기본 대상은 VPN과 경영 지표 열람입니다. [Grouper 이벤트 필터](../grouper/image/src/rootfs/opt/grouper/grouperWebapp/WEB-INF/classes/grouper-portal-jobs.properties)와 [중계기](../slack-relay/image/src/main.go)가 같은 목록을 사용합니다. 담당자가 직접 처리한 가입·탈퇴도 알림 대상입니다.
+**사내 앱 가입·탈퇴 알림**은 `spec.application.notifications`에 `{event: MembershipChanged, provider: Slack}`을 추가해 켭니다. 기본 대상은 VPN과 경영 지표 열람입니다. [Grouper 이벤트 필터](../grouper/image/src/rootfs/opt/grouper/grouperWebapp/WEB-INF/classes/grouper-portal-jobs.properties)와 [중계기](../slack-relay/image/src/main.go)가 같은 목록을 사용합니다. 담당자가 직접 처리한 가입·탈퇴도 RabbitMQ와 Knative를 거쳐 전달됩니다.
 
-기본 설정에서는 중계기에 로그만 남습니다. Slack을 켜면 채널에 “access:VPN 그룹에 김민지 (minji.kim) 추가”처럼 그룹명과 직원 정보가 전달됩니다. 이름과 사내 아이디를 모두 조회할 수 없으면 **조회할 수 없는 사용자**로 표시합니다.
+기본 설정에서는 중계기에 로그만 남습니다. Slack을 켜면 중계기가 채널에 “access:VPN 그룹에 김민지 (minji.kim) 추가”처럼 그룹명과 직원 정보를 보냅니다. 이름과 사내 아이디 중 어느 쪽도 조회할 수 없으면 **조회할 수 없는 사용자**로 표시합니다.
 
-기본 설정에서 노드는 Pod가 외부로 여는 새 연결을 차단합니다. 실습에서는 외부 Slack 채널로 보내는 기능을 끄고 [로컬 중계기](../slack-relay/config/deployment.yaml)와 테스트 수신기로 메시지 내용을 확인합니다.
+기본 설정에서는 Pod가 외부로 새 연결을 열려고 하면 노드가 차단합니다. 실습에서는 외부 Slack 채널로 보내는 기능을 끄고 [로컬 중계기](../slack-relay/config/deployment.yaml)와 테스트 수신기로 메시지 내용을 확인합니다.
 
 ## 상태가 바뀌지 않을 때
 

@@ -51,6 +51,6 @@ Linux x86-64, UID 1000, rootless Docker와 `/dev/fuse`가 필요하다. 호스�
 
 기본 설정에서는 BuildKit을 설치하지 않는다. 로컬에서 빌드하면 BuildKit이 중간 결과를 캐시에 남긴다. `./poc build eg-extension`과 같이 바뀐 이미지만 다시 빌드할 수 있다. `POC_COMPACT_BUILD=1`은 각 이미지 등록 후 해당 노드의 기존 BuildKit 캐시 전체를 정리한다. 다시 빌드하는 데 시간이 들므로 실습 환경을 새로 만들 때나 캐시 정리를 허용한 경우에만 사용한다.
 
-`./poc stop extras`는 기본 서비스를 남기고 부가 서비스를 중지한다. `./poc down`은 노드를 종료하고 데이터 볼륨을 보존한다. 데이터 볼륨에는 PostgreSQL, AD, 키와 노드 상태가 함께 있으므로 디스크 공간을 확보하려고 삭제하지 않는다.
+`./poc stop extras`로 부가 앱을 멈춰도 이미 설치한 RabbitMQ와 Knative 컨트롤러는 계속 실행된다. 노드를 완전히 멈추려면 `./poc down`을 실행한다. 이때 PostgreSQL과 AD 데이터, 키, 노드 상태가 든 볼륨은 남는다. 디스크 공간을 확보하려고 이 볼륨을 삭제하지 않는다.
 
 [실행 구조](../../../docs/codex-cloud-k3s.md) · [기동 문제 해결](references/infra-troubleshooting.md) · [실행 환경 비교](references/alternatives.md) · [Gateway 예제](examples/envoy-gateway/README.md)

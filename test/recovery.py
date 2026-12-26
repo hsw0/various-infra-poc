@@ -109,7 +109,7 @@ def ready(name, cid, ca):
             "https://sso.poc.localhost:8443/mockidp/jwks",
         )
     if name == "relay":
-        return check(*toolbox, "python", "-c", "import socket; socket.create_connection(('relay.relay.svc.cluster.local', 8080), 3).close()")
+        return check(*toolbox, "kubectl", "-n", "portal", "rollout", "status", "deployment/relay", "--timeout=5s")
     if name in {"toolbox", "mock-metrics"}:
         if not check(*toolbox, "kubectl", "--request-timeout=5s", "-n", "poc-gateway", "get", "httproute", "keycloak"):
             return False
