@@ -1,10 +1,8 @@
 mode: deployment
 nameOverride: otel-collector
-fullnameOverride: otel-collector
 image:
   repository: docker.io/otel/opentelemetry-collector-contrib
-  tag: "0.167.0"
-  digest: sha256:f563e1c93442c64c14b6922c9ec92ef611b74af509987e17014e685d64f2b8d0
+  digest: sha256:f563e1c93442c64c14b6922c9ec92ef611b74af509987e17014e685d64f2b8d0  # 0.167.0
 command:
   name: otelcol-contrib
 replicaCount: 1
@@ -30,10 +28,6 @@ resources:
   limits:
     memory: 384Mi
 ports:
-  otlp:
-    hostPort: null
-  otlp-http:
-    hostPort: null
   jaeger-compact:
     enabled: false
   jaeger-thrift:
@@ -43,9 +37,6 @@ ports:
   zipkin:
     enabled: false
 startupProbe:
-  httpGet:
-    path: /
-    port: 13133
   periodSeconds: 1
   failureThreshold: 60
 service:
