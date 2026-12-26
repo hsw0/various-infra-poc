@@ -1,10 +1,10 @@
 {
   "images": {
     "backstage": {
-      "digest": "sha256:eb0dceea0afe25ac5af981b081c2616fe546cc8575346596b0bf6160f323b571",
+      "digest": "sha256:76e8b5581af1683d6ef111950ce980a02cac35b6a4abfff3e10673a7ec5b7762",
       "package": "ghcr.io/hsw0/various-infra-poc/backstage",
-      "revision": "133570bff999feb779d56633e3710e5c61dde00e",
-      "source": "80bd98dd3419c80732bdbbe72e08703dbfd263822b47c96a20daa5dbd358f6a7"
+      "revision": "7cc86d79d5dee2d7767eb33467a2ba6705b3d87f",
+      "source": "831b10691312940a30b9d0058fb081dfde7cc12c8bc465753f51a9525a2eb16c"
     },
     "eg-extension": {
       "digest": "sha256:15a86c91972887d904c9ff87ad079fae22d7deb6c2d2643dcc31fd4ca83daf47",
@@ -13,10 +13,10 @@
       "source": "ff554230e222089c580725d919cc1a2a8ef6ddd6c44f6604381475d7908d795c"
     },
     "grouper-worker": {
-      "digest": "sha256:47489c6b75facf8110da649222d0cda2bb4bdf534e574f9c8e40a4bb61cabfbc",
+      "digest": "sha256:87d6cf74fba427af17c60e7bd218f5114777b0a1f252229bd4f23463a09c9477",
       "package": "ghcr.io/hsw0/various-infra-poc/grouper",
-      "revision": "c40289fc93578ca2e305dab44c651fe73e5a8da3",
-      "source": "25d21a4cd782a3eca27abf1d5084f88ba2274b635e5e520836839049eb757943"
+      "revision": "418b91413324569d0d73ea80abc6128defe0b84a",
+      "source": "24e99f50fb82abae3d4f8de98c32bdb66412b6bd9c7e47270d211f5df3187da3"
     },
     "keycloak": {
       "digest": "sha256:8a35acf8c0fc46be57ddfd4702b32ad77624b8b1858bde29af6f912838288f17",
@@ -37,10 +37,10 @@
       "source": "aa7ed8ef82e3ed0d38545c4b8f37bc76f2d98e7bc7960c9b898e55794a455737"
     },
     "rls": {
-      "digest": "sha256:1d9209ecedf711843ca457e917d85fb4dd0ffcfb869b308d52c057067849cf30",
+      "digest": "sha256:c170b291b53e7fb9130c9c833c792be858f434c220f6993e3bcc71b96c424c1e",
       "package": "ghcr.io/hsw0/various-infra-poc/rls",
-      "revision": "38e437283fa2a59b5e8d9c94eb823245e95a305c",
-      "source": "1117777eb0a66a07e28a01ac05722523ab57e6775dec2d1167cf1ec38e6f2230"
+      "revision": "1dbfeb39de475b0d1fa83af43ccd035ec7094e6a",
+      "source": "dc47c079a805d96825db6f5d92736f774b03dc923398832eeafa073f72545a46"
     },
     "toolbox": {
       "digest": "sha256:29239764798bc97637e32ea041e5c70d5a259673f319971cb6e8a6ea13d30700",
@@ -53,5 +53,5 @@
     "linux/amd64",
     "linux/arm64"
   ],
-  "revision": "133570bff999feb779d56633e3710e5c61dde00e"
+  "revision": "7cc86d79d5dee2d7767eb33467a2ba6705b3d87f"
 }

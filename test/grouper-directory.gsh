@@ -49,7 +49,8 @@ def checkAssignments = { group, names ->
   assert group.members.every { it.subjectSourceId == "ad" && loginToId[it.subjectIdentifier2] == it.subjectId }
 }
 def operators = GroupFinder.findByName(session, "app:license:operators", true)
-checkAssignments(operators, catalog.licenseOperators)
+def activeAdmin = rows.any { it.login == "admin" && it.status == "active" }
+checkAssignments(operators, catalog.licenseOperators + (activeAdmin ? ["admin"] : []))
 catalog.products.findAll { it.seats }.each { product ->
   def reviewers = GroupFinder.findByName(session, "app:approvers:" + product.id + "Seats", true)
   checkAssignments(reviewers, product.approvers)
@@ -104,8 +105,9 @@ rows.each { row ->
 def admin = SubjectFinder.findByIdentifierAndSource("admin@example.org", "ad", true)
 def admins = GroupFinder.findByName(session, "access:org:Grouper-Admin", true)
 def wheel = GroupFinder.findByName(session, "etc:sysadmingroup", true)
-def activeAdmin = rows.find { it.login == "admin" }.status == "active"
 assert admins.hasImmediateMember(admin) == activeAdmin
+assert GroupFinder.findByName(session, "app:services:administrators", true).hasImmediateMember(admin) == activeAdmin
+if (activeAdmin) assert targets.every { it.hasImmediateMember(admin) }
 assert wheel.hasImmediateMember(admins.toSubject())
 assert !wheel.hasImmediateMember(admin)
 assert PrivilegeHelper.isWheelOrRoot(admin) == activeAdmin

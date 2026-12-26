@@ -1,6 +1,6 @@
 # Kubernetes 배포 원본
 
-각 서비스의 `config/`에서 Kubernetes 매니페스트와 Helm values를 수정합니다. 예를 들어 [Backstage의 Service](../backstage/config/service.yaml)에서 수신 포트를, [Deployment](../backstage/config/deployment.yaml)에서 환경 변수와 마운트를 변경합니다. 이미지를 직접 만드는 서비스는 [Dockerfile과 빌드 소스](../backstage/image/)를 `image/`에 둡니다. 실행 중에 읽는 [설정 파일](../backstage/mounts/)은 `mounts/`에 있습니다.
+각 서비스의 `config/`에서 Kubernetes 매니페스트와 Helm values를 수정합니다. 예를 들어 [Backstage의 Service](../backstage/config/service.yaml)에서는 수신 포트를 바꾸고 [Deployment](../backstage/config/deployment.yaml)에서는 환경 변수와 마운트를 변경합니다. 서비스 이미지를 직접 만든다면 [Dockerfile과 빌드 소스](../backstage/image/)를 `image/`에 둡니다. 서비스가 실행 중에 읽는 [설정 파일](../backstage/mounts/)은 `mounts/`에 있습니다.
 
 공통 설정과 버전은 이 디렉터리에 둡니다. [배포 스크립트](../scripts/k8s/engine.py)가 `./poc up`으로 선택한 서비스의 파일을 읽습니다. 매니페스트를 미리 생성할 필요가 없습니다.
 
@@ -19,7 +19,7 @@
 | Headlamp | [Helm values](../headlamp/config/values.yaml) · [사용자별 조회 권한](../headlamp/config/access.yaml) |
 | 인증서 | [cert-manager values](../cert-manager/config/values.yaml) · [실습용 CA](../cert-manager/config/ca.yaml) · [외부 HTTPS](../gateway/config/infrastructure/certificate.yml) · [모의 메트릭](../mock-metrics/config/certificate.yaml) · [Mailpit SMTP](../mailpit/config/certificate.yaml) · [AD CA](../ad/config/issuer.yaml)와 [LDAPS](../ad/config/certificate.yaml) |
 | 공유 키와 OIDC 클라이언트 비밀값 | [External Secrets Operator values](../external-secrets/config/values.yaml) · [Password와 ExternalSecret](../external-secrets/config/generators.yaml) |
-| 영속 데이터 | [AD](../ad/config/storage.yaml) · [PostgreSQL](../postgres/config/storage.yaml) · [Valkey](../valkey/config/storage.yaml) · [Toolbox](../toolbox/config/storage.yaml) |
+| 앱별 저장소 | [PVC 목록](#영속-데이터) · [AD](../ad/config/storage.yaml) · [PostgreSQL](../postgres/config/storage.yaml) · [Valkey](../valkey/config/storage.yaml) · [Toolbox](../toolbox/config/storage.yaml) |
 | Valkey와 사용자별 ACL | [Valkey values](../valkey/config/values.yaml) |
 | 포털의 앱 목록과 권한 | [CRD](../portal/config/crds/) · [Component](../portal/config/components.yaml) · [AccessPolicy](../portal/config/permissions.yaml) · [앱별 라우트 규칙](../portal/config/tool-routes.yaml) |
 | 부하 실험 | [실험용 Pod](../mock-metrics/config/origins.yaml) · [집계 API](../mock-metrics/config/api.yaml) · [모의 메트릭 서버](../mock-metrics/config/deployment.yaml) |
@@ -28,11 +28,11 @@
 
 **[Toolbox의 `poc-toolbox` 바인딩](../toolbox/config/access.yaml)은 개인 실습 클러스터 전용입니다.** `toolbox` 네임스페이스의 `toolbox` 서비스 계정에 `cluster-admin`을 부여합니다. 공유 클러스터에서는 이 바인딩을 제외하고 초기화 Job과 운영자의 권한을 따로 정하세요.
 
-[공식 차트](#crd와-helm-릴리스)가 Envoy Gateway의 기본 권한을 설치합니다. [Gateway 추가 권한](../gateway/config/infrastructure/access.yml)은 오류 정책 CRD에만 사용합니다. 나머지 권한은 [오류 확장 서버](../eg-extension/config/access.yaml), [Toolbox](../toolbox/config/access.yaml), [Headlamp 사용자](../headlamp/config/access.yaml), [CPU 수집기](../mock-metrics/config/access.yaml)별로 확인할 수 있습니다.
+[공식 차트](#crd와-helm-릴리스)를 설치하면 Envoy Gateway에 기본 권한이 부여됩니다. [Gateway 추가 권한](../gateway/config/infrastructure/access.yml)은 오류 정책 CRD에만 사용합니다. 나머지 권한은 [오류 확장 서버](../eg-extension/config/access.yaml), [Toolbox](../toolbox/config/access.yaml), [Headlamp 사용자](../headlamp/config/access.yaml), [CPU 수집기](../mock-metrics/config/access.yaml)별로 확인할 수 있습니다.
 
 ## 서비스 선택과 포트
 
-[HTTPRoute](../gateway/config/routes/)와 라우트 정책은 `poc-gateway`에 둡니다. 각 백엔드의 `config/reference-grant.yaml`에서 라우트가 참조할 수 있는 Service를 지정합니다. [HTTPbun의 공통 한도](../httpbun/config/traffic-policy.yaml)는 Service를 직접 가리키므로 `httpbun`에 둡니다. 이 정책을 라우트별로 나누면 여러 라우트에 걸쳐 동시 요청을 총 64개로 제한할 수 없습니다.
+[HTTPRoute](../gateway/config/routes/)와 라우트 정책은 `poc-gateway`에 둡니다. 각 백엔드의 `config/reference-grant.yaml`에서 라우트가 참조할 수 있는 Service를 지정합니다. [HTTPbun의 공통 한도](../httpbun/config/traffic-policy.yaml)는 Service를 직접 가리키므로 `httpbun`에 둡니다. 이 정책을 라우트별로 나누면 여러 라우트의 동시 요청을 합쳐 총 64개로 제한할 수 없습니다.
 
 - 앱은 `app.kubernetes.io/name`으로 선택합니다. Grouper는 [웹과 WS](../grouper/config/deployment-web.yaml)에 `app.kubernetes.io/component: ws`, [백그라운드 작업](../grouper/config/deployment-worker.yaml)에 `daemon`을 지정합니다. [Service](../grouper/config/service.yaml)는 `ws`만 선택합니다.
 - 실행기가 직접 정리할 리소스에는 `app.kubernetes.io/part-of: infra-poc`를 붙입니다. Helm과 Envoy Gateway가 관리하는 리소스에는 각 도구가 지정한 레이블을 유지합니다.
@@ -41,7 +41,8 @@
 ## Pod 교체 방식
 
 기본값은 `RollingUpdate`입니다. 일반적으로 Service는 준비된 Pod에만 트래픽을 보냅니다. `publishNotReadyAddresses: true`를 지정한 Service는 준비가 끝나기 전에도 Pod 주소를 게시합니다.
-Deployment 중에서 기존 Pod를 먼저 종료해야 하는 다음 항목에만 `Recreate`를 지정합니다.
+
+아래 Deployment는 `Recreate`를 지정해 기존 Pod가 종료된 뒤 새 Pod를 띄웁니다.
 
 | 대상 | 동시에 실행하지 않는 이유 |
 | --- | --- |
@@ -49,27 +50,29 @@ Deployment 중에서 기존 Pod를 먼저 종료해야 하는 다음 항목에�
 | Envoy Gateway 컨트롤러 | 리더 선출을 껐으므로 컨트롤러가 둘이면 같은 리소스를 동시에 갱신할 수 있습니다. |
 | Keycloak | `KC_CACHE=local`이므로 로그인 도중 다른 Pod로 연결되면 진행 상태를 공유하지 못합니다. |
 | Grouper 워커 | [디렉터리 초기화](../grouper/mounts/connections/directory-loader.properties)가 끝나면 모든 예약 작업을 실행하는 워커로 교체합니다. 이때 두 워커가 동시에 실행되지 않도록 합니다. |
+| [Vaultwarden](../vaultwarden/config/deployment.yaml) | 한 인스턴스만 첨부 파일과 서버 서명 키가 든 `/data`에 씁니다. |
 
 Valkey는 공식 차트의 단일 노드 기본값을 따릅니다.
 
 ## 기동할 때 정해지는 값
 
+- `./start.sh`는 배포 전에 선택한 묶음의 앱 이미지를 노드의 `crictl`로 최대 4개씩 내려받습니다. 이미지 다이제스트가 이미 노드에 있으면 건너뜁니다. 여러 앱이 공유하는 이미지도 한 번만 받습니다. 차트와 오퍼레이터가 지정한 이미지는 [kind](kind.yaml)와 [K3s](../scripts/k3s/20-image-pulls.conf)의 kubelet이 받습니다.
 - [실행기](../scripts/k8s/manifests.py)가 Service의 `poc.localhost/host-aliases`와 실제 ClusterIP로 Pod의 `hostAliases`를 설정합니다. 이미지 다이제스트와 Secret 값도 기동할 때 연결합니다.
 - [공개 파일 목록](../scripts/export-config.sh)과 각 Pod 템플릿의 `configMap.items`에 함께 지정한 파일을 서비스별 ConfigMap으로 올립니다. 파일을 수정하면 Pod 템플릿의 체크섬이 달라져 Pod가 교체됩니다. [Backstage](../backstage/config/deployment.yaml)는 `portal`의 ConfigMap 두 개(`backstage-config`, `backstage-catalog`)와 Secret 하나(`backstage-oidc`)를 마운트합니다. 이 중 `backstage-catalog`와 `backstage-oidc`는 초기화할 때 Toolbox가 만듭니다.
-- 실행기는 각 컴포넌트의 `config/000-namespace.yaml`을 모아 워크로드에 앞서 적용합니다. Backstage는 `portal`, PostgreSQL은 `poc-datastore`에 두고 Valkey는 Gateway와 함께 `poc-gateway`에 둡니다. 기동 스크립트에서 `eg-extension`으로 부르는 오류 확장 서버는 `envoygateway-system`에서 `custom-extension`이라는 이름으로 배포합니다.
-- CA를 투영하는 Pod 볼륨은 `ca-trust`로 선언합니다. Gateway를 쓰는 앱에는 실습 Gateway CA를, AD의 LDAPS에 직접 연결하는 앱에는 AD CA도 투영합니다.
+- 워크로드를 배포하기 전에 각 컴포넌트의 `config/000-namespace.yaml`로 네임스페이스를 준비합니다. Backstage는 `portal`, PostgreSQL은 `poc-datastore`에 두고 Valkey는 Gateway와 함께 `poc-gateway`에 둡니다. 오류 확장 서버의 빌드 이름은 `eg-extension`이고 배포 이름은 `envoygateway-system`의 `custom-extension`입니다.
+- Pod가 신뢰할 CA 인증서는 `ca-trust` 볼륨에서 읽습니다. Gateway에 접속하는 앱에는 실습용 Gateway CA를, AD에 LDAPS로 직접 접속하는 앱에는 AD CA도 제공합니다.
 - `scimsandbox`의 `scim` Service는 `scim-server-impl-go`로, `scim-ui` Service는 `scim-server-ui-spring`으로 연결됩니다. [ReferenceGrant](../scimsandbox/config/reference-grant.yaml) 하나로 `poc-gateway`의 HTTPRoute가 두 Service를 참조할 수 있도록 허용합니다.
 - `observability`의 [Collector](../otel-collector/config/deployment.yaml)가 OTLP를 받아 Pod 메타데이터를 붙이고 [`aspire-otlp`](../aspire/config/service.yaml)로 전송합니다. 브라우저는 `aspire` Service를 사용합니다.
-- Envoy Gateway가 Gateway와 EnvoyProxy를 읽어 프록시를 배포합니다. 요청 제한을 켜면 RLS도 배포합니다. cert-manager와 Envoy Gateway가 발급한 인증서와 개인 키는 클러스터의 Secret에 저장됩니다. Pod에 필요한 공개 CA는 [ClusterTrustBundle](../docs/poc-infra.md#인증서와-키-갱신)로 배포합니다. 호스트에는 HTTPS 검증용 공개 CA 인증서만 복사합니다.
-- 기본 구성의 HTTPRoute 28개 중 21개는 [Gateway 설정](../gateway/config/)에 있습니다. [포털 동기화](../bootstrap/sync_access.py)는 앱 3개에 각각 로그인용과 로그아웃용 라우트를 하나씩 등록하고 SCIM 라우트 1개를 추가합니다. 생성한 라우트와 정책이 바뀌면 Kubernetes API에서 먼저 검증합니다.
+- Envoy Gateway가 Gateway와 EnvoyProxy를 읽어 프록시를 배포합니다. 요청 제한을 켜면 RLS도 배포합니다. cert-manager와 Envoy Gateway가 발급한 인증서와 개인 키는 클러스터의 Secret에 저장됩니다. Pod에는 [ClusterTrustBundle](../docs/poc-infra.md#인증서와-키-갱신)로 필요한 공개 CA를 배포합니다. 호스트에는 HTTPS 검증에 필요한 공개 CA 인증서만 복사합니다.
+- 고정 HTTPRoute는 [Gateway 설정](../gateway/config/)에 있습니다. [포털 동기화](../bootstrap/sync_access.py)는 Gateway가 로그인을 처리하는 앱마다 로그인 경로와 로그아웃 후 안내 페이지를 등록합니다. [라우트 생성 코드](../bootstrap/tool_routes.py)는 SCIM 워크스페이스 경로를 하나의 HTTPRoute로 묶습니다. 생성한 라우트와 정책은 배포 전에 Kubernetes API로 검증합니다.
 
 ## Samba AD와 PostgreSQL
 
 [Samba AD](../ad/config/statefulset.yaml)와 [PostgreSQL](../postgres/config/statefulset.yaml)은 각각 StatefulSet으로 실행합니다. Pod를 교체해도 `ad-0`은 `ad-config`, `ad-data`를, `postgres-0`은 `postgres-data`를 다시 마운트합니다. **두 StatefulSet 모두 복제본 수를 1로 유지하세요.** 복제본을 늘리거나 실행 중인 Pod를 강제로 삭제하면 두 Pod가 같은 데이터 파일을 열 수 있습니다.
 
-`ad-pods`와 `postgres-pods`는 각 Pod에 DNS 이름을 부여하는 헤드리스 Service입니다. 앱은 기존 `ad`와 `postgres` Service에 접속합니다. Samba가 도메인 컨트롤러를 계속 `DC`로 인식하도록 컨테이너의 호스트 이름은 `hostnameOverride`로 `dc`에 고정합니다.
+헤드리스 Service인 `ad-pods`와 `postgres-pods`는 각 Pod에 DNS 이름을 부여합니다. 앱은 기존 `ad`와 `postgres` Service에 접속합니다. Samba가 도메인 컨트롤러를 계속 `DC`로 인식하도록 `hostnameOverride`를 `dc`로 설정해 컨테이너의 호스트 이름을 고정합니다.
 
-기존에 AD나 PostgreSQL을 Deployment로 실행했다면 먼저 `./stop.sh`로 중지하세요. 이후 `./start.sh`에 원래 쓰던 기동 대상을 지정하면 기존 PVC를 그대로 사용합니다.
+이전 버전의 데이터를 보존하려면 [새 경로에 설치](../docs/setup.md#기존-실습-데이터를-보존하고-새-프로젝트로-시작하기)하세요. 기존 Deployment와 새 StatefulSet이 같은 데이터 볼륨을 열지 않도록 이전 환경을 먼저 중지합니다.
 
 ## 공유 키와 인증 정보
 
@@ -121,12 +124,12 @@ Samba는 POSIX ACL을 지원하는 스토리지가 필요합니다. PostgreSQL�
 
 ## 노드에 남은 경로
 
-앱에서 직접 마운트하는 `hostPath`는 아래 두 경로입니다. 파일을 건네기만 하는 용도에는 ConfigMap이나 Secret을 씁니다. 예를 들어 AD가 메모리 볼륨에 내보낸 키탭은 [시작 스크립트](../start.sh)가 표준 입력으로 전달해 `keycloak/keycloak-keytab` Secret에 저장합니다.
+앱은 아래 두 경로를 `hostPath`로 직접 마운트합니다. 소켓을 여는 확장 서버와 RLS는 각각 `initContainer`에서 디렉터리의 소유자를 `10001:10001`로, 권한을 `0750`으로 설정합니다. 파일만 전달할 때는 ConfigMap이나 Secret을 씁니다. 예를 들어 AD가 키탭을 메모리 볼륨에 내보내면 [시작 스크립트](../start.sh)가 키탭을 표준 입력으로 전달해 `keycloak/keycloak-keytab` Secret에 저장합니다.
 
 | 용도 | 경로 | 사용하는 워크로드 |
 | --- | --- | --- |
-| 확장 서버 유닉스 소켓 | `/var/lib/poc/eg-extension-socket` | Envoy Gateway 컨트롤러, 확장 서버, Toolbox |
-| 부하 실험의 실시간 상태 | `/var/lib/poc/metrics-data` | 모의 메트릭 서버, RLS, tests, Toolbox |
+| 확장 서버 유닉스 소켓 | `/var/lib/poc/eg-extension-socket` | Envoy Gateway 컨트롤러, 확장 서버 |
+| 부하 실험의 실시간 상태 | `/var/lib/poc/metrics-data` | 모의 메트릭 서버, RLS, tests |
 
 ## CRD와 Helm 릴리스
 
@@ -143,13 +146,13 @@ Samba는 POSIX ACL을 지원하는 스토리지가 필요합니다. PostgreSQL�
 ./poc helm list
 ```
 
-- [고정한 원본](upstream.yaml)에서 Gateway API v1.7.1의 실험 채널 CRD 14개와 검증 정책 2개와 Envoy Gateway v1.10.1의 CRD 8개를 각각 적용합니다. 각 명령은 해당 묶음이 `Established`가 될 때까지 기다립니다.
+- [고정한 원본](upstream.yaml)에서 Gateway API v1.7.1의 실험 채널 CRD 14개와 검증 정책 2개를 적용합니다. Envoy Gateway v1.10.1에서는 CRD 8개를 적용합니다. 각 명령은 해당 묶음의 CRD가 모두 `Established` 상태가 될 때까지 기다립니다.
 - [gateway-helm](../gateway/config/controller/values.yml)은 `crds.enabled: false`와 `--skip-crds`로 컨트롤러를 설치합니다. 실습을 시작하면 오류 확장을 연결합니다. 부하 시험이 포함된 묶음에는 [RLS 설정](../gateway/config/controller/values-limits.yml)도 적용합니다.
 - `./poc install cert-manager-crds`는 공식 릴리스 v1.22.0의 CRD 6개를 설치합니다. `./poc install cert-manager`는 [공식 Helm 차트](../cert-manager/config/values.yaml)를 설치하고 웹훅이 준비되면 [실습용 CA](../cert-manager/config/ca.yaml)를 만듭니다. EG만 단독으로 설치할 때는 두 단계를 생략할 수 있습니다.
 - `./poc install external-secrets-crds`는 공식 차트 3.0.0에서 Password 생성기에 필요한 CRD 3개를 추출해 설치합니다. `./poc install external-secrets`는 [네임스페이스 범위로 제한한 컨트롤러](../external-secrets/config/values.yaml)를 설치합니다.
 - `./poc up dashboards`는 [Headlamp 공식 차트](https://headlamp.dev/docs/latest/installation/in-cluster/#using-helm) 0.46.0을 설치합니다. Keycloak 주소를 클러스터 안에서 찾을 수 있도록 [차트 설정](../headlamp/config/values.yaml)에 Gateway의 IP를 추가합니다. 같은 릴리스에 포함된 [HTTPRoute](../gateway/config/observability/headlamp.yml)는 Service의 80번 포트를 거쳐 Pod의 4466번 포트로 연결됩니다. 차트 설정이나 이 경로를 수정했다면 `./poc install headlamp`로 다시 적용합니다.
 - `./poc up limits`는 사용자별 암호를 준비한 뒤 [Valkey 차트 1.1.1](../valkey/config/values.yaml)을 설치합니다. [접근 권한](../docs/poc-infra.md#valkey-영속화)은 차트의 `auth.aclUsers`에서 설정합니다. 설정을 다시 적용할 때는 `./poc install valkey`를 사용합니다. 데이터는 `poc-gateway`의 `valkey-data` PVC에 남습니다.
-- `./poc helm list`로 모든 릴리스를 확인합니다. 개별 릴리스는 `./poc helm status envoy-gateway -n envoygateway-system`, `./poc helm status headlamp -n headlamp`, `./poc helm status valkey -n poc-gateway`, `./poc helm status cert-manager -n cert-manager`, `./poc helm status external-secrets -n external-secrets`로 조회합니다.
+- `./poc helm list`는 모든 네임스페이스의 릴리스를 표시합니다. 개별 릴리스는 목록의 이름과 네임스페이스로 조회하세요. 예를 들어 `./poc helm status envoy-gateway -n envoygateway-system`을 실행합니다.
 
 컨트롤러 메트릭을 수동으로 조회할 수 있습니다. 컨트롤러, Envoy와 RLS의 Pod 템플릿에서 `prometheus.io/*` 어노테이션만 제거했습니다. cert-manager는 [Helm 후처리 플러그인](../cert-manager/config/helm-plugins/manual-metrics/plugin.yaml)으로 수집 어노테이션을 제거하고 리스너를 유지합니다. 호스트의 19001 포트는 Envoy 관리용입니다.
 
@@ -162,7 +165,7 @@ Samba는 POSIX ACL을 지원하는 스토리지가 필요합니다. PostgreSQL�
 
 [이미지 빌드 워크플로](../.github/workflows/build-image.yml)는 [빌드 입력](../scripts/k8s/images.py)이 바뀐 서비스만 빌드합니다. 수동으로 실행하면 8종을 모두 빌드합니다. Linux AMD64와 ARM64 러너에서 각각 만든 이미지를 하나의 OCI 인덱스로 묶어 `ghcr.io/<소유자>/<저장소>/<서비스>:<커밋>`으로 게시합니다. 예를 들어 `ghcr.io/hsw0/various-infra-poc/envoygateway-extension`은 Gateway 오류 응답을 처리하는 확장 서버입니다. Grouper 웹과 워커는 `grouper`를, Toolbox와 테스트 Pod는 `toolbox`를 함께 사용합니다.
 
-배포할 때는 [잠금 파일](images.lock.json)에 적힌 인덱스 다이제스트로 노드에 맞는 이미지를 내려받습니다. 게시 후에는 두 아키텍처의 새 러너에서 모두 로그인 없이 받을 수 있는지 확인합니다. 포크에서 처음 게시하면 패키지별 공개 범위를 확인하세요.
+배포할 때는 [잠금 파일](images.lock.json)에 적힌 인덱스 다이제스트로 노드에 맞는 이미지를 내려받습니다. 게시 후에는 워크플로가 두 아키텍처의 새 러너에서 각각 로그인 없이 이미지를 받을 수 있는지 확인합니다. 포크에서 처음 게시하면 패키지별 공개 범위를 확인하세요.
 
 ```sh
 gh run list --workflow build-image.yml --branch "$(git branch --show-current)" --json databaseId,conclusion
@@ -171,7 +174,7 @@ git diff -- k8s/images.lock.json
 ./start.sh all
 ```
 
-빌드에 성공하고 `k8s-images` 산출물이 남아 있는 실행의 `databaseId`를 `RUN_ID`로 지정하세요. `./poc images`는 GitHub CLI로 산출물을 받은 뒤 실행 결과와 소스 커밋, 현재 체크아웃의 빌드 입력을 확인하고 잠금 파일을 교체합니다. ZIP을 직접 받았다면 `./poc images "$RUN_ID" --archive k8s-images.zip`을 실행하세요. GitHub가 기록한 SHA-256과 파일을 대조합니다. 잠금 파일의 변경 내용을 검토한 뒤 커밋하세요. 액션 버전을 수정했다면 [공식 확장](https://gh.io/actions-lockfile)으로 `gh actions-lock`과 `gh actions-lock --verify`를 실행합니다.
+빌드가 성공하고 `k8s-images` 산출물이 남아 있는 실행을 고르세요. 목록에서 `databaseId`를 복사해 `RUN_ID`에 넣습니다. `./poc images`는 먼저 워크플로 결과와 소스 커밋을 조회합니다. 이어 GitHub CLI로 산출물을 받아 현재 체크아웃의 빌드 입력과 대조한 뒤 잠금 파일을 교체합니다. ZIP을 직접 받았다면 `./poc images "$RUN_ID" --archive k8s-images.zip`을 실행하세요. 이 명령은 ZIP 파일의 해시를 GitHub가 기록한 SHA-256 값과 대조합니다. 잠금 파일의 변경 내용을 검토한 뒤 커밋하세요. 액션 버전을 수정했다면 [공식 확장](https://gh.io/actions-lockfile)으로 `gh actions-lock`과 `gh actions-lock --verify`를 실행합니다.
 
 Docker Buildx로 직접 빌드하려면 `POC_IMAGES=local ./start.sh backstage`처럼 서비스 묶음을 지정합니다. [kind 빌드 스크립트](../scripts/kind/build.py)는 노드의 CPU 아키텍처에 맞춰 빌드한 뒤 Buildx 출력을 노드의 이미지 저장소로 전달합니다. 해당 묶음의 로컬 이미지가 이미 있다면 `./poc build eg-extension`으로 바꾼 이미지만 다시 빌드하고 `POC_PREBUILT=1 ./start.sh backstage`로 재사용할 수 있습니다. 환경 변수를 생략하면 잠금 파일에 지정된 이미지를 사용합니다.
 
@@ -196,5 +199,5 @@ Docker Buildx로 직접 빌드하려면 `POC_IMAGES=local ./start.sh backstage`�
 ./poc kubectl get gateway,httproute,envoyproxy -A
 ./poc kubectl get deploy,statefulset,certificate -A
 ./poc kubectl get clustertrustbundles
-./poc kubectl get pvc -A -l app.kubernetes.io/part-of=infra-poc
+./poc kubectl get pvc -A
 ```

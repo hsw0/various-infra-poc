@@ -3,9 +3,9 @@
 set -euo pipefail
 umask 077
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
-dest="$PWD/local/codex-cloud/http3/bin"
+dest="$PWD/.local/codex-cloud/http3/bin"
 mkdir -p "$dest"
-build_dir=$(mktemp -d "$PWD/local/codex-cloud/.curl.XXXXXXXX")
+build_dir=$(mktemp -d "$PWD/.local/codex-cloud/.curl.XXXXXXXX")
 trap 'rm -rf -- "$build_dir"' EXIT
 cd "$build_dir"
 prefix="$build_dir/prefix"

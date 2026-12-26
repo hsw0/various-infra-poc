@@ -4,6 +4,11 @@ umask 077
 cd /opt/poc
 state=/var/lib/poc
 root=$state/credentials
+case ${1:-} in
+  '') catalog_only=false ;;
+  --catalog-only) catalog_only=true ;;
+  *) echo 'Usage: poc-init [--catalog-only]' >&2; exit 2 ;;
+esac
 exec 9>"$state/init.lock"
 flock 9
 read_password() {
@@ -55,7 +60,9 @@ if [[ ${POC_VAULTWARDEN:-false} == true && ! -f $root/vaultwarden.env ]]; then
   printf 'VAULTWARDEN_DB_PASSWORD=%s\n' "$vaultwarden_db" >"$root/.vaultwarden.env.tmp"
   mv "$root/.vaultwarden.env.tmp" "$root/vaultwarden.env"
 fi
-(cd /poc && /poc/.venv/bin/python -m bootstrap.roster)
+if ! $catalog_only; then
+  (cd /poc && /poc/.venv/bin/python -m bootstrap.roster)
+fi
 # Only the bootstrap process sees all the shared keys. Stage individual files on tmpfs.
 files=$(mktemp -d /tmp/poc-init.XXXXXXXX)
 trap 'rm -rf "$files"' EXIT
@@ -72,7 +79,11 @@ jq -erj '.data.users | @base64d | select(length > 0)' <<<"$smtp" >"$files/users"
 unset smtp
 (cd /poc && /poc/.venv/bin/python -m bootstrap.scim "$files/grouper")
 
-publish tests secret generic client-keys --from-file="$root/demo-accounts" --from-file="$state/kube/jwt.pem"
+if ! $catalog_only; then
+  publish tests secret generic client-keys --from-file="$root/demo-accounts" --from-file="$state/kube/jwt.pem"
+  publish mailpit secret generic smtp --from-file="$files/users"
+  publish portal secret generic backstage-oidc --from-file="$files/backstage-oidc"
+fi
 
 # Copy only the active catalog's Gateway clients into Keycloak's file vault.
 application_clients=$(jq -r '.requests[] | .client // empty | select(. != "rabbitmq")' "$state/kube/permissions.json")
@@ -90,10 +101,10 @@ install -m 0600 "$root/keycloak-ldap" "$files/keycloak/world_keycloak-ldap"
 install -m 0600 "$files/grouper-oidc" "$files/keycloak/world_grouper-oidc"
 install -m 0600 "$files/backstage-oidc" "$files/keycloak/world_backstage-oidc"
 publish keycloak secret generic keycloak-vault --from-file="$files/keycloak"
-publish keycloak configmap keycloak-catalog --from-file="$state/kube/applications.yaml"
+# The approved catalog is generated on startup, including after a manual ConfigMap edit.
+kubectl -n keycloak create configmap keycloak-catalog --from-file="$state/kube/applications.yaml" \
+  --dry-run=client -o json | kubectl apply --server-side --force-conflicts -f -
 
-publish mailpit secret generic smtp --from-file="$files/users"
-publish portal secret generic backstage-oidc --from-file="$files/backstage-oidc"
 publish portal configmap backstage-catalog --from-file=people.yaml="$root/backstage-people.yaml" \
   --from-file="$state/kube/components.yaml"
 

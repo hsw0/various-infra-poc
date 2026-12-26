@@ -70,10 +70,6 @@ spec:
               mountPath: /run/configmaps/kubeconfig.yaml
               subPath: kubeconfig.yaml
               readOnly: true
-            - name: eg-extension
-              mountPath: /eg-extension
-            - name: metrics
-              mountPath: /metrics
             - name: tmp
               mountPath: /tmp
             - name: run
@@ -298,14 +294,6 @@ spec:
             items:
               - key: kubeconfig.yaml
                 path: kubeconfig.yaml
-        - name: eg-extension
-          hostPath:
-            path: /var/lib/poc/eg-extension-socket
-            type: DirectoryOrCreate
-        - name: metrics
-          hostPath:
-            path: /var/lib/poc/metrics-data
-            type: DirectoryOrCreate
         - name: tmp
           emptyDir:
             medium: Memory

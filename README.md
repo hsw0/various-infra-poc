@@ -1,8 +1,12 @@
 # IT 스타트업 인프라 스타터킷
 
-신입 직원은 입사 첫날부터 Slack을 씁니다. 디자인을 구현할 때는 Figma Dev 좌석을 신청하고 장애를 조사할 때는 AWS 운영 환경을 조회할 권한만 받습니다. 로컬에 실습 환경을 띄우면 **Backstage**에서 직원과 승인자 역할을 번갈아 맡아 권한 신청부터 반납까지 해 볼 수 있습니다. 승인 후에 앱이 열리는지, 반납 후에는 접근이 차단되는지도 확인할 수 있습니다.
+신입 직원은 입사 첫날부터 Slack을 씁니다. 디자인을 구현할 때는 Figma Dev 좌석을 신청하고 장애를 조사할 때는 AWS 운영 환경을 조회할 권한만 받습니다.
 
-[설치와 로그인](docs/setup.md) · [📷 화면으로 따라 하기](docs/walkthrough.md) · [직원 포털 사용법](docs/portal.md) · [권한과 승인자 관리](docs/workflows.md) · [자동 테스트](docs/testing.md)
+로컬에서 **Backstage**를 열고 직원과 승인자 역할을 번갈아 맡아 보세요. 권한을 신청하고 승인한 뒤 앱이 열리는지, 반납하면 다시 접근이 차단되는지 확인하는 실습입니다.
+
+**Samba AD, Keycloak, Grouper 7, Backstage, Envoy Gateway**는 직접 실행합니다. 외부 서비스는 로컬 SCIM 서버와 PostgreSQL 원장으로 재현하므로 기본 설정에서는 실제 SaaS 계정이나 청구액이 바뀌지 않습니다.
+
+[설치와 로그인](docs/setup.md) · [화면으로 따라 하기](docs/walkthrough.md) · [직원 포털 사용법](docs/portal.md) · [권한과 승인자 관리](docs/workflows.md) · [자동 테스트](docs/testing.md)
 
 <img src="docs/images/employee-portal.png" width="1420" alt="김민지의 업무 도구 화면. 서비스별 좌석과 권한, 자동 등록된 Slack 계정, 사내 앱 신청을 한곳에서 확인할 수 있습니다.">
 
@@ -10,7 +14,7 @@
 
 [신청자와 승인자의 화면을 나란히 보기](docs/walkthrough.md#경영-지표-열람)
 
-Mac이나 Linux PC에 [kind](https://kind.sigs.k8s.io/)와 Docker 또는 Podman을 설치하고 [설치 조건](docs/setup.md)을 확인하세요. 저장소 루트에서 아래 명령을 실행하면 이 디렉터리 전용 kind 클러스터를 만들고 GitHub Actions에서 빌드한 [이미지](k8s/images.lock.json)를 내려받습니다. Apple Silicon Mac에서는 ARM64 이미지가 자동으로 선택됩니다. 배포 설정은 [Kubernetes 매니페스트와 Helm values](k8s/README.md)에서 관리합니다.
+Mac이나 Linux PC에 [kind](https://kind.sigs.k8s.io/), Docker 또는 Podman, Git, Python 3.11 이상을 준비하세요. [설치 조건](docs/setup.md#첫-실행)을 확인한 뒤 저장소 루트에서 아래 명령을 실행합니다.
 
 **이전 실습 볼륨은 호환되지 않습니다.** 누구나 데모 계정을 선택해 승인자로 로그인할 수 있습니다. Alice와 Bob은 Headlamp에서 모든 네임스페이스의 Secret 값까지 볼 수 있으니 실습 포트를 외부에 공개하지 마세요.
 
@@ -18,14 +22,16 @@ Mac이나 Linux PC에 [kind](https://kind.sigs.k8s.io/)와 Docker 또는 Podman�
 ./start.sh backstage
 ```
 
-`Ready: backstage`가 표시되고 명령이 끝나면 신청자용과 승인자용으로 브라우저 프로필을 하나씩 준비하세요. 두 프로필에 각각 [실습용 CA를 등록](docs/setup.md#로컬-계정과-tls)한 뒤 [업무 도구](https://backstage.poc.localhost:8443/grouper)를 열고 **데모 계정으로 로그인**을 선택하세요.
+처음 실행하면 이 디렉터리 전용 kind 클러스터를 만들고 GitHub Actions에서 빌드한 [이미지](k8s/images.lock.json)를 내려받습니다. Apple Silicon Mac에서는 ARM64 이미지를 자동으로 선택합니다.
+
+마지막 줄이 `Ready:`로 시작하고 `(backstage)`로 끝나면 포털이 준비된 것입니다. 신청자와 승인자가 로그인 세션을 공유하지 않도록 브라우저 프로필 두 개를 준비하세요. 각 프로필에 [실습용 CA를 등록](docs/setup.md#로컬-계정과-tls)한 뒤 [업무 도구](https://backstage.poc.localhost:8443/grouper)를 열고 **데모 계정으로 로그인**을 선택하세요.
 
 1. **Alice · 신청자**가 **경영 지표 열람 → 신청**을 누릅니다. “월요일 회의에서 지난달 매출과 제품 이용률을 공유합니다.”라고 적고 보냅니다.
 2. **Bob · 승인자**가 다른 프로필의 [승인함](https://backstage.poc.localhost:8443/approvals)에서 신청자와 사유를 확인한 뒤 **승인 → 승인하기**를 누릅니다.
 3. Alice가 [내 신청](https://backstage.poc.localhost:8443/my-requests)에서 **사용 중**을 확인하고 [보고서 앱](https://reporting.poc.localhost:8443/)을 엽니다. 화면에 `alice`와 `reporting`이 보이면 성공입니다.
 4. Alice가 업무 도구에서 **반납 → 권한 반납**을 선택합니다. 반납 처리가 끝나면 보고서 앱에서 로그아웃한 뒤 다시 접속해 접근이 거부되는지 확인하세요.
 
-실습이 끝나면 `./stop.sh`로 kind 노드를 중지하세요. 같은 디렉터리에서 `./start.sh backstage`를 다시 실행하면 계정과 신청 이력이 그대로 남아 있습니다. **클러스터를 삭제하면 이 데이터도 사라집니다.** 다음에 시작할 때는 [실습에 필요한 서비스 묶음](docs/setup.md#서비스-묶음)을 고를 수 있습니다.
+실습이 끝나면 `./stop.sh`로 kind 노드를 중지하세요. 같은 디렉터리에서 `./start.sh backstage`를 다시 실행하면 기존 계정과 신청 이력을 그대로 쓸 수 있습니다. **클러스터를 삭제하면 이 데이터도 사라집니다.** 다음에 시작할 때는 [실습에 필요한 서비스 묶음](docs/setup.md#서비스-묶음)을 고를 수 있습니다.
 
 ## 어떤 동작을 확인할 수 있나요?
 
@@ -38,8 +44,6 @@ Mac이나 Linux PC에 [kind](https://kind.sigs.k8s.io/)와 Docker 또는 Podman�
 | [AWS 업무 권한](docs/workflows.md#aws-개발운영비용-권한-나누기) | 개발 환경 관리·운영 환경 조회·비용 분석은 각각 담당자가 다릅니다. 마지막 권한을 반납한 뒤 재신청해도 사용자 ID가 유지됩니다. |
 | [사내 앱 로그인](docs/oidc.md) | VPN, Reporting, DataResearch에서 승인 전후로 로그인 결과가 어떻게 달라지는지 확인합니다. 각 앱에는 로그인한 사용자와 클라이언트 ID, 로그아웃 버튼이 표시됩니다. |
 
-이 환경에서는 **Samba AD, Keycloak, Grouper 7, Backstage, Envoy Gateway**가 실제로 동작합니다. 외부 서비스는 로컬 SCIM 서버와 PostgreSQL 원장으로 재현합니다. 기본 설정에서 실제 SaaS 계정이나 청구액은 바뀌지 않습니다.
-
 ## 개별 실습
 
 - [Vaultwarden](vaultwarden/README.md)에서 테스트 계정으로 금고를 만들고 재시작 후 데이터를 확인할 수 있습니다.
@@ -51,6 +55,7 @@ Mac이나 Linux PC에 [kind](https://kind.sigs.k8s.io/)와 Docker 또는 Podman�
 
 | 목적 | 안내 |
 | --- | --- |
+| 배포 파일과 설정 변경 | [Kubernetes 매니페스트와 Helm values](k8s/README.md) · [설정 반영 방법](docs/setup.md#설정을-바꾼-뒤-반영하기) |
 | 전체 설계와 선택 근거 | [아키텍처 결정 기록 11편](docs/adr/README.md) |
 | 직원과 조직 관리 | [도메인 설계](docs/domain.md) · [서비스 계정 권한 위임](docs/ad-delegation.md) · [PC 가입과 복구](docs/domain-join.md) |
 | 계정 식별자와 이름 변경 | [AD 사용자와 그룹의 Consistency GUID](docs/ad-identity.md) · [SID·GUID와 외부 계정 조회](docs/grouper.md) · [Keycloak의 로그인 식별자](keycloak/immutable-id.md) |

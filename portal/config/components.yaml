@@ -1,10 +1,7 @@
 # Backstage에 표시할 앱 정보입니다. owner에는 앱을 유지보수하는 팀을 적습니다.
-# icon에는 아이콘 키를, url에는 권한이 반영된 사용자에게 제공할 HTTPS 주소를 적습니다.
+# icon에는 아이콘 키를 적습니다. url에는 권한을 받은 사용자가 접속할 HTTPS 주소를 적습니다.
 # AccessPolicy의 targetRef.name은 앱의 metadata.name을 가리킵니다. 사내 앱에서는 이 값을 OIDC 클라이언트 ID로도 씁니다.
-# SCIM 속성 중 id, userName, externalId, active는 별도로 지정하지 않아도 수집합니다.
-# scim.attributes에는 추가로 표시할 항목을 적습니다. 중첩 속성은 JSON Pointer로 지정합니다.
-# 새 서비스를 등록할 때 scim.workspace를 생략하면 서비스 이름을 기준으로 로컬 워크스페이스의 UUID를 생성합니다.
-# 기존 워크스페이스를 계속 쓰려면 등록된 UUID를 유지하세요.
+# 서비스별 SCIM 주소와 동기화할 속성은 scim-connections.yaml에서 설정합니다.
 apiVersion: portal.syscall.io/v1alpha1
 kind: Component
 metadata:
@@ -154,7 +151,7 @@ spec:
   owner: employees
   description: 실습 계정에 로그인 항목과 보안 메모를 저장합니다.
   icon: database
-  url: 'https://vaultwarden.poc.localhost:8443/#/sso?identifier=vaultwarden'
+  url: 'https://vaultwarden.poc.localhost:8443/#/sso?identifier=00000000-01DC-01DC-01DC-000000000000'
   keywords: [금고, 비밀번호, Bitwarden]
 ---
 apiVersion: portal.syscall.io/v1alpha1

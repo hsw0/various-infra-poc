@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"io"
 	"log"
 	"math/rand"
@@ -73,6 +74,9 @@ func main() {
 		pool := radix.PoolConfig{Dialer: radix.Dialer{
 			AuthUser: "quota", AuthPass: strings.TrimSpace(string(password)),
 		}}
+		if s.RedisTls {
+			pool.Dialer.NetDialer = &tls.Dialer{Config: s.RedisTlsConfig}
+		}
 		client, err := pool.New(ctx, "tcp", addr)
 		if err != nil {
 			log.Fatalf("connect quota store: %v", err)

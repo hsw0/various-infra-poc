@@ -6,7 +6,6 @@ metadata:
   labels:
     app.kubernetes.io/part-of: infra-poc
 spec:
-  publishNotReadyAddresses: true
   selector:
     app.kubernetes.io/name: keycloak
   ports:

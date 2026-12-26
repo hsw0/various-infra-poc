@@ -101,13 +101,14 @@ case "$1" in
   catalog-pending)
     if [[ -s /var/lib/poc/kube/candidate/permissions.json ]]; then echo true; else echo false; fi
     ;;
+  scim-directory-revision) sha256sum "$root/scim-directories.json" ;;
   valkey-admin|valkey-default|valkey-fault|valkey-rls|valkey-quota)
     user=${1#valkey-}
     VALKEYCLI_AUTH=$(kubectl -n external-secrets get secret/runtime-keys -o "jsonpath={.data.$1}" | base64 -d)
     test -n "$VALKEYCLI_AUTH"
     shift
     export VALKEYCLI_AUTH
-    exec valkey-cli -h valkey.poc-gateway.svc.cluster.local --user "$user" "$@"
+    exec valkey-cli --tls --cacert "$trust/gateway.pem" -h valkey.poc-gateway.svc.cluster.local --user "$user" "$@"
     ;;
   gateway-cert) kubectl -n poc-gateway get secret/cert-1 -o 'jsonpath={.data.tls\.crt}' | base64 -d ;;
   verify-issuers)

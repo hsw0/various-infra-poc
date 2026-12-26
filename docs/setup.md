@@ -1,6 +1,6 @@
 # 직원 포털 설치와 운영
 
-직원이 Backstage에서 업무 도구를 신청하고 담당자가 승인할 수 있도록 포털을 설치합니다. 로그인한 뒤 [첫 신청 실습](../README.md#경영-지표-열람을-신청하고-승인해-보세요)과 [직원 포털 사용법](portal.md)을 따라 하세요. 대시보드와 PC의 도메인 가입은 나중에 추가할 수 있습니다.
+포털을 설치하면 직원은 Backstage에서 업무 도구를 신청하고 담당자는 신청을 승인할 수 있습니다. 로그인한 뒤 [첫 신청 실습](../README.md#경영-지표-열람을-신청하고-승인해-보세요)을 따라 해 보세요. 다른 업무는 [직원 포털 사용법](portal.md)에서 확인할 수 있습니다. 대시보드와 PC 도메인 가입은 선택 사항입니다.
 
 **개인 실습 환경에서만 실행하세요.** 데모 로그인 화면에서 직원을 고르면 암호 없이 신청자나 승인자로 로그인할 수 있습니다. Alice와 Bob은 Headlamp에서 클러스터의 모든 Secret 값을 읽을 수 있습니다. 실습 포트를 외부에 공개하거나 실제 서비스의 비밀값을 저장하지 마세요. ChatGPT Enterprise, Figma, AWS 권한은 로컬에서 시험하므로 실제 서비스 계정이나 결제 정보가 필요 없습니다.
 
@@ -11,9 +11,9 @@ Mac이나 Linux PC에서 [kind v0.33.0](https://kind.sigs.k8s.io/docs/user/quick
 - **Mac**에서는 [Docker Desktop](https://docs.docker.com/desktop/setup/install/mac-install/)이나 [Podman 머신](https://docs.podman.io/en/latest/markdown/podman-machine-start.1.html)을 시작하고 가상 머신에서 저장소 경로를 읽을 수 있는지 확인하세요. Homebrew를 쓴다면 `brew install kind python`으로 나머지 도구를 준비할 수 있습니다. Apple Silicon에서는 Linux ARM64 이미지를 그대로 실행하므로 Rosetta 설정이 필요 없습니다.
 - **Linux**에서는 [Docker Engine](https://docs.docker.com/engine/install/)이나 Podman과 Bash, tar, curl, sha256sum을 사용합니다. AMD64와 ARM64를 지원합니다.
 
-`docker`가 Podman 호환 명령이거나 Podman만 설치했다면 실행기가 Podman을 선택합니다. 두 도구가 모두 설치된 환경에서 Podman을 쓰려면 같은 셸에서 `export KIND_EXPERIMENTAL_PROVIDER=podman`을 먼저 실행하세요. 시작과 중지에는 같은 도구를 사용하세요.
+Podman만 설치했거나 `docker`가 Podman 호환 명령이면 실행기가 Podman을 선택합니다. 두 도구가 모두 설치된 환경에서 Podman을 쓰려면 같은 셸에서 `export KIND_EXPERIMENTAL_PROVIDER=podman`을 먼저 실행하세요. 중지할 때도 시작할 때와 같은 도구를 사용하세요.
 
-저장소 루트에서 다음 명령을 실행하세요. 실행기는 현재 Python과 저장소의 `.venv`에서 PyYAML을 찾습니다. 둘 다 없으면 첫 실행 때 `local/kind/venv`에 설치합니다. 이후에는 가상 환경을 직접 활성화할 필요가 없습니다. Debian이나 Ubuntu에서 가상 환경을 만들 수 없다는 메시지가 나오면 `python3-venv`를 설치하세요.
+저장소 루트에서 다음 명령을 실행하세요. 실행기는 현재 Python 환경과 저장소의 `.venv`에서 PyYAML을 찾습니다. 두 곳 모두에 PyYAML이 없으면 첫 실행 때 `.local/kind/venv`에 설치합니다. 이후에는 가상 환경을 직접 활성화할 필요가 없습니다. Debian이나 Ubuntu에서 가상 환경을 만들 수 없다는 메시지가 나오면 `python3-venv`를 설치하세요.
 
 ```sh
 kind version
@@ -22,34 +22,36 @@ kind version
 
 기존 kind 클러스터나 현재 `KUBECONFIG`는 그대로 둡니다. 처음 실행하면 [kind 설정](../k8s/kind.yaml)에 지정한 공식 노드 이미지로 Kubernetes v1.37.0 클러스터를 만듭니다. 앱은 노드가 [잠금 파일](../k8s/images.lock.json)에 적힌 다이제스트로 내려받습니다. GitHub 로그인이나 로컬 빌드는 필요 없습니다. `Ready: backstage`가 표시된 뒤에도 CA 저장과 배포 검사가 남아 있으니 명령이 끝날 때까지 기다리세요.
 
-[실행기](../poc)는 클러스터 관리자 설정을 `local/kind/kubeconfig`에 저장하고 사용자 계정의 기본 kubeconfig는 변경하지 않습니다. 이 파일과 `.local/`의 실습 암호는 공유하지 마세요. `./poc kubectl get pods -A`로 현재 실습 노드만 조회할 수 있습니다. 별도 클러스터에 설치하려면 [Kubernetes 환경별 점검 항목](kubernetes.md#로컬-클러스터에서-확인할-항목)을 참고하세요.
+[실행기](../poc)는 클러스터 관리자 설정을 `.local/kind/kubeconfig`에 저장하고 사용자 계정의 기본 kubeconfig는 변경하지 않습니다. 이 파일과 `.local/`의 실습 암호는 공유하지 마세요. `./poc kubectl get pods -A`로 현재 실습 노드만 조회할 수 있습니다. 별도 클러스터에 설치하려면 [Kubernetes 환경별 점검 항목](kubernetes.md#로컬-클러스터에서-확인할-항목)을 참고하세요.
+
+기존 `local/`의 `kind` 또는 `codex-cloud` 디렉터리는 `.local/`에 같은 이름이 없을 때 옮길 수 있습니다. 이전 경로를 마운트한 노드를 계속 쓸 경우, 빈 `local/`을 제거한 뒤 `ln -s .local local`로 기존 마운트 경로를 연결하세요. 새 노드는 `.local/`을 직접 마운트합니다.
 
 ### 기존 실습 데이터를 보존하고 새 프로젝트로 시작하기
 
-**이전 버전의 볼륨은 지원하지 않습니다.** 기존 환경은 그 버전의 실행기로 중지하고, 별도 디렉터리에 새 버전을 체크아웃해 시작하세요. 새 클러스터에서 만든 CA를 브라우저에 등록해야 합니다.
+**이전 버전의 볼륨은 지원하지 않습니다.** 원래 디렉터리에서 이전 버전의 `./stop.sh`를 실행한 뒤 다른 디렉터리에 새 버전을 체크아웃하세요. 새 클러스터에서 만든 CA를 브라우저에 등록해야 합니다.
 
-노드 이름은 저장소 절대 경로로 정합니다. 같은 경로에서 다시 시작하면 기존 계정과 신청 이력을 그대로 사용합니다. 새 실습을 시작할 때도 원래 노드를 `./stop.sh`로 중지한 뒤 다른 디렉터리에서 실행하면 두 환경을 따로 보관할 수 있습니다. 두 노드는 호스트의 같은 포트(8443/TCP·UDP, 19000/TCP, 19001/TCP)를 쓰므로 동시에 실행할 수 없습니다.
+노드 이름은 저장소의 절대 경로로 정합니다. 같은 버전을 같은 경로에서 다시 시작하면 계정과 신청 이력이 유지됩니다. 디렉터리가 달라도 두 노드는 호스트의 같은 포트(8443/TCP·UDP, 19000/TCP, 19001/TCP)를 쓰므로 동시에 실행할 수 없습니다.
 
 ## 로컬 계정과 TLS
 
-1. 시작 명령이 끝나면 CA 인증서 파일 `local/kind/ca.pem`이 생겼는지 확인합니다. 서버 키와 계정 암호는 브라우저로 옮기지 마세요.
-2. **테스트용 브라우저 프로필**에서만 위 파일을 신뢰할 인증 기관으로 등록한 뒤 [업무 도구](https://backstage.poc.localhost:8443/grouper)를 엽니다.
+1. 시작 명령이 끝나면 CA 인증서 파일 `.local/kind/ca.pem`이 생겼는지 확인합니다. 서버 키와 계정 암호는 브라우저로 옮기지 마세요.
+2. **테스트용 브라우저 프로필**에서만 CA 인증서를 신뢰할 인증 기관으로 등록한 뒤 [업무 도구](https://backstage.poc.localhost:8443/grouper)를 엽니다.
 3. Keycloak에서 **데모 계정으로 로그인 → Alice · 신청자**를 선택합니다. 승인까지 실습하려면 쿠키를 공유하지 않는 별도 브라우저 프로필에도 같은 CA를 등록하세요. 두 번째 프로필에서 같은 페이지를 열고 **Bob · 승인자**를 선택합니다.
 4. [신청과 승인](workflows.md)을 마친 뒤 [라이선스 내역](licenses.md)이나 [SCIM 동기화 결과](scim.md)를 확인합니다. 유료 서비스의 실제 좌석이나 AWS 계정은 바뀌지 않습니다.
 
-직원 계정으로 직접 로그인하려면 Keycloak의 첫 화면에 로그인 이름이나 이메일을, 다음 화면에 AD 암호를 입력하세요. 다른 사람으로 로그인하려는데 이전 화면으로 바로 돌아오면 기존 SSO 세션이 남아 있는지 확인합니다.
+직원 계정으로 직접 로그인하려면 Keycloak 첫 화면에서 로그인 이름이나 이메일을 입력하세요. 다음 화면에서는 AD 암호를 입력합니다. 다른 사람으로 로그인하려는데 이전 화면으로 바로 돌아오면 기존 SSO 세션이 남아 있는지 확인합니다.
 
-각 계정의 로그인 이름과 실습 암호는 `.local/demo-accounts`의 같은 행에 있습니다.
+`.local/demo-accounts`에는 계정마다 로그인 이름과 실습 암호가 한 행에 적혀 있습니다.
 
 | 로그인 이름 | 사용자 | 용도 |
 | --- | --- | --- |
-| 직원·외주 이메일 | Alice, Bob, 직원과 외주 인력 | 외주 계정인 윤서진으로 [개인 계정](https://sso.poc.localhost:8443/)에 로그인할 수 있지만 Grouper에 접속하면 403을 받습니다. |
+| 직원·외주 이메일 | Alice, Bob, 직원과 외주 인력 | 윤서진의 외주 계정으로 [개인 계정](https://sso.poc.localhost:8443/)에 로그인할 수 있지만 Grouper에 접속하면 403을 받습니다. |
 | `admin@example.org` | AD 관리자 | Grouper, [SCIM 관리 화면](https://scim.poc.localhost:8443/), [world 관리 콘솔](https://sso-admin.poc.localhost:8443/admin/world/console/)에 로그인합니다. |
 | `poc-admin` | Keycloak 관리자 | [master 관리 콘솔](https://sso-admin.poc.localhost:8443/)에서 realm을 관리합니다. |
 
-`admin@example.org`에는 실습 서비스의 기본 접근 권한과 라이선스 운영 권한이 있습니다. 사용자별 유료 좌석은 서비스의 좌석 배정 절차로 관리합니다.
+`admin@example.org`에는 실습 서비스의 기본 접근 권한과 라이선스 운영 권한이 있습니다. 사용자별 유료 좌석은 서비스의 좌석 배정 절차에 따라 관리합니다.
 
-`.local/`에는 실습용 암호가 있습니다. 폴더 전체나 터미널 출력을 공유하지 마세요. 일반적인 신청과 승인에는 관리자 암호가 필요 없습니다.
+**`.local/`을 공유하지 마세요.** 이 폴더에는 실습용 암호와 클러스터 관리자 설정이 들어 있습니다. 일반적인 신청과 승인에는 관리자 암호가 필요 없습니다.
 
 ## 서비스 묶음
 
@@ -95,13 +97,24 @@ kind version
 
 | 멈춘 단계 | 확인할 곳 |
 | --- | --- |
-| `[node]` · `[pull]` · `[build]` | 시작 로그의 `[kind] Using`을 확인한 뒤 `docker ps -a` 또는 `podman ps -a`로 노드 상태를 확인합니다. [이미지와 디스크 사용량](poc-infra.md#빌드가-느리거나-공간이-부족할-때)도 살펴보세요. |
-| `[init]` | Toolbox, CRD 설치 결과, API 권한과 포털 정책을 확인합니다. `cluster` 모드의 첫 실행에는 미리 게시한 카탈로그가 필요합니다. |
+| `[node]` · `[pull]` · `[build]` | 시작 로그에서 `[kind] Using`을 찾은 뒤 `docker ps -a` 또는 `podman ps -a`로 노드 상태를 확인합니다. [이미지와 디스크 사용량](poc-infra.md#빌드가-느리거나-공간이-부족할-때)도 살펴보세요. |
+| `[init]` | Toolbox 상태와 CRD 설치 결과, API 권한과 포털 정책을 확인합니다. `cluster` 모드로 처음 실행할 때는 미리 게시한 카탈로그가 필요합니다. |
 | `[core]` · `[limits]` | [Gateway 준비 상태](poc-infra.md#gateway-준비-상태)와 [메트릭 API](poc-infra.md#podmetrics)를 확인합니다. |
 | `[ad]` · `[database]` | AD와 PostgreSQL Pod의 로그, 인증서와 DB 초기화 결과를 확인합니다. |
-| `[identity]` | [예약된 AD 식별자 작업](ad-identity.md#실행-결과와-조치)과 `./poc kubectl -n grouper logs deploy/grouper-worker --tail=60`을 확인합니다. |
+| `[identity]` | [예약된 AD 식별자 작업](ad-identity.md#실행-결과와-조치)을 확인하고 `./poc kubectl -n grouper logs deploy/grouper-worker --tail=60`으로 워커 로그를 조회합니다. |
 | `[sso]` | `./poc exec toolbox poc-runtime verify-issuers`로 두 호스트의 발급자 주소를 점검합니다. |
 | `[grouper]` · `[seed]` · `[worker]` | Grouper 로그와 시작 스크립트의 오류를 함께 확인합니다. [권한 정책](workflows.md) 검증이 실패하면 기존 카탈로그가 유지됩니다. |
+
+### Podman에서 프로세스를 만들 수 없을 때
+
+kind 노드 안의 모든 Pod와 스레드는 Podman의 PID 한도를 공유합니다. 기본 한도 2,048개에 도달하면 Samba의 `failure in tfork`, runc의 `Resource temporarily unavailable`, Go의 `newosproc` 오류가 발생할 수 있습니다. 기동할 때 이 프로젝트의 노드에만 [`podman update --pids-limit`](https://docs.podman.io/en/latest/markdown/podman-update.1.html)을 적용해 한도를 8,192개로 올립니다. 이미 더 큰 값이나 무제한으로 설정했다면 그대로 유지합니다.
+
+```sh
+node=$(./poc kubectl get node -o jsonpath='{.items[0].metadata.name}')
+podman exec "$node" sh -c 'cd /sys/fs/cgroup && cat pids.current pids.max pids.events'
+```
+
+현재 사용량, 상한, 한도에 도달한 횟수가 차례로 출력됩니다. 상한을 높인 뒤에도 누계는 남으므로 오류가 날 때 `max` 값이 늘어나는지 확인하세요.
 
 ### Backstage가 열리지 않을 때
 
@@ -111,7 +124,7 @@ kind version
 ./poc exec toolbox poc-runtime wait-grouper
 ```
 
-첫 명령으로 Backstage 로그에서 DB 연결과 플러그인 초기화에 실패한 기록을 찾습니다. [업무 도구 목록](poc-infra.md#업무-도구-목록이-늦게-열릴-때)과 [로그인 경로](oidc.md)도 각각 확인합니다.
+첫 명령으로 Backstage 로그를 열어 DB 연결이나 플러그인 초기화에 실패한 기록이 있는지 살펴봅니다. [업무 도구 목록](poc-infra.md#업무-도구-목록이-늦게-열릴-때)과 [로그인 경로](oidc.md)도 각각 확인합니다.
 
 ### 설정 파일을 찾지 못할 때
 
@@ -119,7 +132,7 @@ kind version
 
 ### 브라우저가 주소를 찾지 못할 때
 
-`*.localhost`가 루프백으로 해석되지 않으면 브라우저가 실행 중인 컴퓨터의 hosts 파일에 필요한 이름을 추가하세요. `127.0.0.1`은 그 컴퓨터를 가리킵니다.
+`*.localhost`가 루프백으로 해석되지 않으면 브라우저를 실행한 컴퓨터에서 hosts 파일을 열고 필요한 이름을 추가하세요. `127.0.0.1`은 그 컴퓨터를 가리킵니다.
 
 ```text
 127.0.0.1 backstage.poc.localhost grouper.poc.localhost sso.poc.localhost sso-admin.poc.localhost
@@ -135,18 +148,18 @@ TLS 경고가 보이면 해당 환경의 최신 공개 CA를 가져왔는지 확
 - [워크로드 정의](../k8s/README.md)와 [공개 설정](../scripts/export-config.sh)은 실행할 때마다 읽습니다. `./start.sh all`을 다시 실행하면 같은 이미지를 재사용합니다.
 - [시스템 목록과 권한 정책](workflows.md)은 기본적으로 파일에서 읽습니다. 클러스터의 리소스를 직접 관리하면 `PORTAL_CATALOG_SOURCE=cluster ./start.sh backstage`를 사용하세요.
 - 이미지에 포함된 소스를 바꿨다면 [프로젝트 이미지 갱신](../k8s/README.md#프로젝트-이미지-갱신)을 참고하세요. PC에서 직접 빌드하려면 Docker Buildx를 설치한 뒤 `POC_IMAGES=local ./start.sh backstage`를 실행합니다.
-- [kind 설정](../k8s/kind.yaml)의 노드 이미지, 마운트, 포트와 kubeadm 설정은 클러스터를 만들 때만 적용됩니다. 기존 환경을 보존하려면 중지한 뒤 새 디렉터리에서 시작하세요.
+- 클러스터를 만들 때만 [kind 설정](../k8s/kind.yaml)에 지정한 노드 이미지, 마운트, 포트와 kubeadm 설정이 적용됩니다. 기존 환경을 보존하려면 해당 환경을 중지한 뒤 새 디렉터리에서 시작하세요.
 
 ## Keycloak 로그인과 접근 정책
 
 [Keycloak 라우트](../gateway/config/identity/keycloak.yml)는 직원용 호스트 `sso.poc.localhost`와 관리자용 호스트 `sso-admin.poc.localhost`를 구분합니다. 직원이 사용하는 `world`의 발급자 주소는 브라우저와 컨테이너에서 모두 `https://sso.poc.localhost:8443/realms/world`입니다. `master` 로그인과 `/admin`은 관리자 호스트로 연결합니다.
 
 - **데모 로그인**은 [계정 선택 화면](../mock-idp/mounts/accounts.html)에서 시작합니다. [데모 IdP](../keycloak/mounts/realms/world/identity-providers.yaml)는 첫 로그인 때 `trusted-idp-first-login` 흐름으로 AD 계정을 연결합니다. 이후에는 같은 공급자의 `sub`로 해당 계정을 찾습니다. 토큰 교환과 서명 키 조회 경로는 내부 리스너에 있습니다.
-- **암호 로그인**은 [읽기 전용 AD 연결](../keycloak/mounts/realms/world/federation.yaml)을 사용합니다. Keycloak은 서버 인증서를 검증한 뒤 LDAPS로 사용자를 조회합니다. 암호는 Samba KDC에서 검증합니다. 사용자의 이메일 접미사와 Kerberos realm이 다르므로 `sAMAccountName@DIRECTORY.POC.TEST`를 사용합니다. AD 설정을 두 번 적용하는 이유와 클라이언트별 권한은 [Keycloak 설정 안내](../keycloak/README.md)에서 확인할 수 있습니다.
-- **앱별 권한**은 [`/ldap` 아래의 그룹과 역할](../keycloak/mounts/realms/world/groups.yaml)로 정합니다. Grouper는 Keycloak UserInfo의 [`sub`](../keycloak/immutable-id.md)로 AD 사용자를 찾습니다. Backstage는 AD에서 확인한 이메일 주소로 카탈로그의 사용자와 로그인한 계정을 연결합니다. 로컬에서만 관리할 Keycloak 그룹은 `/ldap` 바깥에 만드세요.
+- **암호 로그인**은 [읽기 전용 AD 연결](../keycloak/mounts/realms/world/federation.yaml)을 사용합니다. Keycloak은 서버 인증서를 검증한 뒤 LDAPS로 사용자를 조회하고 Samba KDC는 암호를 검증합니다. 사용자의 이메일 접미사와 Kerberos realm이 다르므로 `sAMAccountName@DIRECTORY.POC.TEST`를 사용합니다. AD 설정을 두 번 적용하는 이유와 클라이언트별 권한은 [Keycloak 설정 안내](../keycloak/README.md)에서 확인할 수 있습니다.
+- **앱별 권한**은 [`/ldap` 아래의 그룹과 역할](../keycloak/mounts/realms/world/groups.yaml)로 정합니다. Grouper는 Keycloak UserInfo의 [`sub`](../keycloak/immutable-id.md)로 AD 사용자를 찾습니다. Backstage는 로그인한 계정을 카탈로그의 사용자와 연결할 때 AD에서 확인한 이메일 주소를 사용합니다. Keycloak 그룹을 로컬에서만 관리하려면 `/ldap` 바깥에 만드세요.
 - **이벤트와 메일**은 [master](../keycloak/mounts/realms/master/realm.yaml)와 [world](../keycloak/mounts/realms/world/realm.yaml)의 정책을 따릅니다. 사용자·관리자 이벤트는 30일간 보존합니다. 변경 내용은 **Events → Admin events**에서, 계정 메일과 결재 메일은 [Mailpit](https://mail.poc.localhost:8443/)에서 확인하세요.
 
-시작할 때마다 `keycloak-config-cli`가 두 realm에 YAML 설정을 적용합니다. 콘솔에서 관리 대상 값을 바꿔도 다음 실행 때 되돌아갈 수 있습니다. 현재 Pod에 이미 마운트한 설정을 바로 적용하려면 아래 명령을 실행하세요.
+시작할 때마다 `keycloak-config-cli`가 두 realm에 YAML 설정을 적용합니다. 콘솔에서 관리 대상 값을 바꿔도 다음 실행 때 되돌아갈 수 있습니다. 아래 명령은 현재 Pod에 마운트된 설정을 바로 적용할 때 사용합니다.
 
 ```sh
 ./poc exec keycloak bash /run/configmaps/keycloak/reconcile.sh
@@ -164,8 +177,8 @@ Keycloak과 Grouper는 `mailpit.mailpit.svc.cluster.local:1025`에 TLS로 연결
 | 바꾸려는 값 | 함께 확인할 설정 |
 | --- | --- |
 | UI 주소와 발급자 | `GROUPER_UI_URL`과 `OIDC_ISSUER`의 끝에는 슬래시를 붙이지 않습니다. Keycloak의 [리다이렉트 URI](../keycloak/mounts/realms/world/clients/grouper.yaml)와 [HTTPRoute](../gateway/config/routes/grouper.yml)도 이에 맞춥니다. |
-| API 접근 | `OIDC_CLIENT_ID`는 로그인 클라이언트 ID입니다. API에서도 이 값으로 audience를 검사합니다. 허용할 호출자는 [grouper.properties](../grouper/mounts/connections/grouper.properties)의 `wsAccessTokenAllowedClientIds`에서 정합니다. |
-| AD 서버와 계정 | `POC_GROUPER_LDAP_URL` 기본값은 `ldaps://dc.directory.poc.test:636`입니다. 인증서에 포함된 호스트명과 `POC_GROUPER_LDAP_BIND_USER`의 전체 UPN 또는 DN을 확인합니다. |
+| API 접근 | 로그인 클라이언트 ID인 `OIDC_CLIENT_ID`는 API에서 audience를 검사할 때도 사용합니다. 허용할 호출자는 [grouper.properties](../grouper/mounts/connections/grouper.properties)의 `wsAccessTokenAllowedClientIds`에서 정합니다. |
+| AD 서버와 계정 | `POC_GROUPER_LDAP_URL`의 기본값은 `ldaps://dc.directory.poc.test:636`입니다. 인증서에 포함된 호스트명을 확인하고 `POC_GROUPER_LDAP_BIND_USER`에 전체 UPN 또는 DN을 지정했는지 살핍니다. |
 | 사용자·그룹 검색 | `AD_DOMAIN`은 Samba의 `REALM`과 같은 값입니다. [사용자 OU](../grouper/mounts/connections/subject.properties)와 [그룹 OU](../grouper/mounts/connections/ad.properties)는 `$$deployment.ad.baseDn$$`과 LDAP 연결 `ad`를 공유합니다. 검색 범위를 바꾸면 [Keycloak의 LDAP 설정](../keycloak/mounts/realms/world/federation.yaml)과 [속성 위임](ad-delegation.md)도 함께 확인합니다. |
 
 ## PostgreSQL과 연결 풀
@@ -174,11 +187,11 @@ PostgreSQL 17 인스턴스 하나에 서비스별 DB와 역할을 만듭니다. 
 
 - PostgreSQL 공식 이미지는 **데이터 디렉터리가 비어 있을 때만** [`init-toolbox.sql`](../postgres/mounts/init-toolbox.sql)을 실행합니다. `svc_toolbox`는 DB와 역할을 만들 수 있습니다. 직접 만든 역할의 권한을 상속받으며 해당 역할로 전환할 수도 있습니다. 슈퍼유저 권한은 없습니다.
 - [시작 스크립트](../start.sh)는 [Toolbox](../toolbox/config/deployment.yaml)의 `poc-runtime psql`로 PostgreSQL Service에 접속합니다. `/run/configmaps/postgres/<서비스>/`에 마운트된 SQL을 읽어 서비스별 역할과 DB, 스키마를 준비합니다. PostgreSQL Pod에는 `postgres`와 `svc_toolbox`의 암호만 전달합니다.
-- SSO를 시작하면 [Grouper](../grouper/mounts/postgres/init.sql)와 [Keycloak](../keycloak/mounts/postgres/init.sql)의 DB를 만듭니다. Grouper 웹을 함께 실행하면 [SCIM 초기화](../scimsandbox/mounts/postgres/init.sql)가 새 스키마에 필요한 마이그레이션을 하나의 트랜잭션으로 실행합니다. 클라이언트별 스키마는 JDBC의 `currentSchema`, pgx의 `search_path`로 정합니다.
+- SSO를 시작하면 [Grouper](../grouper/mounts/postgres/init.sql)와 [Keycloak](../keycloak/mounts/postgres/init.sql)의 DB를 만듭니다. Grouper 웹을 함께 실행하면 [SCIM 초기화](../scimsandbox/mounts/postgres/init.sql) 과정에서 새 스키마에 필요한 마이그레이션을 하나의 트랜잭션으로 실행합니다. 클라이언트별 스키마를 정할 때 JDBC는 `currentSchema`를, pgx는 `search_path`를 사용합니다.
 - [Backstage SQL](../backstage/mounts/postgres/init.sql)이 별도 DB와 `svc_backstage`를 준비합니다. [백엔드 설정](../backstage/mounts/app-config.backend.yaml)은 플러그인별로 스키마를 나눕니다. [알림](backstage-configuration.md#저장-위치와-반영-시점)은 Grouper 워커가 Backstage API로 보냅니다.
 - DB에 연결할 때는 최대 2초까지 기다립니다. 유휴 연결을 정리하는 기준은 55초지만 실제 정리 시점은 풀마다 다릅니다. Keycloak은 55초마다 검사합니다. SCIM 서버 0.2.4는 자체 풀의 유휴 시간이 30분으로 고정돼 있어 URL에 `idle_session_timeout=55s`를 지정합니다.
 
-Grouper 웹과 워커는 JVM마다 연결 풀을 따로 만듭니다. 기본 설정에서 두 프로세스가 아래 두 풀을 모두 쓰면 PostgreSQL에 최대 **68개**까지 연결합니다. 별도로 실행한 GSH와 Keycloak, Backstage 등 다른 서비스의 연결은 따로 계산하세요.
+Grouper 웹과 워커는 JVM마다 연결 풀을 따로 만듭니다. 기본 설정에서 웹과 워커가 각각 아래 두 풀을 모두 쓰면 PostgreSQL 연결 수는 두 프로세스를 합쳐 최대 **68개**입니다. 별도로 실행한 GSH와 Keycloak, Backstage 등 다른 서비스의 연결은 따로 계산하세요.
 
 | 용도 | 연결 풀 | JVM당 최대 연결 수 |
 | --- | --- | ---: |
@@ -187,7 +200,7 @@ Grouper 웹과 워커는 JVM마다 연결 풀을 따로 만듭니다. 기본 설
 
 Grouper 7.10.1의 기본 로더는 c3p0에서 풀을 찾습니다. [로더 패치](../grouper/image/src/patches/loader-datasource.patch)를 적용하면 기본 로더가 Hibernate와 같은 풀을 씁니다. 패치를 빼면 기본 로더의 별도 풀도 연결 수에 포함해야 합니다.
 
-이미지에서는 Java 21 클래스 파일을 읽을 수 있도록 Byte Buddy 1.12.18을 1.18.17로 교체합니다. 버전을 바꾼 뒤에는 웹이 실행 중일 때 아래 명령으로 로더가 Hibernate의 풀에서 연결을 빌리고 반납하는지 확인하세요.
+이미지에서는 Java 21 클래스 파일을 읽을 수 있도록 Byte Buddy 1.12.18을 1.18.17로 교체합니다. 버전을 바꿨다면 Grouper 웹이 실행 중일 때 아래 명령을 실행하세요. 이 명령은 로더가 Hibernate의 풀에서 연결을 빌리고 반납하는지 확인합니다.
 
 ```sh
 ./poc exec grouper-web tee /tmp/grouper-pool.gsh <test/grouper-pool.gsh >/dev/null

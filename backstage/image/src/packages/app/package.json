@@ -30,7 +30,6 @@
     "@backstage/plugin-home": "^0.9.13",
     "@backstage/plugin-notifications": "^0.6.3",
     "@backstage/plugin-org": "^0.8.2",
-    "@backstage/plugin-search": "^1.8.1",
     "@backstage/plugin-app-module-user-settings": "^0.1.5",
     "@backstage/plugin-signals": "^0.0.38",
     "@backstage/plugin-user-settings": "^0.9.10",

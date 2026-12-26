@@ -1,6 +1,6 @@
 # Windows와 EL10 컴퓨터의 도메인 가입과 복구
 
-아래 표에서 목적에 맞는 환경을 고르세요. PC에서 도메인 계정으로 로그인하려면 해당 PC가 Samba AD의 DNS와 도메인 컨트롤러(DC)에 직접 연결돼야 합니다.
+도메인 계정으로 PC에 로그인하려면 PC가 Samba AD의 DNS와 도메인 컨트롤러(DC)에 직접 연결돼야 합니다.
 
 | 목적 | 준비할 환경 |
 | --- | --- |
@@ -11,17 +11,17 @@
 
 ## 가입 전에 확인할 사항
 
-실습 호스트에서 저장소 루트로 이동해 DC를 준비합니다. 포털이 이미 실행 중이면 두 번째 명령으로 상태만 확인합니다.
+실습 호스트에서 저장소 루트로 이동해 DC를 준비합니다. 포털이 이미 실행 중이면 두 번째 명령만 실행해 상태를 확인합니다.
 
 ```sh
 ./start.sh ad
 ./poc kubectl -n ad get pods -l app.kubernetes.io/name=ad
 ```
 
-`READY`가 `1/1`이면 DC 내부에서 LDAPS 응답을 확인한 상태입니다. **기본 설정에서는 AD 포트를 호스트에 공개하지 않습니다.** 대상 PC나 VM과 DC가 서로 통신할 수 있는 격리된 실습망을 먼저 준비하세요. 브라우저용 `localhost:8443`은 AD 가입에 사용할 수 없습니다.
+`READY`가 `1/1`이면 DC 내부에서 보낸 LDAPS 요청에 정상 응답이 왔다는 뜻입니다. **기본 설정에서는 AD 포트를 호스트에 공개하지 않습니다.** 대상 PC나 VM과 DC가 서로 통신할 수 있는 격리된 실습망을 먼저 준비하세요. 브라우저용 `localhost:8443`은 AD 가입에 사용할 수 없습니다.
 
-- **DNS와 시각**을 확인합니다. PC의 DNS 서버로 DC를 지정합니다. 도메인은 `directory.poc.test`, DC는 `dc.directory.poc.test`입니다. PC와 DC의 시각을 동기화합니다.
-- **통신 요건**을 확인합니다. DNS, Kerberos, LDAP, SMB와 RPC 통신을 허용해야 합니다. RPC 통신에는 동적 포트도 필요합니다. [Microsoft의 통신 요건](https://learn.microsoft.com/en-us/troubleshoot/windows-server/active-directory/active-directory-domain-join-troubleshooting-guidance#port-requirements)과 [DC 설정](../ad/mounts/dc-policy.conf)을 대조합니다. Kerberos 영역은 `DIRECTORY.POC.TEST`이고 DC는 AES128·AES256과 서명된 SMB 3.1.1 이상을 사용합니다.
+- **DNS와 시각을 확인합니다.** PC의 DNS 서버로 DC를 지정합니다. 도메인은 `directory.poc.test`, DC는 `dc.directory.poc.test`입니다. PC와 DC의 시각을 동기화합니다.
+- **통신에 필요한 포트를 확인합니다.** DNS, Kerberos, LDAP, SMB와 RPC 통신을 허용해야 합니다. RPC 통신에는 동적 포트도 필요합니다. [Microsoft의 통신 요건](https://learn.microsoft.com/en-us/troubleshoot/windows-server/active-directory/active-directory-domain-join-troubleshooting-guidance#port-requirements)과 [DC 설정](../ad/mounts/dc-policy.conf)을 대조합니다. Kerberos 영역은 `DIRECTORY.POC.TEST`이고 DC는 AES128·AES256과 서명된 SMB 3.1.1 이상을 사용합니다.
 - **고유한 컴퓨터 이름과 가입 계정**을 준비합니다. PC의 로컬 관리자 권한과 AD의 [컴퓨터 계정 생성 권한](domain.md#컴퓨터-계정-생성과-위임)이 필요합니다. 일반 직원이 기본 권한으로 만들 수 있는 컴퓨터 계정은 0개입니다. 실습에서는 `POC\admin`과 [계정 파일](setup.md#로컬-계정과-tls)의 `admin@example.org` 암호를 사용합니다. 운영에서는 가입 권한을 위임한 계정과 전용 컴퓨터 OU를 지정하세요.
 
 컴퓨터와 gMSA는 [직원·그룹 영구 식별자 작업](ad-identity.md) 대상에서 제외합니다. 컴퓨터를 `OU=Users,OU=World`에 넣거나 가입 담당자에게 직원 식별자 쓰기 권한을 줄 필요가 없습니다.
@@ -30,7 +30,7 @@
 
 아래는 Microsoft의 [Add-Computer](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.management/add-computer?view=powershell-5.1)와 [Test-ComputerSecureChannel](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.management/test-computersecurechannel?view=powershell-5.1) 문서를 따른 예시입니다. **실제 Windows에서 가입·복구를 검증하지 않았습니다.**
 
-가입할 PC에서 관리자 권한으로 Windows PowerShell을 엽니다. 첫 번째 명령의 결과에는 DC 이름이, 두 번째 명령의 결과에는 PC에서 접속할 수 있는 실습망 주소가 나와야 합니다.
+가입할 PC에서 관리자 권한으로 Windows PowerShell을 엽니다. 첫 번째 명령으로 DC의 이름을 확인합니다. 두 번째 명령의 결과는 PC에서 접속할 수 있는 실습망 주소여야 합니다.
 
 ```powershell
 Resolve-DnsName -Type SRV _ldap._tcp.dc._msdcs.directory.poc.test
@@ -43,7 +43,7 @@ Resolve-DnsName dc.directory.poc.test
 Add-Computer -DomainName directory.poc.test -Credential (Get-Credential 'POC\admin') -Restart
 ```
 
-재부팅 후 `POC\alice`로 로그인합니다. Alice의 암호는 `.local/demo-accounts`의 `alice@example.org` 행에서 확인합니다. 터미널에서 `whoami`를 실행해 `poc\alice`가 표시되는지 확인합니다. 관리자 권한으로 PowerShell을 열고 다음 명령을 실행합니다. 결과가 `True`이면 컴퓨터와 도메인 사이의 보안 채널도 정상입니다.
+재부팅 후 `POC\alice`로 로그인합니다. Alice의 암호는 `.local/demo-accounts`의 `alice@example.org` 행에서 확인합니다. 터미널에서 `whoami`를 실행해 `poc\alice`가 표시되는지 확인합니다. 관리자 권한으로 PowerShell을 열고 다음 명령을 실행합니다. `True`가 나오면 PC와 도메인 사이의 보안 채널도 정상입니다.
 
 ```powershell
 Test-ComputerSecureChannel
@@ -72,7 +72,7 @@ id alice@directory.poc.test
 
 ### 위임받은 계정으로 시험하기
 
-[EL10 위임 가입 검사](testing.md#el10-위임-가입)는 별도 실습 컨테이너와 임시 OU를 사용합니다. [검사 코드](../test/el10-join.sh)는 도메인 가입 직후와 머신 암호를 바꾼 뒤에 호스트 서비스 티켓을 각각 검증합니다. 암호를 바꾼 뒤 키 버전이 올랐는지도 확인합니다. `adcli join`을 직접 호출할 때는 OU를 `--domain-ou`로 지정합니다. `--os-name=AlmaLinux`를 쓰려면 [위임 항목](../test/el10-join-ou.py)에 `operatingSystem` 쓰기 권한도 포함합니다.
+[EL10 위임 가입 검사](testing.md#el10-위임-가입)는 별도 실습 컨테이너와 임시 OU를 사용합니다. [검사 코드](../test/el10-join.sh)는 도메인 가입 직후 호스트 서비스 티켓을 검증하고 머신 암호를 바꾼 뒤 한 번 더 검증합니다. 암호를 바꾼 뒤 키 버전이 올랐는지도 확인합니다. `adcli join`을 직접 호출할 때는 OU를 `--domain-ou`로 지정합니다. `--os-name=AlmaLinux`를 쓰려면 [위임 항목](../test/el10-join-ou.py)에 `operatingSystem` 쓰기 권한도 포함합니다.
 
 ## 가입이 되지 않을 때
 
@@ -97,7 +97,7 @@ id alice@directory.poc.test
 
 ## 가입한 컴퓨터의 연결 복구
 
-로컬 관리자 계정으로 로그인해 DNS와 시각을 확인합니다. 네트워크를 복구한 뒤에도 머신 인증에 실패할 때만 아래 절차를 따릅니다. 먼저 AD에 등록된 컴퓨터 이름이 실제 장비 이름과 일치하는지, 가입 계정에 해당 컴퓨터의 암호를 재설정할 권한이 있는지 확인하세요.
+로컬 관리자 계정으로 로그인해 DNS와 시각을 확인합니다. 네트워크를 복구한 뒤에도 머신 인증에 실패할 때만 아래 절차를 따릅니다. AD에 등록된 컴퓨터 이름이 실제 장비 이름과 일치하는지, 가입 계정에 해당 컴퓨터의 암호를 재설정할 권한이 있는지 확인하세요.
 
 ### Windows 보안 채널 복구
 
@@ -110,7 +110,7 @@ Test-ComputerSecureChannel -Verbose
 
 ### EL10 머신 키 복구
 
-SSSD 설정은 정상인데 머신 keytab을 다시 맞춰야 한다면 `realm join --help`에서 [기존 설정을 유지하는 옵션](https://manpages.debian.org/testing/realmd/realm.8.en.html#JOIN) `--do-not-touch-config`를 지원하는지 확인합니다. 다음 명령으로 AD 컴퓨터 계정과 로컬 Kerberos 키를 다시 맞춥니다. 위임받은 권한으로 가입했다면 처음 사용한 계정과 OU를 지정합니다.
+SSSD 설정은 정상인데 머신 keytab만 다시 발급해야 한다면 `realm join --help`에서 [기존 설정을 유지하는 옵션](https://manpages.debian.org/testing/realmd/realm.8.en.html#JOIN) `--do-not-touch-config`를 지원하는지 확인합니다. 다음 명령으로 AD 컴퓨터 계정과 로컬 Kerberos 키를 다시 맞춥니다. 위임받은 권한으로 가입했다면 처음 사용한 계정과 OU를 지정합니다.
 
 ```sh
 sudo realm join --do-not-touch-config --user=admin directory.poc.test

@@ -20,6 +20,24 @@ spec:
         app.kubernetes.io/name: custom-extension
         app.kubernetes.io/part-of: infra-poc
     spec:
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        - name: socket-directory
+          image: docker.io/library/busybox:1.37.0-musl@sha256:ab3c17bffe320906cb217e1ef8d840a2c188a4a133b53216f6f10acb6360981d
+          imagePullPolicy: IfNotPresent
+          command: [install, -d, -m, '0750', -o, '10001', -g, '10001', /eg-extension]
+          securityContext:
+            runAsUser: 0
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+              add: [CHOWN, FOWNER]
+          volumeMounts:
+            - name: eg-extension
+              mountPath: /eg-extension
       containers:
         - name: custom-extension
           image: localhost/envoygateway-poc-gateway-errors:0.1.0
@@ -47,6 +65,11 @@ spec:
             timeoutSeconds: 2
           securityContext:
             runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
             readOnlyRootFilesystem: true
       volumes:
         - name: eg-extension

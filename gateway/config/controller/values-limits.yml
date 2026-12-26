@@ -31,6 +31,21 @@ config:
                       prometheus.io/port: null
                       prometheus.io/scrape: null
                   spec:
+                    initContainers:
+                      - name: socket-directory
+                        image: docker.io/library/busybox:1.37.0-musl@sha256:ab3c17bffe320906cb217e1ef8d840a2c188a4a133b53216f6f10acb6360981d
+                        imagePullPolicy: IfNotPresent
+                        command: [install, -d, -m, '0750', -o, '10001', -g, '10001', /metrics]
+                        securityContext:
+                          runAsUser: 0
+                          allowPrivilegeEscalation: false
+                          readOnlyRootFilesystem: true
+                          capabilities:
+                            drop: [ALL]
+                            add: [CHOWN, FOWNER]
+                        volumeMounts:
+                          - name: metrics
+                            mountPath: /metrics
                     containers:
                       - name: rls
                         image: *rlsImage
@@ -56,6 +71,9 @@ config:
                           - name: run-secrets
                             mountPath: /run/secrets/valkey
                             readOnly: true
+                          - name: ca-trust
+                            mountPath: /run/configmaps/trust
+                            readOnly: true
                           - name: metrics
                             mountPath: /metrics
                           - name: tmp
@@ -64,6 +82,11 @@ config:
                             mountPath: /run
                         securityContext:
                           runAsNonRoot: true
+                          runAsUser: 10001
+                          runAsGroup: 10001
+                          allowPrivilegeEscalation: false
+                          capabilities:
+                            drop: [ALL]
                           readOnlyRootFilesystem: true
                         env:
                           - name: CACHE_KEY_PREFIX
@@ -104,6 +127,10 @@ config:
                             value: /run/secrets/valkey/redis-auth
                           - name: REDIS_SOCKET_TYPE
                             value: tcp
+                          - name: REDIS_TLS
+                            value: 'true'
+                          - name: REDIS_TLS_CACERT
+                            value: /run/configmaps/trust/gateway.pem
                           - name: REDIS_URL
                             value: valkey.poc-gateway.svc.cluster.local:6379
                           - name: SHEDDING_CONTROL_SOCKET
@@ -115,6 +142,12 @@ config:
                         secret: {secretName: envoy-rate-limit}
                       - name: run-secrets
                         secret: {secretName: rls-valkey}
+                      - name: ca-trust
+                        projected:
+                          sources:
+                            - clusterTrustBundle:
+                                name: gateway
+                                path: gateway.pem
                       - name: metrics
                         hostPath:
                           path: /var/lib/poc/metrics-data
@@ -129,6 +162,6 @@ config:
                     enableServiceLinks: false
                     terminationGracePeriodSeconds: 30
                     securityContext:
-                      supplementalGroups:
-                        - 10001
+                      seccompProfile:
+                        type: RuntimeDefault
                     serviceAccountName: cpu-reader

@@ -4,6 +4,30 @@ image:
 persistence:
   enabled: true
   existingClaim: valkey-data
+resources:
+  requests:
+    cpu: 25m
+    memory: 64Mi
+  limits:
+    memory: 192Mi
+networkPolicy:
+  enabled: true
+  allowExternal: false
+  ingressNSMatchLabels:
+    kubernetes.io/metadata.name: envoygateway-system
+  ingressNSPodMatchLabels:
+    app.kubernetes.io/name: envoy-ratelimit
+  extraIngress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: toolbox
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: toolbox
+      ports:
+        - port: 6379
+          protocol: TCP
 startupProbe:
   periodSeconds: 1
   failureThreshold: 30
@@ -21,6 +45,12 @@ auth:
       permissions: "+client|pause"
     admin:
       permissions: "~* &* +@all"
+tls:
+  enabled: true
+  existingSecret: valkey-tls
+  serverPublicKey: tls.crt
+  serverKey: tls.key
+  requireClientCertificate: false
 extraVolumes:
   - name: tmp
     emptyDir:
@@ -36,6 +66,7 @@ extraVolumeMounts:
 extraConfig: |
   log-format json
   log-timestamp-format iso8601
+  protected-mode yes
 
   maxmemory 32mb
   maxmemory-policy noeviction

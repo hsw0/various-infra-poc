@@ -1,0 +1,10 @@
+apiVersion: rabbitmq.com/v1beta1
+kind: Vhost
+metadata:
+  name: world
+  namespace: rabbitmq
+spec:
+  name: world
+  deletionPolicy: retain
+  rabbitmqClusterReference:
+    name: rabbitmq

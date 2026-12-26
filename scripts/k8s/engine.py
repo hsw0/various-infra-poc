@@ -201,8 +201,10 @@ def install_chart(name):
         if not STATE.is_file():
             sys.exit("Initialize the lab with ./poc up dashboards first.")
         lab = json.loads(STATE.read_bytes())
-    elif name == "valkey" and not output([*GATEWAY, "get", "secret/valkey-users", "--ignore-not-found", "-o", "name"]):
-        sys.exit("Missing valkey-users. Initialize the lab with ./poc up limits first.")
+    elif name == "valkey":
+        if not output([*GATEWAY, "get", "secret/valkey-users", "--ignore-not-found", "-o", "name"]):
+            sys.exit("Missing valkey-users. Initialize the lab with ./poc up limits first.")
+        issue_certificate("valkey/config/certificate.yaml")
     values = manifests.chart_values(name, lab)
     archive = upstream.chart(name)
     print(f"[{name}] Install {archive.name} with Helm", flush=True)
@@ -292,9 +294,7 @@ def install(name, *, standalone=False):
 
 def deploy_rabbitmq():
     apply_bytes((ROOT / "rabbitmq/config/network-policy.yaml").read_bytes())
-    for name in ("rabbitmq-cluster-operator", "rabbitmq-topology-operator"):
-        source = upstream.fetch(name, upstream.ASSETS / (name + ".yaml"))
-        apply_bytes(source.read_bytes())
+    apply(manifests.rabbitmq_operators())
     operators = [*KUBECTL, "-n", "rabbitmq-system"]
     run([
         *operators, "rollout", "status", "deployment/rabbitmq-cluster-operator",
@@ -306,11 +306,15 @@ def deploy_rabbitmq():
     pod = cluster["spec"]["override"]["statefulSet"]["spec"]["template"]["spec"]
     lab = json.loads(STATE.read_bytes())
     pod["hostAliases"] = [alias for alias in lab["aliases"] if "sso.poc.localhost" in alias["hostnames"]]
-    apply([cluster])
+    # Restore the declared spec after a manual edit, just like the lab's workloads.
+    apply([cluster], force_conflicts=True)
     run([
         *KUBECTL, "-n", "rabbitmq", "wait", "--for=condition=AllReplicasReady",
         "rabbitmqcluster/rabbitmq", "--timeout=240s",
     ])
+    apply_bytes((ROOT / "rabbitmq/config/vhost.yaml").read_bytes())
+    run([*KUBECTL, "-n", "rabbitmq", "wait", "--timeout=120s", "--for=condition=Ready",
+         "vhost.rabbitmq.com/world"])
     apply_bytes((ROOT / "rabbitmq/config/route.yaml").read_bytes())
 
 

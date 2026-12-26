@@ -31,9 +31,6 @@ app:
     - page:notifications:
         config:
           title: 알림
-    - page:search:
-        config:
-          title: 검색
     - page:user-settings:
         config:
           title: 개인 설정
@@ -49,6 +46,15 @@ app:
     - page:app-visualizer:
         config:
           title: 포털 구성도
+    - sub-page:app-visualizer/tree:
+        config:
+          title: 트리
+    - sub-page:app-visualizer/details:
+        config:
+          title: 상세
+    - sub-page:app-visualizer/text:
+        config:
+          title: 텍스트
     - page:home:
         config:
           title: 바로가기

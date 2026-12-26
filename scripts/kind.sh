@@ -22,7 +22,7 @@ case $runtime in
 esac
 # Let the Linux daemon select the native kind node, even in a shell set up for cross-builds.
 unset DOCKER_DEFAULT_PLATFORM
-state="$PWD/local/$POC_PROVIDER"
+state="$PWD/.local/$POC_PROVIDER"
 assets="$state/assets"
 venv="$state/venv"
 # Reuse an active interpreter or a checkout-local environment, including on stop and restart.
@@ -55,6 +55,18 @@ node_exists() {
     fi
 }
 
+ensure_node_pids() {
+    [[ $runtime == podman ]] || return 0
+    # The node's cgroup counts threads in every Pod. Inspect before the first
+    # exec, since an existing node at the limit cannot start another process.
+    local limit
+    limit=$(podman inspect -f '{{.HostConfig.PidsLimit}}' "$node")
+    if ((limit > 0 && limit < 8192)); then
+        echo "[kind] Raising the node PID limit from $limit to 8192"
+        podman update --pids-limit 8192 "$node" >/dev/null
+    fi
+}
+
 start_node() {
     # Only create the private environment while holding the lab lock.
     if ! has_yaml python3; then
@@ -69,6 +81,8 @@ start_node() {
         if [[ $("$runtime" inspect -f '{{.State.Running}}' "$node") != true ]]; then
             "$runtime" start "$node"
         fi
+        ensure_node_pids
+        "$runtime" exec "$node" sh /opt/poc/issuer.sh --restore
     else
         # The API must start before cert-manager can issue the Keycloak CA.
         install -d -m 700 "$state/auth"
@@ -76,6 +90,7 @@ start_node() {
         mv -f "$state/auth/authentication.tmp" "$state/auth/authentication.json"
         kind create cluster --name "$cluster" --config k8s/kind.yaml \
             --kubeconfig "$state/kubeconfig" --wait 180s
+        ensure_node_pids
     fi
     for _ in {1..90}; do
         if kube get --raw=/readyz --request-timeout=3s >/dev/null 2>&1; then

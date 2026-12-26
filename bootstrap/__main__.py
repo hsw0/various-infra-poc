@@ -1,4 +1,4 @@
-"""Prepare shared volumes, local identities and policies for the node."""
+"""Prepare local identities and policies for the node."""
 
 import base64
 import json
@@ -14,17 +14,13 @@ RUNTIME = Path("/var/lib/poc/kube")
 PEM = serialization.Encoding.PEM
 
 
-def prepare_volumes():
-    # A read-only consumer may have mounted an empty volume first.
+def prepare_state():
     RUNTIME.mkdir(exist_ok=True)
-    volumes = (RUNTIME, Path("/eg-extension"), Path("/metrics"))
-    for path in volumes:
-        os.chown(path, 10001, 10001)
+    os.chown(RUNTIME, 10001, 10001)
     os.setgroups([])
     os.setgid(10001)
     os.setuid(10001)
-    for path in volumes:
-        path.chmod(0o750)
+    RUNTIME.chmod(0o750)
 
 
 def initialize():
@@ -53,7 +49,7 @@ def initialize():
 
 if __name__ == "__main__":
     os.umask(0o077)
-    prepare_volumes()
+    prepare_state()
     if os.environ.get("POC_LIMITS") == "true":
         valkey_credentials()
     initialize()

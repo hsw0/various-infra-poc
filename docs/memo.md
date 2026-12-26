@@ -4,10 +4,10 @@
 
 ## 이전 구성에서 직접 실행한 명령
 
-[이전 호스트 실행 설정](https://github.com/hsw0/various-infra-poc/tree/8d506e9cfce3ed52937893fb44144c5daeaa621f/config)에서는 호스트에 Envoy Gateway 바이너리와 설정 파일을 두고 데이터, 상태, 런타임 디렉터리를 직접 만들었습니다. 아래 경로는 해당 버전의 저장소 기준입니다.
+[이전 호스트 실행 설정](https://github.com/hsw0/various-infra-poc/tree/8d506e9cfce3ed52937893fb44144c5daeaa621f/config)에서는 호스트에 Envoy Gateway 바이너리와 설정 파일을 두고 데이터, 상태, 런타임 디렉터리를 직접 만들었습니다. 아래 경로는 당시 저장소 기준입니다.
 
 ```bash
-mkdir -p ./config/gateway/certs/envoy-gateway ./local/{data,state} ./run
+mkdir -p ./config/gateway/certs/envoy-gateway ./.local/{data,state} ./run
 
 ./bin/envoy-gateway certgen --local --config-home ./config/gateway/
 ./bin/envoy-gateway server --config-path=./config/EnvoyGateway.yml
@@ -15,7 +15,7 @@ mkdir -p ./config/gateway/certs/envoy-gateway ./local/{data,state} ./run
 
 ## 사용하지 않는 인증서 생성 명령
 
-당시에 검토한 OpenSSL 명령입니다. 이 명령으로 만든 서버 인증서에는 `localhost`와 `127.0.0.1`만 등록돼 있어 현재 앱 도메인과 일치하지 않습니다. 같은 경로에 있는 키를 덮어쓸 수 있으므로 현재 환경에서는 실행하지 마세요.
+당시 검토한 OpenSSL 명령으로 만든 서버 인증서에는 `localhost`와 `127.0.0.1`만 등록돼 있어 현재 앱 도메인과 일치하지 않습니다. 같은 경로에 있는 키를 덮어쓸 수 있으므로 현재 환경에서는 실행하지 마세요.
 
 ```bash
 (umask 0077 && openssl genpkey -out ./config/gateway/certs/envoy-gateway/ca.key \

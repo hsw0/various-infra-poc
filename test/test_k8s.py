@@ -52,6 +52,27 @@ def credentials_for(name):
 
 
 class NativeResources(unittest.TestCase):
+    def test_rabbitmq_event_topology_uses_the_named_vhost(self):
+        rabbitmq = ROOT / "rabbitmq/config"
+        cluster = yaml.safe_load((rabbitmq / "cluster.yaml").read_bytes())
+        self.assertIn("default_vhost = world", cluster["spec"]["rabbitmq"]["additionalConfig"].splitlines())
+        vhost = yaml.safe_load((rabbitmq / "vhost.yaml").read_bytes())
+        self.assertEqual(vhost["metadata"]["name"], "world")
+        self.assertEqual(vhost["spec"]["name"], "world")
+        for directory in (rabbitmq, ROOT / "knative/config"):
+            for path in directory.glob("*.yaml"):
+                for obj in yaml.safe_load_all(path.read_bytes()):
+                    if not obj or "spec" not in obj:
+                        continue
+                    spec = obj["spec"]
+                    if obj["kind"] == "RabbitmqSource":
+                        spec = spec["rabbitmqResourcesConfig"]
+                    elif obj["kind"] not in {"Binding", "Exchange", "Permission", "Queue"}:
+                        continue
+                    self.assertEqual(spec["vhost"], "world", obj["metadata"])
+        grouper = ROOT / "grouper/mounts/events/grouper.client.properties"
+        self.assertIn("grouper.messaging.system.rabbitmq.virtualhost = world", grouper.read_text().splitlines())
+
     def test_service_containers_have_three_probes_and_one_second_startup(self):
         for name in manifests.WORKLOAD_FILES.keys() - {"tests"}:
             for container in manifests.template(name)["spec"]["template"]["spec"]["containers"]:
@@ -59,6 +80,22 @@ class NativeResources(unittest.TestCase):
                     for key in ("startupProbe", "livenessProbe", "readinessProbe"):
                         self.assertIn(key, container)
                     self.assertEqual(container["startupProbe"]["periodSeconds"], 1)
+
+    def test_rabbitmq_operators_keep_their_cpu_limits_on_a_small_node(self):
+        resources = {obj["metadata"]["name"]: obj["spec"]["template"]["spec"]["containers"][0]["resources"]
+                     for obj in manifests.rabbitmq_operators() if obj["kind"] == "Deployment"}
+        self.assertEqual({name: r["requests"]["cpu"] for name, r in resources.items()}, {
+            "rabbitmq-cluster-operator": "50m", "messaging-topology-operator": "50m",
+        })
+        self.assertEqual(resources["rabbitmq-cluster-operator"]["limits"]["cpu"], "200m")
+        self.assertEqual(resources["messaging-topology-operator"]["limits"]["cpu"], "500m")
+
+    def test_grouper_ddl_metadata_uses_the_database_schema(self):
+        mounts = ROOT / "grouper/mounts"
+        schema = (mounts / "postgres/init.sql").read_text()
+        properties = (mounts / "connections/grouper.properties").read_text().splitlines()
+        self.assertIn("CREATE SCHEMA IF NOT EXISTS grouper AUTHORIZATION svc_grouper;", schema)
+        self.assertIn("ddlutils.schema = grouper", properties)
 
     def test_grouper_http_probes_check_only_required_dependencies(self):
         for name, readiness_type in (("grouper-web", "db"), ("grouper-worker", "trivial")):
@@ -581,9 +618,23 @@ class KubernetesLab(unittest.TestCase):
                     key = volume["hostPath"]["path"].removeprefix("/var/lib/poc/")
                     paths.setdefault(key, set()).add(name)
         self.assertEqual(paths, {
-            "eg-extension-socket": {"toolbox", "envoy-gateway", "custom-extension"},
-            "metrics-data": {"toolbox", "rls", "tests", "mock-metrics"},
+            "eg-extension-socket": {"envoy-gateway", "custom-extension"},
+            "metrics-data": {"rls", "tests", "mock-metrics"},
         })
+
+    def test_socket_writers_prepare_their_own_directory(self):
+        for name, path in (("custom-extension", "/eg-extension"), ("rls", "/metrics")):
+            pod = self.pod_spec(name)
+            setup, = pod["initContainers"]
+            shared, = setup["volumeMounts"]
+            self.assertEqual(shared["mountPath"], path)
+            self.assertIn(shared, pod["containers"][0]["volumeMounts"])
+            self.assertEqual(setup["command"], ["install", "-d", "-m", "0750", "-o", "10001", "-g", "10001", path])
+            self.assertEqual(setup["securityContext"]["capabilities"], {"drop": ["ALL"], "add": ["CHOWN", "FOWNER"]})
+            writer = pod["containers"][0]["securityContext"]
+            self.assertTrue(writer["runAsNonRoot"])
+            self.assertEqual((writer["runAsUser"], writer["runAsGroup"]), (10001, 10001))
+            self.assertEqual(writer["capabilities"], {"drop": ["ALL"]})
 
     def test_toolbox_registers_the_same_fqdn_as_its_ssh_service(self):
         ips = {("toolbox", "toolbox"): "192.0.2.1", ("ad", "ad"): "192.0.2.2", ("poc-gateway", "gateway"): "192.0.2.3"}
@@ -735,7 +786,12 @@ class KubernetesLab(unittest.TestCase):
         self.assertEqual(refs["gateway-pods"]["selector"], refs["gateway"]["selector"])
         env = self.pod_spec("keycloak")["containers"][0]["env"]
         self.assertIn({"name": "KC_PROXY_TRUSTED_ADDRESSES", "value": "gateway-pods.poc-gateway.svc.cluster.local"}, env)
-        self.assertTrue(refs["keycloak"]["publishNotReadyAddresses"])
+        self.assertFalse(refs["keycloak"].get("publishNotReadyAddresses"))
+        probe = self.pod_spec("keycloak")["containers"][0]["readinessProbe"]
+        self.assertEqual(probe["httpGet"], {
+            "path": "/realms/master/.well-known/openid-configuration",
+            "port": refs["keycloak"]["ports"][0]["port"],
+        })
         self.assertEqual(
             [s for s in refs if refs[s].get("type") == "NodePort"], ["gateway-host", "envoy-gateway-admin"]
         )

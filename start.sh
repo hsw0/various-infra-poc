@@ -51,7 +51,7 @@ reconcile_employment() {
     lab exec -T grouper-web "$gsh" -lightWeightProfile -runarg \
       'evaluate(new File("/run/grouper/scripts/employment.gsh"))'
   fi
-  deploy --wait --timeout 300 grouper-worker scim-ui
+  deploy --wait --timeout 300 grouper-worker
   toolbox wait-scim-ui
   if [[ $inactive == true || $paused == t ]]; then
     # Keep provisioning running so a delayed group removal can finish even
@@ -151,7 +151,8 @@ if $sso; then ad=true; fi
 
 # Hold the checkout lock until any independent work finishes after a failure.
 trap 'report_exit "$?"; wait' EXIT
-directory_pid= messaging_pid=
+directory_pid=
+messaging_pid=
 startup_pids=()
 progress init 'Prepare Toolbox and the Kubernetes API'
 POC_LIMITS="$limits" POC_GROUPER="$grouper" POC_VAULTWARDEN="$vaultwarden" source ./init-local.sh
@@ -193,9 +194,9 @@ if [[ -n $directory_pid ]]; then
 fi
 if $sso; then
   progress sso 'Start Keycloak and its demo login provider'
-  deploy --wait keycloak mock-idp
+  # A new realm database can take longer to initialize while other services start.
+  deploy --wait --timeout 420 keycloak mock-idp
   lab exec -T keycloak bash /run/configmaps/keycloak/reconcile.sh
-  toolbox verify-issuers
 fi
 if $dashboards; then
   background_startup dashboards 'Start Headlamp' lab install headlamp &
@@ -241,15 +242,19 @@ if $grouper; then
   toolbox psql -f grouper/workflow-notifications.sql
   if [[ $catalog_pending == true ]]; then
     progress publish 'Publish the approved application routes, clients and catalog'
+    scim_revision=$(toolbox scim-directory-revision)
     lab exec -T --user 10001:10001 toolbox sh /poc/bootstrap/policies.sh --promote
-    lab exec -T toolbox poc-init
-    toolbox psql -f scim/init.sql
+    lab exec -T toolbox poc-init --catalog-only
+    promoted_scim_revision=$(toolbox scim-directory-revision)
+    if [[ $scim_revision != "$promoted_scim_revision" ]]; then
+      toolbox psql -f scim/init.sql
+    fi
     deploy --wait --timeout 300 keycloak grouper-web relay
-    lab exec -T keycloak bash /run/configmaps/keycloak/reconcile.sh
-    toolbox verify-issuers
+    lab exec -T keycloak bash /run/configmaps/keycloak/reconcile.sh --catalog-only
   fi
   reconcile_employment
 fi
+if $sso; then toolbox verify-issuers; fi
 if $vaultwarden; then
   background_startup vaultwarden 'Start Vaultwarden' start_vaultwarden &
   startup_pids+=("$!")

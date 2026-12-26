@@ -8,12 +8,15 @@ export GOMAXPROCS=2
 NO_PROXY="${NO_PROXY:-},127.0.0.1,localhost,.poc.localhost,.svc,.cluster.local,10.42.0.0/16,10.43.0.0/16,$(hostname -i)"
 export NO_PROXY no_proxy="$NO_PROXY"
 install -d -m 700 /var/lib/poc/node /etc/rancher
+install -D -m 644 /opt/poc/20-image-pulls.conf "$K3S_DATA_DIR/agent/etc/kubelet.conf.d/20-image-pulls.conf"
 ln -sfn /var/lib/poc/node /etc/rancher/node
 # Kube-apiserver reloads its authenticators when bootstrap publishes the issuer CA.
 auth=/var/lib/poc/node/authentication.json
 if [ ! -f "$auth" ]; then
     printf '%s\n' '{"apiVersion":"apiserver.config.k8s.io/v1","kind":"AuthenticationConfiguration","jwt":[]}' > "$auth"
 fi
+# Docker regenerates /etc/hosts when the node starts.
+sh /opt/poc/issuer.sh --restore
 # This Codex Cloud node bypasses dockerd-entrypoint.sh. Use the image's legacy
 # tools because iptables-nft fails on kube-proxy's full ruleset (EMSGSIZE).
 export PATH="/usr/local/sbin/.iptables-legacy:$PATH"

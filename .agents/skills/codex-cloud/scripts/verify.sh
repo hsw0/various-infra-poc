@@ -14,8 +14,8 @@ if (($# > 1)); then
   exit 2
 fi
 umask 077
-mkdir -p local/codex-cloud
-log=$(mktemp "$PWD/local/codex-cloud/verify.XXXXXXXX")
+mkdir -p .local/codex-cloud
+log=$(mktemp "$PWD/.local/codex-cloud/verify.XXXXXXXX")
 echo "Log: $log"
 cloud() { bash scripts/codex-cloud.sh "$@"; }
 step() {

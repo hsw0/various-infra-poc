@@ -6,7 +6,7 @@ export KEYCLOAK_PASSWORD="$KC_BOOTSTRAP_ADMIN_PASSWORD"
 export IMPORT_CACHE_ENABLED=false
 export IMPORT_VARSUBSTITUTION_ENABLED=true
 
-# 파일을 차례로 읽을 때 앞선 파일에서 설정한 항목이나 AD에서 동기화한 그룹이 삭제되지 않도록 한다.
+# 여러 파일을 차례로 적용해도 앞선 파일의 설정과 AD에서 동기화한 그룹은 유지한다.
 export IMPORT_MANAGED_GROUP=no-delete IMPORT_MANAGED_SUBGROUP=no-delete
 export IMPORT_MANAGED_COMPONENT=no-delete
 export IMPORT_MANAGED_ROLE=no-delete
@@ -20,6 +20,12 @@ cli=/opt/keycloak/bin/keycloak-config-cli.jar
 java_options=(-Xms64m -Xmx128m -XX:+UseZGC -XX:ZUncommitDelay=60 -XX:+AlwaysPreTouch -XX:ActiveProcessorCount=2)
 realms=/run/configmaps/keycloak/realms
 world=$realms/world
+catalog=/run/configmaps/catalog/applications.yaml
+
+# The directory and realm setup finished before Grouper approved the catalog.
+if [[ ${1:-} == --catalog-only ]]; then
+  exec java "${java_options[@]}" -jar "$cli" "--import.files.locations=$catalog"
+fi
 
 # AD 공급자를 처음 만들면 Keycloak이 krbPrincipalAttribute에 userPrincipalName을 넣는다. federation.yaml을 다시 적용해 이 값을 지운다.
 java "${java_options[@]}" -jar "$cli" "--import.files.locations=$realms/master/realm.yaml,$world/federation.yaml"
@@ -33,7 +39,7 @@ world_files=(
   "$world/federation.yaml"
   "$world/clients/*.yaml"
   "$world/groups.yaml"
-  "/run/configmaps/catalog/applications.yaml"
+  "$catalog"
   "$world/api-scopes.yaml"
   "$world/identity-providers.yaml"
   "$world/workloads.yaml"

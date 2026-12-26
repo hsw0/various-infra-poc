@@ -267,6 +267,7 @@ def seed(db, credentials, *, source=SOURCE, state=STATE):
     for name in ("KC Realm Admin", "Grouper Admin", "Domain Admins", "Enterprise Admins"):
         parent = "CN=Users," + BASE if name in ("Domain Admins", "Enterprise Admins") else GROUPS
         group(db, name, admin, parent=parent, remove=admin.isdisjoint(employees))
+    group(db, "RabbitMQ Administrators", admin & employees, replace=True)
     print(f"Provisioned {len(dns)} people and {len(teams)} organization groups")
 
 

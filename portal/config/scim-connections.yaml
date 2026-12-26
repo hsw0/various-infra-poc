@@ -1,3 +1,5 @@
+# id, userName, externalId, active는 기본으로 수집합니다. attributes에는 추가 항목만 적습니다.
+# 중첩 속성은 JSON Pointer로 지정합니다. 기존 워크스페이스를 계속 쓰려면 baseUrl의 UUID를 유지하세요.
 apiVersion: portal.syscall.io/v1alpha1
 kind: ScimConnection
 metadata:
